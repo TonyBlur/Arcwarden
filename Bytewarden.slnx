@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Bytewarden.Core/Bytewarden.Core.csproj" />
+  <Project Path="src/Bytewarden/Bytewarden.csproj" />
+</Solution>
