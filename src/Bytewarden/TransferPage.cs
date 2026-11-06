@@ -15,7 +15,8 @@ namespace Bytewarden;
 
 internal sealed partial class VaultWindow
 {
-    private sealed record TransferProps(UiText Text, VaultSession Session, Action<string, InfoBarSeverity> Notify, Action Changed);
+    private sealed record TransferProps(UiText Text, VaultSession Session, bool IsExport,
+        Action<string, InfoBarSeverity> Notify, Action Changed);
 
     private sealed class TransferPage : Component<TransferProps>
     {
@@ -134,8 +135,9 @@ internal sealed partial class VaultWindow
                 Props.Notify(t.Choose("已保存加密备份。", "Encrypted backup saved."), InfoBarSeverity.Success);
             }
 
-            return ScrollView(VStack(16, HStack(12, Title(t.Choose("导入与导出", "Import and export")), busy ? BusyRing() : null),
-                Surface(VStack(10,
+            var title = Props.IsExport ? t.Choose("导出密码库", "Export vault") : t.Choose("导入密码库", "Import vault");
+            return ScrollView(VStack(16, HStack(12, Title(title), busy ? BusyRing() : null),
+                !Props.IsExport ? Surface(VStack(10,
                     Subtitle(t.Choose("导入个人密码库", "Import personal vault")),
                     Description(t.Choose("支持 Bitwarden JSON、加密 JSON 和 Bitwarden CSV。导入会创建新条目。",
                         "Supports Bitwarden JSON, encrypted JSON, and Bitwarden CSV. Import adds new items.")),
@@ -145,7 +147,7 @@ internal sealed partial class VaultWindow
                         .Ref(importPassword).CornerRadius(Radius).IsEnabled(!busy)
                         .Set(box => EnterToSubmit.Bind(box, () => _ = Run(Import))),
                     IconButton(t.Choose("导入", "Import"), "\uE898", () => _ = Run(Import)).AccentButton()
-                        .IsEnabled(importFile is not null && !busy).HAlign(HorizontalAlignment.Left))),
+                        .IsEnabled(importFile is not null && !busy).HAlign(HorizontalAlignment.Left))) :
                 Surface(VStack(10,
                     Subtitle(t.Choose("导出加密备份", "Export encrypted backup")),
                     Description(t.Choose("保存可用备份密码导入的 Bitwarden JSON。附件、回收站和组织条目不包含在备份中。",

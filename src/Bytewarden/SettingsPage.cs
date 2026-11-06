@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Xaml;
@@ -34,14 +35,14 @@ internal sealed partial class VaultWindow
         return ScrollView(VStack(22, Title(t.Choose("设置", "Settings")),
             Section(t.Choose("启动与后台", "Startup and background"),
                 Row("\uE7E8", t.Choose("开机自启动", "Launch at startup"), startupHelp,
-                    Switch(t, t.Choose("开机自启动", "Launch at startup"), startup == StartupState.On, changeStartup)
+                    Switch(t.Choose("开机自启动", "Launch at startup"), startup == StartupState.On, changeStartup)
                         .IsEnabled(startup is StartupState.On or StartupState.Off)),
                 Row("\uE7F4", t.Choose("后台运行", "Run in the background"),
                     t.Choose("关闭窗口时保留 Bytewarden 进程。", "Keep Bytewarden running when its window closes."),
-                    Switch(t, t.Choose("后台运行", "Run in the background"), preferences.CloseToTray,
+                    Switch(t.Choose("后台运行", "Run in the background"), preferences.CloseToTray,
                         enabled => save(preferences with { CloseToTray = enabled }))),
                 Row("\uE91C", t.Choose("隐藏托盘图标", "Hide tray icon"), trayHelp,
-                    Switch(t, t.Choose("隐藏托盘图标", "Hide tray icon"), preferences.HideTrayIcon,
+                    Switch(t.Choose("隐藏托盘图标", "Hide tray icon"), preferences.HideTrayIcon,
                         enabled => save(preferences with { HideTrayIcon = enabled })))),
             Section(t.Choose("外观与语言", "Appearance and language"),
                 Row("\uE775", t.Choose("显示语言", "Display language"), null,
@@ -72,11 +73,11 @@ internal sealed partial class VaultWindow
                         .IsEnabled(preferences.SessionTimeoutMinutes != 0)),
                 Row(PinGlyph, t.Choose("使用 PIN 解锁", "Unlock with PIN"),
                     t.Choose("6–12 位数字。连续输错五次后需要主密码。", "6–12 digits. The master password is required after five failed attempts."),
-                    Switch(t, t.Choose("使用 PIN 解锁", "Unlock with PIN"), security.PinEnabled, security.ChangePin)
+                    Switch(t.Choose("使用 PIN 解锁", "Unlock with PIN"), security.PinEnabled, security.ChangePin)
                         .IsEnabled(security.Idle && (security.PinEnabled || security.Unlocked)).WithKey($"pin-{security.Revision}")),
                 Row(HelloGlyph, t.Choose("使用 Windows Hello 解锁", "Unlock with Windows Hello"),
                     t.Choose("按账户保存。每次启动后首次解锁使用主密码。", "Saved per account. Use the master password for the first unlock after startup."),
-                    Switch(t, t.Choose("使用 Windows Hello 解锁", "Unlock with Windows Hello"), security.HelloEnabled, security.ChangeHello)
+                    Switch(t.Choose("使用 Windows Hello 解锁", "Unlock with Windows Hello"), security.HelloEnabled, security.ChangeHello)
                         .IsEnabled(security.Idle && (security.HelloEnabled || security.Unlocked)).WithKey($"hello-{security.Revision}"))),
             Section(t.Choose("快捷键", "Keyboard shortcuts"),
                 Row("\uE92E", t.Choose("快速锁定密码库", "Quick lock vault"),
@@ -85,19 +86,34 @@ internal sealed partial class VaultWindow
                         .AutomationName(t.Choose("设置快速锁定快捷键", "Set quick lock shortcut")).CornerRadius(Radius))),
             Section(t.Choose("连接", "Connections"),
                 Row("\uE774", t.Choose("浏览器扩展", "Browser extension"), browserHelp,
-                    Switch(t, t.Choose("浏览器扩展", "Browser extension"), browser == BrowserRegistration.On, changeBrowser)
+                    Switch(t.Choose("浏览器扩展", "Browser extension"), browser == BrowserRegistration.On, changeBrowser)
                         .IsEnabled(browser is BrowserRegistration.On or BrowserRegistration.Off))),
-            Section(t.Choose("关于", "About"),
-                Row("\uE946", "Bytewarden", "© 2026 Bytewarden contributors · MIT",
-                    Link(t.Choose("项目源码", "Source code"), "https://github.com/TonyBlur/Bytewarden")),
-                Surface(Expander(t.Choose("开源项目与资料", "Open-source projects and references"), VStack(5,
-                    Link("Microsoft UI Reactor · MIT", "https://github.com/microsoft/microsoft-ui-reactor"),
-                    Link("WinUI / Windows App SDK · Microsoft", "https://github.com/microsoft/WindowsAppSDK"),
-                    Link("Konscious.Security.Cryptography · MIT", "https://github.com/kmaragon/Konscious.Security.Cryptography"),
-                    Link("EFF Long Wordlist · CC BY 4.0", "https://www.eff.org/dice"),
-                    Link("Bitwarden Desktop · API reference", "https://github.com/bitwarden/clients"),
-                    Link("Bitwarden Android · UI reference", "https://github.com/bitwarden/android"))), 10)))
+            Section(t.Choose("关于", "About"), AboutCard(t)))
             .Padding(24));
+    }
+
+    private static Element AboutCard(UiText t)
+    {
+        var assembly = typeof(VaultWindow).Assembly;
+        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
+            ?? assembly.GetName().Version?.ToString(3) ?? "—";
+        var header = HStack(12, Image(Logo).Width(40).Height(40).AccessibilityHidden(),
+            VStack(3, BodyStrong("Bytewarden"), Caption(t.Choose($"版本 {version}", $"Version {version}"))
+                .Foreground(Theme.SecondaryText)).VAlign(VerticalAlignment.Center));
+        return Expander("Bytewarden", VStack(6,
+                Description("© 2026 Bytewarden contributors · MIT"),
+                Link(t.Choose("项目源码", "Source code"), "https://github.com/TonyBlur/Bytewarden"),
+                Link(t.Choose("MIT 许可证", "MIT license"), "https://github.com/TonyBlur/Bytewarden/blob/main/LICENSE"),
+                BodyStrong(t.Choose("开源项目与资料", "Open-source projects and references")).Margin(0, 10, 0, 0),
+                Link("Microsoft UI Reactor · MIT", "https://github.com/microsoft/microsoft-ui-reactor"),
+                Link("WinUI / Windows App SDK · Microsoft", "https://github.com/microsoft/WindowsAppSDK"),
+                Link("Konscious.Security.Cryptography · MIT", "https://github.com/kmaragon/Konscious.Security.Cryptography"),
+                Link("EFF Long Wordlist · CC BY 4.0", "https://www.eff.org/dice"),
+                Link("Bitwarden Desktop · API reference", "https://github.com/bitwarden/clients"),
+                Link("Bitwarden Android · UI reference", "https://github.com/bitwarden/android"))
+                .HAlign(HorizontalAlignment.Left).Margin(48, 0, 0, 0))
+            .HeaderTemplate(header).HAlign(HorizontalAlignment.Stretch)
+            .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);
     }
 
     private static Element Section(string title, params Element?[] rows) => VStack(8, Subtitle(title), VStack(5, rows));
@@ -107,7 +123,8 @@ internal sealed partial class VaultWindow
             Glyph(glyph, 20).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
             VStack(3, BodyStrong(title).TextWrapping(), help is null ? null : Description(help))
                 .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
-            action.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2)) with { ColumnSpacing = 16 }, 16);
+            action.HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2))
+            with { ColumnSpacing = 16 }, 16);
 
     private static Element Link(string label, string address) =>
         Button(HStack(6, TextBlock(label), Glyph("\uE8A7", 12)), () => OpenWebsite(new Uri(address)))
@@ -117,8 +134,9 @@ internal sealed partial class VaultWindow
         ComboBox(labels, index, next => { if (next >= 0 && next < labels.Length) change(next); })
             .Width(180).CornerRadius(Radius).AutomationName(title);
 
-    private static ToggleSwitchElement Switch(UiText t, string label, bool isOn, Action<bool> change) =>
-        ToggleSwitch(isOn, change, onContent: t.Choose("开", "On"), offContent: t.Choose("关", "Off")).AutomationName(label);
+    private static ToggleSwitchElement Switch(string label, bool isOn, Action<bool> change) =>
+        // The WinUI template reserves 12 pixels after the track for the status label.
+        ToggleSwitch(isOn, change, onContent: "", offContent: "").AutomationName(label).MinWidth(0).Margin(0, 0, -12, 0);
 
     private static string TimeoutLabel(UiText t, int minutes) => minutes switch
     {

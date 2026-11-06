@@ -8,6 +8,15 @@ namespace Bytewarden;
 
 internal sealed partial class VaultWindow
 {
+    private static Element ItemPane(string title, Element content, Element? headerAction, Element? footer) =>
+        Surface(Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star(), GridSize.Auto],
+            Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                Subtitle(title).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                headerAction?.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1))
+                .MinHeight(36).Grid(row: 0, column: 0),
+            ScrollView(content).Margin(0, 10, 0, 0).Grid(row: 1, column: 0),
+            footer?.HAlign(HorizontalAlignment.Right).Margin(0, 12, 0, 0).Grid(row: 2, column: 0)), 14);
+
     private sealed record EditorProps(UiText Text, VaultEditDraft Draft, bool Busy, Action<VaultEditDraft> Save, Action Cancel);
 
     private sealed class VaultEditor : Component<EditorProps>
@@ -55,12 +64,11 @@ internal sealed partial class VaultWindow
                         EnterToSubmit.Bind(control, Save);
                     });
             }).ToArray();
-            return ScrollView(VStack(16,
-                HStack(12, Title(t.Choose("编辑条目", "Edit item")), Props.Busy ? BusyRing() : null),
-                Surface(VStack(12, fields)),
-                HStack(8, IconButton(t.Choose("保存", "Save"), "\uE74E", Save).AccentButton().IsEnabled(!Props.Busy),
+            return ItemPane(t.Choose("编辑条目", "Edit item"), VStack(12, fields), Props.Busy ? BusyRing() : null,
+                HStack(8,
                     Button(t.Choose("取消", "Cancel"), Props.Cancel).AutomationName(t.Choose("取消", "Cancel"))
-                        .CornerRadius(Radius).IsEnabled(!Props.Busy))).MaxWidth(720).Padding(24));
+                        .CornerRadius(Radius).IsEnabled(!Props.Busy),
+                    IconButton(t.Choose("保存", "Save"), "\uE74E", Save).AccentButton().IsEnabled(!Props.Busy)));
         }
 
         private static string Label(string name) => name switch
