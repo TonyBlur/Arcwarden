@@ -75,26 +75,26 @@ internal sealed partial class VaultWindow
                     : null;
             }
 
-            var label = props.Account is null ? t.Choose("动态验证码（TOTP）", "Verification code (TOTP)") : props.Item.Name;
-            var caption = VStack(2, BodyStrong(label).TextTrimming(TextTrimming.CharacterEllipsis),
-                props.Account is not null && props.Item.UserName is { Length: > 0 } user
-                    ? Caption(user).Foreground(Theme.SecondaryText).TextTrimming(TextTrimming.CharacterEllipsis) : null);
-            if (current.Current is not { } active)
-                return VStack(6, caption, Description(t.Choose("无法读取验证码。", "Verification code is unavailable.")));
-
-            var remaining = (int)(active.Expires - seconds);
-            return Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                props.Account is { } account ? IconFor(account, props.Item, 40).Margin(0, 0, 12, 0)
-                    .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0) : null,
-                VStack(4, caption, Subtitle(active.Code.Value).Set(control =>
-                    control.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas")))
+            var icon = props.Account is { } account ? IconFor(account, props.Item, 32) : Tile("\uE916", 32);
+            var label = props.Account is null ? t.Choose("验证码", "Code") : props.Item.Name;
+            var tooltip = props.Account is not null && props.Item.UserName is { Length: > 0 } user
+                ? $"{label}\n{user}" : label;
+            var name = BodyStrong(label).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(tooltip);
+            var active = current.Current;
+            return Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Auto, GridSize.Auto], rows: [GridSize.Auto],
+                icon.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                VStack(2, name, active is null
+                    ? Description(t.Choose("无法读取验证码。", "Verification code is unavailable.")) : null)
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
-                HStack(6, CountdownRing(t, remaining, active.Code.Period),
-                    ActionGlyph(t.Choose("复制验证码", "Copy verification code"), "\uE8C8", () =>
-                    {
-                        if (Read(DateTimeOffset.UtcNow) is { } code) props.Copy(code.Value);
-                    }).VAlign(VerticalAlignment.Center)).Margin(6, 0, 0, 0)
-                    .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2));
+                active is { } countdown ? CountdownRing(t, (int)(countdown.Expires - seconds), countdown.Code.Period)
+                    .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2) : null,
+                active is { } value ? BodyStrong(value.Code.Value).FontSize(18).Set(control =>
+                        control.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"))
+                    .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 3) : null,
+                active is null ? null : ActionGlyph(t.Choose("复制验证码", "Copy verification code"), "\uE8C8", () =>
+                {
+                    if (Read(DateTimeOffset.UtcNow) is { } code) props.Copy(code.Value);
+                }).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 4)) with { ColumnSpacing = 8 };
         }
     }
 
