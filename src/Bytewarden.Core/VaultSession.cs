@@ -7,7 +7,7 @@ namespace Bytewarden.Core;
 
 public sealed record VaultItem(Guid Id, string Name, int Type, string? UserName, string? Website, bool CanCopyPassword, bool HasTotp,
     bool Favorite, Guid? FolderId, bool IsArchived, bool IsDeleted, bool Editable, bool CanModify,
-    DateTimeOffset? Modified = null, DateTimeOffset? Created = null, bool CanRead = false);
+    DateTimeOffset? Modified = null, DateTimeOffset? Created = null, bool CanRead = false, bool HasPasswordHistory = false);
 public sealed record VaultFolder(Guid Id, string Name);
 public sealed record VaultItems(IReadOnlyList<VaultItem> Items, IReadOnlyList<VaultFolder> Folders, int Unavailable);
 internal sealed record VaultSnapshot(Guid UserId, JsonElement Body);
@@ -217,7 +217,8 @@ public sealed partial class VaultSession : IDisposable
                         cipher.Field("archivedDate").ValueKind == JsonValueKind.String,
                         cipher.Field("deletedDate").ValueKind == JsonValueKind.String,
                         canRead && CanEdit(cipher, type), cipher.Field("edit").ValueKind != JsonValueKind.False,
-                        ItemDate(cipher.Text("revisionDate")), ItemDate(cipher.Text("creationDate")), canRead));
+                        ItemDate(cipher.Text("revisionDate")), ItemDate(cipher.Text("creationDate")), canRead,
+                        canRead && cipher.Array("passwordHistory").Any()));
                 }
                 finally { if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey); }
             }

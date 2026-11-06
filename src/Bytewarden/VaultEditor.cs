@@ -17,17 +17,20 @@ internal sealed partial class VaultWindow
             ScrollView(content).Margin(0, 10, 0, 0).Grid(row: 1, column: 0),
             footer?.Margin(0, 12, 0, 0).Grid(row: 2, column: 0)), 14);
 
-    private sealed record EditorProps(UiText Text, VaultEditDraft Draft, bool Busy, Action<VaultEditDraft> Save, Action Cancel);
+    private sealed record EditorProps(UiText Text, VaultEditDraft Draft, IReadOnlyList<VaultFolder> Folders,
+        bool Busy, Action<VaultEditDraft> Save, Action Cancel);
 
     private sealed class VaultEditor : Component<EditorProps>
     {
+        private sealed record EditRow<T>(Guid Id, T Value);
+
         private static readonly Dictionary<string, string> Chinese = new(StringComparer.Ordinal)
         {
             ["name"] = "名称", ["notes"] = "备注", ["username"] = "用户名", ["password"] = "密码",
             ["totp"] = "验证器密钥（TOTP）", ["uri"] = "主网址", ["cardholderName"] = "持卡人姓名",
             ["brand"] = "发卡品牌", ["number"] = "卡号", ["expMonth"] = "到期月", ["expYear"] = "到期年",
             ["code"] = "安全码", ["title"] = "称谓", ["firstName"] = "名", ["middleName"] = "中间名",
-            ["lastName"] = "姓", ["company"] = "公司", ["email"] = "电子邮件", ["phone"] = "电话",
+            ["lastName"] = "姓", ["fullName"] = "全名", ["company"] = "公司", ["email"] = "电子邮件", ["phone"] = "电话",
             ["ssn"] = "社会保障号码", ["passportNumber"] = "护照号码", ["licenseNumber"] = "驾照号码",
             ["address1"] = "地址 1", ["address2"] = "地址 2", ["address3"] = "地址 3", ["city"] = "城市",
             ["state"] = "州或省", ["postalCode"] = "邮编", ["country"] = "国家或地区",
@@ -38,43 +41,214 @@ internal sealed partial class VaultWindow
         {
             var t = Props.Text;
             var (values, setValues) = UseState(Props.Draft.Fields);
-            void Save()
+            var (folder, setFolder) = UseState(Props.Draft.FolderId);
+            var (favorite, setFavorite) = UseState(Props.Draft.Favorite ?? false);
+            var initialWebsites = UseMemo(() => Rows(Props.Draft.Websites), []);
+            var initialFields = UseMemo(() => Rows(Props.Draft.CustomFields), []);
+            var (websites, setWebsites) = UseState(initialWebsites);
+            var (customFields, setCustomFields) = UseState(initialFields);
+            var (removedPasskeys, setRemovedPasskeys) = UseState(UseMemo<IReadOnlySet<int>>(() => new HashSet<int>(), []));
+            var activeFolder = Props.Folders.FirstOrDefault(entry => entry.Id == folder);
+            var folderIds = new Guid?[] { null }.Concat(Props.Folders.Select(entry => (Guid?)entry.Id)).ToList();
+            var folderLabels = new List<string> { t.Choose("无文件夹", "No folder") };
+            folderLabels.AddRange(Props.Folders.Select(entry => entry.Name));
+            if (folder is not null && activeFolder is null)
             {
-                if (!Props.Busy) Props.Save(Props.Draft with { Fields = values });
+                folderIds.Add(folder);
+                folderLabels.Add(t.Choose("当前文件夹", "Current folder"));
             }
 
-            var fields = values.Select(field =>
+            void Save()
             {
-                var name = field.Key;
-                var label = t.Choose(Chinese.GetValueOrDefault(name, name), Label(name));
-                void Change(string next)
+                if (Props.Busy || string.IsNullOrWhiteSpace(values.GetValueOrDefault("name"))) return;
+                var creating = Props.Draft.Id == Guid.Empty;
+                Props.Save(Props.Draft with
                 {
-                    var updated = new Dictionary<string, string>(values) { [name] = next };
-                    setValues(updated);
-                }
+                    Fields = values,
+                    FolderId = folder,
+                    Favorite = favorite,
+                    Websites = Props.Draft.Type == 1 && (creating || !ReferenceEquals(websites, initialWebsites))
+                        ? websites.Select(row => row.Value).ToArray() : null,
+                    CustomFields = creating || !ReferenceEquals(customFields, initialFields)
+                        ? customFields.Select(row => row.Value).ToArray() : null,
+                    RemovedPasskeys = removedPasskeys,
+                });
+            }
+
+            void SetValue(string key, string value) =>
+                setValues(new Dictionary<string, string>(values) { [key] = value });
+
+            Element Field(string name)
+            {
+                var value = values[name];
+                var label = FieldLabel(t, name);
+                void Change(string next) => SetValue(name, next);
                 if (name is "password" or "totp" or "number" or "code" or "ssn" or "passportNumber" or "licenseNumber")
-                    return (Element)PasswordBox(field.Value, Change).Header(label).AutomationName(label).CornerRadius(Radius).IsEnabled(!Props.Busy)
-                        .Set(control => EnterToSubmit.Bind(control, Save));
-                return TextBox(field.Value, Change, header: label).CornerRadius(Radius).IsEnabled(!Props.Busy)
-                    .Set(control =>
+                {
+                    var secret = SecretBox(value, label, Change, Save, Props.Busy);
+                    return name == "password" ? VStack(6, secret,
+                        IconButton(t.Choose("生成密码", "Generate password"), "\uE72C",
+                            () => Change(GeneratorPage.RandomPassword(24, true, true, true, true, 1, 1, true)))
+                            .IsEnabled(!Props.Busy)) : secret;
+                }
+                return EditBox(value, label, Change, Save, Props.Busy,
+                    multiline: name is "notes" or "privateKey" or "publicKey", maxLength: name == "name" ? 200 : 10000);
+            }
+
+            var links = LinkedFields(Props.Draft.Type);
+            var fieldTypes = links.Length == 0
+                ? new[] { t.Choose("文本", "Text"), t.Choose("隐藏", "Hidden"), t.Choose("复选框", "Checkbox") }
+                : [t.Choose("文本", "Text"), t.Choose("隐藏", "Hidden"), t.Choose("复选框", "Checkbox"), t.Choose("关联", "Linked")];
+            var remove = t.Choose("移除", "Remove");
+            var websiteLabel = t.Choose("网址", "Website URI");
+            var matchLabel = t.Choose("匹配规则", "Match detection");
+            var matchTypes = new[]
+            {
+                t.Choose("默认", "Default"), t.Choose("基础域名", "Base domain"), t.Choose("主机", "Host"),
+                t.Choose("开头为", "Starts with"), t.Choose("完全匹配", "Exact"), t.Choose("正则表达式", "Regular expression"),
+                t.Choose("从不", "Never"),
+            };
+            Element WebsiteRow(EditRow<VaultWebsite> row)
+            {
+                void Change(VaultWebsite value) => setWebsites(UpdateRow(websites, row, value));
+                var primary = websites.FirstOrDefault()?.Id == row.Id;
+                return Surface(VStack(8,
+                    EditBox(row.Value.Address, primary ? t.Choose("主网址", "Primary website") : websiteLabel,
+                        value => Change(row.Value with { Address = value }), Save, Props.Busy),
+                    HStack(8,
+                        EditorChoice(matchLabel, matchTypes, (row.Value.Match ?? -1) + 1,
+                            next => Change(row.Value with { Match = next == 0 ? null : next - 1 }), Props.Busy),
+                        !primary ? ActionGlyph(t.Choose("设为主网址", "Make primary website"), "\uE74A",
+                            () => setWebsites([row, .. RemoveRow(websites, row.Id)]))
+                            .IsEnabled(!Props.Busy).VAlign(VerticalAlignment.Bottom) : null,
+                        IconButton(remove, "\uE74D", () => setWebsites(RemoveRow(websites, row.Id)))
+                            .IsEnabled(!Props.Busy).VAlign(VerticalAlignment.Bottom))), 12)
+                    .WithKey(row.Id.ToString("N"));
+            }
+
+            Element CustomFieldRow(EditRow<VaultCustomField> row)
+            {
+                var field = row.Value;
+                var valueLabel = t.Choose("值", "Value");
+                void Change(VaultCustomField value) => setCustomFields(UpdateRow(customFields, row, value));
+                var linkIndex = Array.FindIndex(links, entry => entry.Id == field.LinkedId);
+                var editor = field.Type switch
+                {
+                    VaultFieldType.Text => EditBox(field.Value, valueLabel, value => Change(field with { Value = value }), Save, Props.Busy),
+                    VaultFieldType.Hidden => SecretBox(field.Value, valueLabel, value => Change(field with { Value = value }), Save, Props.Busy),
+                    VaultFieldType.Boolean => CheckBox(field.Value.Equals("true", StringComparison.OrdinalIgnoreCase),
+                        value => Change(field with { Value = value ? "true" : "false" }), valueLabel).IsEnabled(!Props.Busy),
+                    VaultFieldType.Linked => EditorChoice(t.Choose("关联到", "Link to"),
+                        links.Select(entry => FieldLabel(t, entry.Field)).ToArray(), linkIndex,
+                        index => Change(field with { LinkedId = links[index].Id }), Props.Busy),
+                    _ => Description(t.Choose("保留已有字段值", "Existing field value is preserved")),
+                };
+                return Surface(VStack(8,
+                    EditBox(field.Name, t.Choose("字段名", "Field name"), name => Change(field with { Name = name }), Save, Props.Busy),
+                    HStack(8, EditorChoice(t.Choose("字段类型", "Field type"), fieldTypes, (int)field.Type, index =>
                     {
-                        control.AcceptsReturn = name is "notes" or "privateKey" or "publicKey";
-                        if (control.AcceptsReturn) control.TextWrapping = TextWrapping.Wrap;
-                        control.MaxLength = name == "name" ? 200 : 10000;
-                        EnterToSubmit.Bind(control, Save);
-                    });
-            }).ToArray();
+                        var type = (VaultFieldType)index;
+                        if (type != field.Type)
+                            Change(field with
+                            {
+                                Type = type,
+                                Value = type == VaultFieldType.Boolean ? "false" : "",
+                                LinkedId = type == VaultFieldType.Linked ? links[0].Id : null,
+                            });
+                    }, Props.Busy), IconButton(remove, "\uE74D", () => setCustomFields(RemoveRow(customFields, row.Id)))
+                        .IsEnabled(!Props.Busy).VAlign(VerticalAlignment.Bottom)),
+                    editor), 12).WithKey(row.Id.ToString("N"));
+            }
+
+            var options = VStack(10,
+                Caption(t.Choose("组织方式", "Organization")).Foreground(Theme.SecondaryText),
+                EditorChoice(t.Choose("文件夹", "Folder"), folderLabels.ToArray(), folderIds.IndexOf(folder),
+                    index => setFolder(folderIds[index]), Props.Busy),
+                CheckBox(favorite, setFavorite, t.Choose("收藏", "Favorite")).IsEnabled(!Props.Busy));
+            var passkeys = Props.Draft.Id == Guid.Empty ? null : Props.Draft.Passkeys;
+            var fields = values.Keys.Where(name => name is not ("name" or "notes" or "uri")).Select(Field).ToArray();
             var kind = ItemKind(t, Props.Draft.Type);
             var title = Props.Draft.Id == Guid.Empty
                 ? t.Choose($"新增{kind}", $"New {kind.ToLowerInvariant()}")
                 : t.Choose($"编辑{kind}", $"Edit {kind.ToLowerInvariant()}");
-            return ItemPane(title, VStack(12, fields), Props.Busy ? BusyRing() : null,
+            var content = VStack(16, Field("name"),
+                fields.Length == 0 ? null : VStack(12, fields),
+                Props.Draft.Type == 1 ? VStack(8,
+                    BodyStrong(t.Choose("网站和应用", "Websites and apps")),
+                    VStack(8, websites.Select(WebsiteRow).ToArray()),
+                    IconButton(t.Choose("添加网址", "Add website"), "\uE710",
+                        () => setWebsites([.. websites, new(Guid.NewGuid(), new(""))])).IsEnabled(!Props.Busy)) : null,
+                passkeys is not { Count: > 0 } ? null : VStack(8, BodyStrong(t.Choose("通行密钥", "Passkeys")),
+                    Description(t.Choose("选中的通行密钥将在保存时删除。", "Selected passkeys will be removed when you save.")),
+                    VStack(8, passkeys.Select(passkey =>
+                    {
+                        var name = string.IsNullOrEmpty(passkey.UserName) ? passkey.RelyingParty
+                            : $"{passkey.RelyingParty} · {passkey.UserName}";
+                        return (Element)CheckBox(removedPasskeys.Contains(passkey.SourceIndex), removePasskey =>
+                        {
+                            var next = new HashSet<int>(removedPasskeys);
+                            if (removePasskey) next.Add(passkey.SourceIndex);
+                            else next.Remove(passkey.SourceIndex);
+                            setRemovedPasskeys(next);
+                        }, t.Choose($"删除通行密钥 {name}", $"Remove passkey {name}")).IsEnabled(!Props.Busy);
+                    }).ToArray())),
+                options, Field("notes"),
+                VStack(8, BodyStrong(t.Choose("自定义字段", "Custom fields")),
+                    VStack(8, customFields.Select(CustomFieldRow).ToArray()),
+                    IconButton(t.Choose("添加字段", "Add field"), "\uE710",
+                        () => setCustomFields([.. customFields, new(Guid.NewGuid(), new(""))])).IsEnabled(!Props.Busy)));
+            return ItemPane(title, content, Props.Busy ? BusyRing() : null,
                 HStack(8,
                     Button(t.Choose("取消", "Cancel"), Props.Cancel).AutomationName(t.Choose("取消", "Cancel"))
                         .CornerRadius(Radius).IsEnabled(!Props.Busy),
-                    IconButton(t.Choose("保存", "Save"), "\uE74E", Save).AccentButton().IsEnabled(!Props.Busy))
+                    IconButton(t.Choose("保存", "Save"), "\uE74E", Save).AccentButton()
+                        .IsEnabled(!Props.Busy && !string.IsNullOrWhiteSpace(values.GetValueOrDefault("name"))))
                     .HAlign(HorizontalAlignment.Right));
         }
+
+        private static EditRow<T>[] Rows<T>(IReadOnlyList<T>? entries) =>
+            entries?.Select(entry => new EditRow<T>(Guid.NewGuid(), entry)).ToArray() ?? [];
+
+        private static EditRow<T>[] UpdateRow<T>(EditRow<T>[] rows, EditRow<T> row, T value) =>
+            rows.Select(entry => entry.Id == row.Id ? row with { Value = value } : entry).ToArray();
+
+        private static EditRow<T>[] RemoveRow<T>(EditRow<T>[] rows, Guid id) =>
+            rows.Where(row => row.Id != id).ToArray();
+
+        private static Element EditorChoice(string label, string[] labels, int selected, Action<int> change, bool busy) =>
+            ComboBox(labels, selected >= 0 && selected < labels.Length ? selected : -1,
+                    next => { if (next >= 0 && next < labels.Length) change(next); })
+                .Set(control => control.Header = label).CornerRadius(Radius).AutomationName(label).IsEnabled(!busy);
+
+        private static Element EditBox(string value, string label, Action<string> change, Action save, bool busy,
+            bool multiline = false, int maxLength = 10000) =>
+            TextBox(value, change, header: label).AutomationName(label).CornerRadius(Radius).IsEnabled(!busy)
+                .Set(control =>
+                {
+                    control.AcceptsReturn = multiline;
+                    if (multiline) control.TextWrapping = TextWrapping.Wrap;
+                    control.MaxLength = maxLength;
+                    EnterToSubmit.Bind(control, save);
+                });
+
+        private static Element SecretBox(string value, string label, Action<string> change, Action save, bool busy) =>
+            PasswordBox(value, change).Header(label).AutomationName(label).CornerRadius(Radius).IsEnabled(!busy)
+                .Set(control => EnterToSubmit.Bind(control, save));
+
+        public static (int Id, string Field)[] LinkedFields(int type) => type switch
+        {
+            1 => [(100, "username"), (101, "password")],
+            3 => [(300, "cardholderName"), (301, "expMonth"), (302, "expYear"),
+                (303, "code"), (304, "brand"), (305, "number")],
+            4 => [(400, "title"), (416, "firstName"), (401, "middleName"), (417, "lastName"), (418, "fullName"),
+                (413, "username"), (409, "company"), (410, "email"), (411, "phone"), (412, "ssn"),
+                (414, "passportNumber"), (415, "licenseNumber"), (402, "address1"), (403, "address2"),
+                (404, "address3"), (405, "city"), (406, "state"), (407, "postalCode"), (408, "country")],
+            _ => [],
+        };
+
+        public static string FieldLabel(UiText t, string name) =>
+            t.Choose(Chinese.GetValueOrDefault(name, name), Label(name));
 
         private static string Label(string name) => name switch
         {

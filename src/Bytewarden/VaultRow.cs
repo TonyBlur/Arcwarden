@@ -95,10 +95,8 @@ internal sealed partial class VaultWindow
                 .OnPointerEntered((_, _) => setHovered(true)).OnPointerExited((_, _) => setHovered(false))
                 .OnRightTapped((sender, args) =>
                 {
-                    if (p.Editing || more.Current is not { IsEnabled: true, Flyout: MenuFlyout menu }
-                        || sender is not UIElement target) return;
-                    menu.ShowAt(target, args.GetPosition(target));
-                    args.Handled = true;
+                    if (!p.Editing && more.Current is { IsEnabled: true } button && sender is UIElement target)
+                        args.Handled = VaultActionMenu.ShowContext(button, target, args.GetPosition(target));
                 });
         }
     }

@@ -239,7 +239,7 @@ internal sealed partial class VaultWindow
             return words[RandomNumberGenerator.GetInt32(words.Length)];
         }
 
-        private static string RandomPassword(int length, bool upper, bool lower, bool digits, bool symbols, int minDigits,
+        public static string RandomPassword(int length, bool upper, bool lower, bool digits, bool symbols, int minDigits,
             int minSymbols, bool avoidSimilar)
         {
             string Allowed(string group) => avoidSimilar ? string.Concat(group.Where(character => !Similar.Contains(character))) : group;

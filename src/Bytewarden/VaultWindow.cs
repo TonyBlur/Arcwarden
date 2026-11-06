@@ -650,6 +650,13 @@ internal sealed partial class VaultWindow : Component
 
         UseEffect(() =>
         {
+            if (accountTrigger.Current is { } anchor
+                && (anchor.Flyout ?? FlyoutBase.GetAttachedFlyout(anchor)) is Flyout flyout)
+                ApplyAccountMenuMaterial(flyout, preferences);
+        }, account?.Id, preferences.Material);
+
+        UseEffect(() =>
+        {
             if (window is null || !AppWindowTitleBar.IsCustomizationSupported()) return;
             var dark = preferences.Appearance == Appearance.Dark || (preferences.Appearance == Appearance.System && systemDark);
             window.AppWindow.TitleBar.PreferredTheme = dark ? TitleBarTheme.Dark : TitleBarTheme.Light;

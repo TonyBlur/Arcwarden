@@ -55,7 +55,7 @@ internal sealed partial class VaultWindow
                     Choice(t.Choose("主题", "Theme"), [t.Choose("跟随系统", "Follow system"), t.Choose("浅色", "Light"), t.Choose("深色", "Dark")],
                         (int)preferences.Appearance, index => save(preferences with { Appearance = (Appearance)index }))),
                 Row("\uE81E", t.Choose("背景材质", "Background material"),
-                    t.Choose("窗口与托盘菜单共用外观设置。", "The window and tray menu share these appearance settings."),
+                    t.Choose("应用于窗口、头像菜单和托盘菜单。", "Applies to the window, account menu, and tray menu."),
                     Choice(t.Choose("背景材质", "Background material"), [t.Choose("云母", "Mica"), t.Choose("亚克力", "Acrylic"), t.Choose("纯色", "Solid")],
                         (int)preferences.Material, index => save(preferences with { Material = (Material)index }))))),
             Section(t.Choose("安全", "Security"),
