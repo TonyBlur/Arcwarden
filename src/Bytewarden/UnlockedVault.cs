@@ -1,10 +1,9 @@
 using Bytewarden.Core;
 using System.Security.Cryptography;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml;
 using Microsoft.UI.Reactor.Hooks;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -19,7 +18,7 @@ internal sealed partial class VaultWindow
     private const string FolderPrefix = "vault:folder:";
     private const string TypePrefix = "vault:type:";
 
-    private static NavigationViewItemData[] VaultNavigation(UiText t, IReadOnlyList<VaultFolder> folders)
+    private static NavigationViewItemData[] VaultNavigation(UiText t, VaultItems vault, bool hasCodes)
     {
         var items = new List<NavigationViewItemData>
         {
@@ -27,26 +26,29 @@ internal sealed partial class VaultWindow
             NavItem(t.Choose("所有项目", "All items"), "\uE8FD", Vault),
             NavItem(t.Choose("收藏", "Favorites"), "\uE734", Favorites),
         };
+        if (hasCodes)
+            items.Add(NavItem(t.Choose("动态验证码", "Verification codes"), "\uE916", VerificationCodes));
         foreach (var type in new[] { 1, 3, 4, 2, 5 })
             items.Add(NavItem(ItemType(t, type), ItemGlyph(type), TypePrefix + type));
-        if (folders.Count > 0)
+        if (vault.Folders.Count > 0)
             items.Add(NavItem(t.Choose("文件夹", "Folders"), "\uE8B7", FolderGroup) with
             {
-                Children = folders.Select(folder => NavItem(folder.Name, "\uE8B7", FolderPrefix + folder.Id.ToString("N"))).ToArray(),
+                Children = vault.Folders.Select(folder => NavItem(folder.Name, "\uE8B7", FolderPrefix + folder.Id.ToString("N"))).ToArray(),
             });
         items.Add(NavItem(t.Choose("归档", "Archive"), "\uE7B8", Archive));
         items.Add(NavItem(t.Choose("回收站", "Trash"), "\uE74D", Trash));
         items.Add(NavItemHeader(t.Choose("工具", "Tools")));
         items.Add(NavItem("Send", "\uE724", Send));
         items.Add(GeneratorNavigation(t));
-        items.Add(NavItem(t.Choose("导入与导出", "Import and export"), "\uE8B5", Transfer));
+        items.Add(NavItem(t.Choose("导入密码库", "Import vault"), "\uE898", Import));
+        items.Add(NavItem(t.Choose("导出密码库", "Export vault"), "\uE896", Export));
         return items.ToArray();
     }
 
     private static NavigationViewItemData GeneratorNavigation(UiText t) =>
         NavItem(t.Choose("生成器", "Generator"), "\uE72C", Generator);
 
-    private sealed record VaultProps(UiText Text, VaultSession Session, AccountProfile Account, string Filter,
+    private sealed record VaultProps(UiText Text, VaultSession Session, VaultItems Vault, AccountProfile Account, string Filter,
         bool Busy, bool Syncing, Action Lock, Action Sync, Action<Guid> CopyPassword, Action<string> Copy,
         Action<Guid, VaultMutation> Mutate, Action<VaultEditDraft, Action> Update, Action<string, InfoBarSeverity> Notify);
 
@@ -58,10 +60,7 @@ internal sealed partial class VaultWindow
             var (search, setSearch) = UseState("");
             var (selectedId, select) = UseState<Guid?>(null);
             var (draft, edit) = UseState<VaultEditDraft?>(null);
-            var vault = UseMemo(() => Props.Session.ReadItems(), Props.Session.Revision);
-            if (draft is not null)
-                return new ComponentElement(typeof(VaultEditor), new EditorProps(t, draft, Props.Busy,
-                    value => Props.Update(value, () => edit(null)), () => edit(null))).WithKey(draft.Id.ToString("N"));
+            var vault = Props.Vault;
             var filter = Props.Filter;
             var term = search.Trim();
             var filtered = vault.Items.Where(item => MatchesFilter(item, filter) &&
@@ -69,6 +68,10 @@ internal sealed partial class VaultWindow
                 || item.UserName?.Contains(term, StringComparison.OrdinalIgnoreCase) == true
                 || item.Website?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)).ToArray();
             var selected = filtered.FirstOrDefault(item => item.Id == selectedId);
+            Element? pane = draft is not null
+                ? new ComponentElement(typeof(VaultEditor), new EditorProps(t, draft, Props.Busy,
+                    value => Props.Update(value, () => edit(null)), () => edit(null))).WithKey(draft.Id.ToString("N"))
+                : selected is null ? null : Details(t, selected, vault, () => select(null), () => OpenEditor(selected.Id));
 
             var syncLabel = Props.Syncing ? t.Choose("正在同步…", "Syncing…") : t.Choose("同步", "Sync");
             var title = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
@@ -76,13 +79,14 @@ internal sealed partial class VaultWindow
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 HStack(8,
                     Button(HStack(7, Props.Syncing ? BusyRing() : Glyph("\uE895"), Body(syncLabel)), Props.Sync)
-                        .AutomationName(syncLabel).CornerRadius(Radius).IsEnabled(!Props.Busy),
+                        .AutomationName(syncLabel).CornerRadius(Radius).IsEnabled(!Props.Busy && draft is null),
                     IconButton(t.Choose("锁定", "Lock"), "\uE72E", Props.Lock)).Grid(row: 0, column: 1));
             var itemList = filtered.Length == 0
                 ? Surface(Description(t.Choose("没有符合条件的条目。", "No matching items."))).VAlign(VerticalAlignment.Top)
                 : LazyVStack(filtered, item => item.Id.ToString(),
-                    (item, _) => Row(t, item, item.Id == selectedId, () => select(item.Id), () => OpenEditor(item.Id)));
-            var content = Grid(columns: selected is null ? [GridSize.Star()] : [GridSize.Star(1.18), GridSize.Star()],
+                    (item, _) => Row(t, item, item.Id == selectedId, draft is not null,
+                        () => select(item.Id), () => OpenEditor(item.Id)));
+            var content = Grid(columns: pane is null ? [GridSize.Star()] : [GridSize.Star(1.18), GridSize.Star()],
                 rows: [GridSize.Star()],
                 Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                     Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
@@ -90,14 +94,14 @@ internal sealed partial class VaultWindow
                         Caption(t.Choose("操作", "Actions")).Foreground(Theme.SecondaryText).Grid(row: 0, column: 1))
                         .Padding(12, 4, 12, 8).Grid(row: 0, column: 0),
                     itemList.Grid(row: 1, column: 0)).Grid(row: 0, column: 0),
-                selected is null ? null : ScrollView(Details(t, selected, vault, () => select(null)))
-                    .Grid(row: 0, column: 1)) with { ColumnSpacing = 16 };
+                pane is null ? null : Border(pane).Grid(row: 0, column: 1)) with { ColumnSpacing = 16 };
 
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                 VStack(12, title,
                     AutoSuggestBox(search, value => { setSearch(value); select(null); },
                         _ => { if (filtered.Length > 0) select(filtered[0].Id); })
                         .QueryIcon(SymbolIcon("Find"))
+                        .IsEnabled(draft is null)
                         .PlaceholderText(t.Choose("搜索密码库", "Search vault"))
                         .AutomationName(t.Choose("搜索密码库", "Search vault")).CornerRadius(Radius),
                     vault.Unavailable > 0
@@ -111,25 +115,30 @@ internal sealed partial class VaultWindow
                 if (Props.Busy) return;
                 try
                 {
-                    if (Props.Session.ReadEditDraft(id) is { } editable) { edit(editable); return; }
+                    if (Props.Session.ReadEditDraft(id) is { } editable)
+                    {
+                        select(id);
+                        edit(editable);
+                        return;
+                    }
                 }
                 catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
                 Props.Notify(t.Choose("无法编辑此条目。", "This item cannot be edited."), InfoBarSeverity.Error);
             }
         }
 
-        private Element Row(UiText t, VaultItem item, bool selected, Action view, Action edit)
+        private Element Row(UiText t, VaultItem item, bool selected, bool editing, Action view, Action edit)
         {
             var website = item.IsDeleted ? null : WebsiteUri(item.Website);
             var copyLabel = item.CanCopyPassword ? t.Choose("复制密码", "Copy password") : t.Choose("复制用户名", "Copy username");
             var name = Button(Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
-                    IconFor(item, 32).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                    IconFor(Props.Account, item, 32).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                     VStack(3, BodyStrong(item.Name).TextTrimming(TextTrimming.CharacterEllipsis),
                         Caption(item.UserName ?? ItemType(t, item.Type)).Foreground(Theme.SecondaryText)
                             .TextTrimming(TextTrimming.CharacterEllipsis))
                         .Margin(10, 0, 0, 0).Grid(row: 0, column: 1)), view)
                 .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(HorizontalAlignment.Stretch)
-                .AutomationName(item.Name).CornerRadius(Radius).SubtleButton().Padding(8);
+                .AutomationName(item.Name).CornerRadius(Radius).SubtleButton().Padding(8).IsEnabled(!editing);
 
             var actions = new List<VaultAction?> { new(t.Choose("查看详情", "View details"), "\uE946", view) };
             if (item.CanModify && !Props.Busy)
@@ -160,28 +169,26 @@ internal sealed partial class VaultWindow
                 name.Grid(row: 0, column: 0),
                 HStack(2,
                     ActionGlyph(t.Choose("打开网站", "Open website"), "\uE8A7", () => OpenWebsite(website))
-                        .IsEnabled(website is not null),
+                        .IsEnabled(!editing && website is not null),
                     ActionGlyph(copyLabel, "\uE8C8", () =>
                     {
                         if (item.CanCopyPassword) Props.CopyPassword(item.Id);
                         else if (!item.IsDeleted && item.UserName is { Length: > 0 } username) Props.Copy(username);
-                    }).IsEnabled(!item.IsDeleted && (item.CanCopyPassword || !string.IsNullOrEmpty(item.UserName))),
+                    }).IsEnabled(!editing && !item.IsDeleted && (item.CanCopyPassword || !string.IsNullOrEmpty(item.UserName))),
                     ActionGlyph(t.Choose("更多操作", "More actions"), "\uE712")
+                        .IsEnabled(!editing)
                         .Set(control => VaultActionMenu.Bind(control, actions)))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1));
             return Border(row).CornerRadius(Radius).Margin(0, 0, 2, 4).Background(selected
                 ? Theme.Ref("SubtleFillColorSecondaryBrush") : Theme.Ref("SubtleFillColorTransparentBrush"));
         }
 
-        private Element Details(UiText t, VaultItem item, VaultItems vault, Action close)
+        private Element Details(UiText t, VaultItem item, VaultItems vault, Action close, Action edit)
         {
             var website = item.IsDeleted ? null : WebsiteUri(item.Website);
             var folder = vault.Folders.FirstOrDefault(value => value.Id == item.FolderId)?.Name;
-            return VStack(12,
-                Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                    Subtitle(t.Choose("条目详情", "Item details")).Grid(row: 0, column: 0),
-                    ActionGlyph(t.Choose("关闭详情", "Close details"), "\uE711", close).Grid(row: 0, column: 1)),
-                Surface(HStack(12, IconFor(item, 44), VStack(5, BodyStrong(item.Name).TextWrapping(),
+            var details = VStack(12,
+                Surface(HStack(12, IconFor(Props.Account, item, 44), VStack(5, BodyStrong(item.Name).TextWrapping(),
                     Description(folder ?? ItemType(t, item.Type))))),
                 item.UserName is null && !item.CanCopyPassword ? null : Surface(VStack(12,
                     Caption(t.Choose("登录凭据", "Login credentials")).Foreground(Theme.SecondaryText),
@@ -190,56 +197,23 @@ internal sealed partial class VaultWindow
                             () => Props.Copy(item.UserName))),
                     item.CanCopyPassword ? DetailField(t.Choose("密码", "Password"), "••••••••",
                         ActionGlyph(t.Choose("复制密码", "Copy password"), "\uE8C8", () => Props.CopyPassword(item.Id))) : null)),
-                item.HasTotp ? new ComponentElement(typeof(VaultTotp), new TotpProps(t, Props.Session, item.Id, Props.Copy))
-                    .WithKey(item.Id.ToString("N")) : null,
+                item.HasTotp ? VerificationCodeCard(t, Props.Session, item, Props.Copy) : null,
                 item.Website is null ? null : Surface(DetailField(t.Choose("网站", "Website"), item.Website,
                     website is null ? null : HStack(2,
                         ActionGlyph(t.Choose("打开网站", "Open website"), "\uE8A7", () => OpenWebsite(website)),
                         ActionGlyph(t.Choose("复制网址", "Copy website"), "\uE8C8", () => Props.Copy(website.AbsoluteUri))))));
-        }
-
-        private Element IconFor(VaultItem item, double size)
-        {
-            var uri = item.Type == 1 && !item.IsDeleted ? WebsiteIconUri(Props.Account, item.Website) : null;
-            return uri is null ? Tile(ItemGlyph(item.Type), size) :
-                new ComponentElement(typeof(WebsiteIcon), new IconProps(uri, size)).WithKey(uri);
+            return ItemPane(t.Choose("条目详情", "Item details"), details,
+                ActionGlyph(t.Choose("关闭详情", "Close details"), "\uE711", close),
+                item.CanModify && item.Editable && !item.IsDeleted
+                    ? IconButton(t.Choose("编辑", "Edit"), "\uE70F", edit).AccentButton().IsEnabled(!Props.Busy) : null);
         }
     }
 
-    private sealed record TotpProps(UiText Text, VaultSession Session, Guid Item, Action<string> Copy);
-
-    private sealed class VaultTotp : Component<TotpProps>
+    private static Element IconFor(AccountProfile account, VaultItem item, double size)
     {
-        public override Element Render()
-        {
-            var props = Props;
-            var t = props.Text;
-            var (now, setNow) = UseState(DateTimeOffset.UtcNow);
-            UseEffect(() =>
-            {
-                var timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
-                timer.Interval = TimeSpan.FromSeconds(1);
-                timer.Tick += (_, _) => setNow(DateTimeOffset.UtcNow);
-                timer.Start();
-                return timer.Stop;
-            });
-
-            TotpCode? Read(DateTimeOffset time)
-            {
-                try { return props.Session.ReadTotp(props.Item, time); }
-                catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException)
-                { return null; }
-            }
-
-            var label = t.Choose("动态验证码（TOTP）", "Verification code (TOTP)");
-            if (Read(now) is not { } code)
-                return Surface(VStack(8, BodyStrong(label), Description(t.Choose("无法读取验证码。", "Verification code is unavailable."))));
-            return Surface(VStack(8, DetailField(label, code.Value,
-                ActionGlyph(t.Choose("复制验证码", "Copy verification code"), "\uE8C8", () =>
-                {
-                    if (Read(DateTimeOffset.UtcNow) is { } current) props.Copy(current.Value);
-                })), Description(t.Choose($"{code.SecondsRemaining} 秒后更新", $"Refreshes in {code.SecondsRemaining}s"))));
-        }
+        var uri = item.Type == 1 && !item.IsDeleted ? WebsiteIconUri(account, item.Website) : null;
+        return uri is null ? Tile(ItemGlyph(item.Type), size) :
+            new ComponentElement(typeof(WebsiteIcon), new IconProps(uri, size)).WithKey(uri);
     }
 
     private sealed record IconProps(string Uri, double Size);

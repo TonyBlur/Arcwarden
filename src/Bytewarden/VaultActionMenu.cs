@@ -20,11 +20,11 @@ internal sealed class VaultActionMenu
     private VaultActionMenu(Button button)
     {
         button.Flyout = _menu;
-        _menu.Opening += (_, _) => Populate();
+        _menu.Opening += (_, _) => Populate(button);
         button.Unloaded += OnUnloaded;
     }
 
-    private void Populate()
+    private void Populate(Button button)
     {
         _menu.Items.Clear();
         foreach (var action in _actions)
@@ -37,7 +37,10 @@ internal sealed class VaultActionMenu
             var item = new MenuFlyoutItem
             {
                 Text = action.Text,
-                Icon = new FontIcon { Glyph = action.Glyph, FontFamily = Icons },
+                FontFamily = button.FontFamily,
+                FontSize = button.FontSize,
+                FontWeight = button.FontWeight,
+                Icon = new FontIcon { Glyph = action.Glyph, FontFamily = Icons, FontSize = 16 },
             };
             item.Click += (_, _) => action.Invoke();
             _menu.Items.Add(item);

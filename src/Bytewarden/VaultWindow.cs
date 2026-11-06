@@ -24,7 +24,9 @@ internal sealed partial class VaultWindow : Component
     private const string Login = "login";
     private const string Generator = "generator";
     private const string Send = "send";
-    private const string Transfer = "transfer";
+    private const string Import = "import";
+    private const string Export = "export";
+    private const string VerificationCodes = "verification-codes";
     private const double Radius = 8;
     private static readonly WindowIcon TrayIcon = WindowIcon.FromPath(Program.AssetPath("Bytewarden.ico"));
     private static readonly WindowIcon LockedTrayIcon = WindowIcon.FromPath(Program.AssetPath("Bytewarden.Locked.ico"));
@@ -72,6 +74,9 @@ internal sealed partial class VaultWindow : Component
         var pinEnabled = !string.IsNullOrEmpty(account?.ProtectedPinVerifier);
         var quickUnlockAvailable = session is not null && _unlockKeys.ContainsKey(session.AccountId);
         var unlocked = session?.IsUnlocked == true;
+        var vault = UseMemo(() => unlocked ? session!.ReadItems() : null, session, unlocked, session?.Revision ?? 0);
+        var hasCodes = vault?.Items.Any(item => item.HasTotp) == true;
+        var visiblePage = page == VerificationCodes && !hasCodes ? Vault : page;
         var tray = UseTrayIcon(new TrayIconSpec(unlocked ? TrayIcon : LockedTrayIcon,
             unlocked ? t.Choose("Bytewarden · 密码库已解锁", "Bytewarden · Vault unlocked")
                 : t.Choose("Bytewarden · 密码库已锁定", "Bytewarden · Vault locked"),
@@ -699,7 +704,7 @@ internal sealed partial class VaultWindow : Component
             };
         }, tray ?? (object)"no-tray", window ?? (object)"no-window");
 
-        Element content = page switch
+        Element content = visiblePage switch
         {
             Settings => SettingsPage(t, preferences, SavePreferences, startup, ChangeStartup,
                 _browserRegistration, ChangeBrowserIntegration, new SecuritySettings(helloEnabled, pinEnabled,
@@ -711,25 +716,27 @@ internal sealed partial class VaultWindow : Component
             Generator => new ComponentElement(typeof(GeneratorPage), new GeneratorProps(t, CopyValue, Notify, _generatorHistory)),
             Send when session?.IsUnlocked == true => new ComponentElement(typeof(SendPage),
                 new SendProps(t, session, CopyField, Notify)).WithKey(session.AccountId.ToString("N")),
-            Transfer when session?.IsUnlocked == true => new ComponentElement(typeof(TransferPage),
-                new TransferProps(t, session, Notify, RefreshVault)).WithKey(session.AccountId.ToString("N")),
-            _ when session?.IsUnlocked == true => new ComponentElement(typeof(UnlockedVault),
-                new VaultProps(t, session, account!, page, vaultBusy, syncing, Lock, SyncVault, CopyPassword, CopyField,
+            Import or Export when unlocked => new ComponentElement(typeof(TransferPage),
+                new TransferProps(t, session!, visiblePage == Export, Notify, RefreshVault))
+                .WithKey($"{session!.AccountId:N}:{visiblePage}"),
+            VerificationCodes when vault is not null => CodesPage(t, session!, account!, vault, CopyField),
+            _ when vault is not null => new ComponentElement(typeof(UnlockedVault),
+                new VaultProps(t, session!, vault, account!, visiblePage, vaultBusy, syncing, Lock, SyncVault, CopyPassword, CopyField,
                     (id, change) => WriteVault(value => value.ModifyItemAsync(id, change, CancellationToken.None),
                         t.Choose("已更新条目。", "Item updated.")),
                     (draft, completed) => WriteVault(value => value.UpdateItemAsync(draft, CancellationToken.None),
                         t.Choose("已保存条目。", "Item saved."), completed), Notify))
-                .WithKey($"{session.AccountId:N}:{page}"),
+                .WithKey($"{session!.AccountId:N}:{visiblePage}"),
             _ => VaultPage(t, account, () => OpenLogin(account), quickUnlockAvailable && helloEnabled
                 ? () => VerifyHello(false) : null, quickUnlockAvailable && pinEnabled ? () => VerifyPin(false) : null, vaultBusy),
         };
 
-        var animated = Border(content).WithKey(page).Set(control =>
+        var animated = Border(content).WithKey(visiblePage).Set(control =>
         {
             if (control.Transitions is null or { Count: 0 })
                 control.Transitions = new TransitionCollection { new EntranceThemeTransition { FromVerticalOffset = 10 } };
         });
-        var navigation = NavigationView(session?.IsUnlocked == true ? VaultNavigation(t, session.ReadFolders()) :
+        var navigation = NavigationView(vault is not null ? VaultNavigation(t, vault, hasCodes) :
             [NavItem(t.Choose("密码库", "Vault"), "\uE72E", Vault), NavItemHeader(t.Choose("工具", "Tools")), GeneratorNavigation(t)], animated)
             .PaneDisplayMode(NavigationViewPaneDisplayMode.Left)
             .CompactPaneLength(48).OpenPaneLength(192)
@@ -741,7 +748,7 @@ internal sealed partial class VaultWindow : Component
             ])
             .IsPaneOpen(preferences.PaneOpen, open => SavePreferences(_preferences with { PaneOpen = open }))
             .ItemInvoked(Navigate);
-        navigation = navigation with { IsSettingsVisible = false, SelectedTag = page == Login ? Accounts : page };
+        navigation = navigation with { IsSettingsVisible = false, SelectedTag = visiblePage == Login ? Accounts : visiblePage };
 
         var shell = Border(Grid(
             columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
