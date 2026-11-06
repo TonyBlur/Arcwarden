@@ -735,7 +735,7 @@ internal sealed partial class VaultWindow : Component
                 SignIn, () => Navigate(Accounts), Notify))
                 .WithKey(loginAccount?.Id.ToString() ?? "new-account"),
             Accounts => AccountsPage(t, preferences, () => OpenLogin(null), SelectAccount, RemoveAccount, EditProfile, Notify),
-            Generator => new ComponentElement(typeof(GeneratorPage), new GeneratorProps(t, CopyValue, Notify, _generatorHistory)),
+            Generator => new ComponentElement(typeof(GeneratorPage), new GeneratorProps(t, CopyValue, Notify, _generatorHistory, preferences.Theme)),
             Send when session?.IsUnlocked == true => new ComponentElement(typeof(SendPage),
                 new SendProps(t, session, CopyField, Notify)).WithKey(session.AccountId.ToString("N")),
             Import or Export when unlocked => new ComponentElement(typeof(TransferPage),
@@ -754,7 +754,13 @@ internal sealed partial class VaultWindow : Component
                         t.Choose("已更新所选项目。", "Selected items updated.")),
                     (draft, completed) => WriteVault(value => draft.Id == Guid.Empty
                         ? value.CreateItemAsync(draft, CancellationToken.None) : value.UpdateItemAsync(draft, CancellationToken.None),
-                        t.Choose("已保存。", "Saved."), completed), Notify, openItem, sort, setSort))
+                        t.Choose("已保存。", "Saved."), completed),
+                    (id, name) => WriteVault(value => value.SaveFolderAsync(id, name, CancellationToken.None),
+                        t.Choose("文件夹已保存。", "Folder saved.")),
+                    id => WriteVault(value => value.DeleteFolderAsync(id, CancellationToken.None),
+                        t.Choose("文件夹已删除。", "Folder deleted."), () => Navigate(Vault)),
+                    Notify, openItem, sort, setSort,
+                    new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme)))
                 .WithKey($"{session!.AccountId:N}:{visiblePage}"),
             _ => VaultPage(t, account, () => OpenLogin(account), quickUnlockAvailable && helloEnabled
                 ? () => VerifyHello(false) : null, quickUnlockAvailable && pinEnabled ? () => VerifyPin(false) : null, vaultBusy),
@@ -875,7 +881,7 @@ internal sealed partial class VaultWindow : Component
     }
 
     private static ButtonElement IconButton(string label, string glyph, Action? action = null) =>
-        Button(HStack(7, Glyph(glyph), TextBlock(label).FontFamily(ActionFont).FontSize(ActionFontSize)), action)
+        Button(HStack(ActionSpacing, Glyph(glyph), ActionLabel(label)), action)
             .AutomationName(label).CornerRadius(Radius);
 
     private static Element BusyRing() => ProgressRing().Width(16).Height(16).IsActive(true).AccessibilityHidden();

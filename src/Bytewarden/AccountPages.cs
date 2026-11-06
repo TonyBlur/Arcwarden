@@ -55,7 +55,7 @@ internal sealed partial class VaultWindow
         var accounts = preferences.Accounts.Select(profile =>
         {
             var active = profile.Id == preferences.ActiveAccountId;
-            var card = Surface(VStack(12, Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+            var card = Surface(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                 HStack(12, Avatar(profile, 40), VStack(4, BodyStrong(ProfileName(profile)).TextWrapping(),
                     Description(profile.DisplayName is null ? ServerLabel(t, profile) : $"{profile.Email} · {ServerLabel(t, profile)}")))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
@@ -63,10 +63,10 @@ internal sealed partial class VaultWindow
                     active ? Caption(t.Choose("当前账户", "Current account")).VAlign(VerticalAlignment.Center)
                         : Button(t.Choose("切换", "Switch"), () => select(profile.Id)).CornerRadius(Radius)
                             .AutomationName(t.Choose($"切换到 {profile.Email}", $"Switch to {profile.Email}")),
-                    IconButton(t.Choose("移除", "Remove"), "\uE74D", () => remove(profile.Id)).SubtleButton()
-                        .AutomationName(t.Choose($"移除 {profile.Email} 的本机配置", $"Remove the local profile for {profile.Email}")))
-                    .Margin(12, 0, 0, 0).Grid(row: 0, column: 1)),
-                new ComponentElement(typeof(ProfileEditor), new ProfileEditorProps(t, profile, edit, notify))));
+                    new ComponentElement(typeof(ProfileEditor), new ProfileEditorProps(t, profile, edit, notify)),
+                    IconButton(t.Choose("注销", "Sign out"), "\uF3B1", () => remove(profile.Id)).SubtleButton()
+                        .AutomationName(t.Choose($"注销 {profile.Email}", $"Sign out of {profile.Email}")))
+                    .VAlign(VerticalAlignment.Center).Margin(12, 0, 0, 0).Grid(row: 0, column: 1)));
             return card.WithKey(profile.Id.ToString());
         }).ToArray();
 

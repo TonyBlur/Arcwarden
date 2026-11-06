@@ -145,7 +145,7 @@ public sealed partial class VaultSession
             if (!RequireAttachmentCipher(item, write: true).Array("attachments").Any(a => a.Text("id") == attachment))
                 throw new VaultInputException();
         }
-        return WriteCipherAsync(HttpMethod.Delete, $"ciphers/{item}/attachment/{attachment}", null, cancellation);
+        return WriteVaultRequestAsync(HttpMethod.Delete, $"ciphers/{item}/attachment/{attachment}", null, cancellation);
     }
 
     private JsonElement RequireAttachmentCipher(Guid item, bool write = false, bool forExport = false)

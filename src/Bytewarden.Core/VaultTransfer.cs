@@ -124,7 +124,7 @@ public sealed partial class VaultSession
             if (backupKey is not null) CryptographicOperations.ZeroMemory(backupKey);
         }
         var count = payload["ciphers"]!.AsArray().Count;
-        await WriteCipherAsync(HttpMethod.Post, "ciphers/import", payload, cancellation).ConfigureAwait(false);
+        await WriteVaultRequestAsync(HttpMethod.Post, "ciphers/import", payload, cancellation).ConfigureAwait(false);
         return count;
     }
 

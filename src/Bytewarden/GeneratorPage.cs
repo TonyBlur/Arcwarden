@@ -14,7 +14,8 @@ namespace Bytewarden;
 
 internal sealed partial class VaultWindow
 {
-    private sealed record GeneratorProps(UiText Text, Action<string> Copy, Action<string, InfoBarSeverity> Notify, GeneratorHistory History);
+    private sealed record GeneratorProps(UiText Text, Action<string> Copy, Action<string, InfoBarSeverity> Notify,
+        GeneratorHistory History, ElementTheme Theme, Action<string>? UsePassword = null, Action? Close = null);
 
     private sealed class GeneratorPage : Component<GeneratorProps>
     {
@@ -33,6 +34,7 @@ internal sealed partial class VaultWindow
         public override Element Render()
         {
             var t = Props.Text;
+            var picker = Props.UsePassword is not null;
             var (mode, setMode) = UseState(0);
             var (length, setLength) = UseState(20);
             var (wordCount, setWordCount) = UseState(6);
@@ -56,12 +58,18 @@ internal sealed partial class VaultWindow
             var (busy, setBusy) = UseState(false);
             var token = this.UseElementRef<PasswordBox>();
             var request = UseRef<CancellationTokenSource?>(null);
-            UseEffect(() => () => request.Current?.Cancel());
+            UseEffect(() => () => request.Current?.Cancel(), []);
+            object recipe = mode switch
+            {
+                0 => (mode, length, upper, lower, numbers, symbols, minNumbers, minSymbols, avoidSimilar),
+                1 => (mode, wordCount, separator, phraseCaps, phraseNumber),
+                _ => (mode, usernameMode, userCaps, userNumber),
+            };
             UseEffect(() =>
             {
                 if (mode == 2 && usernameMode != 0) setValue("");
                 else Generate();
-            }, mode, usernameMode);
+            }, recipe);
 
             void Store(string generated)
             {
@@ -150,27 +158,29 @@ internal sealed partial class VaultWindow
             }
 
             var types = new[] { t.Choose("密码", "Password"), t.Choose("密码短语", "Passphrase"), t.Choose("用户名", "Username") };
-            var tabs = Grid(columns: [GridSize.Star(), GridSize.Star(), GridSize.Star()], rows: [GridSize.Auto],
+            if (picker) types = types[..2];
+            GridSize[] columns = picker ? [GridSize.Star(), GridSize.Star()] : [GridSize.Star(), GridSize.Star(), GridSize.Star()];
+            var tabs = Grid(columns: columns, rows: [GridSize.Auto],
                 types.Select((name, index) =>
                 {
                     var active = mode == index;
                     return Button(name, () => setMode(index)).AutomationName(name).CornerRadius(Radius).SubtleButton()
                         .Background(Theme.Ref(active ? "SubtleFillColorSecondaryBrush" : "SubtleFillColorTransparentBrush"))
                         .WithBorder(Theme.Ref(active ? "AccentFillColorDefaultBrush" : "CardStrokeColorDefaultBrush"))
-                        .HAlign(HorizontalAlignment.Stretch).IsEnabled(!busy).Grid(row: 0, column: index);
+                        .HAlign(HorizontalAlignment.Stretch).IsEnabled(!busy).Grid(row: 0, column: index).WithKey(index.ToString());
                 }).ToArray()) with { ColumnSpacing = 4 };
-            var result = Surface(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                VStack(5, TextBox(value).Set(control =>
-                    {
-                        control.IsReadOnly = true;
-                        control.TextWrapping = TextWrapping.Wrap;
-                        control.FontFamily = new FontFamily("Cascadia Mono, Consolas");
-                    }).CornerRadius(Radius).AutomationName(t.Choose("生成结果", "Generated value")),
-                    value.Length == 0 ? null : Caption(t.Choose($"长度 · {value.Length}", $"Length · {value.Length}")))
-                    .Grid(row: 0, column: 0),
+            var result = Surface(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto, GridSize.Auto],
+                TextBox(value).Set(control =>
+                {
+                    control.IsReadOnly = true;
+                    control.TextWrapping = TextWrapping.Wrap;
+                    control.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+                }).CornerRadius(Radius).AutomationName(t.Choose("生成结果", "Generated value")).Grid(row: 0, column: 0),
                 HStack(8, busy ? BusyRing() : ActionGlyph(t.Choose("重新生成", "Regenerate"), "\uE895", Generate),
                         ActionGlyph(t.Choose("复制", "Copy"), "\uE8C8", () => Props.Copy(value)).IsEnabled(value.Length > 0))
-                    .Margin(12, 0, 0, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)));
+                    .Margin(12, 0, 0, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
+                value.Length == 0 ? null : Caption(t.Choose($"长度 · {value.Length}", $"Length · {value.Length}"))
+                    .Margin(0, 5, 0, 0).Grid(row: 1, column: 0)));
 
             Element options = mode switch
             {
@@ -217,11 +227,42 @@ internal sealed partial class VaultWindow
                         VStack(2, Body(item.Value).TextWrapping(), Caption(item.When.ToString("g"))).Grid(row: 0, column: 0),
                         ActionGlyph(t.Choose("复制", "Copy"), "\uE8C8", () => Props.Copy(item.Value)).Grid(row: 0, column: 1))
                         .WithKey(item.Id.ToString())).ToArray())).MaxHeight(340));
+            if (picker)
+            {
+                var content = ScrollView(VStack(14, tabs, result, Subtitle(t.Choose("选项", "Options")), Surface(options)))
+                    .MaxHeight(420);
+                return (ContentDialog(t.Choose("密码生成器", "Password generator"), content,
+                    t.Choose("使用此密码", "Use this password")).Closed(result =>
+                    {
+                        if (result == ContentDialogResult.Primary && value.Length > 0) Props.UsePassword?.Invoke(value);
+                        Props.Close?.Invoke();
+                    }) with
+                    {
+                        IsOpen = true,
+                        IsPrimaryButtonEnabled = value.Length > 0 && !busy,
+                        CloseButtonText = t.Choose("取消", "Cancel"),
+                        DefaultButton = ContentDialogButton.None,
+                    }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) =>
+                    {
+                        dialog.RequestedTheme = Props.Theme;
+                        dialog.MinWidth = 420;
+                        if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accent) && accent is Style style)
+                            dialog.PrimaryButtonStyle = style;
+                    });
+            }
+
             return ScrollView(VStack(16, Title(t.Choose("生成器", "Generator")), tabs, result,
                 Subtitle(t.Choose("选项", "Options")), Surface(options),
-                Surface(IconButton(historyTitle, "\uE81C", () => showHistory(true)).SubtleButton()),
+                Button(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                        HStack(7, Glyph("\uE81C"), ActionLabel(historyTitle)).Grid(row: 0, column: 0),
+                        Glyph("\uE76C", 12).Grid(row: 0, column: 1)), () => showHistory(true))
+                    .SubtleButton().CornerRadius(Radius).AutomationName(historyTitle).Padding(20)
+                    .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(HorizontalAlignment.Stretch)
+                    .Background(Theme.Ref("CardBackgroundFillColorDefaultBrush"))
+                    .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush")),
                 history ? (ContentDialog(historyTitle, historyContent, "").Closed(_ => showHistory(false)) with
-                    { IsOpen = true, CloseButtonText = t.Choose("关闭", "Close") }) : null)
+                    { IsOpen = true, CloseButtonText = t.Choose("关闭", "Close") })
+                    .Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Theme) : null)
                 .MaxWidth(660).HAlign(HorizontalAlignment.Stretch).Padding(24));
         }
 
@@ -239,7 +280,7 @@ internal sealed partial class VaultWindow
             return words[RandomNumberGenerator.GetInt32(words.Length)];
         }
 
-        public static string RandomPassword(int length, bool upper, bool lower, bool digits, bool symbols, int minDigits,
+        private static string RandomPassword(int length, bool upper, bool lower, bool digits, bool symbols, int minDigits,
             int minSymbols, bool avoidSimilar)
         {
             string Allowed(string group) => avoidSimilar ? string.Concat(group.Where(character => !Similar.Contains(character))) : group;

@@ -25,6 +25,8 @@ public sealed class VaultInputException : Exception;
 
 public sealed partial class VaultSession
 {
+    public const int MaxFolderNameLength = 1000;
+
     private static readonly string[] EditableRequestFields =
         ["type", "key", "organizationId", "folderId", "name", "notes", "favorite", "reprompt", "login", "secureNote",
          "card", "identity", "sshKey", "fields", "passwordHistory", "archivedDate"];
@@ -46,6 +48,40 @@ public sealed partial class VaultSession
         foreach (var field in TypeFields[type - 1]) fields[field] = "";
         return new(Guid.Empty, type, null, fields, FolderId: folder, Favorite: false,
             Websites: type == 1 ? [new("")] : null, CustomFields: []);
+    }
+
+    public Task SaveFolderAsync(Guid id, string name, CancellationToken cancellation)
+    {
+        var trimmed = name.Trim();
+        if (trimmed.Length == 0 || Encoding.UTF8.GetByteCount(trimmed) > MaxFolderNameLength)
+            throw new VaultInputException();
+        if (id != Guid.Empty) RequireExistingFolder(id);
+
+        var key = RequireSendKey();
+        try
+        {
+            var payload = new JsonObject { ["name"] = EncryptVaultText(trimmed, key) };
+            return id == Guid.Empty
+                ? WriteVaultRequestAsync(HttpMethod.Post, "folders", payload, cancellation)
+                : WriteVaultRequestAsync(HttpMethod.Put, $"folders/{id}", payload, cancellation);
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    public Task DeleteFolderAsync(Guid id, CancellationToken cancellation)
+    {
+        RequireExistingFolder(id);
+        return WriteVaultRequestAsync(HttpMethod.Delete, $"folders/{id}", null, cancellation);
+    }
+
+    private void RequireExistingFolder(Guid id)
+    {
+        lock (_state)
+        {
+            if (_key is null || id == Guid.Empty || !_snapshot.Body.Array("folders")
+                    .Any(folder => Guid.TryParse(folder.Text("id"), out var folderId) && folderId == id))
+                throw new VaultInputException();
+        }
     }
 
     public Task CreateItemAsync(VaultEditDraft draft, CancellationToken cancellation)
@@ -127,7 +163,7 @@ public sealed partial class VaultSession
             CryptographicOperations.ZeroMemory(itemKey);
             CryptographicOperations.ZeroMemory(vaultKey);
         }
-        return WriteCipherAsync(HttpMethod.Post, "ciphers", payload, cancellation);
+        return WriteVaultRequestAsync(HttpMethod.Post, "ciphers", payload, cancellation);
     }
 
     public async Task ModifyItemsAsync(IReadOnlyCollection<Guid> ids, VaultMutation mutation, CancellationToken cancellation)
@@ -156,7 +192,7 @@ public sealed partial class VaultSession
             foreach (var id in ids) await ModifyItemAsync(id, mutation, cancellation).ConfigureAwait(false);
             return;
         }
-        await WriteCipherAsync(HttpMethod.Put, $"ciphers/{action}",
+        await WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{action}",
             new JsonObject { ["ids"] = new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) }, cancellation)
             .ConfigureAwait(false);
     }
@@ -303,7 +339,7 @@ public sealed partial class VaultSession
                     ["favorite"] = cipher.Field("favorite").ValueKind != JsonValueKind.True,
                 };
         }
-        return WriteCipherAsync(HttpMethod.Put, $"ciphers/{id}/{action}", payload, cancellation);
+        return WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{id}/{action}", payload, cancellation);
     }
 
     public Task UpdateItemAsync(VaultEditDraft draft, CancellationToken cancellation)
@@ -362,10 +398,10 @@ public sealed partial class VaultSession
             if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey);
             CryptographicOperations.ZeroMemory(vaultKey);
         }
-        return WriteCipherAsync(HttpMethod.Put, $"ciphers/{draft.Id}", payload, cancellation);
+        return WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{draft.Id}", payload, cancellation);
     }
 
-    private async Task WriteCipherAsync(HttpMethod method, string path, JsonObject? payload, CancellationToken cancellation) =>
+    private async Task WriteVaultRequestAsync(HttpMethod method, string path, JsonObject? payload, CancellationToken cancellation) =>
         _ = await WithAccessAsync(token => _client.SendAsync(_account, token, method, path, payload, cancellation, expectJson: false),
             cancellation).ConfigureAwait(false);
 

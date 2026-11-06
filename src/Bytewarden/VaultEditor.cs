@@ -2,6 +2,7 @@ using Bytewarden.Core;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Bytewarden;
@@ -18,7 +19,7 @@ internal sealed partial class VaultWindow
             footer?.Margin(0, 12, 0, 0).Grid(row: 2, column: 0)), 14);
 
     private sealed record EditorProps(UiText Text, VaultEditDraft Draft, IReadOnlyList<VaultFolder> Folders,
-        bool Busy, Action<VaultEditDraft> Save, Action Cancel);
+        bool Busy, Action<VaultEditDraft> Save, Action Cancel, GeneratorProps Generator);
 
     private sealed class VaultEditor : Component<EditorProps>
     {
@@ -43,6 +44,7 @@ internal sealed partial class VaultWindow
             var (values, setValues) = UseState(Props.Draft.Fields);
             var (folder, setFolder) = UseState(Props.Draft.FolderId);
             var (favorite, setFavorite) = UseState(Props.Draft.Favorite ?? false);
+            var (showGenerator, setShowGenerator) = UseState(false);
             var initialWebsites = UseMemo(() => Rows(Props.Draft.Websites), []);
             var initialFields = UseMemo(() => Rows(Props.Draft.CustomFields), []);
             var (websites, setWebsites) = UseState(initialWebsites);
@@ -83,16 +85,16 @@ internal sealed partial class VaultWindow
                 var value = values[name];
                 var label = FieldLabel(t, name);
                 void Change(string next) => SetValue(name, next);
-                if (name is "password" or "totp" or "number" or "code" or "ssn" or "passportNumber" or "licenseNumber")
+                if (VaultSession.IsSensitiveField(name))
                 {
-                    var secret = SecretBox(value, label, Change, Save, Props.Busy);
-                    return name == "password" ? VStack(6, secret,
+                    var secret = SecretBox(t, value, label, Change, Save, Props.Busy, multiline: name == "privateKey");
+                    return name == "password" ? VStack(6, secret.WithKey(showGenerator ? "picker-open" : "picker-closed"),
                         IconButton(t.Choose("生成密码", "Generate password"), "\uE72C",
-                            () => Change(GeneratorPage.RandomPassword(24, true, true, true, true, 1, 1, true)))
+                            () => setShowGenerator(true))
                             .IsEnabled(!Props.Busy)) : secret;
                 }
                 return EditBox(value, label, Change, Save, Props.Busy,
-                    multiline: name is "notes" or "privateKey" or "publicKey", maxLength: name == "name" ? 200 : 10000);
+                    multiline: name is "notes" or "publicKey", maxLength: name == "name" ? 200 : 10000);
             }
 
             var links = LinkedFields(Props.Draft.Type);
@@ -135,7 +137,7 @@ internal sealed partial class VaultWindow
                 var editor = field.Type switch
                 {
                     VaultFieldType.Text => EditBox(field.Value, valueLabel, value => Change(field with { Value = value }), Save, Props.Busy),
-                    VaultFieldType.Hidden => SecretBox(field.Value, valueLabel, value => Change(field with { Value = value }), Save, Props.Busy),
+                    VaultFieldType.Hidden => SecretBox(t, field.Value, valueLabel, value => Change(field with { Value = value }), Save, Props.Busy),
                     VaultFieldType.Boolean => CheckBox(field.Value.Equals("true", StringComparison.OrdinalIgnoreCase),
                         value => Change(field with { Value = value ? "true" : "false" }), valueLabel).IsEnabled(!Props.Busy),
                     VaultFieldType.Linked => EditorChoice(t.Choose("关联到", "Link to"),
@@ -197,13 +199,19 @@ internal sealed partial class VaultWindow
                     VStack(8, customFields.Select(CustomFieldRow).ToArray()),
                     IconButton(t.Choose("添加字段", "Add field"), "\uE710",
                         () => setCustomFields([.. customFields, new(Guid.NewGuid(), new(""))])).IsEnabled(!Props.Busy)));
-            return ItemPane(title, content, Props.Busy ? BusyRing() : null,
+            var pane = ItemPane(title, content, Props.Busy ? BusyRing() : null,
                 HStack(8,
                     Button(t.Choose("取消", "Cancel"), Props.Cancel).AutomationName(t.Choose("取消", "Cancel"))
                         .CornerRadius(Radius).IsEnabled(!Props.Busy),
                     IconButton(t.Choose("保存", "Save"), "\uE74E", Save).AccentButton()
                         .IsEnabled(!Props.Busy && !string.IsNullOrWhiteSpace(values.GetValueOrDefault("name"))))
                     .HAlign(HorizontalAlignment.Right));
+            return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()], pane,
+                !showGenerator ? null : new ComponentElement(typeof(GeneratorPage), Props.Generator with
+                {
+                    UsePassword = password => SetValue("password", password),
+                    Close = () => setShowGenerator(false),
+                }));
         }
 
         private static EditRow<T>[] Rows<T>(IReadOnlyList<T>? entries) =>
@@ -231,9 +239,9 @@ internal sealed partial class VaultWindow
                     EnterToSubmit.Bind(control, save);
                 });
 
-        private static Element SecretBox(string value, string label, Action<string> change, Action save, bool busy) =>
-            PasswordBox(value, change).Header(label).AutomationName(label).CornerRadius(Radius).IsEnabled(!busy)
-                .Set(control => EnterToSubmit.Bind(control, save));
+        private static Element SecretBox(UiText t, string value, string label, Action<string> change, Action save, bool busy,
+            bool multiline = false) => new ComponentElement(typeof(SecretInput), new SecretInputProps(t, label, value, change, save, busy, multiline))
+                .WithKey(label);
 
         public static (int Id, string Field)[] LinkedFields(int type) => type switch
         {
@@ -258,5 +266,41 @@ internal sealed partial class VaultWindow
             _ => char.ToUpperInvariant(name[0]) + string.Concat(name.Skip(1)
                 .Select(character => char.IsUpper(character) ? $" {char.ToLowerInvariant(character)}" : character.ToString())),
         };
+    }
+
+    private const string SecretMask = "••••••••";
+
+    private static ButtonElement SecretVisibility(UiText t, bool visible, Action toggle) =>
+        ActionGlyph(visible ? t.Choose("隐藏", "Hide") : t.Choose("显示", "Show"), visible ? "\uED1A" : "\uE890", toggle);
+
+    private sealed record SecretInputProps(UiText Text, string Label, string Value, Action<string> Change, Action Submit,
+        bool Busy, bool Multiline);
+
+    private sealed class SecretInput : Component<SecretInputProps>
+    {
+        public override Element Render()
+        {
+            var (visible, setVisible) = UseState(false);
+            Element input = Props.Multiline
+                ? TextBox(visible ? Props.Value : Props.Value.Length == 0 ? "" : SecretMask, visible ? Props.Change : null)
+                    .AutomationName(Props.Label).Padding(10, 5, 40, 5)
+                    .Set(control =>
+                    {
+                        control.IsReadOnly = !visible;
+                        control.AcceptsReturn = visible;
+                        control.TextWrapping = TextWrapping.Wrap;
+                        EnterToSubmit.Bind(control, Props.Submit);
+                    }).WithKey(visible ? "multiline-visible" : "multiline-hidden")
+                : PasswordBox(Props.Value, Props.Change).AutomationName(Props.Label).Padding(10, 5, 40, 5).Set(control =>
+                {
+                    control.PasswordRevealMode = visible ? PasswordRevealMode.Visible : PasswordRevealMode.Hidden;
+                    EnterToSubmit.Bind(control, Props.Submit);
+                });
+            return VStack(5, Body(Props.Label),
+                Grid(columns: [GridSize.Star()], rows: [GridSize.Auto],
+                    input.CornerRadius(Radius).IsEnabled(!Props.Busy),
+                    SecretVisibility(Props.Text, visible, () => setVisible(!visible))
+                        .IsEnabled(!Props.Busy).HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Top).Margin(0, 0, 3, 0)));
+        }
     }
 }
