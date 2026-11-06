@@ -54,7 +54,8 @@ internal sealed partial class VaultWindow
     private sealed record VaultProps(UiText Text, VaultSession Session, VaultItems Vault, AccountProfile Account, string Filter,
         bool Busy, bool Syncing, Action Lock, Action Sync, Action<Guid> CopyPassword, Action<string> Copy,
         Action<Guid, VaultMutation> Mutate, Action<Guid[], VaultMutation> MutateMany, Action<VaultEditDraft, Action> Update,
-        Action<string, InfoBarSeverity> Notify, Guid? OpenItem, VaultSort Sort, Action<VaultSort> SetSort);
+        Action<Guid, string> SaveFolder, Action<Guid> DeleteFolder,
+        Action<string, InfoBarSeverity> Notify, Guid? OpenItem, VaultSort Sort, Action<VaultSort> SetSort, GeneratorProps Generator);
 
     private sealed class UnlockedVault : Component<VaultProps>
     {
@@ -69,11 +70,22 @@ internal sealed partial class VaultWindow
             var (attachments, showAttachments) = UseState<VaultItem?>(null);
             var (confirmDelete, setConfirmDelete) = UseState<VaultItem[]?>(null);
             var (history, showHistory) = UseState<IReadOnlyList<VaultPasswordHistoryEntry>?>(null);
+            var (folderEdit, setFolderEdit) = UseState<VaultFolder?>(null);
+            var (folderName, setFolderName) = UseState("");
+            var (folderDelete, setFolderDelete) = UseState<VaultFolder?>(null);
             var paneRef = this.UseElementRef<Border>();
             var motion = UseRef<Microsoft.UI.Xaml.Media.Animation.Storyboard?>(null);
             var isClosing = UseRef(false);
             var vault = Props.Vault;
             var filter = Props.Filter;
+            var currentFolder = filter.StartsWith(FolderPrefix, StringComparison.Ordinal)
+                && Guid.TryParse(filter[FolderPrefix.Length..], out var currentFolderId)
+                ? vault.Folders.FirstOrDefault(folder => folder.Id == currentFolderId) : null;
+            void EditFolder(VaultFolder folder)
+            {
+                setFolderName(folder.Name);
+                setFolderEdit(folder);
+            }
             var term = search.Trim();
             var matches = vault.Items.Where(item => MatchesFilter(item, filter) &&
                 (item.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)
@@ -127,7 +139,7 @@ internal sealed partial class VaultWindow
 
             Element? pane = draft is not null
                 ? new ComponentElement(typeof(VaultEditor), new EditorProps(t, draft, vault.Folders, Props.Busy,
-                    value => Props.Update(value, () => ClosePane(() => edit(null))), () => ClosePane(() => edit(null))))
+                    value => Props.Update(value, () => ClosePane(() => edit(null))), () => ClosePane(() => edit(null)), Props.Generator))
                     .WithKey(paneKey!)
                 : selected is null ? null : Details(t, selected, vault, () => ClosePane(() => select(null)),
                     () => OpenEditor(selected), () => Delete([selected]), () => OpenHistory(selected.Id));
@@ -136,14 +148,15 @@ internal sealed partial class VaultWindow
             var lastSync = Props.Session.LastSynced.ToLocalTime().ToString("HH:mm");
             var newActions = VaultTypes.Select(type => new VaultAction(ItemKind(t, type), ItemGlyph(type), () =>
             {
-                Guid? folder = filter.StartsWith(FolderPrefix, StringComparison.Ordinal) &&
-                    Guid.TryParse(filter[FolderPrefix.Length..], out var folderId) ? folderId : null;
-                edit(VaultSession.NewDraft(type, folder));
-            })).ToArray();
+                edit(VaultSession.NewDraft(type, currentFolder?.Id));
+            })).Append(new VaultAction(t.Choose("文件夹", "Folder"), "\uE8B7",
+                () => EditFolder(new VaultFolder(Guid.Empty, "")))).ToArray();
             var title = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                 Title(FilterTitle(t, vault, filter)).TextTrimming(TextTrimming.CharacterEllipsis)
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 HStack(8,
+                    currentFolder is null ? null : ActionGlyph(t.Choose("编辑文件夹", "Edit folder"), "\uE70F",
+                        () => EditFolder(currentFolder)).IsEnabled(!Props.Busy && draft is null),
                     ActionMenu(IconButton(t.Choose("新增", "New"), "\uE710").AccentButton()
                         .IsEnabled(!Props.Busy && draft is null), newActions),
                     Button(HStack(7, Props.Syncing ? BusyRing() : Glyph("\uE895"), Body(syncLabel)), Props.Sync)
@@ -221,8 +234,47 @@ internal sealed partial class VaultWindow
                         IsOpen = true,
                         CloseButtonText = t.Choose("关闭", "Close"),
                     }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) =>
-                        dialog.RequestedTheme = paneRef.Current?.ActualTheme ?? ElementTheme.Default))
+                        dialog.RequestedTheme = paneRef.Current?.ActualTheme ?? ElementTheme.Default),
+                folderEdit is null ? null : FolderEditor(folderEdit),
+                folderDelete is null ? null : (ContentDialog(t.Choose("删除文件夹", "Delete folder"),
+                    Description(t.Choose($"删除「{folderDelete.Name}」？其中的条目会保留在密码库。",
+                        $"Delete “{folderDelete.Name}”? Its items will stay in your vault.")),
+                    t.Choose("删除文件夹", "Delete folder")).Closed(result =>
+                    {
+                        setFolderDelete(null);
+                        if (result == ContentDialogResult.Primary) Props.DeleteFolder(folderDelete.Id);
+                    }) with
+                    {
+                        IsOpen = true,
+                        CloseButtonText = t.Choose("取消", "Cancel"),
+                        DefaultButton = ContentDialogButton.Close,
+                    }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Generator.Theme)
+                    .WithKey("folder-delete"))
                 .Padding(24);
+
+            Element FolderEditor(VaultFolder folder)
+            {
+                var existing = folder.Id != Guid.Empty;
+                var trimmed = folderName.Trim();
+                var valid = trimmed.Length != 0 && System.Text.Encoding.UTF8.GetByteCount(trimmed) <= VaultSession.MaxFolderNameLength;
+                return (ContentDialog(existing ? t.Choose("编辑文件夹", "Edit folder") : t.Choose("新建文件夹", "New folder"),
+                    TextBox(folderName, setFolderName, header: t.Choose("文件夹名称", "Folder name"))
+                        .CornerRadius(Radius).Set(control => control.MaxLength = VaultSession.MaxFolderNameLength),
+                    t.Choose("保存", "Save")).Closed(result =>
+                    {
+                        setFolderEdit(null);
+                        if (result == ContentDialogResult.Primary && valid) Props.SaveFolder(folder.Id, trimmed);
+                        if (result == ContentDialogResult.Secondary && existing) setFolderDelete(folder);
+                    }) with
+                    {
+                        IsOpen = true,
+                        IsPrimaryButtonEnabled = valid,
+                        SecondaryButtonText = existing ? t.Choose("删除文件夹", "Delete folder") : "",
+                        CloseButtonText = t.Choose("取消", "Cancel"),
+                        DefaultButton = ContentDialogButton.Primary,
+                    }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Generator.Theme)
+                    .WithKey("folder-editor");
+            }
 
             void OpenHistory(Guid id)
             {
@@ -283,25 +335,19 @@ internal sealed partial class VaultWindow
 
             var copyLabel = t.Choose("复制", "Copy");
             Element CopyValue(string value) => ActionGlyph(copyLabel, "\uE8C8", () => Props.Copy(value));
-            Element CopySecret(string field, int index = -1) => ActionGlyph(copyLabel, "\uE8C8", () =>
-            {
-                try
-                {
-                    if (Props.Session.ReadItemSecret(item.Id, item.Modified, field, index) is { } value)
-                    {
-                        Props.Copy(value);
-                        return;
-                    }
-                }
-                catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
-                Props.Notify(t.Choose("无法复制此字段。", "Could not copy this field."), InfoBarSeverity.Error);
-            });
+            Element SecretField(string label, string field, int index = -1) =>
+                new ComponentElement(typeof(DetailSecretField), new DetailSecretProps(t, label,
+                    () => Props.Session.ReadItemSecret(item.Id, item.Modified, field, index),
+                    Props.Copy, Props.Notify)).WithKey($"{item.Id:N}:{item.Modified:O}:{field}:{index}");
 
             var itemFields = data?.Fields
                 .Where(field => field.Key is not ("name" or "notes" or "totp") && field.Value.Length > 0)
-                .Select(field => DetailField(VaultEditor.FieldLabel(t, field.Key), field.Value,
-                    VaultSession.IsSensitiveField(field.Key) ? CopySecret(field.Key) : CopyValue(field.Value)))
-                .ToArray() ?? [];
+                .Select(field =>
+                {
+                    var label = VaultEditor.FieldLabel(t, field.Key);
+                    return VaultSession.IsSensitiveField(field.Key) ? SecretField(label, field.Key)
+                        : DetailField(label, field.Value, CopyValue(field.Value));
+                }).ToArray() ?? [];
             var websites = data?.Websites.Where(website => website.Address.Length > 0).Select(website =>
             {
                 var uri = WebsiteUri(website.Address);
@@ -314,8 +360,8 @@ internal sealed partial class VaultWindow
                 var name = field.Name.Length == 0 ? t.Choose("未命名字段", "Unnamed field") : field.Name;
                 return field.Type switch
                 {
-                    VaultFieldType.Hidden => DetailField(name, field.Value,
-                        field.Value.Length == 0 ? null : CopySecret("", field.SourceIndex)),
+                    VaultFieldType.Hidden => field.Value.Length == 0 ? DetailField(name, "", null)
+                        : SecretField(name, "", field.SourceIndex),
                     VaultFieldType.Boolean => DetailField(name, field.Value.Equals("true", StringComparison.OrdinalIgnoreCase)
                         ? t.Choose("是", "Yes") : t.Choose("否", "No"), null),
                     VaultFieldType.Linked => DetailField(name, VaultEditor.LinkedFields(item.Type)
@@ -353,6 +399,36 @@ internal sealed partial class VaultWindow
                             () => Props.Mutate(item.Id, item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive))
                             .IsEnabled(!Props.Busy),
                         DeleteButton(t, delete, !Props.Busy, iconOnly: true)).Grid(row: 0, column: 1)));
+        }
+    }
+
+    private sealed record DetailSecretProps(UiText Text, string Label, Func<string?> Read, Action<string> Copy,
+        Action<string, InfoBarSeverity> Notify);
+
+    private sealed class DetailSecretField : Component<DetailSecretProps>
+    {
+        public override Element Render()
+        {
+            var (revealed, setRevealed) = UseState<string?>(null);
+            var t = Props.Text;
+
+            string? Read()
+            {
+                try
+                {
+                    if (Props.Read() is { } value) return value;
+                }
+                catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
+                Props.Notify(t.Choose("无法读取此字段。", "Could not read this field."), InfoBarSeverity.Error);
+                return null;
+            }
+
+            return DetailField(Props.Label, revealed ?? SecretMask, HStack(2,
+                SecretVisibility(t, revealed is not null, () => setRevealed(revealed is null ? Read() : null)),
+                ActionGlyph(t.Choose("复制", "Copy"), "\uE8C8", () =>
+                {
+                    if (Read() is { } value) Props.Copy(value);
+                })));
         }
     }
 

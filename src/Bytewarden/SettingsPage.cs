@@ -141,8 +141,8 @@ internal sealed partial class VaultWindow
             .VAlign(VerticalAlignment.Center) with { ColumnSpacing = 16 }, 16).MinHeight(SettingsRowHeight);
 
     private static Element Link(string label, string address) =>
-        Button(HStack(6, TextBlock(label), Glyph("\uE8A7", 12)), () => OpenWebsite(new Uri(address)))
-            .SubtleButton().CornerRadius(Radius).AutomationName(label).HAlign(HorizontalAlignment.Left);
+        HyperlinkButton(new Command { Label = label }).NavigateUri(new Uri(address))
+            .AutomationName(label).HAlign(HorizontalAlignment.Left);
 
     private static ComboBoxElement Choice(string title, string[] labels, int index, Action<int> change) =>
         ComboBox(labels, index, next => { if (next >= 0 && next < labels.Length) change(next); })

@@ -6,10 +6,13 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 using Windows.UI.ViewManagement;
+using static Microsoft.UI.Reactor.Factories;
 
 namespace Bytewarden;
 
@@ -17,7 +20,17 @@ internal sealed partial class VaultWindow
 {
     private sealed record VaultAction(string Text, string Glyph, Action Invoke, bool Destructive = false);
     private static readonly FontFamily ActionFont = new("Segoe UI Variable");
-    private const double ActionFontSize = 14;
+    private const double ActionSpacing = 7;
+
+    private static TextBlockElement ActionLabel(string text) => TextBlock(text).Set(ApplyActionTypography);
+
+    private static void ApplyActionTypography(TextBlock label)
+    {
+        label.FontFamily = ActionFont;
+        label.FontSize = 14;
+        label.FontWeight = FontWeights.Normal;
+        label.CharacterSpacing = 0;
+    }
 
     private static void ApplyAccountMenuMaterial(Flyout flyout, Preferences preferences)
     {
@@ -49,20 +62,31 @@ internal sealed partial class VaultWindow
         private static readonly FontFamily Icons = new("Segoe Fluent Icons");
         private static readonly Lazy<Style> PresenterStyle = new(() => (Style)XamlReader.Load("""
             <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="MenuFlyoutPresenter">
-                <Setter Property="SystemBackdrop" Value="{x:Null}" />
+                   TargetType="FlyoutPresenter">
                 <Setter Property="Background" Value="{ThemeResource AcrylicInAppFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="Padding" Value="4" />
+                <Setter Property="MinWidth" Value="112" />
+                <Setter Property="MaxWidth" Value="320" />
+                <Setter Property="TabNavigation" Value="Cycle" />
             </Style>
             """));
-        private readonly MenuFlyout _menu = new()
-        {
-            Placement = FlyoutPlacementMode.BottomEdgeAlignedRight,
-            // Use the window's text rendering surface with in-app acrylic.
-            ShouldConstrainToRootBounds = true,
-            MenuFlyoutPresenterStyle = PresenterStyle.Value,
-        };
+        private static readonly Lazy<Style> ItemStyle = new(() => (Style)XamlReader.Load("""
+            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="CornerRadius" Value="4" />
+                <Setter Property="Padding" Value="10,4" />
+                <Setter Property="MinHeight" Value="30" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Left" />
+            </Style>
+            """));
+        private readonly Flyout _menu;
         private IReadOnlyList<VaultAction> _actions = [];
-        private MenuFlyout? _contextMenu;
+        private Flyout? _contextMenu;
 
         public static void Bind(Button button, IReadOnlyList<VaultAction> actions)
         {
@@ -74,56 +98,64 @@ internal sealed partial class VaultWindow
         public static bool ShowContext(Button button, UIElement target, Windows.Foundation.Point position)
         {
             if (!Menus.TryGetValue(button, out var binding)) return false;
-            // Positional native menus can lock the flyout into a separate window on first open.
-            var context = binding._contextMenu ??= binding.CreateContextMenu(button);
-            context.ShowAt(target, position);
+            var context = binding._contextMenu ??= binding.CreateMenu(button);
+            context.ShowAt(target, new FlyoutShowOptions
+            {
+                Position = position,
+                Placement = FlyoutPlacementMode.Bottom,
+            });
             return true;
         }
 
-        private VaultActionMenu(Button button) => _menu.Opening += (_, _) => Populate(_menu, button);
+        private VaultActionMenu(Button button) => _menu = CreateMenu(button);
 
-        private MenuFlyout CreateContextMenu(Button button)
+        private Flyout CreateMenu(Button button)
         {
-            var menu = new MenuFlyout();
-            menu.Opening += (_, _) => Populate(menu, button);
+            var content = new StackPanel { Spacing = 2, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
+            var menu = new Flyout
+            {
+                Placement = FlyoutPlacementMode.BottomEdgeAlignedRight,
+                ShouldConstrainToRootBounds = true,
+                ShowMode = FlyoutShowMode.Standard,
+                FlyoutPresenterStyle = PresenterStyle.Value,
+                Content = content,
+            };
+            menu.Opening += (_, _) => Populate(menu, content, button);
+            menu.Opened += (_, _) =>
+            {
+                if (content.Children.FirstOrDefault() is Button first) first.Focus(FocusState.Programmatic);
+            };
             return menu;
         }
 
-        private void Populate(MenuFlyout menu, Button button)
+        private void Populate(Flyout menu, StackPanel content, Button button)
         {
-            menu.Items.Clear();
+            content.Children.Clear();
+            var highContrast = new AccessibilitySettings().HighContrast;
             foreach (var action in _actions)
             {
-                var item = new VaultMenuItem
-                {
-                    Text = action.Text,
-                    Icon = new FontIcon { Glyph = action.Glyph, FontFamily = Icons, FontSize = 16 },
-                };
-                if (action.Destructive && !new AccessibilitySettings().HighContrast)
+                var label = new TextBlock { Text = action.Text, VerticalAlignment = VerticalAlignment.Center };
+                ApplyActionTypography(label);
+                var icon = new FontIcon { Glyph = action.Glyph, FontFamily = Icons, FontSize = 16 };
+                if (action.Destructive && !highContrast)
                 {
                     var red = button.ActualTheme == ElementTheme.Dark
                         ? Color.FromArgb(255, 255, 153, 164) : Color.FromArgb(255, 196, 43, 28);
                     var brush = new SolidColorBrush(red);
-                    item.Foreground = brush;
-                    item.Resources["MenuFlyoutItemForegroundPointerOver"] = brush;
-                    item.Resources["MenuFlyoutItemForegroundPressed"] = brush;
+                    label.Foreground = icon.Foreground = brush;
                 }
-                item.Click += (_, _) => action.Invoke();
-                menu.Items.Add(item);
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = ActionSpacing };
+                row.Children.Add(icon);
+                row.Children.Add(label);
+                var item = new Button { Content = row, Style = ItemStyle.Value };
+                AutomationProperties.SetName(item, action.Text);
+                item.Click += (_, _) =>
+                {
+                    menu.Hide();
+                    action.Invoke();
+                };
+                content.Children.Add(item);
             }
-        }
-    }
-
-    private sealed class VaultMenuItem : MenuFlyoutItem
-    {
-        protected override void OnApplyTemplate()
-        {
-            base.OnApplyTemplate();
-            if (GetTemplateChild("TextBlock") is not TextBlock label) return;
-            label.FontFamily = ActionFont;
-            label.FontSize = ActionFontSize;
-            label.FontWeight = FontWeights.Normal;
-            label.CharacterSpacing = 0;
         }
     }
 }
