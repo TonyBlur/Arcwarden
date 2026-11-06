@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Globalization;
 using Bytewarden.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
@@ -8,30 +9,48 @@ namespace Bytewarden;
 
 internal enum Appearance { System, Light, Dark }
 internal enum Material { Mica, Acrylic, Solid }
-internal enum Language { Chinese, English }
+internal enum Language { Chinese, English, System }
+internal enum TimeoutAction { Lock, SignOut }
 
 internal readonly record struct UiText(Language Language)
 {
-    public string Choose(string chinese, string english) => Language == Language.English ? english : chinese;
+    public string Choose(string chinese, string english) => Language switch
+    {
+        Language.Chinese => chinese,
+        Language.System when CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" => chinese,
+        _ => english,
+    };
 }
 
 internal sealed record Preferences
 {
+    internal const int WhenSystemIdle = -1;
+    internal const int WhenSystemSleeps = -2;
+    internal const int WhenSystemLocks = -3;
+    internal const int WhenAppRestarts = -4;
+    internal const int CustomTimeout = -5;
+    internal static readonly int[] TimeoutOptions = [1, 5, 15, 30, 60, 240,
+        WhenSystemIdle, WhenSystemSleeps, WhenSystemLocks, WhenAppRestarts, 0, CustomTimeout];
+    private const int DefaultTimeout = 15;
     private static readonly string DirectoryPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bytewarden");
     private static readonly string FilePath = Path.Combine(DirectoryPath, "preferences.json");
 
     public Appearance Appearance { get; init; }
     public Material Material { get; init; }
-    public Language Language { get; init; }
+    public Language Language { get; init; } = Language.System;
     public bool CloseToTray { get; init; } = true;
     public bool HideTrayIcon { get; init; }
     public bool PaneOpen { get; init; } = true;
+    public int SessionTimeoutMinutes { get; init; } = DefaultTimeout;
+    public int CustomTimeoutMinutes { get; init; } = DefaultTimeout;
+    public TimeoutAction SessionTimeoutAction { get; init; }
+    public LockShortcut? QuickLockShortcut { get; init; }
+    public string? RememberedEmail { get; init; }
+    public Guid DeviceId { get; init; } = Guid.NewGuid();
     public AccountProfile[] Accounts { get; init; } = [];
     public Guid? ActiveAccountId { get; init; }
 
-    [JsonIgnore]
-    public bool RunsInTray => CloseToTray && !HideTrayIcon;
     [JsonIgnore]
     public ElementTheme Theme => Appearance switch
     {
@@ -59,7 +78,12 @@ internal sealed record Preferences
                 {
                     Appearance = Enum.IsDefined(saved.Appearance) ? saved.Appearance : Appearance.System,
                     Material = Enum.IsDefined(saved.Material) ? saved.Material : Material.Mica,
-                    Language = Enum.IsDefined(saved.Language) ? saved.Language : Language.Chinese,
+                    Language = Enum.IsDefined(saved.Language) ? saved.Language : Language.System,
+                    SessionTimeoutMinutes = TimeoutOptions.Contains(saved.SessionTimeoutMinutes) ? saved.SessionTimeoutMinutes : DefaultTimeout,
+                    CustomTimeoutMinutes = Math.Clamp(saved.CustomTimeoutMinutes, 1, 1440),
+                    SessionTimeoutAction = Enum.IsDefined(saved.SessionTimeoutAction) ? saved.SessionTimeoutAction : TimeoutAction.Lock,
+                    QuickLockShortcut = saved.QuickLockShortcut?.IsValid() == true ? saved.QuickLockShortcut : null,
+                    DeviceId = saved.DeviceId == Guid.Empty ? Guid.NewGuid() : saved.DeviceId,
                     Accounts = accounts,
                     ActiveAccountId = accounts.Any(account => account.Id == saved.ActiveAccountId) ? saved.ActiveAccountId : null,
                 };

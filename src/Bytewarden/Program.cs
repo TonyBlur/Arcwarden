@@ -8,8 +8,9 @@ internal static class Program
     internal static EventWaitHandle ActivationRequest { get; private set; } = null!;
 
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        if (BrowserBridge.TryRunNativeHost(args)) return;
         using var instance = new Mutex(initiallyOwned: true, InstanceName, out var isPrimary);
         using var activation = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName + ".Activate");
         if (!isPrimary)

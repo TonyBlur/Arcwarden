@@ -6,7 +6,7 @@ namespace Bytewarden;
 
 internal static class WindowsHelloUnlock
 {
-    public static async Task<(bool Verified, string Message)> VerifyAsync(Window window, UiText t)
+    public static async Task<(bool Verified, string Message)> VerifyAsync(Window window, UiText t, string? prompt = null)
     {
         try
         {
@@ -23,8 +23,8 @@ internal static class WindowsHelloUnlock
             }
 
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
-            var result = await UserConsentVerifierInterop.RequestVerificationForWindowAsync(hwnd,
-                t.Choose("解锁 Bytewarden 保险库", "Unlock the Bytewarden vault"));
+            var result = await UserConsentVerifierInterop.RequestVerificationForWindowAsync(hwnd, prompt ??
+                t.Choose("解锁 Bytewarden 密码库", "Unlock the Bytewarden vault"));
             return result switch
             {
                 UserConsentVerificationResult.Verified => (true, t.Choose("Windows Hello 验证通过。", "Windows Hello verified your identity.")),

@@ -1,29 +1,63 @@
-# Bytewarden
+<p align="center">
+  <img src="src/Bytewarden/Assets/Bytewarden.png" width="96" height="96" alt="Bytewarden shield">
+</p>
 
-Bytewarden 是面向 Bitwarden 和 Vaultwarden 的 Windows 桌面客户端。界面使用 WinUI 3 和 Microsoft UI Reactor，应用逻辑在同一进程中使用 C# 实现。
+<h1 align="center">Bytewarden</h1>
 
-## 构建和启动
+<p align="center">A native Windows 11 password manager for Bitwarden and Vaultwarden.</p>
 
-需要 Windows 11 x64 和 .NET 10 SDK。默认使用安装在 `D:\DevTools\dotnet` 的 SDK，NuGet 缓存、临时文件和构建产物存放在 `D:\DevCache\Bytewarden`。
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a><br>
+  <a href="#build-from-source">Build from source</a> · <a href="#compatibility">Compatibility</a> · <a href="LICENSE">MIT license</a>
+</p>
+
+Bytewarden is an independent client built with .NET, WinUI 3, and Microsoft UI Reactor. It connects directly to your configured server from the Windows app. Bitwarden and Vaultwarden are separate projects.
+
+## Features
+
+- **Vault** — Sign in to bitwarden.com, bitwarden.eu, or a self-hosted HTTPS server. Sync personal items, search and filter the vault, edit items, and move them to favorites, archive, or trash.
+- **Windows integration** — Choose Mica, acrylic, or a solid background. The app remembers window placement and supports startup, background operation, and a system tray menu.
+- **Security** — Configure when the session times out and whether Bytewarden locks or signs out. PIN and Windows Hello are saved per account. The first unlock after an app restart requires the master password.
+- **Generator and TOTP** — Generate passwords, passphrases, usernames, and email addresses. Copy rotating verification codes from login items that already contain a TOTP secret.
+- **Send** — Share encrypted text or files with a time-limited link. Configure access, add a private note, and revoke links from the app.
+- **Transfer** — Import Bitwarden JSON, encrypted JSON, and CSV. Export personal items to password-protected Bitwarden JSON after verifying the master password.
+
+## Build from source
+
+Requirements: **Windows 11 x64**, **.NET 10 SDK**, and PowerShell.
+
+From the repository root, build and open the desktop app:
 
 ```powershell
-.\build.ps1 -Run
+.\build.ps1 -Dotnet (Get-Command dotnet).Source -CacheRoot 'D:\DevCache\Bytewarden' -Run
 ```
 
-在其他机器上可以用 `-Dotnet` 指定系统 SDK 的完整路径，用 `-CacheRoot` 选择构建盘。省略 `-Run` 只编译。默认生成的程序位于 `D:\DevCache\Bytewarden\artifacts\bin\Bytewarden\debug_win-x64\Bytewarden.exe`。
+Omit `-Run` to build without opening the app. Use a drive with sufficient space for NuGet caches, temporary files, and build output. The script defaults to the SDK at `D:\DevTools\dotnet\dotnet.exe` and the cache at `D:\DevCache\Bytewarden`.
 
-## 当前功能
+The executable is under `artifacts\bin\Bytewarden\debug_win-x64\Bytewarden.exe` in the selected cache directory.
 
-- 可折叠的 WinUI 导航栏及宽窗口下的双列设置。窗口大小和位置、侧栏状态与设置都会保存。
-- 简体中文和英语界面、浅色和深色主题、跟随系统主题，以及 Mica、亚克力和纯色背景。托盘菜单共享外观设置。
-- 登录 Windows 时启动、关闭窗口后在后台运行和隐藏托盘图标。隐藏图标时关闭窗口会退出应用，再显示图标后会恢复原先的后台运行偏好。
-- 登录界面支持 Bitwarden 美国区、欧洲区和自托管 HTTPS 地址。账户邮箱及服务器保存在本机，可从账户页或标题区切换及管理。
+## Security and privacy
 
-服务器认证、保险库同步、Windows Hello 解锁和官方浏览器扩展解锁仍待接入。应用目前只保存账户配置，不收集主密码或连接服务器。
+- Bytewarden keeps synced vault records encrypted and holds the active key in Windows-protected process memory. It briefly decrypts data for display, editing, or copying. Windows processes with sufficient access can still read data while it is in use.
+- The application does not write the vault, master password, or account session tokens to disk. A PIN verifier is protected by the current Windows user. Generator history clears when the vault locks or the app exits.
+- Website icons send the site's hostname to the Bitwarden icon service or the configured self-hosted icon endpoint. Copying a secret puts it on the Windows clipboard.
 
-## 项目结构
+## Compatibility
 
-- `src/Bytewarden` 包含 Reactor 界面、WinUI 入口和 Windows 集成。
-- `src/Bytewarden.Core` 包含账户配置与验证逻辑。
+Bytewarden currently supports personal vaults using Bitwarden's legacy AES-CBC encryption with PBKDF2 or Argon2id. V2 encryption, organization vaults, SSO, and passkey authentication remain outside this implementation. Send file uploads and recipient verification depend on server version and account policy.
 
-界面参考 [Microsoft 的 WinUI 桌面应用指南](https://learn.microsoft.com/en-us/windows/apps/develop/ui/windows-app-sdk-app-structure) 和 [Windows 材质指南](https://learn.microsoft.com/en-us/windows/apps/develop/ui/materials)。服务器选项参考 [Bitwarden 客户端环境文档](https://bitwarden.com/help/change-client-environment/)。
+The browser bridge supports the legacy native messaging protocol for Chrome and Edge. It requires a matching account and confirmation through Windows Hello. An existing Bitwarden host registration takes precedence. Compatibility with the newer Bitwarden SDK IPC and live extension unlock still requires validation.
+
+## Source layout
+
+| Path | Contents |
+| --- | --- |
+| [src/Bytewarden](src/Bytewarden) | WinUI views, Windows security and tray integration, browser host |
+| [src/Bytewarden.Core](src/Bytewarden.Core) | Vault protocol, encryption, Send, and TOTP |
+| [build.ps1](build.ps1) | System SDK build script with a configurable cache drive |
+
+## License and credits
+
+Bytewarden is licensed under the [MIT License](LICENSE). The desktop app uses [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor), [Windows App SDK](https://github.com/microsoft/WindowsAppSDK), and [Konscious.Security.Cryptography](https://github.com/kmaragon/Konscious.Security.Cryptography). The passphrase word list is the [EFF Long Wordlist](https://www.eff.org/dice), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Protocol and design references include the [Bitwarden desktop clients](https://github.com/bitwarden/clients) and [Bitwarden Android](https://github.com/bitwarden/android).

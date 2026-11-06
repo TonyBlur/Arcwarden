@@ -17,6 +17,7 @@
     <PackageReference Include="Microsoft.UI.Reactor" Version="0.1.0-preview.16" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.2.0" />
     <ProjectReference Include="../Bytewarden.Core/Bytewarden.Core.csproj" />
-    <None Update="Assets/Bytewarden.ico;Assets/Bytewarden.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Assets/Bytewarden.ico;Assets/Bytewarden.Locked.ico;Assets/Bytewarden.png;Assets/EffWords.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

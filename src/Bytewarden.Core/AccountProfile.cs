@@ -6,6 +6,11 @@ public enum AccountServer { UnitedStates, Europe, SelfHosted }
 
 public sealed record AccountProfile(Guid Id, string Email, AccountServer Server, string ServerUrl)
 {
+    public string? DisplayName { get; init; }
+    public Guid? AvatarId { get; init; }
+    public bool WindowsHelloEnabled { get; init; }
+    public string? ProtectedPinVerifier { get; init; }
+
     public static string? GetServerUrl(AccountServer server, string selfHosted) => server switch
     {
         AccountServer.UnitedStates => "https://vault.bitwarden.com",
