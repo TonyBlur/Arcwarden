@@ -68,6 +68,7 @@ internal sealed partial class VaultWindow
             var (marked, mark) = UseState(emptySelection);
             var (attachments, showAttachments) = UseState<VaultItem?>(null);
             var (confirmDelete, setConfirmDelete) = UseState<VaultItem[]?>(null);
+            var (history, showHistory) = UseState<IReadOnlyList<VaultPasswordHistoryEntry>?>(null);
             var paneRef = this.UseElementRef<Border>();
             var motion = UseRef<Microsoft.UI.Xaml.Media.Animation.Storyboard?>(null);
             var isClosing = UseRef(false);
@@ -125,11 +126,11 @@ internal sealed partial class VaultWindow
             }
 
             Element? pane = draft is not null
-                ? new ComponentElement(typeof(VaultEditor), new EditorProps(t, draft, Props.Busy,
+                ? new ComponentElement(typeof(VaultEditor), new EditorProps(t, draft, vault.Folders, Props.Busy,
                     value => Props.Update(value, () => ClosePane(() => edit(null))), () => ClosePane(() => edit(null))))
                     .WithKey(paneKey!)
                 : selected is null ? null : Details(t, selected, vault, () => ClosePane(() => select(null)),
-                    () => OpenEditor(selected), () => Delete([selected]));
+                    () => OpenEditor(selected), () => Delete([selected]), () => OpenHistory(selected.Id));
 
             var syncLabel = Props.Syncing ? t.Choose("正在同步…", "Syncing…") : t.Choose("同步", "Sync");
             var lastSync = Props.Session.LastSynced.ToLocalTime().ToString("HH:mm");
@@ -209,8 +210,31 @@ internal sealed partial class VaultWindow
                             DefaultButton = ContentDialogButton.Close,
                         }),
                 attachments is null ? null : new ComponentElement(typeof(AttachmentDialog),
-                    new AttachmentProps(t, Props.Session, attachments, () => showAttachments(null), Props.Notify)))
+                    new AttachmentProps(t, Props.Session, attachments, () => showAttachments(null), Props.Notify)),
+                history is null ? null : (ContentDialog(t.Choose("密码历史记录", "Password history"),
+                    VStack(8, history.Select(entry => (Element)HStack(12,
+                        Body(entry.LastUsed?.ToLocalTime().ToString("g") ?? "—"),
+                        Body("••••••••"),
+                        ActionGlyph(t.Choose("复制旧密码", "Copy previous password"), "\uE8C8", () => Props.Copy(entry.Password))))
+                        .ToArray()), "").Closed(_ => showHistory(null)) with
+                    {
+                        IsOpen = true,
+                        CloseButtonText = t.Choose("关闭", "Close"),
+                    }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) =>
+                        dialog.RequestedTheme = paneRef.Current?.ActualTheme ?? ElementTheme.Default))
                 .Padding(24);
+
+            void OpenHistory(Guid id)
+            {
+                try
+                {
+                    if (Props.Session.ReadPasswordHistory(id) is { Count: > 0 } entries) showHistory(entries);
+                }
+                catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException)
+                {
+                    Props.Notify(t.Choose("无法读取密码历史记录。", "Could not read password history."), InfoBarSeverity.Error);
+                }
+            }
 
             void Bulk(VaultMutation mutation)
             {
@@ -247,25 +271,78 @@ internal sealed partial class VaultWindow
             }
         }
 
-        private Element Details(UiText t, VaultItem item, VaultItems vault, Action close, Action edit, Action delete)
+        private Element Details(UiText t, VaultItem item, VaultItems vault, Action close, Action edit, Action delete, Action history)
         {
-            var website = item.IsDeleted ? null : WebsiteUri(item.Website);
             var folder = vault.Folders.FirstOrDefault(value => value.Id == item.FolderId)?.Name;
+            VaultItemDetails? data = null;
+            if (item.CanRead)
+            {
+                try { data = Props.Session.ReadItemDetails(item.Id); }
+                catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
+            }
+
+            var copyLabel = t.Choose("复制", "Copy");
+            Element CopyValue(string value) => ActionGlyph(copyLabel, "\uE8C8", () => Props.Copy(value));
+            Element CopySecret(string field, int index = -1) => ActionGlyph(copyLabel, "\uE8C8", () =>
+            {
+                try
+                {
+                    if (Props.Session.ReadItemSecret(item.Id, item.Modified, field, index) is { } value)
+                    {
+                        Props.Copy(value);
+                        return;
+                    }
+                }
+                catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
+                Props.Notify(t.Choose("无法复制此字段。", "Could not copy this field."), InfoBarSeverity.Error);
+            });
+
+            var itemFields = data?.Fields
+                .Where(field => field.Key is not ("name" or "notes" or "totp") && field.Value.Length > 0)
+                .Select(field => DetailField(VaultEditor.FieldLabel(t, field.Key), field.Value,
+                    VaultSession.IsSensitiveField(field.Key) ? CopySecret(field.Key) : CopyValue(field.Value)))
+                .ToArray() ?? [];
+            var websites = data?.Websites.Where(website => website.Address.Length > 0).Select(website =>
+            {
+                var uri = WebsiteUri(website.Address);
+                return DetailField(t.Choose("网站", "Website"), website.Address,
+                    HStack(2, uri is null ? null : ActionGlyph(t.Choose("打开网站", "Open website"), "\uE8A7", () => OpenWebsite(uri)),
+                        CopyValue(website.Address)));
+            }).ToArray() ?? [];
+            var customFields = data?.CustomFields.Select(field =>
+            {
+                var name = field.Name.Length == 0 ? t.Choose("未命名字段", "Unnamed field") : field.Name;
+                return field.Type switch
+                {
+                    VaultFieldType.Hidden => DetailField(name, field.Value,
+                        field.Value.Length == 0 ? null : CopySecret("", field.SourceIndex)),
+                    VaultFieldType.Boolean => DetailField(name, field.Value.Equals("true", StringComparison.OrdinalIgnoreCase)
+                        ? t.Choose("是", "Yes") : t.Choose("否", "No"), null),
+                    VaultFieldType.Linked => DetailField(name, VaultEditor.LinkedFields(item.Type)
+                        .FirstOrDefault(link => link.Id == field.LinkedId).Field is { } linked
+                            ? VaultEditor.FieldLabel(t, linked) : t.Choose("关联字段", "Linked field"), null),
+                    VaultFieldType.Text => DetailField(name, field.Value, CopyValue(field.Value)),
+                    _ => DetailField(name, t.Choose("未知字段类型", "Unknown field type"), null),
+                };
+            }).ToArray() ?? [];
+            var notes = data?.Fields.GetValueOrDefault("notes");
             var details = VStack(12,
                 Surface(HStack(12, IconFor(Props.Account, item, 44), VStack(5, BodyStrong(item.Name).TextWrapping(),
                     Description(folder ?? ItemType(t, item.Type))))),
-                item.UserName is null && !item.CanCopyPassword ? null : Surface(VStack(12,
-                    Caption(t.Choose("登录凭据", "Login credentials")).Foreground(Theme.SecondaryText),
-                    item.UserName is null ? null : DetailField(t.Choose("用户名", "Username"), item.UserName,
-                        item.IsDeleted ? null : ActionGlyph(t.Choose("复制用户名", "Copy username"), "\uE8C8",
-                            () => Props.Copy(item.UserName))),
-                    item.CanCopyPassword ? DetailField(t.Choose("密码", "Password"), "••••••••",
-                        ActionGlyph(t.Choose("复制密码", "Copy password"), "\uE8C8", () => Props.CopyPassword(item.Id))) : null)),
+                item.CanRead && data is null ? Description(t.Choose("无法读取条目内容。", "Could not read item contents.")) : null,
+                itemFields.Length == 0 ? null : Surface(VStack(12,
+                    Caption(item.Type == 1 ? t.Choose("登录凭据", "Login credentials") : ItemKind(t, item.Type)).Foreground(Theme.SecondaryText),
+                    VStack(12, itemFields))),
                 item.HasTotp ? VerificationCodeCard(t, Props.Session, item, Props.Copy) : null,
-                item.Website is null ? null : Surface(DetailField(t.Choose("网站", "Website"), item.Website,
-                    website is null ? null : HStack(2,
-                        ActionGlyph(t.Choose("打开网站", "Open website"), "\uE8A7", () => OpenWebsite(website)),
-                        ActionGlyph(t.Choose("复制网址", "Copy website"), "\uE8C8", () => Props.Copy(website.AbsoluteUri))))));
+                websites.Length == 0 ? null : Surface(VStack(12, websites)),
+                data?.Passkeys is not { Count: > 0 } passkeys ? null : Surface(VStack(8,
+                    Caption(t.Choose("通行密钥", "Passkeys")).Foreground(Theme.SecondaryText),
+                    VStack(8, passkeys.Select(passkey => DetailField(passkey.RelyingParty, passkey.UserName, null)
+                        .WithKey(passkey.SourceIndex.ToString())).ToArray()))),
+                string.IsNullOrEmpty(notes) ? null : Surface(DetailField(t.Choose("备注", "Notes"), notes, CopyValue(notes))),
+                customFields.Length == 0 ? null : Surface(VStack(12,
+                    Caption(t.Choose("自定义字段", "Custom fields")).Foreground(Theme.SecondaryText), VStack(12, customFields))),
+                item.HasPasswordHistory ? IconButton(t.Choose("密码历史记录", "Password history"), "\uE81C", history) : null);
             return ItemPane(t.Choose($"查看{ItemKind(t, item.Type)}", $"View {ItemKind(t, item.Type).ToLowerInvariant()}"), details,
                 ActionGlyph(t.Choose("关闭详情", "Close details"), "\uE711", close),
                 item.IsDeleted || !item.CanModify ? null : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],

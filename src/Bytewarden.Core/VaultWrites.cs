@@ -7,8 +7,19 @@ namespace Bytewarden.Core;
 
 public enum VaultMutation { Favorite, Archive, Unarchive, Trash, Restore }
 
+public sealed record VaultWebsite(string Address, int? Match = null, int SourceIndex = -1);
+public enum VaultFieldType { Text, Hidden, Boolean, Linked }
+public sealed record VaultCustomField(string Name, VaultFieldType Type = VaultFieldType.Text, string Value = "",
+    int? LinkedId = null, int SourceIndex = -1);
+public sealed record VaultPasskey(int SourceIndex, string RelyingParty, string UserName);
+public sealed record VaultPasswordHistoryEntry(string Password, DateTimeOffset? LastUsed);
+public sealed record VaultItemDetails(IReadOnlyDictionary<string, string> Fields, IReadOnlyList<VaultWebsite> Websites,
+    IReadOnlyList<VaultCustomField> CustomFields, IReadOnlyList<VaultPasskey> Passkeys);
+
 public sealed record VaultEditDraft(Guid Id, int Type, string? Revision, IReadOnlyDictionary<string, string> Fields,
-    Guid? CloneSource = null, Guid? FolderId = null);
+    Guid? CloneSource = null, Guid? FolderId = null, bool? Favorite = null,
+    IReadOnlyList<VaultWebsite>? Websites = null, IReadOnlyList<VaultCustomField>? CustomFields = null,
+    IReadOnlyList<VaultPasskey>? Passkeys = null, IReadOnlySet<int>? RemovedPasskeys = null);
 
 public sealed class VaultInputException : Exception;
 
@@ -33,8 +44,8 @@ public sealed partial class VaultSession
         if (type is < 1 or > 5) throw new VaultInputException();
         var fields = new Dictionary<string, string>(StringComparer.Ordinal) { ["name"] = "", ["notes"] = "" };
         foreach (var field in TypeFields[type - 1]) fields[field] = "";
-        if (type == 1) fields["uri"] = "";
-        return new(Guid.Empty, type, null, fields, FolderId: folder);
+        return new(Guid.Empty, type, null, fields, FolderId: folder, Favorite: false,
+            Websites: type == 1 ? [new("")] : null, CustomFields: []);
     }
 
     public Task CreateItemAsync(VaultEditDraft draft, CancellationToken cancellation)
@@ -74,7 +85,8 @@ public sealed partial class VaultSession
                     finally { if (sourceKey is not null) CryptographicOperations.ZeroMemory(sourceKey); }
                 }
                 payload["type"] = draft.Type;
-                payload["folderId"] = draft.FolderId ?? (Guid.TryParse(payload["folderId"]?.ToString(), out var folder) ? folder : null);
+                payload["folderId"] = draft.FolderId;
+                if (draft.Favorite is { } favorite) payload["favorite"] = favorite;
                 payload["name"] = name.Trim();
                 payload["notes"] = draft.Fields.GetValueOrDefault("notes");
                 if (payload[section] is not JsonObject data)
@@ -84,7 +96,7 @@ public sealed partial class VaultSession
                 }
                 foreach (var field in TypeFields[draft.Type - 1]) SetProperty(data, field, draft.Fields.GetValueOrDefault(field));
                 if (draft.Type == 2) data["type"] = 0;
-                if (draft.Type == 1)
+                if (draft.Type == 1 && draft.Websites is null)
                 {
                     if (Property(data, "uris") is not JsonArray uris)
                     {
@@ -105,6 +117,8 @@ public sealed partial class VaultSession
                     SetProperty(data, "uri", null);
                 }
                 TransformItem(payload, itemKey, encrypt: true);
+                if (draft.Type == 1 && draft.Websites is { } websites) ApplyWebsites(data, websites, itemKey);
+                if (draft.CustomFields is { } customFields) ApplyCustomFields(payload, customFields, itemKey);
                 payload["key"] = BitwardenCrypto.EncryptMessage(itemKey, vaultKey);
             }
         }
@@ -147,7 +161,17 @@ public sealed partial class VaultSession
             .ConfigureAwait(false);
     }
 
-    public VaultEditDraft? ReadEditDraft(Guid id)
+    public VaultEditDraft? ReadEditDraft(Guid id) => ReadDraft(id, editing: true);
+
+    public VaultItemDetails? ReadItemDetails(Guid id) =>
+        ReadDraft(id, editing: false) is { } view
+            ? new(view.Fields, view.Websites ?? [], view.CustomFields ?? [], view.Passkeys ?? [])
+            : null;
+
+    public static bool IsSensitiveField(string field) =>
+        field is "password" or "totp" or "number" or "code" or "ssn" or "passportNumber" or "licenseNumber" or "privateKey";
+
+    private VaultEditDraft? ReadDraft(Guid id, bool editing)
     {
         lock (_state)
         {
@@ -157,9 +181,11 @@ public sealed partial class VaultSession
             {
                 var cipher = FindCipher(id);
                 var type = cipher.Number("type");
-                if (!CanReadSecrets(cipher) || !CanEdit(cipher, type)) return null;
+                if (!CanReadSecrets(cipher) || type is < 1 or > 5 || (editing && !CanEdit(cipher, type))) return null;
                 itemKey = ItemKey(cipher, vaultKey);
                 var key = itemKey ?? vaultKey;
+                string Read(string? encrypted, bool mask = false) => mask && !editing && !string.IsNullOrEmpty(encrypted)
+                    ? "••••••••" : BitwardenCrypto.DecryptText(encrypted, key) ?? "";
                 var fields = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["name"] = BitwardenCrypto.DecryptText(cipher.Text("name"), key) ?? "",
@@ -167,10 +193,81 @@ public sealed partial class VaultSession
                 };
                 var data = cipher.Object(TypeNames[type - 1]);
                 foreach (var property in TypeFields[type - 1])
-                    fields[property] = BitwardenCrypto.DecryptText(data.Text(property), key) ?? "";
-                if (type == 1)
-                    fields["uri"] = BitwardenCrypto.DecryptText(data.Array("uris").FirstOrDefault().Text("uri") ?? data.Text("uri"), key) ?? "";
-                return new(id, type, cipher.Text("revisionDate"), fields);
+                    fields[property] = Read(data.Text(property), IsSensitiveField(property));
+                var websites = data.Array("uris").Select((entry, index) => new VaultWebsite(
+                    BitwardenCrypto.DecryptText(entry.Text("uri"), key) ?? "", OptionalNumber(entry, "match"), index)).ToArray();
+                if (type == 1 && websites.Length == 0)
+                    websites = [new(BitwardenCrypto.DecryptText(data.Text("uri"), key) ?? "")];
+                var customFields = cipher.Array("fields").Select((field, index) =>
+                {
+                    var fieldType = (VaultFieldType)field.Number("type");
+                    return new VaultCustomField(Read(field.Text("name")), fieldType,
+                        Read(field.Text("value"), fieldType is not (VaultFieldType.Text or VaultFieldType.Boolean)),
+                        OptionalNumber(field, "linkedId"), index);
+                }).ToArray();
+                var passkeys = data.Array("fido2Credentials").Select((entry, index) => new VaultPasskey(index,
+                    BitwardenCrypto.DecryptText(entry.Text("rpName") ?? entry.Text("rpId"), key) ?? "",
+                    BitwardenCrypto.DecryptText(entry.Text("userName"), key) ?? "")).ToArray();
+                return new(id, type, cipher.Text("revisionDate"), fields,
+                    FolderId: Guid.TryParse(cipher.Text("folderId"), out var folder) ? folder : null,
+                    Favorite: cipher.Field("favorite").ValueKind == JsonValueKind.True,
+                    Websites: type == 1 ? websites : null, CustomFields: customFields, Passkeys: passkeys);
+            }
+            finally
+            {
+                if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey);
+                CryptographicOperations.ZeroMemory(vaultKey);
+            }
+        }
+    }
+
+    public string? ReadItemSecret(Guid id, DateTimeOffset? revision, string field, int customIndex = -1)
+    {
+        lock (_state)
+        {
+            var cipher = FindCipher(id);
+            var type = cipher.Number("type");
+            if (type is < 1 or > 5 || !CanReadSecrets(cipher)
+                || ItemDate(cipher.Text("revisionDate")) != revision) return null;
+            string? encrypted;
+            if (customIndex >= 0)
+            {
+                var custom = cipher.Array("fields").ElementAtOrDefault(customIndex);
+                encrypted = custom.Number("type") == (int)VaultFieldType.Hidden ? custom.Text("value") : null;
+            }
+            else
+                encrypted = IsSensitiveField(field) && TypeFields[type - 1].Contains(field)
+                    ? cipher.Object(TypeNames[type - 1]).Text(field) : null;
+            if (encrypted is null || _key?.Open() is not { } vaultKey) return null;
+            byte[]? itemKey = null;
+            try
+            {
+                itemKey = ItemKey(cipher, vaultKey);
+                return BitwardenCrypto.DecryptText(encrypted, itemKey ?? vaultKey);
+            }
+            finally
+            {
+                if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey);
+                CryptographicOperations.ZeroMemory(vaultKey);
+            }
+        }
+    }
+
+    public IReadOnlyList<VaultPasswordHistoryEntry> ReadPasswordHistory(Guid id)
+    {
+        lock (_state)
+        {
+            var cipher = FindCipher(id);
+            if (cipher.ValueKind != JsonValueKind.Object || !CanReadSecrets(cipher)
+                || _key?.Open() is not { } vaultKey) return [];
+            byte[]? itemKey = null;
+            try
+            {
+                itemKey = ItemKey(cipher, vaultKey);
+                var key = itemKey ?? vaultKey;
+                return cipher.Array("passwordHistory").Take(5).Select(entry => new VaultPasswordHistoryEntry(
+                    BitwardenCrypto.DecryptText(entry.Text("password"), key) ?? "", ItemDate(entry.Text("lastUsedDate"))))
+                    .Where(entry => entry.Password.Length > 0).ToArray();
             }
             finally
             {
@@ -229,6 +326,9 @@ public sealed partial class VaultSession
                 payload["lastKnownRevisionDate"] = draft.Revision;
                 payload["name"] = EncryptVaultText(name.Trim(), key);
                 if (draft.Fields.TryGetValue("notes", out var notes)) payload["notes"] = EncryptVaultText(notes, key);
+                if (draft.Favorite is { } favorite) payload["favorite"] = favorite;
+                payload["folderId"] = draft.FolderId;
+                if (draft.CustomFields is { } customFields) ApplyCustomFields(payload, customFields, key);
                 var dataName = TypeNames[draft.Type - 1];
                 var data = payload[dataName]?.AsObject();
                 if (data is not null)
@@ -240,12 +340,21 @@ public sealed partial class VaultSession
                             value != (BitwardenCrypto.DecryptText(original.Text(property), key) ?? ""))
                             SetProperty(data, property, EncryptVaultText(value, key));
                     }
-                    if (draft.Type == 1 && draft.Fields.TryGetValue("uri", out var uri))
+                    if (draft.Type == 1 && draft.Websites is { } websites)
+                        ApplyWebsites(data, websites, key);
+                    else if (draft.Type == 1 && draft.Fields.TryGetValue("uri", out var uri))
                     {
                         var current = BitwardenCrypto.DecryptText(original.Array("uris").FirstOrDefault().Text("uri") ?? original.Text("uri"), key) ?? "";
                         if (uri != current) ReplacePrimaryUri(data, uri, key);
                     }
+                    if (draft.Type == 1 && draft.RemovedPasskeys is { Count: > 0 } removed
+                        && Property(data, "fido2Credentials") is JsonArray passkeys)
+                    {
+                        if (removed.Any(index => index < 0 || index >= passkeys.Count)) throw new VaultInputException();
+                        foreach (var index in removed.OrderDescending()) passkeys.RemoveAt(index);
+                    }
                 }
+                RecordPasswordChanges(cipher, payload, draft, key);
             }
         }
         finally
@@ -285,6 +394,85 @@ public sealed partial class VaultSession
 
     private static JsonNode? Property(JsonObject target, string property) =>
         target.FirstOrDefault(pair => pair.Key.Equals(property, StringComparison.OrdinalIgnoreCase)).Value;
+
+    private static int? OptionalNumber(JsonElement node, string property)
+    {
+        var number = node.Number(property);
+        return number >= 0 ? number : null;
+    }
+
+    private static JsonObject EditEntry(JsonArray? original, int sourceIndex) =>
+        original is not null && sourceIndex >= 0 && sourceIndex < original.Count && original[sourceIndex] is JsonObject item
+            ? (JsonObject)item.DeepClone() : new();
+
+    private static void ApplyWebsites(JsonObject login, IReadOnlyList<VaultWebsite> websites, byte[] key)
+    {
+        var original = Property(login, "uris") as JsonArray;
+        var result = new JsonArray();
+        foreach (var website in websites)
+        {
+            var address = website.Address.Trim();
+            if (address.Length == 0) continue;
+            var entry = EditEntry(original, website.SourceIndex);
+            SetProperty(entry, "uri", EncryptVaultText(address, key));
+            SetProperty(entry, "match", website.Match);
+            var checksum = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(address)));
+            SetProperty(entry, "uriChecksum", EncryptVaultText(checksum, key));
+            result.Add((JsonNode)entry);
+        }
+        SetProperty(login, "uris", result);
+        SetProperty(login, "uri", null);
+    }
+
+    private static void ApplyCustomFields(JsonObject cipher, IReadOnlyList<VaultCustomField> fields, byte[] key)
+    {
+        var original = Property(cipher, "fields") as JsonArray;
+        var result = new JsonArray();
+        foreach (var field in fields)
+        {
+            var entry = EditEntry(original, field.SourceIndex);
+            SetProperty(entry, "name", EncryptVaultText(field.Name, key));
+            SetProperty(entry, "type", (int)field.Type);
+            SetProperty(entry, "value", field.Type == VaultFieldType.Linked ? null : EncryptVaultText(field.Value, key));
+            SetProperty(entry, "linkedId", field.Type == VaultFieldType.Linked ? field.LinkedId : null);
+            result.Add((JsonNode)entry);
+        }
+        SetProperty(cipher, "fields", result);
+    }
+
+    private static void RecordPasswordChanges(JsonElement cipher, JsonObject payload, VaultEditDraft draft, byte[] key)
+    {
+        var history = new JsonArray();
+        var now = DateTimeOffset.UtcNow;
+        void Remember(string? encrypted, string? replacement)
+        {
+            if (encrypted is not null && (BitwardenCrypto.DecryptText(encrypted, key) ?? "") != (replacement ?? ""))
+                history.Add((JsonNode)new JsonObject { ["password"] = encrypted, ["lastUsedDate"] = now });
+        }
+
+        if (draft.Type == 1 && draft.Fields.TryGetValue("password", out var password)
+            && payload["login"] is JsonObject login)
+        {
+            var current = cipher.Object("login").Text("password");
+            Remember(current, password);
+            if (history.Count != 0 || (current is null && password.Length != 0))
+                SetProperty(login, "passwordRevisionDate", now);
+        }
+        if (draft.CustomFields is { } fields)
+        {
+            foreach (var (field, index) in cipher.Array("fields").Select((field, index) => (field, index)))
+            {
+                if (field.Number("type") != (int)VaultFieldType.Hidden) continue;
+                var replacement = fields.FirstOrDefault(entry => entry.SourceIndex == index);
+                Remember(field.Text("value"), replacement?.Type == VaultFieldType.Hidden ? replacement.Value : null);
+            }
+        }
+        if (history.Count == 0) return;
+        foreach (var item in cipher.Array("passwordHistory").Take(Math.Max(0, 5 - history.Count)))
+            history.Add(JsonNode.Parse(item.GetRawText()));
+        while (history.Count > 5) history.RemoveAt(5);
+        payload["passwordHistory"] = history;
+    }
 
     private static void ReplacePrimaryUri(JsonObject login, string uri, byte[] key)
     {
