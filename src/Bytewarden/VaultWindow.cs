@@ -1,9 +1,17 @@
 using Bytewarden.Core;
+using System.Security.Cryptography;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Reactor;
+using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Hooks;
+using Microsoft.UI.Reactor.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Bytewarden;
@@ -14,48 +22,162 @@ internal sealed partial class VaultWindow : Component
     private const string Accounts = "accounts";
     private const string Settings = "settings";
     private const string Login = "login";
+    private const string Generator = "generator";
+    private const string Send = "send";
+    private const string Transfer = "transfer";
     private const double Radius = 8;
     private static readonly WindowIcon TrayIcon = WindowIcon.FromPath(Program.AssetPath("Bytewarden.ico"));
+    private static readonly WindowIcon LockedTrayIcon = WindowIcon.FromPath(Program.AssetPath("Bytewarden.Locked.ico"));
     private static readonly string Logo = new Uri(Program.AssetPath("Bytewarden.png")).AbsoluteUri;
     private readonly WindowsClipboard _clipboard = new();
+    private readonly BitwardenClient _client = new();
+    private readonly Dictionary<Guid, VaultSession> _sessions = [];
+    private readonly Dictionary<Guid, SessionUnlockKey> _unlockKeys = [];
+    private readonly Dictionary<Guid, int> _failedPins = [];
+    private readonly SessionActivity _activity = new();
+    private readonly GeneratorHistory _generatorHistory = new();
+    private WindowSignals? _signals;
     private readonly StartupState _initialStartup = StartupRegistration.Read();
+    private BrowserRegistration _browserRegistration = BrowserBridge.Read();
     private Preferences _preferences = Preferences.Load();
     private bool _exitRequested;
+    private int _securityEpoch;
+    private int _vaultRevision;
+    private long _notificationId;
+    private bool _browserPromptOpen;
+
+    private sealed record Notice(long Id, string Message, InfoBarSeverity Severity);
 
     public override Element Render()
     {
         var window = UseWindow();
+        var accountAnchor = this.UseElementRef<Border>();
+        var accountTrigger = this.UseElementRef<Microsoft.UI.Xaml.Controls.Button>();
+        var noticeRef = this.UseElementRef<Microsoft.UI.Xaml.Controls.InfoBar>();
         var (_, renderPreferences) = UseState(_preferences);
         var preferences = _preferences;
-        var tray = UseTrayIcon(new TrayIconSpec(TrayIcon, "Bytewarden", WindowKey.Of("bytewarden-tray"),
-            IsVisible: !preferences.HideTrayIcon));
         var (startup, setStartup) = UseState(_initialStartup);
+        var (_, renderBrowserRegistration) = UseState(_browserRegistration);
         var (page, setPage) = UseState(Vault);
-        var (status, setStatus) = UseState("");
+        var (loginAccount, setLoginAccount) = UseState<AccountProfile?>(null);
+        var (notice, setNotice) = UseState<Notice?>(null);
+        var (_, renderVault) = UseState(0);
+        var (vaultBusy, setVaultBusy) = UseState(false);
+        var (syncing, setSyncing) = UseState(false);
         var systemDark = UseIsDarkTheme();
-        var wideSettings = UseBreakpoint(preferences.PaneOpen ? 1060 : 930);
         var t = new UiText(preferences.Language);
         var account = preferences.Accounts.FirstOrDefault(profile => profile.Id == preferences.ActiveAccountId);
+        var session = account is null ? null : _sessions.GetValueOrDefault(account.Id);
+        var helloEnabled = account?.WindowsHelloEnabled == true;
+        var pinEnabled = !string.IsNullOrEmpty(account?.ProtectedPinVerifier);
+        var quickUnlockAvailable = session is not null && _unlockKeys.ContainsKey(session.AccountId);
+        var unlocked = session?.IsUnlocked == true;
+        var tray = UseTrayIcon(new TrayIconSpec(unlocked ? TrayIcon : LockedTrayIcon,
+            unlocked ? t.Choose("Bytewarden · 密码库已解锁", "Bytewarden · Vault unlocked")
+                : t.Choose("Bytewarden · 密码库已锁定", "Bytewarden · Vault locked"),
+            WindowKey.Of("bytewarden-tray"), IsVisible: !preferences.HideTrayIcon));
 
-        void SavePreferences(Preferences next)
+        void RefreshVault() => renderVault(++_vaultRevision);
+
+        void DismissNotice(long id)
         {
-            if (next == _preferences) return;
+            if (_notificationId == id) setNotice(null);
+        }
+
+        void Notify(string message, InfoBarSeverity severity = InfoBarSeverity.Informational)
+        {
+            var id = ++_notificationId;
+            setNotice(message.Length == 0 ? null : new(id, message, severity));
+        }
+
+        UseEffect(() =>
+        {
+            if (notice is null) return () => { };
+            var timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            var bar = noticeRef.Current;
+            void CloseNotice(InfoBar sender, InfoBarClosingEventArgs args)
+            {
+                if (args.Reason != InfoBarCloseReason.CloseButton) return;
+                args.Cancel = true;
+                DismissNotice(notice.Id);
+            }
+            if (bar is not null) bar.Closing += CloseNotice;
+            timer.Interval = TimeSpan.FromSeconds(notice.Severity == InfoBarSeverity.Error ? 9 : 5);
+            timer.IsRepeating = false;
+            timer.Tick += (_, _) => DismissNotice(notice.Id);
+            timer.Start();
+            return () =>
+            {
+                timer.Stop();
+                if (bar is not null) bar.Closing -= CloseNotice;
+            };
+        }, notice?.Id);
+
+        void DropUnlockKey(Guid accountId)
+        {
+            if (_unlockKeys.Remove(accountId, out var key)) key.Dispose();
+        }
+
+        bool ProtectUnlockKey(VaultSession current)
+        {
+            var key = current.ExportUnlockKey();
+            if (key is null) return false;
+            try
+            {
+                if (SessionUnlockKey.Protect(key) is not { } protectedKey) return false;
+                DropUnlockKey(current.AccountId);
+                _unlockKeys.Add(current.AccountId, protectedKey);
+                return true;
+            }
+            finally { CryptographicOperations.ZeroMemory(key); }
+        }
+
+        bool PersistPreferences(Preferences next)
+        {
+            if (next == _preferences) return true;
             _preferences = next;
             renderPreferences(next);
             var text = new UiText(next.Language);
-            setStatus(next.TrySave() ? "" : text.Choose("更改已应用，无法保存到此设备。", "Change applied. Could not save it to this device."));
+            var saved = next.TrySave();
+            Notify(saved ? "" : text.Choose("更改已应用，无法保存到此设备。", "Change applied. Could not save it to this device."),
+                InfoBarSeverity.Error);
+            return saved;
+        }
+
+        void SavePreferences(Preferences next) => PersistPreferences(next);
+
+        bool SaveUnlockOptions(Guid accountId, Func<AccountProfile, AccountProfile> change)
+        {
+            if (_preferences.Accounts.FirstOrDefault(item => item.Id == accountId) is not { } previous) return false;
+            var profile = change(previous);
+            if (!profile.WindowsHelloEnabled && string.IsNullOrEmpty(profile.ProtectedPinVerifier))
+                DropUnlockKey(profile.Id);
+            return PersistPreferences(_preferences with
+            {
+                Accounts = _preferences.Accounts.Select(item => item.Id == profile.Id ? profile : item).ToArray(),
+            });
         }
 
         void Navigate(string? nextPage)
         {
-            if (nextPage is null || nextPage == page) return;
+            if (nextPage is null || nextPage == page || nextPage == FolderGroup) return;
             setPage(nextPage);
-            setStatus("");
+            Notify("");
+        }
+
+        void OpenLogin(AccountProfile? profile)
+        {
+            setLoginAccount(profile);
+            Navigate(Login);
         }
 
         Task LockVaultAsync()
         {
-            setStatus("");
+            _securityEpoch++;
+            foreach (var vault in _sessions.Values) vault.Lock();
+            _generatorHistory.Dispose();
+            RefreshVault();
+            Notify("");
             return _clipboard.ClearIfOwnedAsync();
         }
 
@@ -71,43 +193,326 @@ internal sealed partial class VaultWindow : Component
             SavePreferences(_preferences with { ActiveAccountId = id });
         }
 
-        void AddAccount(string email, AccountServer server, string url)
+        async Task SignIn(string email, AccountServer server, string url, string password,
+            VerificationCode? code, bool rememberEmail, CancellationToken cancellation)
         {
             var current = _preferences;
-            if (current.Accounts.FirstOrDefault(profile => profile.Matches(email, url)) is { } existing)
+            var existing = current.Accounts.FirstOrDefault(profile => profile.Matches(email, url));
+            var profile = existing ?? new AccountProfile(Guid.NewGuid(), email, server, url);
+            var epoch = _securityEpoch;
+            var signedIn = await _client.SignInAsync(profile, password, current.DeviceId, code, cancellation);
+            if (epoch != _securityEpoch || cancellation.IsCancellationRequested || _exitRequested)
             {
-                SelectAccount(existing.Id);
+                signedIn.Dispose();
                 return;
             }
-            var profile = new AccountProfile(Guid.NewGuid(), email, server, url);
-            Lock();
-            SavePreferences(current with { Accounts = [.. current.Accounts, profile], ActiveAccountId = profile.Id });
+            _ = LockVaultAsync();
+            if (_sessions.Remove(profile.Id, out var previous)) previous.Dispose();
+            DropUnlockKey(profile.Id);
+            _failedPins.Remove(profile.Id);
+            _sessions.Add(profile.Id, signedIn);
+            current = _preferences;
+            if (current.Accounts.Any(account => account.Id == profile.Id &&
+                (account.WindowsHelloEnabled || !string.IsNullOrEmpty(account.ProtectedPinVerifier))))
+                ProtectUnlockKey(signedIn);
+            _activity.Mark();
+            var saved = PersistPreferences(current with
+            {
+                Accounts = existing is null ? [.. current.Accounts, profile] : current.Accounts,
+                ActiveAccountId = profile.Id,
+                RememberedEmail = rememberEmail ? email : null,
+            });
+            setPage(Vault);
+            RefreshVault();
+            if (saved) Notify(t.Choose("已解锁密码库。", "Vault unlocked."), InfoBarSeverity.Success);
         }
 
         void RemoveAccount(Guid id)
         {
             var current = _preferences;
             var accounts = current.Accounts.Where(profile => profile.Id != id).ToArray();
+            var removed = current.Accounts.FirstOrDefault(profile => profile.Id == id);
+            _securityEpoch++;
+            if (_sessions.Remove(id, out var sessionToRemove)) sessionToRemove.Dispose();
+            DropUnlockKey(id);
+            _failedPins.Remove(id);
             var active = current.ActiveAccountId;
             if (active == id)
             {
                 _ = LockVaultAsync();
                 active = accounts.FirstOrDefault()?.Id;
             }
-            SavePreferences(current with { Accounts = accounts, ActiveAccountId = active });
+            if (PersistPreferences(current with { Accounts = accounts, ActiveAccountId = active }))
+                AccountAvatar.Remove(removed?.AvatarId);
+        }
+
+        void EditProfile(Guid id, string? name, Guid? avatar, bool changeAvatar)
+        {
+            var current = _preferences;
+            if (current.Accounts.FirstOrDefault(profile => profile.Id == id) is not { } profile)
+            {
+                if (changeAvatar) AccountAvatar.Remove(avatar);
+                return;
+            }
+            var updated = changeAvatar ? profile with { AvatarId = avatar } : profile with { DisplayName = name };
+            if (PersistPreferences(current with { Accounts = current.Accounts.Select(item => item.Id == id ? updated : item).ToArray() })
+                && changeAvatar && profile.AvatarId != avatar)
+                AccountAvatar.Remove(profile.AvatarId);
+        }
+
+        async void SyncVault()
+        {
+            if (session is null || vaultBusy) return;
+            var epoch = _securityEpoch;
+            setVaultBusy(true);
+            setSyncing(true);
+            try
+            {
+                await session.SyncAsync(CancellationToken.None);
+                if (epoch == _securityEpoch)
+                    Notify(t.Choose("已同步密码库。", "Vault synced."), InfoBarSeverity.Success);
+            }
+            catch (Exception error) when (error is BitwardenException or HttpRequestException or OperationCanceledException)
+            {
+                if (epoch != _securityEpoch) return;
+                if (error is BitwardenException { Problem: BitwardenProblem.SessionExpired })
+                {
+                    session.Dispose();
+                    _sessions.Remove(session.AccountId);
+                    DropUnlockKey(session.AccountId);
+                    _failedPins.Remove(session.AccountId);
+                }
+                Notify(SignInError(t, error), InfoBarSeverity.Error);
+            }
+            finally
+            {
+                setVaultBusy(false);
+                setSyncing(false);
+                RefreshVault();
+            }
+        }
+
+        async void WriteVault(Func<VaultSession, Task> write, string success, Action? completed = null)
+        {
+            if (session?.IsUnlocked != true || vaultBusy) return;
+            var epoch = _securityEpoch;
+            var saved = false;
+            setVaultBusy(true);
+            try
+            {
+                await write(session);
+                saved = true;
+                if (epoch != _securityEpoch) return;
+                completed?.Invoke();
+                await session.SyncAsync(CancellationToken.None);
+                if (epoch == _securityEpoch) Notify(success, InfoBarSeverity.Success);
+            }
+            catch (Exception error) when (error is VaultInputException or BitwardenException or HttpRequestException
+                or CryptographicException or FormatException or InvalidOperationException or OperationCanceledException)
+            {
+                if (epoch != _securityEpoch) return;
+                if (error is BitwardenException { Problem: BitwardenProblem.SessionExpired })
+                {
+                    session.Dispose();
+                    _sessions.Remove(session.AccountId);
+                    DropUnlockKey(session.AccountId);
+                }
+                Notify(saved ? t.Choose("服务器已保存更改，请重新同步。", "The server saved the change. Sync again.")
+                    : error is VaultInputException ? t.Choose("请检查填写内容，或同步后再试。", "Check the input, or sync and try again.")
+                    : t.Choose("密码库操作失败。请检查连接、权限或服务器版本。", "The vault operation failed. Check the connection, permissions, or server version."),
+                    InfoBarSeverity.Error);
+            }
+            finally { setVaultBusy(false); RefreshVault(); }
+        }
+
+        async void VerifyHello(bool enroll)
+        {
+            if (session is null || window is null || account is null || vaultBusy || _browserPromptOpen) return;
+            var epoch = _securityEpoch;
+            setVaultBusy(true);
+            byte[]? key = null;
+            try
+            {
+                if (enroll && session.IsUnlocked)
+                {
+                    var consent = await WindowsHelloUnlock.VerifyAsync(window.NativeWindow, t,
+                        t.Choose("启用 Windows Hello 解锁", "Enable Windows Hello unlock"));
+                    if (epoch != _securityEpoch) return;
+                    if (!consent.Verified) { Notify(consent.Message, InfoBarSeverity.Error); return; }
+                    if (!ProtectUnlockKey(session))
+                    {
+                        Notify(t.Choose("未能启用 Windows Hello。", "Could not enable Windows Hello."), InfoBarSeverity.Error);
+                        return;
+                    }
+                    if (SaveUnlockOptions(account.Id, profile => profile with { WindowsHelloEnabled = true }))
+                        Notify(t.Choose("已启用 Windows Hello 解锁。", "Windows Hello unlock enabled."), InfoBarSeverity.Success);
+                }
+                else if (!enroll && helloEnabled && _unlockKeys.TryGetValue(session.AccountId, out var sealedKey))
+                {
+                    key = await sealedKey.OpenWithHelloAsync(window.NativeWindow, t);
+                    if (epoch != _securityEpoch) return;
+                    if (key is null || !session.Unlock(key))
+                        Notify(t.Choose("Windows Hello 未能解锁密码库。", "Windows Hello could not unlock the vault."), InfoBarSeverity.Error);
+                    else
+                    {
+                        _activity.Mark();
+                        Notify(t.Choose("已解锁密码库。", "Vault unlocked."), InfoBarSeverity.Success);
+                    }
+                }
+            }
+            catch (Exception error) when (error is CryptographicException or System.Runtime.InteropServices.COMException
+                or UnauthorizedAccessException or InvalidOperationException)
+            {
+                if (epoch == _securityEpoch)
+                    Notify(t.Choose("Windows Hello 当前不可用。", "Windows Hello is unavailable."), InfoBarSeverity.Error);
+            }
+            finally
+            {
+                if (key is not null) CryptographicOperations.ZeroMemory(key);
+                setVaultBusy(false);
+                RefreshVault();
+            }
+        }
+
+        void ChangeHello(bool enabled)
+        {
+            if (account is null || vaultBusy) return;
+            if (enabled)
+            {
+                VerifyHello(true);
+                return;
+            }
+            _securityEpoch++;
+            SaveUnlockOptions(account.Id, profile => profile with { WindowsHelloEnabled = false });
+            RefreshVault();
+        }
+
+        async void VerifyPin(bool enroll)
+        {
+            if (session is null || window is null || account is null || vaultBusy || _browserPromptOpen) return;
+            if (enroll && !session.IsUnlocked) return;
+            var cached = _unlockKeys.GetValueOrDefault(session.AccountId);
+            if (!enroll && (cached is null || account.ProtectedPinVerifier is null)) return;
+
+            var epoch = _securityEpoch;
+            setVaultBusy(true);
+            byte[]? key = null;
+            try
+            {
+                var pin = await PinUnlock.PromptAsync(window.NativeWindow, t, enroll, _activity.Mark);
+                if (pin is null || epoch != _securityEpoch) return;
+                if (enroll)
+                {
+                    var verifier = await PinUnlock.CreateVerifierAsync(pin);
+                    if (epoch != _securityEpoch || !session.IsUnlocked) return;
+                    if (!ProtectUnlockKey(session)) throw new CryptographicException();
+                    _failedPins.Remove(account.Id);
+                    if (SaveUnlockOptions(account.Id, profile => profile with { ProtectedPinVerifier = verifier }))
+                        Notify(t.Choose("已启用 PIN 解锁。", "PIN unlock enabled."), InfoBarSeverity.Success);
+                }
+                else
+                {
+                    key = await cached!.OpenWithPinAsync(account.ProtectedPinVerifier!, pin);
+                    if (epoch != _securityEpoch) return;
+                    if (key is not null && session.Unlock(key))
+                    {
+                        _failedPins.Remove(account.Id);
+                        _activity.Mark();
+                        Notify(t.Choose("已解锁密码库。", "Vault unlocked."), InfoBarSeverity.Success);
+                        return;
+                    }
+                    var attempts = _failedPins.GetValueOrDefault(account.Id) + 1;
+                    _failedPins[account.Id] = attempts;
+                    if (attempts >= PinUnlock.MaxAttempts)
+                    {
+                        DropUnlockKey(account.Id);
+                        Notify(t.Choose("PIN 尝试次数已用完，请使用主密码。", "PIN attempts exhausted. Use your master password."),
+                            InfoBarSeverity.Error);
+                    }
+                    else
+                    {
+                        var left = PinUnlock.MaxAttempts - attempts;
+                        Notify(t.Choose($"PIN 错误，还可尝试 {left} 次。", $"Incorrect PIN. {left} attempts remaining."),
+                            InfoBarSeverity.Error);
+                    }
+                }
+            }
+            catch (Exception error) when (error is CryptographicException or System.Runtime.InteropServices.COMException
+                or UnauthorizedAccessException or InvalidOperationException or ArgumentException or FormatException)
+            {
+                if (epoch == _securityEpoch)
+                    Notify(t.Choose("PIN 解锁当前不可用。", "PIN unlock is unavailable."), InfoBarSeverity.Error);
+            }
+            finally
+            {
+                if (key is not null) CryptographicOperations.ZeroMemory(key);
+                setVaultBusy(false);
+                RefreshVault();
+            }
+        }
+
+        void ChangePin(bool enabled)
+        {
+            if (account is null || vaultBusy) return;
+            if (enabled) { VerifyPin(true); return; }
+            _securityEpoch++;
+            _failedPins.Remove(account.Id);
+            SaveUnlockOptions(account.Id, profile => profile with { ProtectedPinVerifier = null });
+            RefreshVault();
+        }
+
+        void CopyPassword(Guid id)
+        {
+            try
+            {
+                var password = session?.ReadPassword(id);
+                if (password is null || !_clipboard.TryCopy(password))
+                    Notify(t.Choose("无法复制密码。", "Could not copy the password."), InfoBarSeverity.Error);
+                else
+                    Notify(t.Choose("密码已复制。", "Password copied."), InfoBarSeverity.Success);
+            }
+            catch (Exception error) when (error is CryptographicException or BitwardenException or FormatException)
+            {
+                Notify(t.Choose("无法读取该条目的密码。", "Could not read the password for this item."), InfoBarSeverity.Error);
+            }
+        }
+
+        void CopyField(string value)
+        {
+            if (session?.IsUnlocked != true) return;
+            CopyValue(value);
+        }
+
+        void CopyValue(string value)
+        {
+            if (_clipboard.TryCopy(value)) Notify(t.Choose("已复制。", "Copied."), InfoBarSeverity.Success);
+            else Notify(t.Choose("无法复制。", "Could not copy."), InfoBarSeverity.Error);
         }
 
         void ChangeStartup(bool enabled)
         {
             var result = StartupRegistration.Set(enabled);
             setStartup(result);
-            setStatus(result switch
+            Notify(result switch
             {
                 StartupState.On => t.Choose("已启用登录 Windows 时启动。", "Bytewarden will start when you sign in to Windows."),
                 StartupState.Off => t.Choose("已关闭登录 Windows 时启动。", "Startup at Windows sign-in is off."),
                 StartupState.OtherInstallation => t.Choose("启动项指向另一份 Bytewarden。", "The startup entry points to another Bytewarden installation."),
                 _ => t.Choose("无法修改 Windows 启动项。", "Could not update the Windows startup entry."),
-            });
+            }, result is StartupState.On or StartupState.Off ? InfoBarSeverity.Success : InfoBarSeverity.Error);
+        }
+
+        void ChangeBrowserIntegration(bool enabled)
+        {
+            _browserRegistration = BrowserBridge.Set(enabled);
+            renderBrowserRegistration(_browserRegistration);
+            Notify(_browserRegistration switch
+            {
+                BrowserRegistration.Conflict => t.Choose("检测到其他 Bitwarden 桌面连接，无法注册 Bytewarden。",
+                    "Another Bitwarden desktop host is registered. Bytewarden could not register its connection."),
+                BrowserRegistration.Unavailable => t.Choose("无法修改浏览器连接设置。", "Could not update browser integration."),
+                _ => "",
+            }, InfoBarSeverity.Error);
         }
 
         async void Exit()
@@ -115,8 +520,88 @@ internal sealed partial class VaultWindow : Component
             if (_exitRequested || window is null) return;
             _exitRequested = true;
             await LockVaultAsync();
+            foreach (var active in _sessions.Values) active.Dispose();
+            _sessions.Clear();
+            foreach (var key in _unlockKeys.Values) key.Dispose();
+            _unlockKeys.Clear();
             window.Close();
         }
+
+        async void ChangeShortcut()
+        {
+            if (window is null || _signals is null) return;
+            var result = await WindowSignals.PromptAsync(window.NativeWindow, t, _preferences.QuickLockShortcut);
+            if (!result.Accepted || _signals is not { } signals) return;
+            if (!signals.SetShortcut(result.Shortcut))
+            {
+                Notify(t.Choose("该组合键不可用，请选择其他组合。", "This key combination is unavailable. Choose another one."),
+                    InfoBarSeverity.Error);
+                return;
+            }
+            SavePreferences(_preferences with { QuickLockShortcut = result.Shortcut });
+        }
+
+        void ExpireSession()
+        {
+            if (_exitRequested || !_sessions.Values.Any(value => value.IsUnlocked)) return;
+            Lock();
+            var text = new UiText(_preferences.Language);
+            var signOut = _preferences.SessionTimeoutAction == TimeoutAction.SignOut;
+            if (signOut)
+            {
+                foreach (var active in _sessions.Values) active.Dispose();
+                _sessions.Clear();
+                foreach (var key in _unlockKeys.Values) key.Dispose();
+                _unlockKeys.Clear();
+                _failedPins.Clear();
+                RefreshVault();
+            }
+            Notify(signOut ? text.Choose("会话超时，已退出登录。", "Session timed out. Signed out.")
+                : text.Choose("会话超时，已锁定密码库。", "Session timed out. Vault locked."));
+        }
+
+        UseEffect(() =>
+        {
+            if (window is null) return () => { };
+            var signals = new WindowSignals(window.NativeWindow);
+            _signals = signals;
+            signals.HotkeyPressed += Lock;
+            signals.DeviceTimeout += trigger => { if (trigger == _preferences.SessionTimeoutMinutes) ExpireSession(); };
+            if (!signals.SetShortcut(_preferences.QuickLockShortcut))
+                Notify(t.Choose("保存的快速锁定快捷键当前不可用。", "The saved quick lock shortcut is unavailable."),
+                    InfoBarSeverity.Error);
+            var timer = window.NativeWindow.DispatcherQueue.CreateTimer();
+            timer.Interval = TimeSpan.FromSeconds(1);
+            timer.Tick += (_, _) =>
+            {
+                var minutes = _preferences.SessionTimeoutMinutes;
+                if (minutes == Preferences.CustomTimeout) minutes = _preferences.CustomTimeoutMinutes;
+                if ((minutes > 0 && _activity.HasElapsed(TimeSpan.FromMinutes(minutes))) ||
+                    (minutes == Preferences.WhenSystemIdle && WindowSignals.SystemIdle(TimeSpan.FromMinutes(5))))
+                    ExpireSession();
+            };
+            timer.Start();
+            return () => { timer.Stop(); _activity.Dispose(); signals.Dispose(); _signals = null; };
+        }, window ?? (object)"no-window");
+
+        UseEffect(() =>
+        {
+            if (window is null || _browserRegistration != BrowserRegistration.On) return () => { };
+            var dispatcher = window.NativeWindow.DispatcherQueue;
+            var lifetime = new CancellationTokenSource();
+            var listener = BrowserBridge.ListenAsync(() => new BrowserUnlockProtocol(
+                (user, cancellation) => DispatchAsync(dispatcher,
+                    () => Task.FromResult(BrowserStatus(user)), cancellation),
+                (user, cancellation) => DispatchAsync(dispatcher,
+                    () => AuthenticateBrowserAsync(window, user, cancellation), cancellation),
+                (user, cancellation) => DispatchAsync(dispatcher,
+                    () => UnlockBrowserAsync(window, user, cancellation), cancellation)), lifetime.Token);
+            return () =>
+            {
+                lifetime.Cancel();
+                _ = listener.ContinueWith(_ => lifetime.Dispose(), TaskScheduler.Default);
+            };
+        }, window ?? (object)"no-window", _browserRegistration);
 
         UseEffect(() =>
         {
@@ -132,6 +617,25 @@ internal sealed partial class VaultWindow : Component
 
         UseEffect(() =>
         {
+            if (window is null || accountAnchor.Current is not { } anchor) return () => { };
+            var offset = new TranslateTransform();
+            anchor.RenderTransform = offset;
+            void AlignAccount(object? sender, object args)
+            {
+                if (anchor.XamlRoot is not { } xaml || window.NativeWindow.Content is not FrameworkElement root) return;
+                var scale = xaml.RasterizationScale;
+                var currentRight = anchor.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point(anchor.ActualWidth, 0)).X;
+                var captionLeft = root.ActualWidth - window.AppWindow.TitleBar.RightInset / scale;
+                var next = captionLeft - 12 - (currentRight - offset.X);
+                if (Math.Abs(next - offset.X) > 0.5) offset.X = next;
+            }
+            anchor.LayoutUpdated += AlignAccount;
+            AlignAccount(null, EventArgs.Empty);
+            return () => anchor.LayoutUpdated -= AlignAccount;
+        }, window ?? (object)"no-window");
+
+        UseEffect(() =>
+        {
             if (window is null) return () => { };
             var trayMenu = new TrayContextMenu();
             var dispatcher = window.NativeWindow.DispatcherQueue;
@@ -140,12 +644,20 @@ internal sealed partial class VaultWindow : Component
             {
                 if (_exitRequested) return;
                 window.Show();
+                if (window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+                    presenter.Restore();
                 window.Activate();
             }
 
             void ShowMenu(object? sender, EventArgs args)
             {
-                if (!_exitRequested) trayMenu.Show(_preferences, OpenWindow, Lock, Exit);
+                if (_exitRequested) return;
+                var unlockedNow = _preferences.ActiveAccountId is { } id && _sessions.GetValueOrDefault(id)?.IsUnlocked == true;
+                trayMenu.Show(_preferences, OpenWindow, unlockedNow, () =>
+                {
+                    if (unlockedNow) Lock();
+                    else { setPage(Vault); OpenWindow(); }
+                }, Exit);
             }
 
             void OnClick(object? sender, EventArgs args) => OpenWindow();
@@ -155,7 +667,7 @@ internal sealed partial class VaultWindow : Component
                 if (_exitRequested) return;
                 args.Cancel = true;
                 trayMenu.Dismiss();
-                if (!_preferences.RunsInTray || tray?.IsVisible != true)
+                if (!_preferences.CloseToTray)
                 {
                     dispatcher.TryEnqueue(Exit);
                     return;
@@ -189,73 +701,122 @@ internal sealed partial class VaultWindow : Component
 
         Element content = page switch
         {
-            Settings => SettingsPage(t, preferences, wideSettings, SavePreferences, startup, ChangeStartup),
-            Login => new ComponentElement(typeof(LoginPage), new LoginProps(t, AddAccount, () => Navigate(Accounts))),
-            Accounts => AccountsPage(t, preferences, () => Navigate(Login), SelectAccount, RemoveAccount),
-            _ => VaultPage(t, account, () => Navigate(Login), () => Navigate(Accounts)),
+            Settings => SettingsPage(t, preferences, SavePreferences, startup, ChangeStartup,
+                _browserRegistration, ChangeBrowserIntegration, new SecuritySettings(helloEnabled, pinEnabled,
+                    !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangePin, ChangeShortcut)),
+            Login => new ComponentElement(typeof(LoginPage), new LoginProps(t, loginAccount, preferences.RememberedEmail,
+                SignIn, () => Navigate(Accounts), Notify))
+                .WithKey(loginAccount?.Id.ToString() ?? "new-account"),
+            Accounts => AccountsPage(t, preferences, () => OpenLogin(null), SelectAccount, RemoveAccount, EditProfile, Notify),
+            Generator => new ComponentElement(typeof(GeneratorPage), new GeneratorProps(t, CopyValue, Notify, _generatorHistory)),
+            Send when session?.IsUnlocked == true => new ComponentElement(typeof(SendPage),
+                new SendProps(t, session, CopyField, Notify)).WithKey(session.AccountId.ToString("N")),
+            Transfer when session?.IsUnlocked == true => new ComponentElement(typeof(TransferPage),
+                new TransferProps(t, session, Notify, RefreshVault)).WithKey(session.AccountId.ToString("N")),
+            _ when session?.IsUnlocked == true => new ComponentElement(typeof(UnlockedVault),
+                new VaultProps(t, session, account!, page, vaultBusy, syncing, Lock, SyncVault, CopyPassword, CopyField,
+                    (id, change) => WriteVault(value => value.ModifyItemAsync(id, change, CancellationToken.None),
+                        t.Choose("已更新条目。", "Item updated.")),
+                    (draft, completed) => WriteVault(value => value.UpdateItemAsync(draft, CancellationToken.None),
+                        t.Choose("已保存条目。", "Item saved."), completed), Notify))
+                .WithKey($"{session.AccountId:N}:{page}"),
+            _ => VaultPage(t, account, () => OpenLogin(account), quickUnlockAvailable && helloEnabled
+                ? () => VerifyHello(false) : null, quickUnlockAvailable && pinEnabled ? () => VerifyPin(false) : null, vaultBusy),
         };
 
-        var navigation = NavigationView(
-            [
-                NavItem(t.Choose("保险库", "Vault"), "\uE72E", Vault),
-                NavItem(t.Choose("账户", "Accounts"), "\uE77B", Accounts),
-            ], content)
+        var animated = Border(content).WithKey(page).Set(control =>
+        {
+            if (control.Transitions is null or { Count: 0 })
+                control.Transitions = new TransitionCollection { new EntranceThemeTransition { FromVerticalOffset = 10 } };
+        });
+        var navigation = NavigationView(session?.IsUnlocked == true ? VaultNavigation(t, session.ReadFolders()) :
+            [NavItem(t.Choose("密码库", "Vault"), "\uE72E", Vault), NavItemHeader(t.Choose("工具", "Tools")), GeneratorNavigation(t)], animated)
             .PaneDisplayMode(NavigationViewPaneDisplayMode.Left)
             .CompactPaneLength(48).OpenPaneLength(192)
-            .PaneTitle(t.Choose("菜单", "Navigation"))
+            .PaneToggleButtonVisible(false)
             .TitleBarAutoPadding(false).AlwaysShowHeader(false).BackButtonVisible(false)
-            .FooterMenuItems([NavItem(t.Choose("设置", "Settings"), "\uE713", Settings)])
+            .FooterMenuItems([
+                NavItem(t.Choose("账户管理", "Manage accounts"), "\uE77B", Accounts),
+                NavItem(t.Choose("设置", "Settings"), "\uE713", Settings),
+            ])
             .IsPaneOpen(preferences.PaneOpen, open => SavePreferences(_preferences with { PaneOpen = open }))
             .ItemInvoked(Navigate);
         navigation = navigation with { IsSettingsVisible = false, SelectedTag = page == Login ? Accounts : page };
 
         var shell = Border(Grid(
-            columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star(), GridSize.Auto],
-            Header(t, account, preferences.Accounts, () => Navigate(Login), () => Navigate(Accounts), SelectAccount)
+            columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
+            Header(t, account, preferences.Accounts, () => OpenLogin(null), () => Navigate(Accounts), SelectAccount,
+                () => SavePreferences(_preferences with { PaneOpen = !_preferences.PaneOpen }), accountAnchor, accountTrigger)
                 .Grid(row: 0, column: 0),
             navigation.Grid(row: 1, column: 0),
-            StatusBar(t, status).Grid(row: 2, column: 0)))
-            .RequestedTheme(preferences.Theme);
+            notice is null ? null : (InfoBar(message: notice.Message).Closed(() => DismissNotice(notice.Id)) with
+                { IsOpen = true, IsClosable = true, Severity = notice.Severity })
+                .Ref(noticeRef)
+                .Set(control => control.IsIconVisible = notice.Severity != InfoBarSeverity.Informational)
+                .WithKey(notice.Id.ToString()).MaxWidth(460).HAlign(HorizontalAlignment.Right)
+                .Transition(Microsoft.UI.Reactor.Animation.Transition.Fade +
+                    Microsoft.UI.Reactor.Animation.Transition.Slide(Edge.Bottom), Curve.Linear(190))
+                .VAlign(VerticalAlignment.Bottom).Margin(20).Grid(row: 1, column: 0)))
+            .RequestedTheme(preferences.Theme).Set(_activity.Attach);
         return shell.Background(Theme.Ref(preferences.Material == Material.Solid
             ? "SolidBackgroundFillColorBaseBrush" : "SubtleFillColorTransparentBrush"));
     }
 
     private static Element Header(UiText t, AccountProfile? account, AccountProfile[] profiles,
-        Action login, Action manage, Action<Guid> select)
+        Action login, Action manage, Action<Guid> select, Action togglePane, ElementRef<Border> accountAnchor,
+        ElementRef<Microsoft.UI.Xaml.Controls.Button> accountTrigger)
     {
         Element accountButton = IconButton(t.Choose("登录", "Sign in"), "\uE77B", login);
         if (account is { } active)
         {
             var switchLabel = t.Choose("切换账户", "Switch account");
-            accountButton = MenuFlyout(
-                Button(HStack(8, Glyph("\uE77B"),
-                    TextBlock(active.Email).MaxWidth(230).TextTrimming(TextTrimming.CharacterEllipsis), Glyph("\uE70D", 11)))
-                    .CornerRadius(Radius).AutomationName($"{switchLabel}, {active.Email}"),
-                [
-                    .. profiles.Select(profile => RadioMenuItem($"{profile.Email} · {ServerLabel(t, profile)}",
-                        "accounts", profile.Id == active.Id, () => select(profile.Id), "\uE77B")),
-                    MenuSeparator(),
-                    MenuItem(t.Choose("添加账户", "Add account"), login, "\uE710"),
-                    MenuItem(t.Choose("管理账户", "Manage accounts"), manage, "\uE713"),
-                ]);
+            void CloseThen(Action action)
+            {
+                if (accountTrigger.Current is { } anchor)
+                    (anchor.Flyout ?? FlyoutBase.GetAttachedFlyout(anchor))?.Hide();
+                action();
+            }
+
+            var accounts = profiles.OrderByDescending(profile => profile.Id == active.Id).Select(profile =>
+            {
+                var selected = profile.Id == active.Id;
+                var name = profile.DisplayName ?? profile.Email.Split('@', 2)[0];
+                return Button(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                        Avatar(profile, 32).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                        VStack(3, BodyStrong(name).TextTrimming(TextTrimming.CharacterEllipsis),
+                                Caption(ServerLabel(t, profile)).Foreground(Theme.SecondaryText).TextTrimming(TextTrimming.CharacterEllipsis))
+                            .Margin(10, 0).Grid(row: 0, column: 1),
+                        selected ? Glyph("\uE73E", 14).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2) : null),
+                        () => CloseThen(() => { if (!selected) select(profile.Id); }))
+                    .SubtleButton().CornerRadius(Radius).HAlign(HorizontalAlignment.Stretch)
+                    .HorizontalContentAlignment(HorizontalAlignment.Stretch)
+                    .AutomationName($"{ProfileName(profile)} · {ServerLabel(t, profile)}");
+            }).ToArray();
+            accountButton = Flyout(
+                Button(Avatar(active, 28)).Padding(4).CornerRadius(Radius).SubtleButton().Ref(accountTrigger)
+                    .AutomationName($"{switchLabel}, {ProfileName(active)}").ToolTip(switchLabel),
+                VStack(6, Caption(switchLabel).Foreground(Theme.SecondaryText).Margin(6, 0),
+                    ScrollView(VStack(2, accounts)).MaxHeight(300),
+                    IconButton(t.Choose("添加账户", "Add account"), "\uE710", () => CloseThen(login)).SubtleButton(),
+                    IconButton(t.Choose("管理账户", "Manage accounts"), "\uE713", () => CloseThen(manage)).SubtleButton()).Width(265))
+                with { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         }
 
-        return Border(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-            HStack(11, Image(Logo).AccessibilityHidden().Width(34).Height(34),
-                TextBlock("Bytewarden").FontSize(20).SemiBold().VAlign(VerticalAlignment.Center))
-                .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
-            accountButton.Grid(row: 0, column: 1)))
-            .Padding(20, 10, 20, 10);
+        return TitleBar("Bytewarden").Icon(Logo).Tall().AutoRefreshDragRegions()
+            .PaneToggleButtonVisible(true).PaneToggleRequested(togglePane)
+            .Set(control =>
+            {
+                control.Resources["TitleBarMinDragRegionWidth"] = 12d;
+                control.Resources["TitleBarIconMaxWidth"] = 24d;
+                control.Resources["TitleBarIconMaxHeight"] = 24d;
+            })
+            .RightHeader(Border(accountButton).Ref(accountAnchor).IsDragRegion(false).HAlign(HorizontalAlignment.Right));
     }
-
-    private static Element StatusBar(UiText t, string status) => Border(HStack(8,
-        Glyph("\uE946", 14), Caption(status.Length == 0
-            ? t.Choose("保险库已锁定", "Vault locked") : status)
-            .Foreground(Theme.SecondaryText).TextWrapping()))
-        .Padding(20, 8, 20, 8);
 
     private static ButtonElement IconButton(string label, string glyph, Action action) =>
         Button(HStack(7, Glyph(glyph), TextBlock(label)), action).AutomationName(label).CornerRadius(Radius);
+
+    private static Element BusyRing() => ProgressRing().Width(16).Height(16).IsActive(true).AccessibilityHidden();
 
     private static Element Tile(string glyph, double size) => Border(Glyph(glyph, size < 45 ? 16 : 23)
         .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center))

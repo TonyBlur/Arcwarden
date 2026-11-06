@@ -1,6 +1,8 @@
 using Bytewarden.Core;
+using System.Security.Cryptography;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Hooks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using static Microsoft.UI.Reactor.Factories;
@@ -9,31 +11,43 @@ namespace Bytewarden;
 
 internal sealed partial class VaultWindow
 {
+    private static string ProfileName(AccountProfile account) =>
+        string.IsNullOrWhiteSpace(account.DisplayName) ? account.Email : account.DisplayName;
+
+    private static Element Avatar(AccountProfile account, double size)
+    {
+        var picture = AccountAvatar.Open(account.AvatarId);
+        return PersonPicture().DisplayName(ProfileName(account)).Width(size).Height(size)
+            .Set(control => control.ProfilePicture = picture).AccessibilityHidden();
+    }
+
     private static string ServerLabel(UiText t, AccountProfile profile) => profile.Server switch
     {
-        AccountServer.UnitedStates => t.Choose("Bitwarden 美国", "Bitwarden US"),
-        AccountServer.Europe => t.Choose("Bitwarden 欧洲", "Bitwarden EU"),
-        _ => profile.ServerUrl,
+        AccountServer.UnitedStates => "bitwarden.com",
+        AccountServer.Europe => "bitwarden.eu",
+        _ => new Uri(profile.ServerUrl).Authority,
     };
 
-    private static Element VaultPage(UiText t, AccountProfile? account, Action login, Action manage) =>
-        ScrollView(Surface(VStack(15,
+    private static Element VaultPage(UiText t, AccountProfile? account, Action login, Action? hello, Action? pin, bool busy) =>
+        CenteredPage(Surface(VStack(15,
             Tile("\uE72E", 48).HAlign(HorizontalAlignment.Left),
-            Title(t.Choose("保险库", "Vault")),
+            Title(account is null ? t.Choose("密码库", "Vault") : t.Choose("密码库已锁定", "Vault locked")),
             account is null
-                ? Description(t.Choose("添加一个 Bitwarden 或自托管账户以设置保险库连接。",
+                ? Description(t.Choose("添加一个 Bitwarden 或自托管账户以设置密码库连接。",
                     "Add a Bitwarden or self-hosted account to set up your vault connection."))
-                : VStack(5, BodyStrong(account.Email).TextWrapping(), Description(ServerLabel(t, account)),
-                    Description(t.Choose("登录服务尚未接入，保险库当前无法解锁。",
-                        "The sign-in service is pending. The vault is currently locked."))),
-            account is null
-                ? IconButton(t.Choose("登录或添加账户", "Sign in or add an account"), "\uE710", login)
-                    .AccentButton().HAlign(HorizontalAlignment.Left)
-                : IconButton(t.Choose("管理账户", "Manage accounts"), "\uE77B", manage).HAlign(HorizontalAlignment.Left)))
-            .Width(520).Margin(24).HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Top));
+                : VStack(5, BodyStrong(ProfileName(account)).TextWrapping(), Description(ServerLabel(t, account))),
+            VStack(8,
+                hello is null && pin is null ? null : HStack(8,
+                    hello is null ? null : IconButton(t.Choose("使用 Windows Hello 解锁", "Unlock with Windows Hello"), HelloGlyph, hello)
+                        .IsEnabled(!busy).AccentButton(),
+                    pin is null ? null : IconButton(t.Choose("使用 PIN 解锁", "Unlock with PIN"), PinGlyph, pin)
+                        .IsEnabled(!busy)),
+                IconButton(account is null ? t.Choose("登录", "Sign in") : t.Choose("使用主密码", "Use master password"), "\uE192", login)
+                    .IsEnabled(!busy).HAlign(HorizontalAlignment.Left))))
+            .Width(480));
 
     private static Element AccountsPage(UiText t, Preferences preferences, Action add,
-        Action<Guid> select, Action<Guid> remove)
+        Action<Guid> select, Action<Guid> remove, Action<Guid, string?, Guid?, bool> edit, Action<string, InfoBarSeverity> notify)
     {
         var heading = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
             Title(t.Choose("账户", "Accounts")).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
@@ -41,8 +55,9 @@ internal sealed partial class VaultWindow
         var accounts = preferences.Accounts.Select(profile =>
         {
             var active = profile.Id == preferences.ActiveAccountId;
-            var card = Surface(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                VStack(4, BodyStrong(profile.Email).TextWrapping(), Description(ServerLabel(t, profile)))
+            var card = Surface(VStack(12, Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                HStack(12, Avatar(profile, 40), VStack(4, BodyStrong(ProfileName(profile)).TextWrapping(),
+                    Description(profile.DisplayName is null ? ServerLabel(t, profile) : $"{profile.Email} · {ServerLabel(t, profile)}")))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 HStack(8,
                     active ? Caption(t.Choose("当前账户", "Current account")).VAlign(VerticalAlignment.Center)
@@ -50,7 +65,8 @@ internal sealed partial class VaultWindow
                             .AutomationName(t.Choose($"切换到 {profile.Email}", $"Switch to {profile.Email}")),
                     IconButton(t.Choose("移除", "Remove"), "\uE74D", () => remove(profile.Id)).SubtleButton()
                         .AutomationName(t.Choose($"移除 {profile.Email} 的本机配置", $"Remove the local profile for {profile.Email}")))
-                    .Margin(12, 0, 0, 0).Grid(row: 0, column: 1)));
+                    .Margin(12, 0, 0, 0).Grid(row: 0, column: 1)),
+                new ComponentElement(typeof(ProfileEditor), new ProfileEditorProps(t, profile, edit, notify))));
             return card.WithKey(profile.Id.ToString());
         }).ToArray();
 
@@ -63,57 +79,222 @@ internal sealed partial class VaultWindow
             .Padding(24));
     }
 
-    private sealed record LoginProps(UiText Text, Action<string, AccountServer, string> Save, Action Back);
+    private sealed record ProfileEditorProps(UiText Text, AccountProfile Profile, Action<Guid, string?, Guid?, bool> Edit,
+        Action<string, InfoBarSeverity> Notify);
+
+    private sealed class ProfileEditor : Component<ProfileEditorProps>
+    {
+        public override Element Render()
+        {
+            var (name, setName) = UseState(Props.Profile.DisplayName ?? "");
+            var (picking, setPicking) = UseState(false);
+            var window = UseWindow();
+            var t = Props.Text;
+            var profile = Props.Profile;
+
+            async void PickAvatar()
+            {
+                if (window is null || picking) return;
+                setPicking(true);
+                try
+                {
+                    if (await AccountAvatar.PickAsync(window.AppWindow.Id) is { } id)
+                        Props.Edit(profile.Id, null, id, true);
+                }
+                catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or ArgumentException
+                    or System.Runtime.InteropServices.COMException)
+                {
+                    Props.Notify(t.Choose("无法读取该图片，请选择有效的 PNG 或 JPEG。", "Could not read the image. Choose a valid PNG or JPEG."),
+                        InfoBarSeverity.Error);
+                }
+                finally { setPicking(false); }
+            }
+
+            var trimmed = name.Trim();
+            void SaveName()
+            {
+                if (trimmed != (profile.DisplayName ?? ""))
+                    Props.Edit(profile.Id, trimmed.Length == 0 ? null : trimmed, null, false);
+            }
+            return Expander(t.Choose("编辑账户外观", "Edit account appearance"), VStack(10,
+                TextBox(name, setName, header: t.Choose("账户名称", "Account name")).CornerRadius(Radius)
+                    .Set(control => { control.MaxLength = 80; EnterToSubmit.Bind(control, SaveName); }),
+                HStack(8,
+                    Button(t.Choose("保存名称", "Save name"), SaveName)
+                        .AutomationName(t.Choose("保存名称", "Save name")).IsEnabled(trimmed != (profile.DisplayName ?? "")).CornerRadius(Radius),
+                    Button(t.Choose("选择头像", "Choose avatar"), PickAvatar)
+                        .AutomationName(t.Choose("选择头像", "Choose avatar")).IsEnabled(!picking).CornerRadius(Radius),
+                    profile.AvatarId is null ? null : Button(t.Choose("移除头像", "Remove avatar"),
+                        () => Props.Edit(profile.Id, null, null, true)).AutomationName(t.Choose("移除头像", "Remove avatar"))
+                        .IsEnabled(!picking).CornerRadius(Radius))))
+                .HAlign(HorizontalAlignment.Stretch);
+        }
+    }
+
+    private static Element CenteredPage(Element content) => new ComponentElement(typeof(CenteredForm), content);
+
+    private sealed class CenteredForm : Component<Element>
+    {
+        public override Element Render()
+        {
+            var (height, setHeight) = UseState(0d);
+            return ScrollView(Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+                    Props.Margin(20).HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center))
+                .MinHeight(height).HAlign(HorizontalAlignment.Stretch))
+                .OnSizeChanged((_, args) => setHeight(args.NewSize.Height));
+        }
+    }
+
+    private sealed record LoginProps(UiText Text, AccountProfile? Account, string? RememberedEmail,
+        Func<string, AccountServer, string, string, VerificationCode?, bool, CancellationToken, Task> SignIn, Action Back,
+        Action<string, InfoBarSeverity> Notify);
 
     private sealed class LoginPage : Component<LoginProps>
     {
         public override Element Render()
         {
             var t = Props.Text;
-            var (email, setEmail) = UseState("");
-            var (server, setServer) = UseState(AccountServer.UnitedStates);
-            var (selfHosted, setSelfHosted) = UseState("");
-            var (error, setError) = UseState("");
+            var (email, setEmail) = UseState(Props.Account?.Email ?? Props.RememberedEmail ?? "");
+            var (server, setServer) = UseState(Props.Account?.Server ?? AccountServer.UnitedStates);
+            var (selfHosted, setSelfHosted) = UseState(Props.Account?.ServerUrl ?? "");
+            var (remember, setRemember) = UseState(Props.RememberedEmail is not null);
+            var (credentials, setCredentials) = UseState(Props.Account is not null);
+            var (challenge, setChallenge) = UseState<BitwardenProblem?>(null);
+            var (provider, setProvider) = UseState<int?>(null);
+            var (code, setCode) = UseState("");
+            var (busy, setBusy) = UseState(false);
+            var password = this.UseElementRef<PasswordBox>();
+            var activeRequest = UseRef<CancellationTokenSource?>(null);
+            UseEffect(() => () => activeRequest.Current?.Cancel());
 
-            void Save()
+            void ReportError(string message) => Props.Notify(message, InfoBarSeverity.Error);
+
+            string? ValidatedUrl()
             {
                 if (!AccountProfile.IsEmailValid(email))
                 {
-                    setError(t.Choose("请输入有效的电子邮箱地址。", "Enter a valid email address."));
-                    return;
+                    ReportError(t.Choose("请输入有效的电子邮箱地址。", "Enter a valid email address."));
+                    return null;
                 }
                 if (AccountProfile.GetServerUrl(server, selfHosted) is not { } url)
                 {
-                    setError(t.Choose("请输入有效的 HTTPS 服务器地址。", "Enter a valid HTTPS server address."));
-                    return;
+                    ReportError(t.Choose("请输入有效的 HTTPS 服务器地址。", "Enter a valid HTTPS server address."));
+                    return null;
                 }
-                Props.Save(email.Trim(), server, url);
+                return url;
             }
 
-            return ScrollView(Surface(VStack(14,
-                IconButton(t.Choose("返回账户", "Back to accounts"), "\uE72B", Props.Back).SubtleButton()
+            void Continue()
+            {
+                if (ValidatedUrl() is null) return;
+                Props.Notify("", InfoBarSeverity.Informational);
+                setCredentials(true);
+            }
+
+            void Back()
+            {
+                if (!credentials) { Props.Back(); return; }
+                setCredentials(false);
+                setChallenge(null);
+                setProvider(null);
+                setCode("");
+                Props.Notify("", InfoBarSeverity.Informational);
+            }
+
+            async void Submit()
+            {
+                if (activeRequest.Current is not null || password.Current is not { } field || ValidatedUrl() is not { } url)
+                    return;
+                if (field.Password.Length == 0 || (challenge is not null && string.IsNullOrWhiteSpace(code)))
+                {
+                    ReportError(t.Choose("请填写主密码及所需的验证码。", "Enter your master password and any required verification code."));
+                    return;
+                }
+                using var request = new CancellationTokenSource();
+                activeRequest.Current = request;
+                setBusy(true);
+                var secret = field.Password;
+                field.Password = "";
+                Props.Notify("", InfoBarSeverity.Informational);
+                try
+                {
+                    await Props.SignIn(email.Trim(), server, url, secret, challenge is null ? null : new(code.Trim(), provider),
+                        remember, request.Token);
+                }
+                catch (BitwardenException problem) when (problem.Problem is BitwardenProblem.TwoFactorRequired or BitwardenProblem.NewDeviceRequired)
+                {
+                    if (!request.IsCancellationRequested)
+                    {
+                        setChallenge(problem.Problem);
+                        setProvider(problem.Provider);
+                        setCode("");
+                        Props.Notify(SignInError(t, problem), InfoBarSeverity.Informational);
+                    }
+                }
+                catch (Exception problem) when (problem is BitwardenException or HttpRequestException or CryptographicException
+                    or FormatException or OperationCanceledException)
+                {
+                    if (!request.IsCancellationRequested) ReportError(SignInError(t, problem));
+                }
+                finally
+                {
+                    secret = "";
+                    activeRequest.Current = null;
+                    if (!request.IsCancellationRequested) setBusy(false);
+                }
+            }
+
+            var serverLabels = new[] { "bitwarden.com", "bitwarden.eu", t.Choose("自托管", "Self-hosted") };
+            var form = credentials ? VStack(12,
+                BodyStrong(email.Trim()).TextWrapping(),
+                Description(server == AccountServer.SelfHosted ? selfHosted.Trim() : serverLabels[(int)server]),
+                PasswordBox().Header(t.Choose("主密码", "Master password")).AutomationName(t.Choose("主密码", "Master password"))
+                    .MaxLength(1024).CornerRadius(Radius).Ref(password)
+                    .Set(control => EnterToSubmit.Bind(control, Submit)).IsEnabled(!busy),
+                challenge is { } step ? Description(SignInError(t, new BitwardenException(step))) : null,
+                challenge is null ? null : TextBox(code, setCode, header: challenge == BitwardenProblem.NewDeviceRequired || provider == 1
+                    ? t.Choose("邮件验证码", "Email verification code")
+                    : t.Choose("身份验证器验证码", "Authenticator code")).CornerRadius(Radius)
+                    .Set(control => { control.MaxLength = 64; EnterToSubmit.Bind(control, Submit); }).IsEnabled(!busy))
+                : VStack(12,
+                    TextBox(email, setEmail, header: t.Choose("电子邮箱地址", "Email address")).CornerRadius(Radius)
+                        .Set(control => { control.MaxLength = 254; control.IsSpellCheckEnabled = false; EnterToSubmit.Bind(control, Continue); }),
+                    CheckBox(remember, setRemember, t.Choose("记住电子邮箱", "Remember email")));
+            var label = credentials ? (busy ? t.Choose("正在登录…", "Signing in…") : t.Choose("登录", "Sign in")) :
+                t.Choose("继续", "Continue");
+
+            return CenteredPage(Surface(VStack(18,
+                IconButton(t.Choose("返回", "Back"), "\uE72B", Back).SubtleButton().IsEnabled(!busy)
                     .HAlign(HorizontalAlignment.Left),
-                Title(t.Choose("登录", "Sign in")),
-                Description(t.Choose("选择你的 Bitwarden 服务器并填写账户邮箱。", "Choose your Bitwarden server and enter your account email.")),
-                InfoBar(t.Choose("服务器登录尚未接入", "Server sign-in is pending"),
-                    t.Choose("现在可以保存和切换本机账户配置。", "You can save and switch local account profiles.")) with { IsOpen = true, IsClosable = false },
-                ComboBox([t.Choose("Bitwarden 美国", "Bitwarden US"), t.Choose("Bitwarden 欧洲", "Bitwarden EU"),
-                    t.Choose("自托管", "Self-hosted")], (int)server, index =>
+                Title(credentials ? t.Choose("输入主密码", "Enter master password") : t.Choose("登录", "Sign in")),
+                form,
+                Button(HStack(8, busy ? BusyRing() : null, Body(label)), credentials ? Submit : Continue)
+                    .AutomationName(label).AccentButton().CornerRadius(Radius).IsEnabled(!busy)
+                    .Height(42).HAlign(HorizontalAlignment.Stretch),
+                credentials ? null : VStack(10,
+                    ComboBox(serverLabels, (int)server, index =>
                     {
                         if (Enum.IsDefined((AccountServer)index)) setServer((AccountServer)index);
-                    })
-                    .Header(t.Choose("登录服务器", "Sign-in server")).CornerRadius(Radius).HAlign(HorizontalAlignment.Stretch),
-                server == AccountServer.SelfHosted
-                    ? TextBox(selfHosted, setSelfHosted, "https://", t.Choose("服务器地址", "Server address"))
-                        .AutomationName(t.Choose("服务器地址", "Server address")).CornerRadius(Radius)
-                        .Set(control => control.MaxLength = 2048)
-                    : null,
-                TextBox(email, setEmail, header: t.Choose("电子邮箱", "Email address")).CornerRadius(Radius)
-                    .Set(control => { control.MaxLength = 254; control.IsSpellCheckEnabled = false; }),
-                error.Length == 0 ? null : InfoBar(message: error).Error() with { IsOpen = true, IsClosable = false },
-                IconButton(t.Choose("保存账户配置", "Save account profile"), "\uE74E", Save).AccentButton()
-                    .HAlign(HorizontalAlignment.Left)))
-                .Margin(24).Width(560).HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Top));
+                    }).Header(t.Choose("正在访问", "Signing in on")).CornerRadius(Radius).HAlign(HorizontalAlignment.Stretch),
+                    server == AccountServer.SelfHosted
+                        ? TextBox(selfHosted, setSelfHosted, "https://", t.Choose("服务器地址", "Server address"))
+                            .AutomationName(t.Choose("服务器地址", "Server address")).CornerRadius(Radius)
+                            .Set(control => { control.MaxLength = 2048; EnterToSubmit.Bind(control, Continue); })
+                        : null)), 24).Width(440));
         }
     }
+
+    private static string SignInError(UiText t, Exception error) => error is BitwardenException problem ? problem.Problem switch
+    {
+        BitwardenProblem.SignInRejected => t.Choose("服务器拒绝了登录。请检查账户、主密码或验证码。", "The server rejected sign-in. Check the account, master password, or code."),
+        BitwardenProblem.TwoFactorRequired => t.Choose("需要两步验证。请再次输入主密码和验证码。", "Two-step verification is required. Enter the master password again and add the code."),
+        BitwardenProblem.NewDeviceRequired => t.Choose("这是新设备。请检查邮件，并输入主密码和验证码。", "Verify this new device. Check your email, then enter the master password and code."),
+        BitwardenProblem.UnsupportedKdf => t.Choose("此账户的密钥派生设置超出当前支持范围。", "This account uses unsupported key derivation settings."),
+        BitwardenProblem.UnsupportedEncryption => t.Choose("此账户使用了此版本尚未支持的密码库加密格式。", "This version does not support the account’s vault encryption format."),
+        BitwardenProblem.UnsupportedSignIn => t.Choose("此账户要求的登录方式或操作目前不受支持。", "The required sign-in method or account action is not supported."),
+        BitwardenProblem.SessionExpired => t.Choose("会话已过期或密码库密钥已更新，请重新登录。", "The session expired or the vault key changed. Sign in again."),
+        _ => t.Choose("服务器响应与 Bitwarden 协议不符。", "The server returned an unexpected Bitwarden response."),
+    } : error is CryptographicException or FormatException
+        ? t.Choose("无法验证或解密密码库密钥。", "Could not verify or decrypt the vault key.")
+        : t.Choose("无法连接服务器。请检查服务器地址和网络。", "Could not reach the server. Check the server address and connection.");
 }

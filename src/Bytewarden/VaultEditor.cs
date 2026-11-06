@@ -1,0 +1,75 @@
+using Bytewarden.Core;
+using Microsoft.UI.Reactor;
+using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Xaml;
+using static Microsoft.UI.Reactor.Factories;
+
+namespace Bytewarden;
+
+internal sealed partial class VaultWindow
+{
+    private sealed record EditorProps(UiText Text, VaultEditDraft Draft, bool Busy, Action<VaultEditDraft> Save, Action Cancel);
+
+    private sealed class VaultEditor : Component<EditorProps>
+    {
+        private static readonly Dictionary<string, string> Chinese = new(StringComparer.Ordinal)
+        {
+            ["name"] = "名称", ["notes"] = "备注", ["username"] = "用户名", ["password"] = "密码",
+            ["totp"] = "验证器密钥（TOTP）", ["uri"] = "主网址", ["cardholderName"] = "持卡人姓名",
+            ["brand"] = "发卡品牌", ["number"] = "卡号", ["expMonth"] = "到期月", ["expYear"] = "到期年",
+            ["code"] = "安全码", ["title"] = "称谓", ["firstName"] = "名", ["middleName"] = "中间名",
+            ["lastName"] = "姓", ["company"] = "公司", ["email"] = "电子邮件", ["phone"] = "电话",
+            ["ssn"] = "社会保障号码", ["passportNumber"] = "护照号码", ["licenseNumber"] = "驾照号码",
+            ["address1"] = "地址 1", ["address2"] = "地址 2", ["address3"] = "地址 3", ["city"] = "城市",
+            ["state"] = "州或省", ["postalCode"] = "邮编", ["country"] = "国家或地区",
+            ["privateKey"] = "私钥", ["publicKey"] = "公钥", ["keyFingerprint"] = "密钥指纹",
+        };
+
+        public override Element Render()
+        {
+            var t = Props.Text;
+            var (values, setValues) = UseState(Props.Draft.Fields);
+            void Save()
+            {
+                if (!Props.Busy) Props.Save(Props.Draft with { Fields = values });
+            }
+
+            var fields = values.Select(field =>
+            {
+                var name = field.Key;
+                var label = t.Choose(Chinese.GetValueOrDefault(name, name), Label(name));
+                void Change(string next)
+                {
+                    var updated = new Dictionary<string, string>(values) { [name] = next };
+                    setValues(updated);
+                }
+                if (name is "password" or "totp" or "number" or "code" or "ssn" or "passportNumber" or "licenseNumber")
+                    return (Element)PasswordBox(field.Value, Change).Header(label).AutomationName(label).CornerRadius(Radius).IsEnabled(!Props.Busy)
+                        .Set(control => EnterToSubmit.Bind(control, Save));
+                return TextBox(field.Value, Change, header: label).CornerRadius(Radius).IsEnabled(!Props.Busy)
+                    .Set(control =>
+                    {
+                        control.AcceptsReturn = name is "notes" or "privateKey" or "publicKey";
+                        if (control.AcceptsReturn) control.TextWrapping = TextWrapping.Wrap;
+                        control.MaxLength = name == "name" ? 200 : 10000;
+                        EnterToSubmit.Bind(control, Save);
+                    });
+            }).ToArray();
+            return ScrollView(VStack(16,
+                HStack(12, Title(t.Choose("编辑条目", "Edit item")), Props.Busy ? BusyRing() : null),
+                Surface(VStack(12, fields)),
+                HStack(8, IconButton(t.Choose("保存", "Save"), "\uE74E", Save).AccentButton().IsEnabled(!Props.Busy),
+                    Button(t.Choose("取消", "Cancel"), Props.Cancel).AutomationName(t.Choose("取消", "Cancel"))
+                        .CornerRadius(Radius).IsEnabled(!Props.Busy))).MaxWidth(720).Padding(24));
+        }
+
+        private static string Label(string name) => name switch
+        {
+            "uri" => "Primary website",
+            "totp" => "Authenticator key (TOTP)",
+            "ssn" => "Social security number",
+            _ => char.ToUpperInvariant(name[0]) + string.Concat(name.Skip(1)
+                .Select(character => char.IsUpper(character) ? $" {char.ToLowerInvariant(character)}" : character.ToString())),
+        };
+    }
+}

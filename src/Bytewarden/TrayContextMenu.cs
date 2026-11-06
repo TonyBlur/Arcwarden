@@ -16,7 +16,14 @@ internal sealed partial class TrayContextMenu : IDisposable
     private const int Width = 220;
     private const int Height = 124;
     private const int CornerPreferenceAttribute = 33;
+    private const int BorderColorAttribute = 34;
+    private const int NoBorderColor = unchecked((int)0xFFFFFFFE);
     private const int SmallRoundedCorners = 3;
+    private const int NonClientRenderingPolicy = 2;
+    private const int DisableNonClientRendering = 1;
+    private const int WindowStyleIndex = -16;
+    private const int FrameStyles = 0x00C40000; // WS_BORDER | WS_DLGFRAME | WS_THICKFRAME
+    private const uint RefreshFrame = 0x0037; // FRAMECHANGED, NOACTIVATE, NOMOVE, NOSIZE, NOZORDER
     private const int LowLevelMouse = 14;
     private const nuint LeftButtonDown = 0x0201;
     private const nuint RightButtonDown = 0x0204;
@@ -29,7 +36,7 @@ internal sealed partial class TrayContextMenu : IDisposable
     private bool _showing;
     private Material? _material;
 
-    public void Show(Preferences preferences, Action open, Action lockVault, Action exit)
+    public void Show(Preferences preferences, Action open, bool unlocked, Action vaultAction, Action exit)
     {
         if (_showing || !GetCursorPos(out var point)) return;
 
@@ -44,9 +51,12 @@ internal sealed partial class TrayContextMenu : IDisposable
             KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden,
         };
         AutomationProperties.SetName(menu, t.Choose("托盘菜单", "Tray menu"));
+        menu.AddHandler(UIElement.PointerWheelChangedEvent,
+            new PointerEventHandler((_, args) => args.Handled = true), handledEventsToo: true);
         menu.Children.Add(Item(t.Choose("打开 Bytewarden", "Open Bytewarden"), "\uE8A7", open));
-        menu.Children.Add(Item(t.Choose("锁定保险库", "Lock vault"), "\uE72E", lockVault));
-        menu.Children.Add(Item(t.Choose("退出 Bytewarden", "Exit Bytewarden"), "\uE8BB", exit));
+        menu.Children.Add(Item(unlocked ? t.Choose("锁定密码库", "Lock vault") : t.Choose("解锁密码库", "Unlock vault"),
+            unlocked ? "\uE72E" : "\uE785", vaultAction));
+        menu.Children.Add(Item(t.Choose("退出 Bytewarden", "Exit Bytewarden"), "\uF3B1", exit));
         menu.KeyDown += (_, args) =>
         {
             var count = menu.Children.Count;
@@ -94,6 +104,8 @@ internal sealed partial class TrayContextMenu : IDisposable
         _outsideClickHook = SetWindowsHookEx(LowLevelMouse, Marshal.GetFunctionPointerForDelegate(_mouseHook),
             GetModuleHandle(0), 0);
         window.Activate();
+        RemoveNativeFrame();
+        ClipWindowEdge();
         _ = SetForegroundWindow(_handle);
     }
 
@@ -147,11 +159,39 @@ internal sealed partial class TrayContextMenu : IDisposable
         _handle = WinRT.Interop.WindowNative.GetWindowHandle(window);
         _ = DwmSetWindowAttribute(_handle,
             CornerPreferenceAttribute, in corner, sizeof(int));
+        RemoveNativeFrame();
         window.Activated += (_, args) =>
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated) Dismiss();
         };
         return window;
+    }
+
+    private void RemoveNativeFrame()
+    {
+        var style = GetWindowLong(_handle, WindowStyleIndex);
+        if ((style & FrameStyles) != 0)
+        {
+            _ = SetWindowLong(_handle, WindowStyleIndex, style & ~FrameStyles);
+            _ = SetWindowPos(_handle, 0, 0, 0, 0, 0, RefreshFrame);
+        }
+        var borderColor = NoBorderColor;
+        _ = DwmSetWindowAttribute(_handle, BorderColorAttribute, in borderColor, sizeof(int));
+        var nonClient = DisableNonClientRendering;
+        _ = DwmSetWindowAttribute(_handle, NonClientRenderingPolicy, in nonClient, sizeof(int));
+    }
+
+    private void ClipWindowEdge()
+    {
+        if (!GetWindowRect(_handle, out var bounds)) return;
+        var scale = Math.Max(96u, GetDpiForWindow(_handle)) / 96.0;
+        var inset = (int)Math.Ceiling(2 * scale);
+        var diameter = (int)Math.Round(14 * scale);
+        // WinUI's compositor leaves a thin bright outline on some Windows builds.
+        var region = CreateRoundRectRgn(inset, inset, bounds.Right - bounds.Left - inset,
+            bounds.Bottom - bounds.Top - inset, diameter, diameter);
+        if (region != 0 && SetWindowRgn(_handle, region, true) == 0)
+            _ = DeleteObject(region);
     }
 
     private static void PositionAtCursor(Window window, PointInt32 cursor)
@@ -233,6 +273,26 @@ internal sealed partial class TrayContextMenu : IDisposable
 
     [LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(nint window);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static partial int GetWindowLong(nint window, int index);
+
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static partial int SetWindowLong(nint window, int index, int value);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial nint CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteObject(nint handle);
+
+    [LibraryImport("user32.dll")]
+    private static partial int SetWindowRgn(nint window, nint region, [MarshalAs(UnmanagedType.Bool)] bool redraw);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
