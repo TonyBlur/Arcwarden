@@ -42,6 +42,7 @@ internal sealed record Preferences
     public bool CloseToTray { get; init; } = true;
     public bool HideTrayIcon { get; init; }
     public bool PaneOpen { get; init; } = true;
+    public bool AutomaticSync { get; init; } = true;
     public int SessionTimeoutMinutes { get; init; } = DefaultTimeout;
     public int CustomTimeoutMinutes { get; init; } = DefaultTimeout;
     public TimeoutAction SessionTimeoutAction { get; init; }
