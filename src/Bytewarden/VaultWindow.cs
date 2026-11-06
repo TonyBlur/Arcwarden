@@ -1,8 +1,8 @@
 using Bytewarden.Core;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Reactor;
-using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hooks;
 using Microsoft.UI.Reactor.Input;
@@ -47,13 +47,14 @@ internal sealed partial class VaultWindow : Component
     private int _vaultRevision;
     private long _notificationId;
     private bool _browserPromptOpen;
+    private bool _vaultOperationPending;
+    private DateTimeOffset _lastAutoSyncAttempt;
 
     private sealed record Notice(long Id, string Message, InfoBarSeverity Severity);
 
     public override Element Render()
     {
         var window = UseWindow();
-        var accountAnchor = this.UseElementRef<Border>();
         var accountTrigger = this.UseElementRef<Microsoft.UI.Xaml.Controls.Button>();
         var noticeRef = this.UseElementRef<Microsoft.UI.Xaml.Controls.InfoBar>();
         var (_, renderPreferences) = UseState(_preferences);
@@ -61,6 +62,8 @@ internal sealed partial class VaultWindow : Component
         var (startup, setStartup) = UseState(_initialStartup);
         var (_, renderBrowserRegistration) = UseState(_browserRegistration);
         var (page, setPage) = UseState(Vault);
+        var (openItem, setOpenItem) = UseState<Guid?>(null);
+        var (sort, setSort) = UseState(VaultSort.Name);
         var (loginAccount, setLoginAccount) = UseState<AccountProfile?>(null);
         var (notice, setNotice) = UseState<Notice?>(null);
         var (_, renderVault) = UseState(0);
@@ -97,24 +100,34 @@ internal sealed partial class VaultWindow : Component
 
         UseEffect(() =>
         {
-            if (notice is null) return () => { };
+            if (notice is null || noticeRef.Current is not { } bar) return () => { };
             var timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
-            var bar = noticeRef.Current;
+            var motion = PanelMotion.Play(bar, showing: true, horizontal: false);
+            var closing = false;
+            void Hide()
+            {
+                if (closing || _notificationId != notice.Id) return;
+                closing = true;
+                timer.Stop();
+                motion?.Stop();
+                motion = PanelMotion.Play(bar, showing: false, horizontal: false, () => DismissNotice(notice.Id));
+            }
             void CloseNotice(InfoBar sender, InfoBarClosingEventArgs args)
             {
                 if (args.Reason != InfoBarCloseReason.CloseButton) return;
                 args.Cancel = true;
-                DismissNotice(notice.Id);
+                Hide();
             }
-            if (bar is not null) bar.Closing += CloseNotice;
+            bar.Closing += CloseNotice;
             timer.Interval = TimeSpan.FromSeconds(notice.Severity == InfoBarSeverity.Error ? 9 : 5);
             timer.IsRepeating = false;
-            timer.Tick += (_, _) => DismissNotice(notice.Id);
+            timer.Tick += (_, _) => Hide();
             timer.Start();
             return () =>
             {
                 timer.Stop();
-                if (bar is not null) bar.Closing -= CloseNotice;
+                motion?.Stop();
+                bar.Closing -= CloseNotice;
             };
         }, notice?.Id);
 
@@ -166,6 +179,7 @@ internal sealed partial class VaultWindow : Component
         void Navigate(string? nextPage)
         {
             if (nextPage is null || nextPage == page || nextPage == FolderGroup) return;
+            setOpenItem(null);
             setPage(nextPage);
             Notify("");
         }
@@ -179,6 +193,7 @@ internal sealed partial class VaultWindow : Component
         Task LockVaultAsync()
         {
             _securityEpoch++;
+            setOpenItem(null);
             foreach (var vault in _sessions.Values) vault.Lock();
             _generatorHistory.Dispose();
             RefreshVault();
@@ -198,12 +213,12 @@ internal sealed partial class VaultWindow : Component
             SavePreferences(_preferences with { ActiveAccountId = id });
         }
 
-        async Task SignIn(string email, AccountServer server, string url, string password,
+        async Task SignIn(string email, AccountServer server, string url, ServerOverrides? endpoints, string password,
             VerificationCode? code, bool rememberEmail, CancellationToken cancellation)
         {
             var current = _preferences;
-            var existing = current.Accounts.FirstOrDefault(profile => profile.Matches(email, url));
-            var profile = existing ?? new AccountProfile(Guid.NewGuid(), email, server, url);
+            var existing = current.Accounts.FirstOrDefault(profile => profile.Matches(email, url) && profile.Endpoints == endpoints);
+            var profile = existing ?? new AccountProfile(Guid.NewGuid(), email, server, url) { Endpoints = endpoints };
             var epoch = _securityEpoch;
             var signedIn = await _client.SignInAsync(profile, password, current.DeviceId, code, cancellation);
             if (epoch != _securityEpoch || cancellation.IsCancellationRequested || _exitRequested)
@@ -265,16 +280,18 @@ internal sealed partial class VaultWindow : Component
                 AccountAvatar.Remove(profile.AvatarId);
         }
 
-        async void SyncVault()
+        async void SyncVault(bool automatic = false)
         {
-            if (session is null || vaultBusy) return;
+            if (session?.IsUnlocked != true || _vaultOperationPending) return;
             var epoch = _securityEpoch;
+            _vaultOperationPending = true;
+            if (automatic) _lastAutoSyncAttempt = DateTimeOffset.UtcNow;
             setVaultBusy(true);
             setSyncing(true);
             try
             {
                 await session.SyncAsync(CancellationToken.None);
-                if (epoch == _securityEpoch)
+                if (epoch == _securityEpoch && !automatic)
                     Notify(t.Choose("已同步密码库。", "Vault synced."), InfoBarSeverity.Success);
             }
             catch (Exception error) when (error is BitwardenException or HttpRequestException or OperationCanceledException)
@@ -287,10 +304,12 @@ internal sealed partial class VaultWindow : Component
                     DropUnlockKey(session.AccountId);
                     _failedPins.Remove(session.AccountId);
                 }
-                Notify(SignInError(t, error), InfoBarSeverity.Error);
+                if (!automatic || error is BitwardenException { Problem: BitwardenProblem.SessionExpired })
+                    Notify(SignInError(t, error), InfoBarSeverity.Error);
             }
             finally
             {
+                _vaultOperationPending = false;
                 setVaultBusy(false);
                 setSyncing(false);
                 RefreshVault();
@@ -299,9 +318,10 @@ internal sealed partial class VaultWindow : Component
 
         async void WriteVault(Func<VaultSession, Task> write, string success, Action? completed = null)
         {
-            if (session?.IsUnlocked != true || vaultBusy) return;
+            if (session?.IsUnlocked != true || _vaultOperationPending) return;
             var epoch = _securityEpoch;
             var saved = false;
+            _vaultOperationPending = true;
             setVaultBusy(true);
             try
             {
@@ -327,8 +347,23 @@ internal sealed partial class VaultWindow : Component
                     : t.Choose("密码库操作失败。请检查连接、权限或服务器版本。", "The vault operation failed. Check the connection, permissions, or server version."),
                     InfoBarSeverity.Error);
             }
-            finally { setVaultBusy(false); RefreshVault(); }
+            finally { _vaultOperationPending = false; setVaultBusy(false); RefreshVault(); }
         }
+
+        UseEffect(() =>
+        {
+            if (session is null || !unlocked || !preferences.AutomaticSync) return () => { };
+            var interval = TimeSpan.FromMinutes(15);
+            var timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            timer.Interval = TimeSpan.FromMinutes(1);
+            timer.Tick += (_, _) =>
+            {
+                var now = DateTimeOffset.UtcNow;
+                if (now - session.LastSynced >= interval && now - _lastAutoSyncAttempt >= interval) SyncVault(automatic: true);
+            };
+            timer.Start();
+            return timer.Stop;
+        }, session, unlocked, preferences.AutomaticSync);
 
         async void VerifyHello(bool enroll)
         {
@@ -622,25 +657,6 @@ internal sealed partial class VaultWindow : Component
 
         UseEffect(() =>
         {
-            if (window is null || accountAnchor.Current is not { } anchor) return () => { };
-            var offset = new TranslateTransform();
-            anchor.RenderTransform = offset;
-            void AlignAccount(object? sender, object args)
-            {
-                if (anchor.XamlRoot is not { } xaml || window.NativeWindow.Content is not FrameworkElement root) return;
-                var scale = xaml.RasterizationScale;
-                var currentRight = anchor.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point(anchor.ActualWidth, 0)).X;
-                var captionLeft = root.ActualWidth - window.AppWindow.TitleBar.RightInset / scale;
-                var next = captionLeft - 12 - (currentRight - offset.X);
-                if (Math.Abs(next - offset.X) > 0.5) offset.X = next;
-            }
-            anchor.LayoutUpdated += AlignAccount;
-            AlignAccount(null, EventArgs.Empty);
-            return () => anchor.LayoutUpdated -= AlignAccount;
-        }, window ?? (object)"no-window");
-
-        UseEffect(() =>
-        {
             if (window is null) return () => { };
             var trayMenu = new TrayContextMenu();
             var dispatcher = window.NativeWindow.DispatcherQueue;
@@ -679,7 +695,6 @@ internal sealed partial class VaultWindow : Component
                 }
 
                 window.SavePlacement();
-                Lock();
                 window.Hide();
             }
 
@@ -719,13 +734,20 @@ internal sealed partial class VaultWindow : Component
             Import or Export when unlocked => new ComponentElement(typeof(TransferPage),
                 new TransferProps(t, session!, visiblePage == Export, Notify, RefreshVault))
                 .WithKey($"{session!.AccountId:N}:{visiblePage}"),
-            VerificationCodes when vault is not null => CodesPage(t, session!, account!, vault, CopyField),
+            VerificationCodes when vault is not null => CodesPage(t, session!, account!, vault, CopyField, id =>
+            {
+                Navigate(vault.Items.Any(item => item.Id == id && item.IsArchived) ? Archive : Vault);
+                setOpenItem(id);
+            }),
             _ when vault is not null => new ComponentElement(typeof(UnlockedVault),
-                new VaultProps(t, session!, vault, account!, visiblePage, vaultBusy, syncing, Lock, SyncVault, CopyPassword, CopyField,
+                new VaultProps(t, session!, vault, account!, visiblePage, vaultBusy, syncing, Lock, () => SyncVault(), CopyPassword, CopyField,
                     (id, change) => WriteVault(value => value.ModifyItemAsync(id, change, CancellationToken.None),
                         t.Choose("已更新条目。", "Item updated.")),
-                    (draft, completed) => WriteVault(value => value.UpdateItemAsync(draft, CancellationToken.None),
-                        t.Choose("已保存条目。", "Item saved."), completed), Notify))
+                    (ids, change) => WriteVault(value => value.ModifyItemsAsync(ids, change, CancellationToken.None),
+                        t.Choose("已更新所选项目。", "Selected items updated.")),
+                    (draft, completed) => WriteVault(value => draft.Id == Guid.Empty
+                        ? value.CreateItemAsync(draft, CancellationToken.None) : value.UpdateItemAsync(draft, CancellationToken.None),
+                        t.Choose("已保存。", "Saved."), completed), Notify, openItem, sort, setSort))
                 .WithKey($"{session!.AccountId:N}:{visiblePage}"),
             _ => VaultPage(t, account, () => OpenLogin(account), quickUnlockAvailable && helloEnabled
                 ? () => VerifyHello(false) : null, quickUnlockAvailable && pinEnabled ? () => VerifyPin(false) : null, vaultBusy),
@@ -753,7 +775,7 @@ internal sealed partial class VaultWindow : Component
         var shell = Border(Grid(
             columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
             Header(t, account, preferences.Accounts, () => OpenLogin(null), () => Navigate(Accounts), SelectAccount,
-                () => SavePreferences(_preferences with { PaneOpen = !_preferences.PaneOpen }), accountAnchor, accountTrigger)
+                () => SavePreferences(_preferences with { PaneOpen = !_preferences.PaneOpen }), accountTrigger, window?.AppWindow)
                 .Grid(row: 0, column: 0),
             navigation.Grid(row: 1, column: 0),
             notice is null ? null : (InfoBar(message: notice.Message).Closed(() => DismissNotice(notice.Id)) with
@@ -761,8 +783,6 @@ internal sealed partial class VaultWindow : Component
                 .Ref(noticeRef)
                 .Set(control => control.IsIconVisible = notice.Severity != InfoBarSeverity.Informational)
                 .WithKey(notice.Id.ToString()).MaxWidth(460).HAlign(HorizontalAlignment.Right)
-                .Transition(Microsoft.UI.Reactor.Animation.Transition.Fade +
-                    Microsoft.UI.Reactor.Animation.Transition.Slide(Edge.Bottom), Curve.Linear(190))
                 .VAlign(VerticalAlignment.Bottom).Margin(20).Grid(row: 1, column: 0)))
             .RequestedTheme(preferences.Theme).Set(_activity.Attach);
         return shell.Background(Theme.Ref(preferences.Material == Material.Solid
@@ -770,8 +790,8 @@ internal sealed partial class VaultWindow : Component
     }
 
     private static Element Header(UiText t, AccountProfile? account, AccountProfile[] profiles,
-        Action login, Action manage, Action<Guid> select, Action togglePane, ElementRef<Border> accountAnchor,
-        ElementRef<Microsoft.UI.Xaml.Controls.Button> accountTrigger)
+        Action login, Action manage, Action<Guid> select, Action togglePane,
+        ElementRef<Microsoft.UI.Xaml.Controls.Button> accountTrigger, AppWindow? appWindow)
     {
         Element accountButton = IconButton(t.Choose("登录", "Sign in"), "\uE77B", login);
         if (account is { } active)
@@ -813,15 +833,43 @@ internal sealed partial class VaultWindow : Component
             .PaneToggleButtonVisible(true).PaneToggleRequested(togglePane)
             .Set(control =>
             {
-                control.Resources["TitleBarMinDragRegionWidth"] = 12d;
+                control.Resources["TitleBarMinDragRegionWidth"] = 4d;
                 control.Resources["TitleBarIconMaxWidth"] = 24d;
                 control.Resources["TitleBarIconMaxHeight"] = 24d;
             })
-            .RightHeader(Border(accountButton).Ref(accountAnchor).IsDragRegion(false).HAlign(HorizontalAlignment.Right));
+            .RightHeader(Border(accountButton).IsDragRegion(false).HAlign(HorizontalAlignment.Right)
+                .Set(anchor => CaptionInsets.Attach(anchor, appWindow)));
     }
 
-    private static ButtonElement IconButton(string label, string glyph, Action action) =>
-        Button(HStack(7, Glyph(glyph), TextBlock(label)), action).AutomationName(label).CornerRadius(Radius);
+    private sealed class CaptionInsets
+    {
+        private static readonly ConditionalWeakTable<Border, CaptionInsets> Guards = new();
+        private AppWindow? _window;
+
+        public static void Attach(Border anchor, AppWindow? window) =>
+            Guards.GetValue(anchor, static element => new CaptionInsets(element))._window = window;
+
+        private CaptionInsets(Border anchor)
+        {
+            anchor.LayoutUpdated += (_, _) =>
+            {
+                if (_window is null || anchor.XamlRoot is not { } xaml
+                    || VisualTreeHelper.GetParent(anchor) is not ContentPresenter { Name: "PART_RightHeaderPresenter" } header
+                    || VisualTreeHelper.GetParent(header) is not Grid { Name: "PART_LayoutRoot" } layout
+                    || Microsoft.UI.Xaml.Controls.Grid.GetColumn(header) != layout.ColumnDefinitions.Count - 3) return;
+                var inset = _window.TitleBar.RightInset / xaml.RasterizationScale;
+                if (inset <= 0) inset = 144;
+                // AppWindow reports physical pixels; the TitleBar template measures in DIPs.
+                var padding = layout.ColumnDefinitions[^1];
+                if (!padding.Width.IsAbsolute || Math.Abs(padding.Width.Value - inset) > 0.5)
+                    padding.Width = new GridLength(inset);
+            };
+        }
+    }
+
+    private static ButtonElement IconButton(string label, string glyph, Action? action = null) =>
+        Button(HStack(7, Glyph(glyph), TextBlock(label).FontFamily(ActionFont).FontSize(ActionFontSize)), action)
+            .AutomationName(label).CornerRadius(Radius);
 
     private static Element BusyRing() => ProgressRing().Width(16).Height(16).IsActive(true).AccessibilityHidden();
 

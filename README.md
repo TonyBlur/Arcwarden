@@ -15,12 +15,12 @@ Bytewarden is an independent client built with .NET, WinUI 3, and Microsoft UI R
 
 ## Features
 
-- **Vault** — Sign in to bitwarden.com, bitwarden.eu, or a self-hosted HTTPS server. Sync personal items, search and filter the vault, edit items, and move them to favorites, archive, or trash.
+- **Vault** — Sign in to bitwarden.com, bitwarden.eu, or a self-hosted HTTPS server with optional service URLs. Create, clone, and edit personal items, manage attachments, sort by name or date, and archive or delete selected items. Sync automatically while unlocked.
 - **Windows integration** — Choose Mica, acrylic, or a solid background. The app remembers window placement and supports startup, background operation, and a system tray menu.
 - **Security** — Configure when the session times out and whether Bytewarden locks or signs out. PIN and Windows Hello are saved per account. The first unlock after an app restart requires the master password.
 - **Generator and TOTP** — Generate passwords, passphrases, usernames, and email addresses. Copy rotating verification codes from login items that already contain a TOTP secret.
 - **Send** — Share encrypted text or files with a time-limited link. Configure access, add a private note, and revoke links from the app.
-- **Transfer** — Import Bitwarden JSON, encrypted JSON, and CSV. Export personal items to password-protected Bitwarden JSON after verifying the master password.
+- **Transfer** — Import Bitwarden JSON and CSV, browser CSV, LastPass CSV, 1Password CSV with headers, and KeePass 2 XML. After verifying the master password, export personal items as JSON, CSV, either Bitwarden encrypted JSON format, or ZIP with attachments. CSV exports include logins and secure notes.
 
 ## Build from source
 
@@ -39,7 +39,7 @@ The executable is under `artifacts\bin\Bytewarden\debug_win-x64\Bytewarden.exe` 
 ## Security and privacy
 
 - Bytewarden keeps synced vault records encrypted and holds the active key in Windows-protected process memory. It briefly decrypts data for display, editing, or copying. Windows processes with sufficient access can still read data while it is in use.
-- The application does not write the vault, master password, or account session tokens to disk. A PIN verifier is protected by the current Windows user. Generator history clears when the vault locks or the app exits.
+- The application does not persist a local vault cache, master password, or session tokens. Files you explicitly save through export or attachment download use the selected format. Choose an encrypted JSON format to protect a vault export. A PIN verifier is protected by the current Windows user. Generator history clears when the vault locks or the app exits.
 - Website icons send the site's hostname to the Bitwarden icon service or the configured self-hosted icon endpoint. Copying a secret puts it on the Windows clipboard.
 
 ## Compatibility

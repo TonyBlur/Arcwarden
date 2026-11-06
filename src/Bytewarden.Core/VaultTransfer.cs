@@ -1,10 +1,16 @@
 using System.Security.Cryptography;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Xml;
+using System.Xml.Linq;
 using Microsoft.VisualBasic.FileIO;
 
 namespace Bytewarden.Core;
+
+public enum VaultImportFormat { BitwardenJson, BitwardenCsv, BrowserCsv, LastPassCsv, OnePasswordCsv, KeePassXml }
+public enum VaultExportFormat { PasswordProtectedJson, AccountRestrictedJson, Json, Csv, Zip }
 
 public sealed partial class VaultSession
 {
@@ -14,6 +20,25 @@ public sealed partial class VaultSession
         ["id", "type", "folderId", "name", "notes", "favorite", "reprompt", "login", "secureNote",
          "card", "identity", "sshKey", "fields", "passwordHistory", "revisionDate", "creationDate", "archivedDate"];
     private static readonly string[] SecretParts = ["login", "card", "identity", "sshKey", "fields", "passwordHistory"];
+
+    public async Task ExportVaultAsync(VaultExportFormat format, string? password, Stream output, CancellationToken cancellation)
+    {
+        if (format == VaultExportFormat.Zip)
+        {
+            await ExportZipAsync(output, cancellation).ConfigureAwait(false);
+            return;
+        }
+        var result = format switch
+        {
+            VaultExportFormat.PasswordProtectedJson => await ExportBackupAsync(password ?? "", cancellation).ConfigureAwait(false),
+            VaultExportFormat.AccountRestrictedJson => ExportItems(accountRestricted: true).ToJsonString(),
+            VaultExportFormat.Json => ExportItems().ToJsonString(),
+            VaultExportFormat.Csv => WriteCsv(ExportItems()),
+            _ => throw new VaultInputException(),
+        };
+        await using var writer = new StreamWriter(output, new UTF8Encoding(false), leaveOpen: true);
+        await writer.WriteAsync(result.AsMemory(), cancellation).ConfigureAwait(false);
+    }
 
     public async Task<string> ExportBackupAsync(string password, CancellationToken cancellation)
     {
@@ -47,7 +72,10 @@ public sealed partial class VaultSession
         finally { CryptographicOperations.ZeroMemory(key); }
     }
 
-    public async Task<int> ImportBackupAsync(byte[] data, bool csv, string? password, CancellationToken cancellation)
+    public Task<int> ImportBackupAsync(byte[] data, bool csv, string? password, CancellationToken cancellation) =>
+        ImportBackupAsync(data, csv ? VaultImportFormat.BitwardenCsv : VaultImportFormat.BitwardenJson, password, cancellation);
+
+    public async Task<int> ImportBackupAsync(byte[] data, VaultImportFormat format, string? password, CancellationToken cancellation)
     {
         if (data.Length is <= 0 or > MaxTransferBytes) throw new VaultInputException();
         var vaultKey = RequireSendKey();
@@ -56,7 +84,15 @@ public sealed partial class VaultSession
         JsonObject payload;
         try
         {
-            var json = csv ? ParseCsv(data) : ParseJson(data);
+            var json = format switch
+            {
+                VaultImportFormat.BitwardenJson => ParseJson(data),
+                VaultImportFormat.BitwardenCsv => ParseCsv(data),
+                VaultImportFormat.BrowserCsv or VaultImportFormat.LastPassCsv or VaultImportFormat.OnePasswordCsv =>
+                    ParseExternalCsv(data, format),
+                VaultImportFormat.KeePassXml => ParseKeePassXml(data),
+                _ => throw new VaultInputException(),
+            };
             if (json["encrypted"]?.GetValue<bool>() == true)
             {
                 var original = json;
@@ -92,7 +128,7 @@ public sealed partial class VaultSession
         return count;
     }
 
-    private JsonObject ExportItems()
+    private JsonObject ExportItems(bool accountRestricted = false)
     {
         var vaultKey = RequireSendKey();
         try
@@ -103,8 +139,9 @@ public sealed partial class VaultSession
                 var folders = new JsonArray();
                 foreach (var folder in _snapshot.Body.Array("folders"))
                 {
-                    if (!Guid.TryParse(folder.Text("id"), out var id) ||
-                        BitwardenCrypto.DecryptText(folder.Text("name"), vaultKey) is not { Length: > 0 } name)
+                    var wrapped = folder.Text("name");
+                    var name = accountRestricted ? wrapped : BitwardenCrypto.DecryptText(wrapped, vaultKey);
+                    if (!Guid.TryParse(folder.Text("id"), out var id) || string.IsNullOrEmpty(name))
                         throw new VaultInputException();
                     folders.Add((JsonNode)new JsonObject { ["id"] = id, ["name"] = name });
                 }
@@ -114,6 +151,13 @@ public sealed partial class VaultSession
                     if (cipher.Text("organizationId") is not null || cipher.Text("deletedDate") is not null) continue;
                     if (cipher.Number("type") is < 1 or > 5 || cipher.Text("name") is null ||
                         cipher.Field("viewPassword").ValueKind == JsonValueKind.False) throw new VaultInputException();
+                    if (accountRestricted)
+                    {
+                        var wrapped = CopyProperties(cipher, ExportProperties);
+                        if (cipher.Text("key") is { } itemKeyEnvelope) wrapped["key"] = itemKeyEnvelope;
+                        items.Add((JsonNode)wrapped);
+                        continue;
+                    }
                     var itemKey = ItemKey(cipher, vaultKey);
                     try
                     {
@@ -123,10 +167,79 @@ public sealed partial class VaultSession
                     }
                     finally { if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey); }
                 }
-                return new JsonObject { ["encrypted"] = false, ["folders"] = folders, ["items"] = items };
+                var result = new JsonObject { ["encrypted"] = accountRestricted, ["folders"] = folders, ["items"] = items };
+                if (accountRestricted)
+                    result["encKeyValidation_DO_NOT_EDIT"] = EncryptVaultText(Guid.NewGuid().ToString(), vaultKey);
+                return result;
             }
         }
         finally { CryptographicOperations.ZeroMemory(vaultKey); }
+    }
+
+    private async Task ExportZipAsync(Stream output, CancellationToken cancellation)
+    {
+        var vault = ExportItems();
+        using var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
+        await using (var entry = zip.CreateEntry("data.json").Open())
+        await using (var writer = new StreamWriter(entry, new UTF8Encoding(false), leaveOpen: true))
+            await writer.WriteAsync(vault.ToJsonString().AsMemory(), cancellation).ConfigureAwait(false);
+        zip.CreateEntry("attachments/");
+        var itemNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var value in vault["items"]!.AsArray())
+        {
+            if (!Guid.TryParse(value?["id"]?.ToString(), out var item)) throw new VaultInputException();
+            var files = ReadAttachments(item, forExport: true);
+            if (files.Count == 0) continue;
+            var itemName = UniqueZipName(itemNames, SafeZipName(value?["name"]?.ToString() ?? "", "item"));
+            var attachmentNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var attachment in files)
+            {
+                var safeName = SafeZipName(attachment.Name, "attachment");
+                var ext = Path.GetExtension(safeName);
+                var name = UniqueZipName(attachmentNames, Path.GetFileNameWithoutExtension(safeName), ext);
+                await using var entry = zip.CreateEntry($"attachments/{itemName}/{name}").Open();
+                await DownloadAttachmentAsync(item, attachment.Id, entry, cancellation, forExport: true).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static string SafeZipName(string value, string fallback)
+    {
+        var name = string.Concat(value.Take(160).Select(c => c < 32 || "\\/:*?\"<>|".Contains(c) ? '_' : c)).Trim(' ', '.');
+        return name.Length == 0 ? fallback : name;
+    }
+
+    private static string UniqueZipName(HashSet<string> names, string stem, string extension = "")
+    {
+        var result = stem + extension;
+        for (var index = 1; !names.Add(result); index++) result = $"{stem}_{index}{extension}";
+        return result;
+    }
+
+    private static string WriteCsv(JsonObject vault)
+    {
+        var folders = vault["folders"]!.AsArray().ToDictionary(folder => folder!["id"]!.ToString(), folder => folder!["name"]!.ToString());
+        var output = new StringBuilder("folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\r\n");
+        foreach (var item in vault["items"]!.AsArray())
+        {
+            if (item is null || item["type"]?.GetValue<int>() is not (1 or 2)) continue;
+            var login = item["login"] as JsonObject;
+            var uris = (login is null ? null : Property(login, "uris") as JsonArray)?.Select(value => value?["uri"]?.ToString())
+                .Where(uri => !string.IsNullOrEmpty(uri)) ?? [];
+            var fields = (item["fields"] as JsonArray)?.OfType<JsonObject>()
+                .Select(field => $"{field["name"]}: {field["value"]}") ?? [];
+            string?[] values =
+            [
+                folders.GetValueOrDefault(item["folderId"]?.ToString() ?? ""),
+                item["favorite"]?.GetValue<bool>() == true ? "1" : "",
+                item["type"]!.GetValue<int>() == 2 ? "note" : "login",
+                item["name"]?.ToString(), item["notes"]?.ToString(), string.Join('\n', fields),
+                item["reprompt"]?.ToString(), string.Join(',', uris),
+                login?["username"]?.ToString(), login?["password"]?.ToString(), login?["totp"]?.ToString(),
+            ];
+            output.AppendJoin(',', values.Select(value => $"\"{(value ?? "").Replace("\"", "\"\"")}\"")).Append("\r\n");
+        }
+        return output.ToString();
     }
 
     private static JsonObject EncodeImport(JsonObject document, byte[] userKey)
@@ -312,11 +425,143 @@ public sealed partial class VaultSession
                 item["login"] = new JsonObject
                 {
                     ["username"] = Field("login_username"), ["password"] = Field("login_password"), ["totp"] = Field("login_totp"),
-                    ["uris"] = Field("login_uri") is { } uri ? new JsonArray(new JsonObject { ["uri"] = uri }) : null,
+                    ["uris"] = Field("login_uri") is { } uri ? ImportUris(uri) : null,
                 };
             }
             items.Add((JsonNode)item);
         }
         return new JsonObject { ["items"] = items, ["folders"] = folders };
+    }
+
+    private static JsonArray ImportUris(string value) =>
+        new(value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(uri => (JsonNode?)new JsonObject { ["uri"] = uri }).ToArray());
+
+    private static JsonObject ParseExternalCsv(byte[] data, VaultImportFormat format)
+    {
+        using var stream = new MemoryStream(data);
+        using var csv = new TextFieldParser(stream, Encoding.UTF8) { HasFieldsEnclosedInQuotes = true, TrimWhiteSpace = false };
+        csv.SetDelimiters(",");
+        var header = (csv.ReadFields() ?? throw new VaultInputException()).Select(name => name.Trim()).ToArray();
+        var indices = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < header.Length; i++) indices.TryAdd(header[i], i);
+        if (!indices.ContainsKey("password") ||
+            (format == VaultImportFormat.OnePasswordCsv
+                ? !indices.ContainsKey("title") && !indices.ContainsKey("name")
+                : !indices.ContainsKey("url") && !indices.ContainsKey("website")))
+            throw new VaultInputException();
+
+        var items = new JsonArray();
+        var folders = new JsonArray();
+        var folderIds = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        while (!csv.EndOfData)
+        {
+            var row = csv.ReadFields() ?? throw new VaultInputException();
+            if (row.Length != header.Length || items.Count >= 10000) throw new VaultInputException();
+            string? Value(params string[] names) => names.Select(name => indices.TryGetValue(name, out var i) ? row[i] : null)
+                .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+            var url = Value("url", "website");
+            var user = Value("username", "login");
+            var secret = Value("password");
+            var notes = Value("notes", "note", "extra");
+            var totp = Value("totp", "otpauth", "otp", "one-time password");
+            var type = format == VaultImportFormat.LastPassCsv && url is "http://sn" or "https://sn" ? 2 : 1;
+            if (type == 1 && url is null && user is null && secret is null && totp is null)
+            {
+                if (notes is null) continue;
+                type = 2;
+            }
+            var title = Value("name", "title") ??
+                (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Host.Length > 0 ? uri.Host : url) ?? user ?? "Imported";
+            var item = new JsonObject
+            {
+                ["type"] = type, ["name"] = title, ["notes"] = notes,
+                ["favorite"] = Value("fav", "favorite") is "1" or "true",
+            };
+            if (Value("grouping", "folder", "vault") is { } folder)
+            {
+                if (!folderIds.TryGetValue(folder, out var id))
+                {
+                    folderIds[folder] = id = Guid.NewGuid();
+                    folders.Add((JsonNode)new JsonObject { ["id"] = id, ["name"] = folder });
+                }
+                item["folderId"] = id;
+            }
+            if (type == 1)
+                item["login"] = new JsonObject
+                {
+                    ["username"] = user, ["password"] = secret, ["totp"] = totp,
+                    ["uris"] = url is null ? null : new JsonArray(new JsonObject { ["uri"] = url }),
+                };
+            else
+                item["secureNote"] = new JsonObject { ["type"] = 0 };
+            if (Value("tags") is { } tags)
+                item["fields"] = new JsonArray(new JsonObject { ["type"] = 0, ["name"] = "Tags", ["value"] = tags });
+            items.Add((JsonNode)item);
+        }
+        return new JsonObject { ["items"] = items, ["folders"] = folders };
+    }
+
+    private static JsonObject ParseKeePassXml(byte[] data)
+    {
+        using var input = new MemoryStream(data);
+        using var reader = XmlReader.Create(input, new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = MaxTransferBytes,
+        });
+        var xml = XDocument.Load(reader);
+        var root = xml.Root?.Element("Root") ?? throw new VaultInputException();
+        if (xml.Root!.Name.LocalName != "KeePassFile") throw new VaultInputException();
+        var recycle = xml.Root.Element("Meta")?.Element("RecycleBinUUID")?.Value;
+        var folders = new JsonArray();
+        var items = new JsonArray();
+        foreach (var group in root.Elements("Group")) ParseGroup(group, "", 0);
+        return new JsonObject { ["items"] = items, ["folders"] = folders };
+
+        void ParseGroup(XElement group, string parent, int depth)
+        {
+            if (depth > 32 || folders.Count > 10000) throw new VaultInputException();
+            if (!string.IsNullOrEmpty(recycle) && group.Element("UUID")?.Value == recycle) return;
+            var segment = group.Element("Name")?.Value.Trim();
+            var path = string.IsNullOrEmpty(segment) ? parent : parent.Length == 0 ? segment : $"{parent}/{segment}";
+            var id = Guid.NewGuid();
+            if (path.Length > 0)
+                folders.Add((JsonNode)new JsonObject { ["id"] = id, ["name"] = path });
+            foreach (var entry in group.Elements("Entry"))
+            {
+                if (items.Count >= 10000) throw new VaultInputException();
+                var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var field in entry.Elements("String"))
+                    if (field.Element("Key") is { } name && field.Element("Value") is { } value &&
+                        !fields.TryAdd(name.Value, value.Value)) throw new VaultInputException();
+                var title = fields.GetValueOrDefault("Title");
+                if (string.IsNullOrWhiteSpace(title)) title = "KeePass entry";
+                var url = fields.GetValueOrDefault("URL");
+                var user = fields.GetValueOrDefault("UserName");
+                var secret = fields.GetValueOrDefault("Password");
+                var otp = fields.GetValueOrDefault("otp");
+                if (string.IsNullOrWhiteSpace(otp) && fields.GetValueOrDefault("TimeOtp-Secret-Base32") is { Length: > 0 } seed)
+                    otp = seed;
+                var type = new[] { url, user, secret, otp }.All(string.IsNullOrEmpty) ? 2 : 1;
+                var item = new JsonObject
+                {
+                    ["name"] = title, ["type"] = type, ["notes"] = fields.GetValueOrDefault("Notes"),
+                    ["folderId"] = path.Length > 0 ? JsonValue.Create(id) : null,
+                };
+                if (type == 1)
+                    item["login"] = new JsonObject
+                    {
+                        ["username"] = user, ["password"] = secret, ["totp"] = otp,
+                        ["uris"] = string.IsNullOrEmpty(url) ? null : new JsonArray(new JsonObject { ["uri"] = url }),
+                    };
+                else item["secureNote"] = new JsonObject { ["type"] = 0 };
+                var standard = new HashSet<string>(["Title", "URL", "UserName", "Password", "Notes", "otp", "TimeOtp-Secret-Base32"],
+                    StringComparer.OrdinalIgnoreCase);
+                item["fields"] = new JsonArray(fields.Where(field => !standard.Contains(field.Key))
+                    .Select(field => (JsonNode?)new JsonObject { ["type"] = 1, ["name"] = field.Key, ["value"] = field.Value }).ToArray());
+                items.Add((JsonNode)item);
+            }
+            foreach (var child in group.Elements("Group")) ParseGroup(child, path, depth + 1);
+        }
     }
 }

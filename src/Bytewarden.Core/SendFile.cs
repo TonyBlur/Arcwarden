@@ -4,7 +4,7 @@ namespace Bytewarden.Core;
 
 internal static class SendFile
 {
-    private const long MaxBytes = 500L * 1024 * 1024;
+    internal const long MaxBytes = 500L * 1024 * 1024;
     private const long FreeSpaceReserve = 512L * 1024 * 1024;
     private const int BufferSize = 65536;
     private const int HeaderSize = 49;
@@ -55,6 +55,36 @@ internal static class SendFile
         {
             await output.DisposeAsync().ConfigureAwait(false);
             throw;
+        }
+        finally { CryptographicOperations.ZeroMemory(buffer); }
+    }
+
+    public static async Task DecryptAsync(Stream input, Stream output, byte[] key, CancellationToken cancellation)
+    {
+        if (!input.CanSeek || input.Length is < HeaderSize + 16 or > MaxBytes + HeaderSize + 16 || key.Length != 64)
+            throw new VaultInputException();
+        input.Position = 0;
+        var header = new byte[HeaderSize];
+        await input.ReadExactlyAsync(header, cancellation).ConfigureAwait(false);
+        if (header[0] != 2) throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
+        var buffer = new byte[BufferSize];
+        try
+        {
+            using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, key.AsSpan(32));
+            hmac.AppendData(header.AsSpan(1, 16));
+            int length;
+            while ((length = await input.ReadAsync(buffer, cancellation).ConfigureAwait(false)) > 0)
+                hmac.AppendData(buffer.AsSpan(0, length));
+            if (!CryptographicOperations.FixedTimeEquals(hmac.GetHashAndReset(), header.AsSpan(17)))
+                throw new CryptographicException("Attachment authentication failed.");
+
+            using var aes = Aes.Create();
+            aes.SetKey(key.AsSpan(0, 32));
+            aes.IV = header.AsSpan(1, 16).ToArray();
+            input.Position = HeaderSize;
+            await using var decrypt = new CryptoStream(input, aes.CreateDecryptor(), CryptoStreamMode.Read, leaveOpen: true);
+            while ((length = await decrypt.ReadAsync(buffer, cancellation).ConfigureAwait(false)) > 0)
+                await output.WriteAsync(buffer.AsMemory(0, length), cancellation).ConfigureAwait(false);
         }
         finally { CryptographicOperations.ZeroMemory(buffer); }
     }

@@ -195,7 +195,7 @@ public sealed partial class VaultSession
         if (secret.Length != 16 || send.Text("accessId") is not { Length: 22 } access ||
             !access.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_'))
             throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
-        return $"{_account.ServerUrl.TrimEnd('/')}/#/send/{access}/{Base64Url.EncodeToString(secret)}";
+        return $"{_account.Endpoints?.WebVault ?? _account.ServerUrl}/#/send/{access}/{Base64Url.EncodeToString(secret)}";
     }
 
     private static DateTimeOffset? ReadSendDate(JsonElement send, string property) =>

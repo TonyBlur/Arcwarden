@@ -15,7 +15,7 @@ internal sealed partial class VaultWindow
                 headerAction?.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1))
                 .MinHeight(36).Grid(row: 0, column: 0),
             ScrollView(content).Margin(0, 10, 0, 0).Grid(row: 1, column: 0),
-            footer?.HAlign(HorizontalAlignment.Right).Margin(0, 12, 0, 0).Grid(row: 2, column: 0)), 14);
+            footer?.Margin(0, 12, 0, 0).Grid(row: 2, column: 0)), 14);
 
     private sealed record EditorProps(UiText Text, VaultEditDraft Draft, bool Busy, Action<VaultEditDraft> Save, Action Cancel);
 
@@ -64,11 +64,16 @@ internal sealed partial class VaultWindow
                         EnterToSubmit.Bind(control, Save);
                     });
             }).ToArray();
-            return ItemPane(t.Choose("编辑条目", "Edit item"), VStack(12, fields), Props.Busy ? BusyRing() : null,
+            var kind = ItemKind(t, Props.Draft.Type);
+            var title = Props.Draft.Id == Guid.Empty
+                ? t.Choose($"新增{kind}", $"New {kind.ToLowerInvariant()}")
+                : t.Choose($"编辑{kind}", $"Edit {kind.ToLowerInvariant()}");
+            return ItemPane(title, VStack(12, fields), Props.Busy ? BusyRing() : null,
                 HStack(8,
                     Button(t.Choose("取消", "Cancel"), Props.Cancel).AutomationName(t.Choose("取消", "Cancel"))
                         .CornerRadius(Radius).IsEnabled(!Props.Busy),
-                    IconButton(t.Choose("保存", "Save"), "\uE74E", Save).AccentButton().IsEnabled(!Props.Busy)));
+                    IconButton(t.Choose("保存", "Save"), "\uE74E", Save).AccentButton().IsEnabled(!Props.Busy))
+                    .HAlign(HorizontalAlignment.Right));
         }
 
         private static string Label(string name) => name switch

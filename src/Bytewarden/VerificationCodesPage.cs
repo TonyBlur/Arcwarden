@@ -10,7 +10,8 @@ namespace Bytewarden;
 
 internal sealed partial class VaultWindow
 {
-    private static Element CodesPage(UiText t, VaultSession session, AccountProfile account, VaultItems vault, Action<string> copy)
+    private static Element CodesPage(UiText t, VaultSession session, AccountProfile account, VaultItems vault, Action<string> copy,
+        Action<Guid> open)
     {
         var items = vault.Items.Where(item => item.HasTotp).ToArray();
         return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
@@ -19,17 +20,17 @@ internal sealed partial class VaultWindow
                 Description(t.Choose("查看和复制密码库里的动态验证码。", "View and copy verification codes from your vault.")))
                 .Grid(row: 0, column: 0),
             LazyVStack(items, item => item.Id.ToString("N"),
-                (item, _) => VerificationCodeCard(t, session, item, copy, account).Margin(0, 0, 4, 8))
+                (item, _) => VerificationCodeCard(t, session, item, copy, account, () => open(item.Id)))
                 .Margin(0, 16, 0, 0).Grid(row: 1, column: 0)).Padding(24);
     }
 
     private static Element VerificationCodeCard(UiText t, VaultSession session, VaultItem item, Action<string> copy,
-        AccountProfile? account = null) =>
-        Surface(new ComponentElement(typeof(VaultTotp), new TotpProps(t, session, session.Revision, item, copy, account))
-            .WithKey($"{session.AccountId:N}:{item.Id:N}"), 14);
+        AccountProfile? account = null, Action? open = null) =>
+        new ComponentElement(typeof(VaultTotp), new TotpProps(t, session, session.Revision, item, copy, account, open))
+            .WithKey($"{session.AccountId:N}:{item.Id:N}");
 
     private sealed record TotpProps(UiText Text, VaultSession Session, int Revision, VaultItem Item, Action<string> Copy,
-        AccountProfile? Account);
+        AccountProfile? Account, Action? Open);
 
     private sealed class VaultTotp : Component<TotpProps>
     {
@@ -38,6 +39,7 @@ internal sealed partial class VaultWindow
             var props = Props;
             var t = props.Text;
             var (now, setNow) = UseState(DateTimeOffset.UtcNow);
+            var (hovered, setHovered) = UseState(false);
             var current = UseRef<(int Revision, long Expires, TotpCode Code)?>(null);
             UseEffect(() =>
             {
@@ -80,10 +82,13 @@ internal sealed partial class VaultWindow
             var tooltip = props.Account is not null && props.Item.UserName is { Length: > 0 } user
                 ? $"{label}\n{user}" : label;
             var name = BodyStrong(label).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(tooltip);
+            var title = props.Open is null ? (Element)name : RowLabel(Button(name, props.Open)
+                .CornerRadius(Radius).Padding(4, 5).AutomationName(label).HAlign(HorizontalAlignment.Stretch)
+                .HorizontalContentAlignment(HorizontalAlignment.Left));
             var active = current.Current;
-            return Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Auto, GridSize.Auto], rows: [GridSize.Auto],
+            var row = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Auto, GridSize.Auto], rows: [GridSize.Auto],
                 icon.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
-                VStack(2, name, active is null
+                VStack(2, title, active is null
                     ? Description(t.Choose("无法读取验证码。", "Verification code is unavailable.")) : null)
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
                 active is { } countdown ? CountdownRing(t, (int)(countdown.Expires - seconds), countdown.Code.Period)
@@ -95,6 +100,10 @@ internal sealed partial class VaultWindow
                 {
                     if (Read(DateTimeOffset.UtcNow) is { } code) props.Copy(code.Value);
                 }).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 4)) with { ColumnSpacing = 8 };
+            var card = Surface(Border(row).Padding(14).CornerRadius(Radius).Background(hovered
+                    ? Theme.Ref("SubtleFillColorSecondaryBrush") : Theme.Ref("SubtleFillColorTransparentBrush")), 0)
+                .OnPointerEntered((_, _) => setHovered(true)).OnPointerExited((_, _) => setHovered(false));
+            return props.Account is null ? card : card.Margin(0, 0, 4, 8);
         }
     }
 

@@ -208,16 +208,20 @@ internal sealed partial class VaultWindow
             };
 
             var historyRows = history ? Props.History.Read() : [];
+            var historyTitle = t.Choose("生成器历史记录", "Generator history");
+            var historyContent = VStack(8,
+                Description(t.Choose("历史记录在锁定密码库或退出应用时清除。", "History clears when the vault locks or the app exits.")),
+                historyRows.Length == 0 ? Body(t.Choose("暂无记录。", "No history yet.")) :
+                ScrollView(VStack(6, historyRows.Select(item =>
+                    Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                        VStack(2, Body(item.Value).TextWrapping(), Caption(item.When.ToString("g"))).Grid(row: 0, column: 0),
+                        ActionGlyph(t.Choose("复制", "Copy"), "\uE8C8", () => Props.Copy(item.Value)).Grid(row: 0, column: 1))
+                        .WithKey(item.Id.ToString())).ToArray())).MaxHeight(340));
             return ScrollView(VStack(16, Title(t.Choose("生成器", "Generator")), tabs, result,
                 Subtitle(t.Choose("选项", "Options")), Surface(options),
-                Surface(VStack(10, IconButton(t.Choose("生成器历史记录", "Generator history"), "\uE81C",
-                        () => showHistory(!history)).SubtleButton(),
-                    history ? Description(t.Choose("历史记录在锁定密码库或退出应用时清除。", "History clears when the vault locks or the app exits.")) : null,
-                    historyRows.Length == 0 ? null : VStack(6, historyRows.Select(item =>
-                        Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                            VStack(2, Body(item.Value).TextWrapping(), Caption(item.When.ToString("g"))).Grid(row: 0, column: 0),
-                            ActionGlyph(t.Choose("复制", "Copy"), "\uE8C8", () => Props.Copy(item.Value)).Grid(row: 0, column: 1))
-                            .WithKey(item.Id.ToString())).ToArray()))))
+                Surface(IconButton(historyTitle, "\uE81C", () => showHistory(true)).SubtleButton()),
+                history ? (ContentDialog(historyTitle, historyContent, "").Closed(_ => showHistory(false)) with
+                    { IsOpen = true, CloseButtonText = t.Choose("关闭", "Close") }) : null)
                 .MaxWidth(660).HAlign(HorizontalAlignment.Stretch).Padding(24));
         }
 

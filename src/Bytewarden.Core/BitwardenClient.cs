@@ -187,14 +187,14 @@ public sealed partial class BitwardenClient
     {
         AccountServer.UnitedStates => $"https://identity.bitwarden.com/{path}",
         AccountServer.Europe => $"https://identity.bitwarden.eu/{path}",
-        _ => $"{account.ServerUrl}/identity/{path}",
+        _ => $"{account.Endpoints?.Identity ?? account.ServerUrl + "/identity"}/{path}",
     };
 
     private static string Api(AccountProfile account, string path) => account.Server switch
     {
         AccountServer.UnitedStates => $"https://api.bitwarden.com/{path}",
         AccountServer.Europe => $"https://api.bitwarden.eu/{path}",
-        _ => $"{account.ServerUrl}/api/{path}",
+        _ => $"{account.Endpoints?.Api ?? account.ServerUrl + "/api"}/{path}",
     };
 }
 

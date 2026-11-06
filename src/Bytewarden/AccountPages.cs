@@ -25,7 +25,7 @@ internal sealed partial class VaultWindow
     {
         AccountServer.UnitedStates => "bitwarden.com",
         AccountServer.Europe => "bitwarden.eu",
-        _ => new Uri(profile.ServerUrl).Authority,
+        _ => new Uri(profile.Endpoints?.WebVault ?? profile.ServerUrl).Authority,
     };
 
     private static Element VaultPage(UiText t, AccountProfile? account, Action login, Action? hello, Action? pin, bool busy) =>
@@ -88,6 +88,7 @@ internal sealed partial class VaultWindow
         {
             var (name, setName) = UseState(Props.Profile.DisplayName ?? "");
             var (picking, setPicking) = UseState(false);
+            var (open, setOpen) = UseState(false);
             var window = UseWindow();
             var t = Props.Text;
             var profile = Props.Profile;
@@ -116,7 +117,8 @@ internal sealed partial class VaultWindow
                 if (trimmed != (profile.DisplayName ?? ""))
                     Props.Edit(profile.Id, trimmed.Length == 0 ? null : trimmed, null, false);
             }
-            return Expander(t.Choose("编辑账户外观", "Edit account appearance"), VStack(10,
+            var appearance = VStack(10,
+                Avatar(profile, 48).HAlign(HorizontalAlignment.Left),
                 TextBox(name, setName, header: t.Choose("账户名称", "Account name")).CornerRadius(Radius)
                     .Set(control => { control.MaxLength = 80; EnterToSubmit.Bind(control, SaveName); }),
                 HStack(8,
@@ -126,8 +128,15 @@ internal sealed partial class VaultWindow
                         .AutomationName(t.Choose("选择头像", "Choose avatar")).IsEnabled(!picking).CornerRadius(Radius),
                     profile.AvatarId is null ? null : Button(t.Choose("移除头像", "Remove avatar"),
                         () => Props.Edit(profile.Id, null, null, true)).AutomationName(t.Choose("移除头像", "Remove avatar"))
-                        .IsEnabled(!picking).CornerRadius(Radius))))
-                .HAlign(HorizontalAlignment.Stretch);
+                        .IsEnabled(!picking).CornerRadius(Radius)));
+            return VStack(
+                IconButton(t.Choose("编辑", "Edit"), "\uE70F", () =>
+                    {
+                        setName(profile.DisplayName ?? "");
+                        setOpen(true);
+                    }).HAlign(HorizontalAlignment.Right),
+                open ? (ContentDialog(t.Choose("编辑账户外观", "Edit account appearance"), appearance, "")
+                    .Closed(_ => setOpen(false)) with { IsOpen = true, CloseButtonText = t.Choose("完成", "Done") }) : null);
         }
     }
 
@@ -146,7 +155,7 @@ internal sealed partial class VaultWindow
     }
 
     private sealed record LoginProps(UiText Text, AccountProfile? Account, string? RememberedEmail,
-        Func<string, AccountServer, string, string, VerificationCode?, bool, CancellationToken, Task> SignIn, Action Back,
+        Func<string, AccountServer, string, ServerOverrides?, string, VerificationCode?, bool, CancellationToken, Task> SignIn, Action Back,
         Action<string, InfoBarSeverity> Notify);
 
     private sealed class LoginPage : Component<LoginProps>
@@ -157,6 +166,7 @@ internal sealed partial class VaultWindow
             var (email, setEmail) = UseState(Props.Account?.Email ?? Props.RememberedEmail ?? "");
             var (server, setServer) = UseState(Props.Account?.Server ?? AccountServer.UnitedStates);
             var (selfHosted, setSelfHosted) = UseState(Props.Account?.ServerUrl ?? "");
+            var (custom, setCustom) = UseState(Props.Account?.Endpoints ?? new ServerOverrides());
             var (remember, setRemember) = UseState(Props.RememberedEmail is not null);
             var (credentials, setCredentials) = UseState(Props.Account is not null);
             var (challenge, setChallenge) = UseState<BitwardenProblem?>(null);
@@ -169,14 +179,21 @@ internal sealed partial class VaultWindow
 
             void ReportError(string message) => Props.Notify(message, InfoBarSeverity.Error);
 
-            string? ValidatedUrl()
+            string? ValidatedUrl(out ServerOverrides? endpoints)
             {
+                endpoints = null;
                 if (!AccountProfile.IsEmailValid(email))
                 {
                     ReportError(t.Choose("请输入有效的电子邮箱地址。", "Enter a valid email address."));
                     return null;
                 }
-                if (AccountProfile.GetServerUrl(server, selfHosted) is not { } url)
+                if (server == AccountServer.SelfHosted && !custom.TryNormalize(out endpoints))
+                {
+                    ReportError(t.Choose("自定义服务地址必须是有效的 HTTPS 地址。", "Custom service URLs must use valid HTTPS addresses."));
+                    return null;
+                }
+                var baseAddress = string.IsNullOrWhiteSpace(selfHosted) ? endpoints?.WebVault ?? "" : selfHosted;
+                if (AccountProfile.GetServerUrl(server, baseAddress) is not { } url)
                 {
                     ReportError(t.Choose("请输入有效的 HTTPS 服务器地址。", "Enter a valid HTTPS server address."));
                     return null;
@@ -186,7 +203,7 @@ internal sealed partial class VaultWindow
 
             void Continue()
             {
-                if (ValidatedUrl() is null) return;
+                if (ValidatedUrl(out _) is null) return;
                 Props.Notify("", InfoBarSeverity.Informational);
                 setCredentials(true);
             }
@@ -203,7 +220,7 @@ internal sealed partial class VaultWindow
 
             async void Submit()
             {
-                if (activeRequest.Current is not null || password.Current is not { } field || ValidatedUrl() is not { } url)
+                if (activeRequest.Current is not null || password.Current is not { } field || ValidatedUrl(out var endpoints) is not { } url)
                     return;
                 if (field.Password.Length == 0 || (challenge is not null && string.IsNullOrWhiteSpace(code)))
                 {
@@ -218,7 +235,7 @@ internal sealed partial class VaultWindow
                 Props.Notify("", InfoBarSeverity.Informational);
                 try
                 {
-                    await Props.SignIn(email.Trim(), server, url, secret, challenge is null ? null : new(code.Trim(), provider),
+                    await Props.SignIn(email.Trim(), server, url, endpoints, secret, challenge is null ? null : new(code.Trim(), provider),
                         remember, request.Token);
                 }
                 catch (BitwardenException problem) when (problem.Problem is BitwardenProblem.TwoFactorRequired or BitwardenProblem.NewDeviceRequired)
@@ -247,7 +264,7 @@ internal sealed partial class VaultWindow
             var serverLabels = new[] { "bitwarden.com", "bitwarden.eu", t.Choose("自托管", "Self-hosted") };
             var form = credentials ? VStack(12,
                 BodyStrong(email.Trim()).TextWrapping(),
-                Description(server == AccountServer.SelfHosted ? selfHosted.Trim() : serverLabels[(int)server]),
+                Description(server == AccountServer.SelfHosted ? (custom.WebVault ?? selfHosted).Trim() : serverLabels[(int)server]),
                 PasswordBox().Header(t.Choose("主密码", "Master password")).AutomationName(t.Choose("主密码", "Master password"))
                     .MaxLength(1024).CornerRadius(Radius).Ref(password)
                     .Set(control => EnterToSubmit.Bind(control, Submit)).IsEnabled(!busy),
@@ -277,10 +294,19 @@ internal sealed partial class VaultWindow
                         if (Enum.IsDefined((AccountServer)index)) setServer((AccountServer)index);
                     }).Header(t.Choose("正在访问", "Signing in on")).CornerRadius(Radius).HAlign(HorizontalAlignment.Stretch),
                     server == AccountServer.SelfHosted
-                        ? TextBox(selfHosted, setSelfHosted, "https://", t.Choose("服务器地址", "Server address"))
-                            .AutomationName(t.Choose("服务器地址", "Server address")).CornerRadius(Radius)
-                            .Set(control => { control.MaxLength = 2048; EnterToSubmit.Bind(control, Continue); })
+                        ? VStack(10, Endpoint(t.Choose("服务器地址", "Server address"), selfHosted, setSelfHosted),
+                            Expander(t.Choose("自定义环境", "Custom environment"), VStack(8,
+                                Description(t.Choose("留空时使用服务器地址对应的默认服务。", "Leave a field blank to use the default endpoint for the server.")),
+                                Endpoint(t.Choose("网页密码库地址", "Web vault URL"), custom.WebVault, value => setCustom(custom with { WebVault = value })),
+                                Endpoint(t.Choose("API 地址", "API URL"), custom.Api, value => setCustom(custom with { Api = value })),
+                                Endpoint(t.Choose("身份验证地址", "Identity URL"), custom.Identity, value => setCustom(custom with { Identity = value })),
+                                Endpoint(t.Choose("图标服务地址", "Icons URL"), custom.Icons, value => setCustom(custom with { Icons = value }))))
+                                .HAlign(HorizontalAlignment.Stretch).Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch))
                         : null)), 24).Width(440));
+
+            Element Endpoint(string label, string? value, Action<string> change) =>
+                TextBox(value ?? "", change, "https://", label).AutomationName(label).CornerRadius(Radius)
+                    .Set(control => { control.MaxLength = 2048; EnterToSubmit.Bind(control, Continue); });
         }
     }
 

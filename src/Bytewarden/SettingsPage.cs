@@ -11,6 +11,7 @@ internal sealed partial class VaultWindow
 {
     private const string PinGlyph = "\uE75F";
     private const string HelloGlyph = "\uE928";
+    private const double SettingsRowHeight = 72;
 
     private sealed record SecuritySettings(bool HelloEnabled, bool PinEnabled, bool Idle, bool Unlocked,
         int Revision, Action<bool> ChangeHello, Action<bool> ChangePin, Action ChangeShortcut);
@@ -44,17 +45,19 @@ internal sealed partial class VaultWindow
                 Row("\uE91C", t.Choose("隐藏托盘图标", "Hide tray icon"), trayHelp,
                     Switch(t.Choose("隐藏托盘图标", "Hide tray icon"), preferences.HideTrayIcon,
                         enabled => save(preferences with { HideTrayIcon = enabled })))),
-            Section(t.Choose("外观与语言", "Appearance and language"),
+            Section(t.Choose("语言与外观", "Language and appearance"),
                 Row("\uE775", t.Choose("显示语言", "Display language"), null,
                     Choice(t.Choose("显示语言", "Display language"), ["简体中文", "English", t.Choose("跟随系统", "Follow system")],
                         (int)preferences.Language, index => save(preferences with { Language = (Language)index }))),
+                ExpandableSettings("\uE790", t.Choose("外观", "Appearance"),
+                    t.Choose("主题与背景材质", "Theme and background material"),
                 Row("\uE790", t.Choose("主题", "Theme"), null,
                     Choice(t.Choose("主题", "Theme"), [t.Choose("跟随系统", "Follow system"), t.Choose("浅色", "Light"), t.Choose("深色", "Dark")],
                         (int)preferences.Appearance, index => save(preferences with { Appearance = (Appearance)index }))),
                 Row("\uE81E", t.Choose("背景材质", "Background material"),
                     t.Choose("窗口与托盘菜单共用外观设置。", "The window and tray menu share these appearance settings."),
-                    Choice(t.Choose("背景材质", "Background material"), ["Mica", t.Choose("亚克力", "Acrylic"), t.Choose("纯色", "Solid")],
-                        (int)preferences.Material, index => save(preferences with { Material = (Material)index })))),
+                    Choice(t.Choose("背景材质", "Background material"), [t.Choose("云母", "Mica"), t.Choose("亚克力", "Acrylic"), t.Choose("纯色", "Solid")],
+                        (int)preferences.Material, index => save(preferences with { Material = (Material)index }))))),
             Section(t.Choose("安全", "Security"),
                 Row("\uE917", t.Choose("会话超时时间", "Session timeout"), TimeoutHelp(t, preferences.SessionTimeoutMinutes),
                     Choice(t.Choose("会话超时时间", "Session timeout"), Preferences.TimeoutOptions.Select(minutes => TimeoutLabel(t, minutes)).ToArray(),
@@ -85,6 +88,10 @@ internal sealed partial class VaultWindow
                     Button(preferences.QuickLockShortcut?.Label ?? t.Choose("设置快捷键", "Set shortcut"), security.ChangeShortcut)
                         .AutomationName(t.Choose("设置快速锁定快捷键", "Set quick lock shortcut")).CornerRadius(Radius))),
             Section(t.Choose("连接", "Connections"),
+                Row("\uE895", t.Choose("自动同步", "Automatic sync"),
+                    t.Choose("密码库解锁时每 15 分钟同步一次。", "Sync every 15 minutes while the vault is unlocked."),
+                    Switch(t.Choose("自动同步", "Automatic sync"), preferences.AutomaticSync,
+                        enabled => save(preferences with { AutomaticSync = enabled }))),
                 Row("\uE774", t.Choose("浏览器扩展", "Browser extension"), browserHelp,
                     Switch(t.Choose("浏览器扩展", "Browser extension"), browser == BrowserRegistration.On, changeBrowser)
                         .IsEnabled(browser is BrowserRegistration.On or BrowserRegistration.Off))),
@@ -97,9 +104,9 @@ internal sealed partial class VaultWindow
         var assembly = typeof(VaultWindow).Assembly;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
             ?? assembly.GetName().Version?.ToString(3) ?? "—";
-        var header = HStack(12, Image(Logo).Width(40).Height(40).AccessibilityHidden(),
+        var header = HStack(12, Image(Logo).Width(28).Height(28).AccessibilityHidden().VAlign(VerticalAlignment.Center),
             VStack(3, BodyStrong("Bytewarden"), Caption(t.Choose($"版本 {version}", $"Version {version}"))
-                .Foreground(Theme.SecondaryText)).VAlign(VerticalAlignment.Center));
+                .Foreground(Theme.SecondaryText)).VAlign(VerticalAlignment.Center)).Margin(0, 10);
         return Expander("Bytewarden", VStack(6,
                 Description("© 2026 Bytewarden contributors · MIT"),
                 Link(t.Choose("项目源码", "Source code"), "https://github.com/TonyBlur/Bytewarden"),
@@ -112,11 +119,18 @@ internal sealed partial class VaultWindow
                 Link("Bitwarden Desktop · API reference", "https://github.com/bitwarden/clients"),
                 Link("Bitwarden Android · UI reference", "https://github.com/bitwarden/android"))
                 .HAlign(HorizontalAlignment.Left).Margin(48, 0, 0, 0))
-            .HeaderTemplate(header).HAlign(HorizontalAlignment.Stretch)
+            .HeaderTemplate(header).CornerRadius(Radius).MinHeight(SettingsRowHeight).HAlign(HorizontalAlignment.Stretch)
             .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);
     }
 
     private static Element Section(string title, params Element?[] rows) => VStack(8, Subtitle(title), VStack(5, rows));
+
+    private static Element ExpandableSettings(string glyph, string title, string description, params Element[] rows) =>
+        Expander(title, VStack(5, rows))
+            .HeaderTemplate(HStack(16, Glyph(glyph, 20).VAlign(VerticalAlignment.Center),
+                VStack(3, BodyStrong(title), Description(description))).Margin(0, 8))
+            .CornerRadius(Radius).MinHeight(SettingsRowHeight).HAlign(HorizontalAlignment.Stretch)
+            .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);
 
     private static Element Row(string glyph, string title, string? help, Element action) =>
         Surface(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
@@ -124,7 +138,7 @@ internal sealed partial class VaultWindow
             VStack(3, BodyStrong(title).TextWrapping(), help is null ? null : Description(help))
                 .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
             action.HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2))
-            with { ColumnSpacing = 16 }, 16);
+            .VAlign(VerticalAlignment.Center) with { ColumnSpacing = 16 }, 16).MinHeight(SettingsRowHeight);
 
     private static Element Link(string label, string address) =>
         Button(HStack(6, TextBlock(label), Glyph("\uE8A7", 12)), () => OpenWebsite(new Uri(address)))
@@ -155,7 +169,9 @@ internal sealed partial class VaultWindow
     {
         Preferences.WhenSystemIdle => t.Choose("Windows 连续 5 分钟无输入后触发。", "Triggers after 5 minutes without Windows input."),
         Preferences.WhenAppRestarts => t.Choose("完全退出 Bytewarden 时结束会话。", "Ends the session when Bytewarden fully exits."),
-        Preferences.WhenSystemSleeps or Preferences.WhenSystemLocks or 0 => "",
+        Preferences.WhenSystemSleeps => t.Choose("Windows 进入睡眠时执行超时动作。", "Applies the timeout action when Windows goes to sleep."),
+        Preferences.WhenSystemLocks => t.Choose("Windows 锁定时执行超时动作。", "Applies the timeout action when Windows locks."),
+        0 => t.Choose("不会因空闲或系统状态自动锁定或退出。", "Inactivity and system events won’t automatically lock or sign out."),
         _ => t.Choose("按 Bytewarden 内无操作的时间计时。", "Counts inactivity in Bytewarden."),
     };
 }

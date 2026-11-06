@@ -1,11 +1,13 @@
 using System.Security.Cryptography;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
 namespace Bytewarden.Core;
 
 public sealed record VaultItem(Guid Id, string Name, int Type, string? UserName, string? Website, bool CanCopyPassword, bool HasTotp,
-    bool Favorite, Guid? FolderId, bool IsArchived, bool IsDeleted, bool Editable, bool CanModify);
+    bool Favorite, Guid? FolderId, bool IsArchived, bool IsDeleted, bool Editable, bool CanModify,
+    DateTimeOffset? Modified = null, DateTimeOffset? Created = null, bool CanRead = false);
 public sealed record VaultFolder(Guid Id, string Name);
 public sealed record VaultItems(IReadOnlyList<VaultItem> Items, IReadOnlyList<VaultFolder> Folders, int Unavailable);
 internal sealed record VaultSnapshot(Guid UserId, JsonElement Body);
@@ -23,6 +25,7 @@ public sealed partial class VaultSession : IDisposable
     private readonly KdfParameters? _unlockKdf;
     private ProcessProtectedKey? _key;
     private int _revision;
+    private DateTimeOffset _lastSynced = DateTimeOffset.UtcNow;
     private bool _disposed;
 
     internal VaultSession(BitwardenClient client, AccountProfile account, string token, string? refreshToken,
@@ -43,6 +46,7 @@ public sealed partial class VaultSession : IDisposable
     public Guid UserId => _snapshot.UserId;
     public bool IsUnlocked { get { lock (_state) return _key is not null; } }
     public int Revision { get { lock (_state) return _revision; } }
+    public DateTimeOffset LastSynced { get { lock (_state) return _lastSynced; } }
 
     public byte[]? ExportUnlockKey()
     {
@@ -127,6 +131,7 @@ public sealed partial class VaultSession : IDisposable
                     throw new BitwardenException(BitwardenProblem.SessionExpired);
                 }
                 _snapshot = snapshot;
+                _lastSynced = DateTimeOffset.UtcNow;
                 _revision++;
             }
         }).ConfigureAwait(false);
@@ -211,7 +216,8 @@ public sealed partial class VaultSession : IDisposable
                         Guid.TryParse(cipher.Text("folderId"), out var folderId) ? folderId : null,
                         cipher.Field("archivedDate").ValueKind == JsonValueKind.String,
                         cipher.Field("deletedDate").ValueKind == JsonValueKind.String,
-                        canRead && CanEdit(cipher, type), cipher.Field("edit").ValueKind != JsonValueKind.False));
+                        canRead && CanEdit(cipher, type), cipher.Field("edit").ValueKind != JsonValueKind.False,
+                        ItemDate(cipher.Text("revisionDate")), ItemDate(cipher.Text("creationDate")), canRead));
                 }
                 finally { if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey); }
             }
@@ -293,6 +299,9 @@ public sealed partial class VaultSession : IDisposable
             }
         }
     }
+
+    private static DateTimeOffset? ItemDate(string? value) =>
+        DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date) ? date : null;
 
     private JsonElement FindCipher(Guid id) => _snapshot.Body.Array("ciphers").FirstOrDefault(item =>
         Guid.TryParse(item.Text("id"), out var itemId) && itemId == id);
