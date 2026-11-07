@@ -174,8 +174,6 @@ internal sealed partial class VaultWindow
                 ? t.Choose($"新增{kind}", $"New {kind.ToLowerInvariant()}")
                 : t.Choose($"编辑{kind}", $"Edit {kind.ToLowerInvariant()}");
             var content = VStack(16, Field("name"),
-                Props.AddAttachment is null ? null : IconButton(t.Choose("添加附件", "Add attachment"), "\uE723", Props.AddAttachment)
-                    .IsEnabled(!Props.Busy),
                 fields.Length == 0 ? null : VStack(12, fields),
                 Props.Draft.Type == 1 ? VStack(8,
                     BodyStrong(t.Choose("网站和应用", "Websites and apps")),
@@ -200,7 +198,9 @@ internal sealed partial class VaultWindow
                 VStack(8, BodyStrong(t.Choose("自定义字段", "Custom fields")),
                     VStack(8, customFields.Select(CustomFieldRow).ToArray()),
                     IconButton(t.Choose("添加字段", "Add field"), "\uE710",
-                        () => setCustomFields([.. customFields, new(Guid.NewGuid(), new(""))])).IsEnabled(!Props.Busy)));
+                        () => setCustomFields([.. customFields, new(Guid.NewGuid(), new(""))])).IsEnabled(!Props.Busy)),
+                Props.AddAttachment is null ? null : IconButton(t.Choose("添加附件", "Add attachment"), "\uE723", Props.AddAttachment)
+                    .IsEnabled(!Props.Busy));
             var pane = ItemPane(title, content, Props.Busy ? BusyRing() : null,
                 HStack(8,
                     Button(t.Choose("取消", "Cancel"), Props.Cancel).AutomationName(t.Choose("取消", "Cancel"))

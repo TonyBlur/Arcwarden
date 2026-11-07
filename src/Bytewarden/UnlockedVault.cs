@@ -270,7 +270,7 @@ internal sealed partial class VaultWindow
                 }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) =>
                 {
                     dialog.RequestedTheme = Props.Generator.Theme;
-                    dialog.PrimaryButtonStyle = permanent ? CriticalActionStyle.Value : null;
+                    dialog.PrimaryButtonStyle = CriticalActionStyle.Value;
                 }).WithKey("item-delete");
             }
 
@@ -495,7 +495,9 @@ internal sealed partial class VaultWindow
             .CornerRadius(Radius).AutomationName(label).ToolTip(label);
 
     private static readonly Lazy<Style> CriticalActionStyle = new(() => (Style)XamlReader.Load("""
-        <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button">
+        <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button"
+               BasedOn="{StaticResource DefaultButtonStyle}">
+            <Setter Property="CornerRadius" Value="8" />
             <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
         </Style>
         """));
