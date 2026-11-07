@@ -279,7 +279,7 @@ internal sealed partial class VaultWindow
                         ? vault.Collections.FirstOrDefault(value => value.Id == collectionId) : null;
                 var owner = collection?.OrganizationId ?? (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal)
                     && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organizationId) ? organizationId : (Guid?)null);
-                edit(VaultSession.NewDraft(type, currentFolder?.Id, owner, collection?.CanAddItems == true ? [collection.Id] : null));
+                edit(VaultSession.NewDraft(type, currentFolder?.Id, owner, collection?.CanAddItems == true ? (Guid[])[collection.Id] : null));
             })).Append(new VaultAction(t.Choose("文件夹", "Folder"), "\uE8B7",
                 () => EditFolder(new VaultFolder(Guid.Empty, "")))).ToArray();
             var title = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
@@ -553,7 +553,7 @@ internal sealed partial class VaultWindow
                 item.OrganizationId is null ? null : Description(t.Choose("组织密码库", "Organization vault") + " · "
                     + (item.Editable ? t.Choose("可以编辑", "Can edit") : t.Choose("只读", "Read only"))),
                 item.CanReadSensitive ? null : Description(t.Choose("组织权限已隐藏密码和敏感字段。", "Passwords and sensitive fields are hidden by organization permissions.")),
-                item.RequiresMasterPassword && Props.Session.RequiresItemAuthorization([item.Id])
+                item.RequiresMasterPassword && Props.Session.RequiresItemAuthorization((Guid[])[item.Id])
                     ? IconButton(t.Choose("验证主密码", "Verify master password"), "\uE72E", authorize).AccentButton()
                     : item.CanRead && data is null ? Description(t.Choose("无法读取项目内容。", "Could not read item contents.")) : null,
                 itemFields.Length == 0 ? null : Surface(VStack(12,
