@@ -316,7 +316,8 @@ internal sealed partial class VaultWindow : Component
             }
         }
 
-        async void WriteVault(Func<VaultSession, Task> write, string success, Action? completed = null, Action? settled = null)
+        async void WriteVault(Func<VaultSession, Task> write, string success, Action? completed = null, Action? settled = null,
+            bool synchronize = true)
         {
             if (session?.IsUnlocked != true || _vaultOperationPending) { settled?.Invoke(); return; }
             var epoch = _securityEpoch;
@@ -329,11 +330,12 @@ internal sealed partial class VaultWindow : Component
                 saved = true;
                 if (epoch != _securityEpoch) return;
                 completed?.Invoke();
-                await session.SyncAsync(CancellationToken.None);
+                if (synchronize) await session.SyncAsync(CancellationToken.None);
                 if (epoch == _securityEpoch) Notify(success, InfoBarSeverity.Success);
             }
             catch (Exception error) when (error is VaultInputException or BitwardenException or HttpRequestException
-                or CryptographicException or FormatException or InvalidOperationException or OperationCanceledException)
+                or CryptographicException or FormatException or InvalidOperationException or OperationCanceledException
+                or IOException or UnauthorizedAccessException or VaultOperationCommittedException)
             {
                 if (epoch != _securityEpoch) return;
                 if (error is BitwardenException { Problem: BitwardenProblem.SessionExpired })
@@ -342,7 +344,7 @@ internal sealed partial class VaultWindow : Component
                     _sessions.Remove(session.AccountId);
                     DropUnlockKey(session.AccountId);
                 }
-                Notify(saved ? t.Choose("服务器已保存更改，请重新同步。", "The server saved the change. Sync again.")
+                Notify(saved || error is VaultOperationCommittedException ? t.Choose("服务器已保存更改，请重新同步。", "The server saved the change. Sync again.")
                     : error is VaultInputException ? t.Choose("请检查填写内容，或同步后再试。", "Check the input, or sync and try again.")
                     : t.Choose("密码库操作失败。请检查连接、权限或服务器版本。", "The vault operation failed. Check the connection, permissions, or server version."),
                     InfoBarSeverity.Error);
@@ -761,6 +763,11 @@ internal sealed partial class VaultWindow : Component
                         t.Choose("文件夹已保存。", "Folder saved.")),
                     id => WriteVault(value => value.DeleteFolderAsync(id, CancellationToken.None),
                         t.Choose("文件夹已删除。", "Folder deleted."), () => Navigate(Vault)),
+                    (change, completed, settled) => WriteVault(value => change.Item.OrganizationId is null
+                        ? value.MoveItemToOrganizationAsync(change.Item.Id, change.Item.Modified, change.Organization, change.Collections, CancellationToken.None)
+                        : value.UpdateItemCollectionsAsync(change.Item.Id, change.Item.Modified, change.Collections, CancellationToken.None),
+                        change.Item.OrganizationId is null ? t.Choose("已转移到组织。", "Moved to organization.")
+                            : t.Choose("集合已更新。", "Collections updated."), completed, settled, synchronize: false),
                     Notify, openItem, sort, setSort,
                     new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme), preferences.VaultPaneWidth,
                     width => SavePreferences(_preferences with { VaultPaneWidth = width })))

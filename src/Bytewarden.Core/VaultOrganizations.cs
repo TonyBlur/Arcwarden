@@ -4,7 +4,8 @@ using System.Text.Json;
 namespace Bytewarden.Core;
 
 public sealed record VaultOrganization(Guid Id, string Name);
-public sealed record VaultCollection(Guid Id, Guid OrganizationId, string Name, bool CanAddItems = false);
+public sealed record VaultCollection(Guid Id, Guid OrganizationId, string Name, bool CanAddItems = false,
+    bool CanReassignItems = false, bool IsDefault = false);
 public sealed record VaultItemPermissions(bool Favorite, bool Archive, bool Delete, bool Restore, bool Attachments, bool Secrets = true);
 
 public sealed partial class VaultSession
@@ -138,7 +139,8 @@ public sealed partial class VaultSession
             try
             {
                 if (BitwardenCrypto.DecryptText(collection.Text("name"), key) is { Length: > 0 } name)
-                    collections.Add(new(group.Key, organization, name, CanAddToCollection(collection)));
+                    collections.Add(new(group.Key, organization, name, CanAddToCollection(collection),
+                        CanReassignCollection(collection), collection.Number("type") == 1));
             }
             catch (Exception error) when (error is CryptographicException or FormatException or BitwardenException) { }
             finally { CryptographicOperations.ZeroMemory(key); }

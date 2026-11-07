@@ -13,7 +13,7 @@ namespace Bytewarden;
 internal sealed partial class VaultWindow
 {
     private sealed record VaultRowProps(VaultProps Vault, VaultItem Item, bool Selected, bool Editing, bool Checked,
-        Action View, Action Edit, Action CloneItem, Action Delete, Action Attachments, Action<bool> Check,
+        Action View, Action Edit, Action CloneItem, Action Delete, Action Attachments, Action ChangeOwnership, Action<bool> Check,
         Action<VaultMutation> Mutate, Action CopyPassword, Action CopyTotp, Action<string> CopyField);
 
     private sealed class VaultRow : Component<VaultRowProps>
@@ -60,6 +60,10 @@ internal sealed partial class VaultWindow
                     if (item.Editable) actions.Add(new(t.Choose("编辑", "Edit"), "\uE70F", p.Edit));
                     if (item.CanReadSensitive) actions.Add(new(t.Choose("附件", "Attachments"), "\uE723", p.Attachments));
                     if (item.CanClone) actions.Add(new(t.Choose("克隆", "Clone"), "\uE8C8", p.CloneItem));
+                    if (item.Editable && item.OrganizationId is not null)
+                        actions.Add(new(t.Choose("编辑集合", "Edit collections"), "\uE8B7", p.ChangeOwnership));
+                    else if (item.Editable && vault.Vault.Collections.Any(collection => collection.CanAddItems))
+                        actions.Add(new(t.Choose("转移到组织", "Move to organization"), "\uE8DE", p.ChangeOwnership));
                     if (item.CanArchive) actions.Add(new(item.IsArchived ? t.Choose("取消归档", "Unarchive") : t.Choose("归档", "Archive"), "\uE7B8",
                         () => p.Mutate(item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive)));
                     if (item.CanDelete) actions.Add(new(t.Choose("删除", "Delete"), "\uE74D", p.Delete, Destructive: true));

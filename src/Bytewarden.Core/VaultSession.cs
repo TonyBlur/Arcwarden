@@ -62,6 +62,14 @@ public sealed partial class VaultSession : IDisposable
     public Guid AccountId => _account.Id;
     public Guid UserId => _snapshot.UserId;
     public bool IsUnlocked { get { lock (_state) return _key is not null; } }
+
+    private byte[] RequireVaultKey()
+    {
+        var key = ExportUnlockKey() ?? throw new BitwardenException(BitwardenProblem.SessionExpired);
+        if (key.Length is 32 or 64) return key;
+        CryptographicOperations.ZeroMemory(key);
+        throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
+    }
     public bool HasMasterPassword => _unlockKdf is not null;
     public int Revision { get { lock (_state) return _revision; } }
     public DateTimeOffset LastSynced { get { lock (_state) return _lastSynced; } }
@@ -141,25 +149,27 @@ public sealed partial class VaultSession : IDisposable
 
     public async Task SyncAsync(CancellationToken cancellation)
     {
-        await WithAccessAsync(token => _client.FetchVaultAsync(_account, token, cancellation), cancellation, snapshot =>
+        await WithAccessAsync(token => _client.FetchVaultAsync(_account, token, cancellation), cancellation, ApplySnapshot).ConfigureAwait(false);
+    }
+
+    private void ApplySnapshot(VaultSnapshot snapshot)
+    {
+        lock (_state)
         {
-            lock (_state)
+            if (_disposed || _key is null) return;
+            var latestKey = snapshot.Body.Object("userDecryption").Object("masterPasswordUnlock").Text("masterKeyEncryptedUserKey")
+                ?? snapshot.Body.Object("profile").Text("key");
+            if (snapshot.UserId != _snapshot.UserId || (latestKey is not null && latestKey != _wrappedKey))
             {
-                if (_disposed || _key is null) return;
-                var latestKey = snapshot.Body.Object("userDecryption").Object("masterPasswordUnlock").Text("masterKeyEncryptedUserKey")
-                    ?? snapshot.Body.Object("profile").Text("key");
-                if (snapshot.UserId != _snapshot.UserId || (latestKey is not null && latestKey != _wrappedKey))
-                {
-                    Dispose();
-                    throw new BitwardenException(BitwardenProblem.SessionExpired);
-                }
-                _snapshot = snapshot;
-                ClearOrganizationKeys();
-                _cipherIndex = IndexCiphers(snapshot.Body);
-                _lastSynced = DateTimeOffset.UtcNow;
-                _revision++;
+                Dispose();
+                throw new BitwardenException(BitwardenProblem.SessionExpired);
             }
-        }).ConfigureAwait(false);
+            _snapshot = snapshot;
+            ClearOrganizationKeys();
+            _cipherIndex = IndexCiphers(snapshot.Body);
+            _lastSynced = DateTimeOffset.UtcNow;
+            _revision++;
+        }
     }
 
     private async Task<T> WithAccessAsync<T>(Func<string, Task<T>> operation, CancellationToken cancellation, Action<T>? apply = null)
