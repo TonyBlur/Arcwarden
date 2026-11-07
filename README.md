@@ -19,7 +19,7 @@ Bytewarden is an independent client built with .NET, WinUI 3, and Microsoft UI R
 - **Windows integration** — Choose Mica, acrylic, or a solid background. The app remembers window placement and supports startup, background operation, and a system tray menu.
 - **Security** — Configure when the session times out and whether Bytewarden locks or signs out. PIN and Windows Hello are saved per account. The first unlock after an app restart requires the master password.
 - **Generator and TOTP** — Generate passwords, passphrases, usernames, and email addresses. Copy rotating verification codes from login items that already contain a TOTP secret.
-- **Send** — Share encrypted text or files with a time-limited link. Configure access, add a private note, and revoke links from the app.
+- **Send** — Share encrypted text or files with a time-limited link. Search and filter Sends, edit their content and settings, deactivate links, and set separate expiration and deletion dates, including custom dates and times. Edits preserve the existing link and access password; removing the password requires confirmation.
 - **Transfer** — Import Bitwarden JSON and CSV, browser CSV, LastPass CSV, 1Password CSV with headers, and KeePass 2 XML. After verifying the master password, export personal items as JSON, CSV, either Bitwarden encrypted JSON format, or ZIP with attachments. CSV exports include logins and secure notes.
 
 ## Build from source
@@ -47,6 +47,18 @@ The executable is under `artifacts\bin\Bytewarden\debug_win-x64\Bytewarden.exe` 
 Bytewarden currently supports personal vaults using Bitwarden's legacy AES-CBC encryption with PBKDF2 or Argon2id. V2 encryption, organization vaults, SSO, and passkey authentication remain outside this implementation. Send file uploads and recipient verification depend on server version and account policy.
 
 The browser bridge supports the legacy native messaging protocol for Chrome and Edge. It requires a matching account and confirmation through Windows Hello. An existing Bitwarden host registration takes precedence. Compatibility with the newer Bitwarden SDK IPC and live extension unlock still requires validation.
+
+The [feature coverage checklist](docs/feature-coverage.md) tracks implemented behavior and remaining differences from the official clients. Full feature parity has not been reached.
+
+## Regression checks
+
+Run the Send protocol regression checks using the system .NET SDK on Windows:
+
+```powershell
+dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path 'D:\DevCache\Bytewarden\checks'
+```
+
+The checks use a synthetic HTTP handler and do not contact a live server. They cover current and legacy Send response formats, encrypted content, link and password preservation, date validation, stale edits, file metadata, and locking. Live Bitwarden and Vaultwarden verification is separate.
 
 ## Source layout
 
