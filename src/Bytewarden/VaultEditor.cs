@@ -20,7 +20,7 @@ internal sealed partial class VaultWindow
 
     private sealed record EditorProps(UiText Text, VaultEditDraft Draft, IReadOnlyList<VaultFolder> Folders,
         bool Busy, Action<VaultEditDraft> Save, Action Cancel, GeneratorProps Generator, Action? AddAttachment,
-        bool HasMasterPassword);
+        bool HasMasterPassword, VaultItems Vault, bool AllowPersonalOwnership);
 
     private sealed class VaultEditor : Component<EditorProps>
     {
@@ -46,6 +46,25 @@ internal sealed partial class VaultWindow
             var (folder, setFolder) = UseState(Props.Draft.FolderId);
             var (favorite, setFavorite) = UseState(Props.Draft.Favorite ?? false);
             var (reprompt, setReprompt) = UseState(Props.Draft.RequireMasterPassword ?? false);
+            var creating = Props.Draft.Id == Guid.Empty;
+            var destinations = Props.Vault.Organizations.Where(owner => Props.Vault.Collections
+                .Any(collection => collection.OrganizationId == owner.Id && collection.CanAddItems)).ToArray();
+            var (organization, setOrganization) = UseState(Props.Draft.OrganizationId
+                ?? (Props.AllowPersonalOwnership ? null : destinations.FirstOrDefault()?.Id));
+            var (collections, setCollections) = UseState(UseMemo(() => new HashSet<Guid>(Props.Draft.CollectionIds ?? []), []));
+            var ownerIds = new List<Guid?>();
+            var ownerNames = new List<string>();
+            if (Props.AllowPersonalOwnership || !creating && Props.Draft.OrganizationId is null)
+            { ownerIds.Add(null); ownerNames.Add(t.Choose("我的密码库", "My vault")); }
+            foreach (var owner in destinations) { ownerIds.Add(owner.Id); ownerNames.Add(owner.Name); }
+            if (organization is { } current && !ownerIds.Contains(current))
+            {
+                ownerIds.Add(current);
+                ownerNames.Add(Props.Vault.Organizations.FirstOrDefault(owner => owner.Id == current)?.Name ?? t.Choose("组织密码库", "Organization vault"));
+            }
+            var availableCollections = Props.Vault.Collections.Where(collection => collection.OrganizationId == organization && collection.CanAddItems).ToArray();
+            var validDestination = !creating || (organization is null ? Props.AllowPersonalOwnership
+                : collections.Count > 0 && collections.All(id => availableCollections.Any(collection => collection.Id == id)));
             var (showGenerator, setShowGenerator) = UseState(false);
             var initialWebsites = UseMemo(() => Rows(Props.Draft.Websites), []);
             var initialFields = UseMemo(() => Rows(Props.Draft.CustomFields), []);
@@ -64,14 +83,15 @@ internal sealed partial class VaultWindow
 
             void Save()
             {
-                if (Props.Busy || string.IsNullOrWhiteSpace(values.GetValueOrDefault("name"))) return;
-                var creating = Props.Draft.Id == Guid.Empty;
+                if (Props.Busy || !validDestination || string.IsNullOrWhiteSpace(values.GetValueOrDefault("name"))) return;
                 Props.Save(Props.Draft with
                 {
                     Fields = values,
                     FolderId = folder,
                     Favorite = favorite,
                     RequireMasterPassword = reprompt,
+                    OrganizationId = organization,
+                    CollectionIds = creating ? collections.ToArray() : Props.Draft.CollectionIds,
                     Websites = Props.Draft.Type == 1 && (creating || !ReferenceEquals(websites, initialWebsites))
                         ? websites.Select(row => row.Value).ToArray() : null,
                     CustomFields = creating || !ReferenceEquals(customFields, initialFields)
@@ -167,6 +187,20 @@ internal sealed partial class VaultWindow
 
             var options = VStack(10,
                 Caption(t.Choose("组织方式", "Organization")).Foreground(Theme.SecondaryText),
+                ownerIds.Count == 0 ? Description(t.Choose("没有可保存项目的密码库。请确认组织和集合权限。", "No vault is available for new items. Check organization and collection permissions."))
+                    : EditorChoice(t.Choose("所有者", "Owner"), ownerNames.ToArray(), ownerIds.IndexOf(organization), index =>
+                    {
+                        setOrganization(ownerIds[index]); setCollections([]);
+                    }, Props.Busy || !creating),
+                !creating || organization is null ? null : VStack(8,
+                    BodyStrong(t.Choose("集合", "Collections")),
+                    availableCollections.Length == 0 ? Description(t.Choose("此组织没有允许新增项目的集合。", "You cannot add items to any collection in this organization.")) : null,
+                    VStack(8, availableCollections.Select(collection => (Element)CheckBox(collections.Contains(collection.Id), selected =>
+                    {
+                        var next = new HashSet<Guid>(collections);
+                        if (selected) next.Add(collection.Id); else next.Remove(collection.Id);
+                        setCollections(next);
+                    }, collection.Name).IsEnabled(!Props.Busy)).ToArray())),
                 EditorChoice(t.Choose("文件夹", "Folder"), folderLabels.ToArray(), folderIds.IndexOf(folder),
                     index => setFolder(folderIds[index]), Props.Busy),
                 CheckBox(favorite, setFavorite, t.Choose("收藏", "Favorite")).IsEnabled(!Props.Busy),
@@ -211,7 +245,7 @@ internal sealed partial class VaultWindow
                     Button(t.Choose("取消", "Cancel"), Props.Cancel).AutomationName(t.Choose("取消", "Cancel"))
                         .CornerRadius(Radius).IsEnabled(!Props.Busy),
                     IconButton(t.Choose("保存", "Save"), "\uE74E", Save).AccentButton()
-                        .IsEnabled(!Props.Busy && !string.IsNullOrWhiteSpace(values.GetValueOrDefault("name"))))
+                        .IsEnabled(!Props.Busy && validDestination && !string.IsNullOrWhiteSpace(values.GetValueOrDefault("name"))))
                     .HAlign(HorizontalAlignment.Right));
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()], pane,
                 !showGenerator ? null : new ComponentElement(typeof(GeneratorPage), Props.Generator with

@@ -17,7 +17,7 @@ public sealed record VaultItem(Guid Id, string Name, int Type, string? UserName,
     public bool CanRestore => Permissions?.Restore ?? CanModify;
     public bool CanEditAttachments => Permissions?.Attachments ?? CanModify;
     public bool CanReadSensitive => Permissions?.Secrets ?? CanRead;
-    public bool CanClone => Editable && OrganizationId is null;
+    public bool CanClone => Editable;
 }
 public sealed record VaultFolder(Guid Id, string Name);
 public sealed record VaultItems(IReadOnlyList<VaultItem> Items, IReadOnlyList<VaultFolder> Folders, int Unavailable)

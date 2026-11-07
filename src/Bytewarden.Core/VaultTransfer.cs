@@ -77,7 +77,7 @@ public sealed partial class VaultSession
 
     public async Task<int> ImportBackupAsync(byte[] data, VaultImportFormat format, string? password, CancellationToken cancellation)
     {
-        if (data.Length is <= 0 or > MaxTransferBytes) throw new VaultInputException();
+        if (data.Length is <= 0 or > MaxTransferBytes || !AllowsPersonalOwnership) throw new VaultInputException();
         var vaultKey = RequireSendKey();
         byte[]? decrypted = null;
         byte[]? backupKey = null;
@@ -124,6 +124,7 @@ public sealed partial class VaultSession
             if (backupKey is not null) CryptographicOperations.ZeroMemory(backupKey);
         }
         var count = payload["ciphers"]!.AsArray().Count;
+        if (!AllowsPersonalOwnership) throw new VaultInputException();
         await WriteVaultRequestAsync(HttpMethod.Post, "ciphers/import", payload, cancellation).ConfigureAwait(false);
         return count;
     }

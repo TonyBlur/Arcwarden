@@ -261,7 +261,8 @@ internal sealed partial class VaultWindow
             Element? pane = draft is not null
                 ? new ComponentElement(typeof(VaultEditor), new EditorProps(t, draft, vault.Folders, Props.Busy,
                     value => Props.Update(value, () => ClosePane(() => edit(null))), () => ClosePane(() => edit(null)), Props.Generator,
-                    attachmentTarget is null ? null : () => Attachments(attachmentTarget), Props.Session.HasMasterPassword))
+                    attachmentTarget is null ? null : () => Attachments(attachmentTarget), Props.Session.HasMasterPassword,
+                    vault, Props.Session.AllowsPersonalOwnership))
                     .WithKey(paneKey!)
                 : selected is null ? null : Details(t, selected, vault,
                     () => ClosePane(() => { select(null); ReleasePane(); }),
@@ -273,7 +274,12 @@ internal sealed partial class VaultWindow
             var newActions = VaultTypes.Select(type => new VaultAction(ItemKind(t, type), ItemGlyph(type), () =>
             {
                 ReleasePane(); select(null);
-                edit(VaultSession.NewDraft(type, currentFolder?.Id));
+                var collection = filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
+                    && Guid.TryParse(filter[CollectionPrefix.Length..], out var collectionId)
+                        ? vault.Collections.FirstOrDefault(value => value.Id == collectionId) : null;
+                var owner = collection?.OrganizationId ?? (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal)
+                    && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organizationId) ? organizationId : (Guid?)null);
+                edit(VaultSession.NewDraft(type, currentFolder?.Id, owner, collection?.CanAddItems == true ? [collection.Id] : null));
             })).Append(new VaultAction(t.Choose("文件夹", "Folder"), "\uE8B7",
                 () => EditFolder(new VaultFolder(Guid.Empty, "")))).ToArray();
             var title = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
