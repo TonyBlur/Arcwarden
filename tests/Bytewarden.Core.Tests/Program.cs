@@ -72,6 +72,7 @@ foreach (var legacy in new[] { false, true })
     passed++;
 }
 Console.WriteLine($"PASS: {passed} Send regression groups (current and legacy servers). Encrypted transport, stable links, access protection, dates, concurrency, file metadata, and lock behavior.");
+await ItemAuthorizationChecks.RunAsync();
 
 static void Assert(bool condition, string message)
 {

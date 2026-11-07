@@ -20,7 +20,7 @@ public sealed record VaultEditDraft(Guid Id, int Type, string? Revision, IReadOn
     Guid? CloneSource = null, Guid? FolderId = null, bool? Favorite = null,
     IReadOnlyList<VaultWebsite>? Websites = null, IReadOnlyList<VaultCustomField>? CustomFields = null,
     IReadOnlyList<VaultPasskey>? Passkeys = null, IReadOnlySet<int>? RemovedPasskeys = null,
-    string? ContentFingerprint = null);
+    string? ContentFingerprint = null, bool? RequireMasterPassword = null);
 
 public sealed class VaultInputException : Exception;
 
@@ -123,6 +123,7 @@ public sealed partial class VaultSession
                 }
                 payload["type"] = draft.Type;
                 payload["folderId"] = draft.FolderId;
+                if (draft.RequireMasterPassword is { } reprompt) payload["reprompt"] = reprompt ? 1 : 0;
                 if (draft.Favorite is { } favorite) payload["favorite"] = favorite;
                 payload["name"] = name.Trim();
                 payload["notes"] = draft.Fields.GetValueOrDefault("notes");
@@ -249,7 +250,8 @@ public sealed partial class VaultSession
                     FolderId: Guid.TryParse(cipher.Text("folderId"), out var folder) ? folder : null,
                     Favorite: cipher.Field("favorite").ValueKind == JsonValueKind.True,
                     Websites: type == 1 ? websites : null, CustomFields: customFields, Passkeys: passkeys,
-                    ContentFingerprint: editing ? EditFingerprint(cipher) : null);
+                    ContentFingerprint: editing ? EditFingerprint(cipher) : null,
+                    RequireMasterPassword: ItemReprompt(cipher) == 1);
             }
             finally
             {
@@ -344,8 +346,9 @@ public sealed partial class VaultSession
         return WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{id}/{action}", payload, cancellation);
     }
 
-    private static bool CanMutate(JsonElement cipher, bool inTrash) => cipher.ValueKind == JsonValueKind.Object
+    private bool CanMutate(JsonElement cipher, bool inTrash) => cipher.ValueKind == JsonValueKind.Object
         && cipher.Text("organizationId") is null && cipher.Field("edit").ValueKind != JsonValueKind.False
+        && CanReadSecrets(cipher)
         && (cipher.Text("deletedDate") is not null) == inTrash;
 
     private async Task DeletePermanentlyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellation)
@@ -387,6 +390,7 @@ public sealed partial class VaultSession
                 if (draft.Fields.TryGetValue("notes", out var notes)) payload["notes"] = EncryptVaultText(notes, key);
                 if (draft.Favorite is { } favorite) payload["favorite"] = favorite;
                 payload["folderId"] = draft.FolderId;
+                if (draft.RequireMasterPassword is { } reprompt) payload["reprompt"] = reprompt ? 1 : 0;
                 if (draft.CustomFields is { } customFields) ApplyCustomFields(payload, customFields, key);
                 var dataName = TypeNames[draft.Type - 1];
                 var data = payload[dataName]?.AsObject();

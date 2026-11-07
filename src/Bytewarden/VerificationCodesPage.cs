@@ -89,7 +89,9 @@ internal sealed partial class VaultWindow
             var row = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Auto, GridSize.Auto], rows: [GridSize.Auto],
                 icon.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 VStack(2, title, active is null
-                    ? Description(t.Choose("无法读取验证码。", "Verification code is unavailable.")) : null)
+                    ? Description(props.Item.RequiresMasterPassword
+                        ? t.Choose("验证主密码后查看验证码。", "Verify your master password to view this code.")
+                        : t.Choose("无法读取验证码。", "Verification code is unavailable.")) : null)
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
                 active is { } countdown ? CountdownRing(t, (int)(countdown.Expires - seconds), countdown.Code.Period)
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2) : null,

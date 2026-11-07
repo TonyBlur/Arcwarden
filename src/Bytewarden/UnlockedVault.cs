@@ -54,7 +54,7 @@ internal sealed partial class VaultWindow
 
     private sealed record VaultProps(UiText Text, VaultSession Session, VaultItems Vault, AccountProfile Account, string Filter,
         bool Busy, bool Syncing, Action Lock, Action Sync, Action<Guid> CopyPassword, Action<string> Copy,
-        Action<Guid, VaultMutation> Mutate, Action<Guid[], VaultMutation> MutateMany, Action<VaultEditDraft, Action> Update,
+        Action<Guid, VaultMutation, Action?> Mutate, Action<Guid[], VaultMutation, Action?> MutateMany, Action<VaultEditDraft, Action> Update,
         Action<Guid, string> SaveFolder, Action<Guid> DeleteFolder,
         Action<string, InfoBarSeverity> Notify, Guid? OpenItem, VaultSort Sort, Action<VaultSort> SetSort, GeneratorProps Generator,
         double? PaneWidth, Action<double> SavePaneWidth);
@@ -65,11 +65,24 @@ internal sealed partial class VaultWindow
         {
             var t = Props.Text;
             var (search, setSearch) = UseState("");
-            var (selectedId, select) = UseState(Props.OpenItem);
+            var (selectedId, select) = UseState<Guid?>(null);
             var (draft, edit) = UseState<VaultEditDraft?>(null);
             var emptySelection = UseMemo(() => new HashSet<Guid>(), []);
             var (marked, mark) = UseState(emptySelection);
             var (attachments, showAttachments) = UseState<VaultItem?>(null);
+            var (authorization, setAuthorization) = UseState<ItemAuthorizationRequest?>(null);
+            var paneAccess = UseRef<VaultItemAccess?>(null);
+            var attachmentAccess = UseRef<VaultItemAccess?>(null);
+            var historyAccess = UseRef<VaultItemAccess?>(null);
+            var active = UseRef(true);
+            var handledOpenItem = UseRef<Guid?>(null);
+            UseEffect(() => () =>
+            {
+                active.Current = false;
+                paneAccess.Current?.Dispose();
+                attachmentAccess.Current?.Dispose();
+                historyAccess.Current?.Dispose();
+            }, []);
             var (confirmDelete, setConfirmDelete) = UseState<VaultItem[]?>(null);
             var (history, showHistory) = UseState<IReadOnlyList<VaultPasswordHistoryEntry>?>(null);
             var (folderEdit, setFolderEdit) = UseState<VaultFolder?>(null);
@@ -80,6 +93,82 @@ internal sealed partial class VaultWindow
             var isClosing = UseRef(false);
             var vault = Props.Vault;
             var filter = Props.Filter;
+            void WithAccess(Guid[] ids, string label, Action<VaultItemAccess> action)
+            {
+                if (Props.Busy || !active.Current) return;
+                void Authorized(VaultItemAccess access)
+                {
+                    if (!active.Current || !Props.Session.IsUnlocked) { access.Dispose(); return; }
+                    try { action(access); }
+                    catch { access.Dispose(); throw; }
+                }
+                try
+                {
+                    if (Props.Session.RequiresItemAuthorization(ids))
+                        setAuthorization(new(ids, label, Authorized));
+                    else Authorized(Props.Session.AcquireItemAccess(ids));
+                }
+                catch (Exception error) when (error is VaultInputException or BitwardenException)
+                {
+                    Props.Notify(t.Choose("无法访问此项目，请同步后重试。", "This item is unavailable. Sync and try again."), InfoBarSeverity.Error);
+                }
+            }
+
+            void ReleasePane()
+            {
+                paneAccess.Current?.Dispose();
+                paneAccess.Current = null;
+            }
+
+            void View(VaultItem item) => WithAccess([item.Id], item.Name, access =>
+            {
+                ReleasePane();
+                paneAccess.Current = access;
+                select(item.Id);
+            });
+
+            void Attachments(VaultItem item) => WithAccess([item.Id], item.Name, access =>
+            {
+                attachmentAccess.Current?.Dispose();
+                attachmentAccess.Current = access;
+                showAttachments(item);
+            });
+
+            void Mutate(Guid[] ids, VaultMutation change) => WithAccess(ids,
+                ids.Length == 1 ? vault.Items.FirstOrDefault(item => item.Id == ids[0])?.Name ?? ""
+                    : t.Choose($"已选 {ids.Length} 个项目", $"{ids.Length} selected items"), access =>
+                {
+                    if (ids.Length == 1) Props.Mutate(ids[0], change, access.Dispose);
+                    else Props.MutateMany(ids, change, access.Dispose);
+                });
+
+            void CopySecret(VaultItem item, bool totp) => WithAccess([item.Id], item.Name, access =>
+            {
+                using (access)
+                {
+                    if (!totp) { Props.CopyPassword(item.Id); return; }
+                    try
+                    {
+                        if (Props.Session.ReadTotp(item.Id, DateTimeOffset.UtcNow) is { } code) { Props.Copy(code.Value); return; }
+                    }
+                    catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
+                    Props.Notify(t.Choose("无法读取验证码。", "Verification code is unavailable."), InfoBarSeverity.Error);
+                }
+            });
+
+            void CopyField(VaultItem item, string value) => WithAccess([item.Id], item.Name,
+                access => { using (access) Props.Copy(value); });
+
+            UseEffect(() =>
+            {
+                if (Props.OpenItem is { } id && handledOpenItem.Current != id
+                    && vault.Items.FirstOrDefault(item => item.Id == id) is { } item)
+                {
+                    handledOpenItem.Current = id;
+                    View(item);
+                }
+                return () => { };
+            }, Props.OpenItem);
             var currentFolder = filter.StartsWith(FolderPrefix, StringComparison.Ordinal)
                 && Guid.TryParse(filter[FolderPrefix.Length..], out var currentFolderId)
                 ? vault.Folders.FirstOrDefault(folder => folder.Id == currentFolderId) : null;
@@ -106,8 +195,20 @@ internal sealed partial class VaultWindow
             var paneKey = draft is not null ? $"edit:{draft.Id:N}:{draft.Type}" : selected is null ? null : $"view:{selected.Id:N}";
             UseEffect(() =>
             {
+                if (paneKey is null) ReleasePane();
                 return () => { motion.Current?.Stop(); isClosing.Current = false; };
             }, paneKey);
+
+            UseEffect(() =>
+            {
+                var source = draft?.CloneSource ?? draft?.Id;
+                if (source is { } id && id != Guid.Empty && !vault.Items.Any(item => item.Id == id && item.Editable))
+                {
+                    edit(null); ReleasePane();
+                    Props.Notify(t.Choose("此项目已无法编辑，请同步后重试。", "This item can no longer be edited. Sync and try again."), InfoBarSeverity.Warning);
+                }
+                return () => { };
+            }, Props.Session.Revision, draft?.Id, draft?.CloneSource);
 
             void ClosePane(Action finish)
             {
@@ -144,15 +245,18 @@ internal sealed partial class VaultWindow
             Element? pane = draft is not null
                 ? new ComponentElement(typeof(VaultEditor), new EditorProps(t, draft, vault.Folders, Props.Busy,
                     value => Props.Update(value, () => ClosePane(() => edit(null))), () => ClosePane(() => edit(null)), Props.Generator,
-                    attachmentTarget is null ? null : () => showAttachments(attachmentTarget)))
+                    attachmentTarget is null ? null : () => Attachments(attachmentTarget), Props.Session.HasMasterPassword))
                     .WithKey(paneKey!)
-                : selected is null ? null : Details(t, selected, vault, () => ClosePane(() => select(null)),
-                    () => OpenEditor(selected), () => Delete([selected]), () => OpenHistory(selected.Id));
+                : selected is null ? null : Details(t, selected, vault,
+                    () => ClosePane(() => { select(null); ReleasePane(); }),
+                    () => OpenEditor(selected), () => Delete([selected]), () => OpenHistory(selected.Id),
+                    () => View(selected), change => Mutate([selected.Id], change));
 
             var syncLabel = Props.Syncing ? t.Choose("正在同步…", "Syncing…") : t.Choose("同步", "Sync");
             var lastSync = Props.Session.LastSynced.ToLocalTime().ToString("HH:mm");
             var newActions = VaultTypes.Select(type => new VaultAction(ItemKind(t, type), ItemGlyph(type), () =>
             {
+                ReleasePane(); select(null);
                 edit(VaultSession.NewDraft(type, currentFolder?.Id));
             })).Append(new VaultAction(t.Choose("文件夹", "Folder"), "\uE8B7",
                 () => EditFolder(new VaultFolder(Guid.Empty, "")))).ToArray();
@@ -172,9 +276,10 @@ internal sealed partial class VaultWindow
                 ? Surface(Description(t.Choose("没有符合条件的项目。", "No matching items."))).VAlign(VerticalAlignment.Top)
                 : LazyVStack(filtered, item => item.Id.ToString(),
                     (item, _) => new ComponentElement(typeof(VaultRow), new VaultRowProps(Props, item,
-                        item.Id == selectedId, draft is not null, marked.Contains(item.Id), () => select(item.Id),
+                        item.Id == selectedId, draft is not null, marked.Contains(item.Id), () => View(item),
                         () => OpenEditor(item), () => OpenEditor(item, clone: true), () => Delete([item]),
-                        () => showAttachments(item), check => ToggleCheck(item.Id, check))));
+                        () => Attachments(item), check => ToggleCheck(item.Id, check), change => Mutate([item.Id], change),
+                        () => CopySecret(item, false), () => CopySecret(item, true), value => CopyField(item, value))));
             var content = Grid(columns: pane is null ? [GridSize.Star()] : [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()],
                 rows: [GridSize.Star()],
                 Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
@@ -193,8 +298,8 @@ internal sealed partial class VaultWindow
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                 VStack(12, title,
                     Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                        AutoSuggestBox(search, value => { setSearch(value); select(null); },
-                        query => { if (!string.IsNullOrWhiteSpace(query) && filtered.Length > 0) select(filtered[0].Id); })
+                        AutoSuggestBox(search, value => { setSearch(value); select(null); ReleasePane(); },
+                        query => { if (!string.IsNullOrWhiteSpace(query) && filtered.Length > 0) View(filtered[0]); })
                         .QueryIcon(SymbolIcon("Find"))
                         .IsEnabled(draft is null)
                         .PlaceholderText(t.Choose("搜索密码库", "Search vault"))
@@ -216,12 +321,22 @@ internal sealed partial class VaultWindow
                 content.Margin(0, 12, 0, 0).Grid(row: 1, column: 0),
                 confirmDelete is not { Length: > 0 } pending ? null : ConfirmDeletion(pending),
                 attachments is null ? null : new ComponentElement(typeof(AttachmentDialog),
-                    new AttachmentProps(t, Props.Session, attachments, () => showAttachments(null), Props.Notify, Props.Generator.Theme)),
+                    new AttachmentProps(t, Props.Session, attachments, () =>
+                    {
+                        showAttachments(null);
+                        attachmentAccess.Current?.Dispose(); attachmentAccess.Current = null;
+                    }, Props.Notify, Props.Generator.Theme)),
+                authorization is null ? null : new ComponentElement(typeof(ItemAuthorizationDialog),
+                    new ItemAuthorizationProps(t, Props.Session, authorization, Props.Generator.Theme, () => setAuthorization(null)))
+                    .WithKey("item-authorization"),
                 history is null ? null : (ContentDialog(t.Choose("密码历史记录", "Password history"),
                     ScrollView(VStack(12, history.Select((entry, index) =>
                         new ComponentElement(typeof(DetailSecretField), new DetailSecretProps(t,
                             entry.LastUsed?.ToLocalTime().ToString("g") ?? "—", () => entry.Password, Props.Copy, Props.Notify))
-                            .WithKey(index.ToString())).ToArray())).MaxHeight(360), "").Closed(_ => showHistory(null)) with
+                            .WithKey(index.ToString())).ToArray())).MaxHeight(360), "").Closed(_ =>
+                    {
+                        showHistory(null); historyAccess.Current?.Dispose(); historyAccess.Current = null;
+                    }) with
                     {
                         IsOpen = true,
                         CloseButtonText = t.Choose("关闭", "Close"),
@@ -260,8 +375,7 @@ internal sealed partial class VaultWindow
                     setConfirmDelete(null);
                     if (result != ContentDialogResult.Primary) return;
                     var mutation = permanent ? VaultMutation.PermanentDelete : VaultMutation.Trash;
-                    if (items.Length == 1) Props.Mutate(items[0].Id, mutation);
-                    else Props.MutateMany(items.Select(item => item.Id).ToArray(), mutation);
+                    Mutate(items.Select(item => item.Id).ToArray(), mutation);
                 }) with
                 {
                     IsOpen = true,
@@ -299,16 +413,23 @@ internal sealed partial class VaultWindow
             }
 
             void OpenHistory(Guid id)
+                => WithAccess([id], vault.Items.FirstOrDefault(item => item.Id == id)?.Name ?? "", access =>
             {
                 try
                 {
-                    if (Props.Session.ReadPasswordHistory(id) is { Count: > 0 } entries) showHistory(entries);
+                    if (Props.Session.ReadPasswordHistory(id) is { Count: > 0 } entries)
+                    {
+                        historyAccess.Current?.Dispose(); historyAccess.Current = access;
+                        showHistory(entries);
+                    }
+                    else access.Dispose();
                 }
                 catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException)
                 {
+                    access.Dispose();
                     Props.Notify(t.Choose("无法读取密码历史记录。", "Could not read password history."), InfoBarSeverity.Error);
                 }
-            }
+            });
 
             void Bulk(VaultMutation mutation)
             {
@@ -317,10 +438,17 @@ internal sealed partial class VaultWindow
                     Props.Notify(t.Choose("每次最多操作 500 项。", "Select up to 500 items at a time."), InfoBarSeverity.Error);
                     return;
                 }
-                Props.MutateMany(checkedItems.Select(item => item.Id).ToArray(), mutation);
+                Mutate(checkedItems.Select(item => item.Id).ToArray(), mutation);
             }
 
             void OpenEditor(VaultItem item, bool clone = false)
+                => WithAccess([item.Id], item.Name, access =>
+                {
+                    ReleasePane(); paneAccess.Current = access;
+                    OpenAuthorizedEditor(item, clone);
+                });
+
+            void OpenAuthorizedEditor(VaultItem item, bool clone)
             {
                 if (Props.Busy) return;
                 try
@@ -341,11 +469,13 @@ internal sealed partial class VaultWindow
                     }
                 }
                 catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
+                ReleasePane();
                 Props.Notify(t.Choose("无法编辑此项目。", "This item cannot be edited."), InfoBarSeverity.Error);
             }
         }
 
-        private Element Details(UiText t, VaultItem item, VaultItems vault, Action close, Action edit, Action delete, Action history)
+        private Element Details(UiText t, VaultItem item, VaultItems vault, Action close, Action edit, Action delete, Action history,
+            Action authorize, Action<VaultMutation> mutate)
         {
             var folder = vault.Folders.FirstOrDefault(value => value.Id == item.FolderId)?.Name;
             VaultItemDetails? data = null;
@@ -397,7 +527,9 @@ internal sealed partial class VaultWindow
             var details = VStack(12,
                 Surface(HStack(12, IconFor(Props.Account, item, 44), VStack(5, BodyStrong(item.Name).TextWrapping(),
                     Description(folder ?? ItemType(t, item.Type))))),
-                item.CanRead && data is null ? Description(t.Choose("无法读取项目内容。", "Could not read item contents.")) : null,
+                item.RequiresMasterPassword && Props.Session.RequiresItemAuthorization([item.Id])
+                    ? IconButton(t.Choose("验证主密码", "Verify master password"), "\uE72E", authorize).AccentButton()
+                    : item.CanRead && data is null ? Description(t.Choose("无法读取项目内容。", "Could not read item contents.")) : null,
                 itemFields.Length == 0 ? null : Surface(VStack(12,
                     Caption(item.Type == 1 ? t.Choose("登录凭据", "Login credentials") : ItemKind(t, item.Type)).Foreground(Theme.SecondaryText),
                     VStack(12, itemFields))),
@@ -418,9 +550,9 @@ internal sealed partial class VaultWindow
                         .AccentButton().IsEnabled(!Props.Busy).HAlign(HorizontalAlignment.Left).Grid(row: 0, column: 0) : null,
                     HStack(8,
                         !item.CanModify ? null : item.IsDeleted
-                            ? ActionGlyph(t.Choose("恢复", "Restore"), "\uE777", () => Props.Mutate(item.Id, VaultMutation.Restore)).IsEnabled(!Props.Busy)
+                            ? ActionGlyph(t.Choose("恢复", "Restore"), "\uE777", () => mutate(VaultMutation.Restore)).IsEnabled(!Props.Busy)
                             : ActionGlyph(item.IsArchived ? t.Choose("取消归档", "Unarchive") : t.Choose("归档", "Archive"), "\uE7B8",
-                                () => Props.Mutate(item.Id, item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive)).IsEnabled(!Props.Busy),
+                                () => mutate(item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive)).IsEnabled(!Props.Busy),
                         item.CanModify ? DeleteButton(t, delete, !Props.Busy, iconOnly: true, permanent: item.IsDeleted) : null)
                         .Grid(row: 0, column: 1)));
         }
