@@ -1,12 +1,26 @@
 [CmdletBinding()]
 param(
-    [string]$Dotnet = 'D:\DevTools\dotnet\dotnet.exe',
-    [string]$CacheRoot = 'D:\DevCache\Bytewarden',
+    [string]$Dotnet,
+    [string]$CacheRoot,
     [switch]$Run
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$localConfigPath = Join-Path $PSScriptRoot '.bytewarden-build.local.json'
+$localConfig = if (Test-Path -LiteralPath $localConfigPath -PathType Leaf) {
+    Get-Content -LiteralPath $localConfigPath -Raw | ConvertFrom-Json
+} else { $null }
+if ([string]::IsNullOrWhiteSpace($Dotnet)) { $Dotnet = $localConfig.dotnet }
+if ([string]::IsNullOrWhiteSpace($Dotnet)) {
+    $Dotnet = (Get-Command dotnet -CommandType Application -ErrorAction Stop).Source
+}
+if ([string]::IsNullOrWhiteSpace($CacheRoot)) { $CacheRoot = $localConfig.cacheRoot }
+if ([string]::IsNullOrWhiteSpace($CacheRoot)) {
+    $CacheRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Bytewarden/Build'
+}
+if (-not [IO.Path]::IsPathRooted($CacheRoot)) { $CacheRoot = Join-Path $PSScriptRoot $CacheRoot }
+$CacheRoot = [IO.Path]::GetFullPath($CacheRoot)
 if (-not (Test-Path -LiteralPath $Dotnet -PathType Leaf)) {
     throw "The .NET SDK executable was not found at $Dotnet. Pass -Dotnet with its full path."
 }

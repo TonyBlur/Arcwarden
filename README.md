@@ -39,10 +39,10 @@ Requirements: **Windows 11 x64**, **.NET 11 SDK**, and PowerShell. The current S
 From the repository root, build and open the desktop app:
 
 ```powershell
-.\build.ps1 -CacheRoot 'D:\DevCache\Bytewarden' -Run
+.\build.ps1 -Run
 ```
 
-Omit `-Run` to build without opening the app. Use a drive with sufficient space for NuGet caches, temporary files, and build output. The script defaults to the SDK at `D:\DevTools\dotnet\dotnet.exe` and the cache at `D:\DevCache\Bytewarden`. If your .NET 11 SDK is on PATH, pass `-Dotnet (Get-Command dotnet).Source` instead. Building the app does not publish a GitHub release.
+Omit `-Run` to build without opening the app. The script finds the SDK on PATH and defaults to a per-user build cache under Windows local application data. Use `-Dotnet` or `-CacheRoot` to override these locations, choosing a drive with sufficient space for packages, temporary files, and build output. Machine-specific defaults can be stored in `.bytewarden-build.local.json` using `dotnet` and `cacheRoot` properties; this file is ignored by Git. Command-line parameters take precedence. Building the app does not publish a GitHub release.
 
 The executable is under `artifacts\bin\Bytewarden\debug_win-x64\Bytewarden.exe` in the selected cache directory.
 
@@ -65,7 +65,7 @@ The [feature coverage checklist](docs/feature-coverage.md) tracks implemented be
 Run the protocol and security regression checks using the system .NET SDK on Windows:
 
 ```powershell
-dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path 'D:\DevCache\Bytewarden\checks'
+dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path artifacts/checks
 ```
 
 The checks use synthetic HTTP handlers and do not contact a live server. They cover current and legacy Send response formats, encrypted content, link and password preservation, dates, stale edits, file metadata, scoped item re-prompt authorization, organization keys and collection permissions, encrypted creation and cloning, ownership policies, cancellation and locking. They also report indexed item lookup timing on a large synthetic snapshot. Live Bitwarden and Vaultwarden verification is separate.
