@@ -37,10 +37,10 @@ Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 需要 **Windows 11 x64**、**.NET 11 SDK** 和 PowerShell。当前通过 [global.json](global.json) 固定使用候选版本 **11.0.100-rc.3.26522.148**。在仓库根目录构建并启动：
 
 ```powershell
-.\build.ps1 -CacheRoot 'D:\DevCache\Bytewarden' -Run
+.\build.ps1 -Run
 ```
 
-省略 `-Run` 时仅构建。请选择有足够空间的盘存放 NuGet 缓存、临时文件和产物。脚本默认使用 `D:\DevTools\dotnet\dotnet.exe`，缓存根目录默认为 `D:\DevCache\Bytewarden`。若 .NET 11 SDK 位于 PATH，可传入 `-Dotnet (Get-Command dotnet).Source`。本地构建不会发布 GitHub Release。
+省略 `-Run` 时仅构建。脚本从 PATH 查找 SDK，默认在 Windows 本地应用数据目录下使用当前用户的构建缓存。可通过 `-Dotnet` 或 `-CacheRoot` 指定其他位置，并选择有足够空间的磁盘存放包、临时文件和产物。本机默认值可写入 `.bytewarden-build.local.json` 的 `dotnet` 和 `cacheRoot` 字段，该文件已被 Git 忽略；命令行参数优先。本地构建不会发布 GitHub Release。
 
 可执行文件位于缓存目录下的 `artifacts\bin\Bytewarden\debug_win-x64\Bytewarden.exe`。
 
@@ -63,7 +63,7 @@ Chrome 和 Edge 的浏览器连接使用传统原生消息协议，需要同一�
 在 Windows 上使用系统 .NET SDK 运行协议与安全回归检查：
 
 ```powershell
-dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path 'D:\DevCache\Bytewarden\checks'
+dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path artifacts/checks
 ```
 
 测试使用合成 HTTP 处理器，不连接真实服务器。覆盖当前和旧版 Send 格式、加密请求、链接与密码保护、日期、并发编辑、文件元数据、项目主密码复验范围、组织密钥与集合权限、加密创建与克隆、所有权策略、取消和锁定行为，并输出大型合成密码库的索引查询耗时。真实服务器兼容性需要另外验证。
