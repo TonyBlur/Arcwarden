@@ -25,7 +25,7 @@ public sealed partial class VaultSession
     {
         lock (_state)
         {
-            if (_key is null || ids.Count is < 1 or > 500 || ids.Any(id => !CanReadSecrets(FindCipher(id))))
+            if (_key is null || ids.Count is < 1 or > 500 || ids.Any(id => !CanReadItem(FindCipher(id))))
                 throw new VaultInputException();
             return GrantItemAccess(ids);
         }

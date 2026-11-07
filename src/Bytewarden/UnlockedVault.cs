@@ -19,6 +19,9 @@ internal sealed partial class VaultWindow
     private const string FolderGroup = "vault:folders";
     private const string FolderPrefix = "vault:folder:";
     private const string TypePrefix = "vault:type:";
+    private const string Personal = "vault:personal";
+    private const string OrganizationPrefix = "vault:organization:";
+    private const string CollectionPrefix = "vault:collection:";
     private enum VaultSort { Name, Modified, Created }
     private static readonly int[] VaultTypes = [1, 3, 4, 2, 5];
 
@@ -34,6 +37,19 @@ internal sealed partial class VaultWindow
             items.Add(NavItem(t.Choose("动态验证码", "Verification codes"), "\uE916", VerificationCodes));
         foreach (var type in VaultTypes)
             items.Add(NavItem(ItemType(t, type), ItemGlyph(type), TypePrefix + type));
+        if (vault.Organizations.Count > 0)
+        {
+            items.Add(NavItem(t.Choose("我的密码库", "My vault"), "\uE77B", Personal));
+            foreach (var organization in vault.Organizations)
+            {
+                var collections = vault.Collections.Where(collection => collection.OrganizationId == organization.Id)
+                    .Select(collection => NavItem(collection.Name, "\uE8F1", CollectionPrefix + collection.Id.ToString("N"))).ToArray();
+                items.Add(NavItem(organization.Name, "\uE902", OrganizationPrefix + organization.Id.ToString("N")) with
+                {
+                    Children = collections,
+                });
+            }
+        }
         if (vault.Folders.Count > 0)
             items.Add(NavItem(t.Choose("文件夹", "Folders"), "\uE8B7", FolderGroup) with
             {
@@ -190,7 +206,7 @@ internal sealed partial class VaultWindow
             }).ToArray();
             var selected = filtered.FirstOrDefault(item => item.Id == selectedId);
             var attachmentTarget = draft is { Id: var draftId } && draftId != Guid.Empty
-                ? vault.Items.FirstOrDefault(item => item.Id == draftId && item.CanRead && item.CanModify) : null;
+                ? vault.Items.FirstOrDefault(item => item.Id == draftId && item.CanRead && item.CanEditAttachments) : null;
             var checkedItems = filtered.Where(item => marked.Contains(item.Id) && item.CanModify).ToArray();
             var paneKey = draft is not null ? $"edit:{draft.Id:N}:{draft.Type}" : selected is null ? null : $"view:{selected.Id:N}";
             UseEffect(() =>
@@ -310,11 +326,11 @@ internal sealed partial class VaultWindow
                         Caption(t.Choose($"已选 {checkedItems.Length} 项", $"{checkedItems.Length} selected")).VAlign(VerticalAlignment.Center),
                         IconButton(t.Choose("清除选择", "Clear selection"), "\uE711", () => mark([])).SubtleButton(),
                         filter == Trash ? IconButton(t.Choose("恢复", "Restore"), "\uE777", () => Bulk(VaultMutation.Restore))
-                            .IsEnabled(!Props.Busy && draft is null) : IconButton(
+                            .IsEnabled(!Props.Busy && draft is null && checkedItems.All(item => item.CanRestore)) : IconButton(
                                 filter == Archive ? t.Choose("取消归档", "Unarchive") : t.Choose("归档", "Archive"), "\uE7B8",
                                 () => Bulk(filter == Archive ? VaultMutation.Unarchive : VaultMutation.Archive))
-                            .IsEnabled(!Props.Busy && draft is null),
-                        DeleteButton(t, () => Delete(checkedItems), !Props.Busy && draft is null, permanent: filter == Trash)),
+                            .IsEnabled(!Props.Busy && draft is null && checkedItems.All(item => item.CanArchive)),
+                        DeleteButton(t, () => Delete(checkedItems), !Props.Busy && draft is null && checkedItems.All(item => item.CanDelete), permanent: filter == Trash)),
                     vault.Unavailable > 0
                         ? Description(t.Choose($"有 {vault.Unavailable} 个项目暂时无法显示。", $"{vault.Unavailable} items are unavailable in this version."))
                         : null).Grid(row: 0, column: 0),
@@ -468,7 +484,7 @@ internal sealed partial class VaultWindow
                         return;
                     }
                 }
-                catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
+                catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException or VaultInputException) { }
                 ReleasePane();
                 Props.Notify(t.Choose("无法编辑此项目。", "This item cannot be edited."), InfoBarSeverity.Error);
             }
@@ -487,8 +503,9 @@ internal sealed partial class VaultWindow
 
             var copyLabel = t.Choose("复制", "Copy");
             Element CopyValue(string value) => ActionGlyph(copyLabel, "\uE8C8", () => Props.Copy(value));
-            Element SecretField(string label, string field, int index = -1) =>
-                new ComponentElement(typeof(DetailSecretField), new DetailSecretProps(t, label,
+            Element SecretField(string label, string field, int index = -1) => !item.CanReadSensitive
+                ? DetailField(label, "••••••••", null)
+                : new ComponentElement(typeof(DetailSecretField), new DetailSecretProps(t, label,
                     () => Props.Session.ReadItemSecret(item.Id, item.Modified, field, index),
                     Props.Copy, Props.Notify)).WithKey($"{item.Id:N}:{item.Modified:O}:{field}:{index}");
 
@@ -526,7 +543,10 @@ internal sealed partial class VaultWindow
             var notes = data?.Fields.GetValueOrDefault("notes");
             var details = VStack(12,
                 Surface(HStack(12, IconFor(Props.Account, item, 44), VStack(5, BodyStrong(item.Name).TextWrapping(),
-                    Description(folder ?? ItemType(t, item.Type))))),
+                    Description(item.OrganizationName ?? folder ?? ItemType(t, item.Type))))),
+                item.OrganizationId is null ? null : Description(t.Choose("组织密码库", "Organization vault") + " · "
+                    + (item.Editable ? t.Choose("可以编辑", "Can edit") : t.Choose("只读", "Read only"))),
+                item.CanReadSensitive ? null : Description(t.Choose("组织权限已隐藏密码和敏感字段。", "Passwords and sensitive fields are hidden by organization permissions.")),
                 item.RequiresMasterPassword && Props.Session.RequiresItemAuthorization([item.Id])
                     ? IconButton(t.Choose("验证主密码", "Verify master password"), "\uE72E", authorize).AccentButton()
                     : item.CanRead && data is null ? Description(t.Choose("无法读取项目内容。", "Could not read item contents.")) : null,
@@ -549,11 +569,11 @@ internal sealed partial class VaultWindow
                     item.Editable ? IconButton(t.Choose("编辑", "Edit"), "\uE70F", edit)
                         .AccentButton().IsEnabled(!Props.Busy).HAlign(HorizontalAlignment.Left).Grid(row: 0, column: 0) : null,
                     HStack(8,
-                        !item.CanModify ? null : item.IsDeleted
-                            ? ActionGlyph(t.Choose("恢复", "Restore"), "\uE777", () => mutate(VaultMutation.Restore)).IsEnabled(!Props.Busy)
-                            : ActionGlyph(item.IsArchived ? t.Choose("取消归档", "Unarchive") : t.Choose("归档", "Archive"), "\uE7B8",
-                                () => mutate(item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive)).IsEnabled(!Props.Busy),
-                        item.CanModify ? DeleteButton(t, delete, !Props.Busy, iconOnly: true, permanent: item.IsDeleted) : null)
+                        item.IsDeleted
+                            ? item.CanRestore ? ActionGlyph(t.Choose("恢复", "Restore"), "\uE777", () => mutate(VaultMutation.Restore)).IsEnabled(!Props.Busy) : null
+                            : item.CanArchive ? ActionGlyph(item.IsArchived ? t.Choose("取消归档", "Unarchive") : t.Choose("归档", "Archive"), "\uE7B8",
+                                () => mutate(item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive)).IsEnabled(!Props.Busy) : null,
+                        item.CanDelete ? DeleteButton(t, delete, !Props.Busy, iconOnly: true, permanent: item.IsDeleted) : null)
                         .Grid(row: 0, column: 1)));
         }
     }
@@ -660,6 +680,11 @@ internal sealed partial class VaultWindow
         if (filter == Archive) return item.IsArchived;
         if (item.IsArchived) return false;
         if (filter == Favorites) return item.Favorite;
+        if (filter == Personal) return item.OrganizationId is null;
+        if (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal) && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organization))
+            return item.OrganizationId == organization;
+        if (filter.StartsWith(CollectionPrefix, StringComparison.Ordinal) && Guid.TryParse(filter[CollectionPrefix.Length..], out var collection))
+            return item.CollectionIds?.Contains(collection) == true;
         if (filter.StartsWith(TypePrefix, StringComparison.Ordinal) && int.TryParse(filter[TypePrefix.Length..], out var type))
             return item.Type == type;
         if (filter.StartsWith(FolderPrefix, StringComparison.Ordinal) && Guid.TryParse(filter[FolderPrefix.Length..], out var folder))
@@ -672,6 +697,11 @@ internal sealed partial class VaultWindow
         if (filter == Archive) return t.Choose("归档", "Archive");
         if (filter == Trash) return t.Choose("回收站", "Trash");
         if (filter == Favorites) return t.Choose("收藏", "Favorites");
+        if (filter == Personal) return t.Choose("我的密码库", "My vault");
+        if (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal) && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organization))
+            return vault.Organizations.FirstOrDefault(item => item.Id == organization)?.Name ?? t.Choose("组织密码库", "Organization vault");
+        if (filter.StartsWith(CollectionPrefix, StringComparison.Ordinal) && Guid.TryParse(filter[CollectionPrefix.Length..], out var collection))
+            return vault.Collections.FirstOrDefault(item => item.Id == collection)?.Name ?? t.Choose("集合", "Collection");
         if (filter.StartsWith(TypePrefix, StringComparison.Ordinal) && int.TryParse(filter[TypePrefix.Length..], out var type))
             return ItemType(t, type);
         if (filter.StartsWith(FolderPrefix, StringComparison.Ordinal) && Guid.TryParse(filter[FolderPrefix.Length..], out var folder)
