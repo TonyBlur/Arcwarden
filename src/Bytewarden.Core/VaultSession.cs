@@ -7,7 +7,8 @@ namespace Bytewarden.Core;
 
 public sealed record VaultItem(Guid Id, string Name, int Type, string? UserName, string? Website, bool CanCopyPassword, bool HasTotp,
     bool Favorite, Guid? FolderId, bool IsArchived, bool IsDeleted, bool Editable, bool CanModify,
-    DateTimeOffset? Modified = null, DateTimeOffset? Created = null, bool CanRead = false, bool HasPasswordHistory = false);
+    DateTimeOffset? Modified = null, DateTimeOffset? Created = null, bool CanRead = false, bool HasPasswordHistory = false,
+    bool RequiresMasterPassword = false);
 public sealed record VaultFolder(Guid Id, string Name);
 public sealed record VaultItems(IReadOnlyList<VaultItem> Items, IReadOnlyList<VaultFolder> Folders, int Unavailable);
 internal sealed record VaultSnapshot(Guid UserId, JsonElement Body);
@@ -19,6 +20,7 @@ public sealed partial class VaultSession : IDisposable
     private readonly object _state = new();
     private readonly SemaphoreSlim _syncGate = new(1);
     private VaultSnapshot _snapshot;
+    private Dictionary<Guid, JsonElement> _cipherIndex;
     private string _accessToken;
     private string? _refreshToken;
     private string _wrappedKey;
@@ -36,6 +38,7 @@ public sealed partial class VaultSession : IDisposable
         _accessToken = token;
         _refreshToken = refreshToken;
         _snapshot = snapshot;
+        _cipherIndex = IndexCiphers(snapshot.Body);
         _key = ProcessProtectedKey.Seal(key) ?? throw new CryptographicException("Could not protect the session key.");
         CryptographicOperations.ZeroMemory(key);
         _wrappedKey = wrappedKey;
@@ -45,6 +48,7 @@ public sealed partial class VaultSession : IDisposable
     public Guid AccountId => _account.Id;
     public Guid UserId => _snapshot.UserId;
     public bool IsUnlocked { get { lock (_state) return _key is not null; } }
+    public bool HasMasterPassword => _unlockKdf is not null;
     public int Revision { get { lock (_state) return _revision; } }
     public DateTimeOffset LastSynced { get { lock (_state) return _lastSynced; } }
 
@@ -99,6 +103,9 @@ public sealed partial class VaultSession : IDisposable
         {
             _key?.Dispose();
             _key = null;
+            _itemGrants.Clear();
+            _itemGrantCounts.Clear();
+            _itemAccessEpoch++;
             _revision++;
         }
     }
@@ -112,6 +119,7 @@ public sealed partial class VaultSession : IDisposable
             _accessToken = "";
             _refreshToken = null;
             _snapshot = new VaultSnapshot(_snapshot.UserId, default);
+            _cipherIndex.Clear();
             _wrappedKey = "";
         }
     }
@@ -131,6 +139,7 @@ public sealed partial class VaultSession : IDisposable
                     throw new BitwardenException(BitwardenProblem.SessionExpired);
                 }
                 _snapshot = snapshot;
+                _cipherIndex = IndexCiphers(snapshot.Body);
                 _lastSynced = DateTimeOffset.UtcNow;
                 _revision++;
             }
@@ -199,7 +208,7 @@ public sealed partial class VaultSession : IDisposable
             }
             try
             {
-                if (!Guid.TryParse(cipher.Text("id"), out var id)) { unavailable++; continue; }
+                if (!Guid.TryParse(cipher.Text("id"), out var id) || !_cipherIndex.ContainsKey(id)) { unavailable++; continue; }
                 var login = cipher.Object("login");
                 var uri = login.Array("uris").FirstOrDefault().Text("uri") ?? login.Text("uri");
                 var itemKey = ItemKey(cipher, vaultKey);
@@ -207,18 +216,18 @@ public sealed partial class VaultSession : IDisposable
                 {
                     var key = itemKey ?? vaultKey;
                     var type = cipher.Number("type");
-                    var canRead = CanReadSecrets(cipher);
+                    var canRead = HasReadPermission(cipher);
                     items.Add(new VaultItem(id, BitwardenCrypto.DecryptText(cipher.Text("name"), key) ?? "",
                         type, BitwardenCrypto.DecryptText(login.Text("username"), key),
-                        BitwardenCrypto.DecryptText(uri, key), CanCopyPassword(cipher),
+                        BitwardenCrypto.DecryptText(uri, key), canRead && login.Text("password") is { Length: > 0 },
                         canRead && login.Text("totp") is { Length: > 0 },
                         cipher.Field("favorite").ValueKind == JsonValueKind.True,
                         Guid.TryParse(cipher.Text("folderId"), out var folderId) ? folderId : null,
                         cipher.Field("archivedDate").ValueKind == JsonValueKind.String,
                         cipher.Field("deletedDate").ValueKind == JsonValueKind.String,
-                        canRead && CanEdit(cipher, type), cipher.Field("edit").ValueKind != JsonValueKind.False,
+                        canRead && CanEdit(cipher, type), canRead && cipher.Field("edit").ValueKind != JsonValueKind.False,
                         ItemDate(cipher.Text("revisionDate")), ItemDate(cipher.Text("creationDate")), canRead,
-                        canRead && cipher.Array("passwordHistory").Any()));
+                        canRead && cipher.Array("passwordHistory").Any(), ItemReprompt(cipher) == 1));
                 }
                 finally { if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey); }
             }
@@ -304,16 +313,34 @@ public sealed partial class VaultSession : IDisposable
     private static DateTimeOffset? ItemDate(string? value) =>
         DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date) ? date : null;
 
-    private JsonElement FindCipher(Guid id) => _snapshot.Body.Array("ciphers").FirstOrDefault(item =>
-        Guid.TryParse(item.Text("id"), out var itemId) && itemId == id);
+    private JsonElement FindCipher(Guid id) => _cipherIndex.GetValueOrDefault(id);
+
+    private static Dictionary<Guid, JsonElement> IndexCiphers(JsonElement body)
+    {
+        var result = new Dictionary<Guid, JsonElement>();
+        var duplicates = new HashSet<Guid>();
+        foreach (var cipher in body.Array("ciphers"))
+        {
+            if (!Guid.TryParse(cipher.Text("id"), out var id) || duplicates.Contains(id)) continue;
+            if (!result.TryAdd(id, cipher)) { result.Remove(id); duplicates.Add(id); }
+        }
+        return result;
+    }
 
     private static byte[]? ItemKey(JsonElement cipher, byte[] vaultKey) => cipher.Text("key") is { Length: > 0 } wrapped
         ? BitwardenCrypto.Decrypt(wrapped, vaultKey) : null;
 
-    private static bool CanReadSecrets(JsonElement cipher) => cipher.Text("organizationId") is null
-        && cipher.Number("reprompt") <= 0
+    private static bool HasReadPermission(JsonElement cipher) => cipher.ValueKind == JsonValueKind.Object
+        && cipher.Text("organizationId") is null && ItemReprompt(cipher) is 0 or 1
         && cipher.Field("viewPassword").ValueKind != JsonValueKind.False;
 
-    private static bool CanCopyPassword(JsonElement cipher) => CanReadSecrets(cipher)
+    private bool CanReadSecrets(JsonElement cipher) => HasReadPermission(cipher)
+        && (ItemReprompt(cipher) == 0 || Guid.TryParse(cipher.Text("id"), out var id) && _itemGrantCounts.GetValueOrDefault(id) > 0);
+
+    private static int ItemReprompt(JsonElement cipher) => cipher.Field("reprompt") is var value
+        && value.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
+            ? value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var mode) ? mode : -1 : 0;
+
+    private bool CanCopyPassword(JsonElement cipher) => CanReadSecrets(cipher)
         && cipher.Object("login").Text("password") is { Length: > 0 };
 }

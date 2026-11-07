@@ -13,7 +13,8 @@ namespace Bytewarden;
 internal sealed partial class VaultWindow
 {
     private sealed record VaultRowProps(VaultProps Vault, VaultItem Item, bool Selected, bool Editing, bool Checked,
-        Action View, Action Edit, Action CloneItem, Action Delete, Action Attachments, Action<bool> Check);
+        Action View, Action Edit, Action CloneItem, Action Delete, Action Attachments, Action<bool> Check,
+        Action<VaultMutation> Mutate, Action CopyPassword, Action CopyTotp, Action<string> CopyField);
 
     private sealed class VaultRow : Component<VaultRowProps>
     {
@@ -28,7 +29,10 @@ internal sealed partial class VaultWindow
             var website = WebsiteUri(item.Website);
             var name = RowLabel(Button(Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
                     IconFor(vault.Account, item, 32).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
-                    VStack(3, BodyStrong(item.Name).TextTrimming(TextTrimming.CharacterEllipsis),
+                    VStack(3, Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
+                        item.RequiresMasterPassword ? Glyph("\uE72E", 12).Margin(0, 0, 6, 0).VAlign(VerticalAlignment.Center)
+                            .ToolTip(t.Choose("再次验证主密码", "Master password re-prompt")).Grid(row: 0, column: 0) : null,
+                        BodyStrong(item.Name).TextTrimming(TextTrimming.CharacterEllipsis).Grid(row: 0, column: 1)),
                         Caption(item.UserName ?? ItemType(t, item.Type)).Foreground(Theme.SecondaryText)
                             .TextTrimming(TextTrimming.CharacterEllipsis)).Margin(10, 0, 0, 0).Grid(row: 0, column: 1)), p.View)
                 .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(HorizontalAlignment.Stretch)
@@ -44,18 +48,18 @@ internal sealed partial class VaultWindow
                 {
                     if (item.Editable) actions.Add(new(t.Choose("编辑", "Edit"), "\uE70F", p.Edit));
                     if (item.CanRead) actions.Add(new(t.Choose("附件", "Attachments"), "\uE723", p.Attachments));
-                    actions.Add(new(t.Choose("恢复", "Restore"), "\uE777", () => vault.Mutate(item.Id, VaultMutation.Restore)));
+                    actions.Add(new(t.Choose("恢复", "Restore"), "\uE777", () => p.Mutate(VaultMutation.Restore)));
                     actions.Add(new(DeleteLabel(t, permanent: true), "\uE74D", p.Delete, Destructive: true));
                 }
                 else
                 {
                     actions.Add(new(item.Favorite ? t.Choose("取消收藏", "Remove from favorites") : t.Choose("收藏", "Favorite"),
-                        item.Favorite ? "\uE735" : "\uE734", () => vault.Mutate(item.Id, VaultMutation.Favorite)));
+                        item.Favorite ? "\uE735" : "\uE734", () => p.Mutate(VaultMutation.Favorite)));
                     if (item.Editable) actions.Add(new(t.Choose("编辑", "Edit"), "\uE70F", p.Edit));
                     if (item.CanRead) actions.Add(new(t.Choose("附件", "Attachments"), "\uE723", p.Attachments));
                     if (item.Editable) actions.Add(new(t.Choose("克隆", "Clone"), "\uE8C8", p.CloneItem));
                     actions.Add(new(item.IsArchived ? t.Choose("取消归档", "Unarchive") : t.Choose("归档", "Archive"), "\uE7B8",
-                        () => vault.Mutate(item.Id, item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive)));
+                        () => p.Mutate(item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive)));
                     actions.Add(new(t.Choose("删除", "Delete"), "\uE74D", p.Delete, Destructive: true));
                 }
             }
@@ -63,25 +67,13 @@ internal sealed partial class VaultWindow
 
             var copy = new List<VaultAction>();
             if (item.UserName is { Length: > 0 } user)
-                copy.Add(new(t.Choose("复制用户名", "Copy username"), "\uE77B", () => vault.Copy(user)));
+                copy.Add(new(t.Choose("复制用户名", "Copy username"), "\uE77B", () => p.CopyField(user)));
             if (item.CanCopyPassword)
-                copy.Add(new(t.Choose("复制密码", "Copy password"), "\uE192", () => vault.CopyPassword(item.Id)));
+                copy.Add(new(t.Choose("复制密码", "Copy password"), "\uE192", p.CopyPassword));
             if (item.Website is { Length: > 0 } address)
-                copy.Add(new(t.Choose("复制网址", "Copy website"), "\uE774", () => vault.Copy(address)));
+                copy.Add(new(t.Choose("复制网址", "Copy website"), "\uE774", () => p.CopyField(address)));
             if (item.HasTotp)
-                copy.Add(new(t.Choose("复制验证码", "Copy verification code"), "\uE916", () =>
-                {
-                    try
-                    {
-                        if (vault.Session.ReadTotp(item.Id, DateTimeOffset.UtcNow) is { } code)
-                        {
-                            vault.Copy(code.Value);
-                            return;
-                        }
-                    }
-                    catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
-                    vault.Notify(t.Choose("无法读取验证码。", "Verification code is unavailable."), InfoBarSeverity.Error);
-                }));
+                copy.Add(new(t.Choose("复制验证码", "Copy verification code"), "\uE916", p.CopyTotp));
 
             var row = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                 CheckBox(p.Checked, p.Check).MinWidth(30).Width(30).VAlign(VerticalAlignment.Center)

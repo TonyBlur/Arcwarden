@@ -19,7 +19,8 @@ internal sealed partial class VaultWindow
             footer?.Margin(0, 12, 0, 0).Grid(row: 2, column: 0)), 14);
 
     private sealed record EditorProps(UiText Text, VaultEditDraft Draft, IReadOnlyList<VaultFolder> Folders,
-        bool Busy, Action<VaultEditDraft> Save, Action Cancel, GeneratorProps Generator, Action? AddAttachment);
+        bool Busy, Action<VaultEditDraft> Save, Action Cancel, GeneratorProps Generator, Action? AddAttachment,
+        bool HasMasterPassword);
 
     private sealed class VaultEditor : Component<EditorProps>
     {
@@ -44,6 +45,7 @@ internal sealed partial class VaultWindow
             var (values, setValues) = UseState(Props.Draft.Fields);
             var (folder, setFolder) = UseState(Props.Draft.FolderId);
             var (favorite, setFavorite) = UseState(Props.Draft.Favorite ?? false);
+            var (reprompt, setReprompt) = UseState(Props.Draft.RequireMasterPassword ?? false);
             var (showGenerator, setShowGenerator) = UseState(false);
             var initialWebsites = UseMemo(() => Rows(Props.Draft.Websites), []);
             var initialFields = UseMemo(() => Rows(Props.Draft.CustomFields), []);
@@ -69,6 +71,7 @@ internal sealed partial class VaultWindow
                     Fields = values,
                     FolderId = folder,
                     Favorite = favorite,
+                    RequireMasterPassword = reprompt,
                     Websites = Props.Draft.Type == 1 && (creating || !ReferenceEquals(websites, initialWebsites))
                         ? websites.Select(row => row.Value).ToArray() : null,
                     CustomFields = creating || !ReferenceEquals(customFields, initialFields)
@@ -166,7 +169,9 @@ internal sealed partial class VaultWindow
                 Caption(t.Choose("组织方式", "Organization")).Foreground(Theme.SecondaryText),
                 EditorChoice(t.Choose("文件夹", "Folder"), folderLabels.ToArray(), folderIds.IndexOf(folder),
                     index => setFolder(folderIds[index]), Props.Busy),
-                CheckBox(favorite, setFavorite, t.Choose("收藏", "Favorite")).IsEnabled(!Props.Busy));
+                CheckBox(favorite, setFavorite, t.Choose("收藏", "Favorite")).IsEnabled(!Props.Busy),
+                CheckBox(reprompt, setReprompt, t.Choose("再次验证主密码", "Master password re-prompt"))
+                    .IsEnabled(!Props.Busy && Props.HasMasterPassword));
             var passkeys = Props.Draft.Id == Guid.Empty ? null : Props.Draft.Passkeys;
             var fields = values.Keys.Where(name => name is not ("name" or "notes" or "uri")).Select(Field).ToArray();
             var kind = ItemKind(t, Props.Draft.Type);

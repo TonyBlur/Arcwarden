@@ -17,7 +17,7 @@ Bytewarden is an independent client built with .NET, WinUI 3, and Microsoft UI R
 
 - **Vault** — Sign in to bitwarden.com, bitwarden.eu, or a self-hosted HTTPS server with optional service URLs. Create, clone, and edit personal items, manage attachments, sort by name or date, and archive or delete selected items. Sync automatically while unlocked.
 - **Windows integration** — Choose Mica, acrylic, or a solid background. The app remembers window placement and supports startup, background operation, and a system tray menu.
-- **Security** — Configure when the session times out and whether Bytewarden locks or signs out. PIN and Windows Hello are saved per account. The first unlock after an app restart requires the master password.
+- **Security** — Configure when the session times out and whether Bytewarden locks or signs out. PIN and Windows Hello are saved per account. The first unlock after an app restart requires the master password. Individual items can require the master password again before viewing, editing or copying; closing their access scope or locking revokes that authorization.
 - **Generator and TOTP** — Generate passwords, passphrases, usernames, and email addresses. Copy rotating verification codes from login items that already contain a TOTP secret.
 - **Send** — Share encrypted text or files with a time-limited link. Search and filter Sends, edit their content and settings, deactivate links, and set separate expiration and deletion dates, including custom dates and times. Edits preserve the existing link and access password; removing the password requires confirmation.
 - **Transfer** — Import Bitwarden JSON and CSV, browser CSV, LastPass CSV, 1Password CSV with headers, and KeePass 2 XML. After verifying the master password, export personal items as JSON, CSV, either Bitwarden encrypted JSON format, or ZIP with attachments. CSV exports include logins and secure notes.
@@ -58,7 +58,7 @@ Run the Send protocol regression checks using the system .NET SDK on Windows:
 dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path 'D:\DevCache\Bytewarden\checks'
 ```
 
-The checks use a synthetic HTTP handler and do not contact a live server. They cover current and legacy Send response formats, encrypted content, link and password preservation, date validation, stale edits, file metadata, and locking. Live Bitwarden and Vaultwarden verification is separate.
+The checks use synthetic HTTP handlers and do not contact a live server. They cover current and legacy Send response formats, encrypted content, link and password preservation, dates, stale edits, file metadata, scoped item re-prompt authorization, policy denials, cancellation and locking. They also report indexed item lookup timing on a large synthetic snapshot. Live Bitwarden and Vaultwarden verification is separate.
 
 ## Source layout
 

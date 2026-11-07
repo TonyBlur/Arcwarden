@@ -316,9 +316,9 @@ internal sealed partial class VaultWindow : Component
             }
         }
 
-        async void WriteVault(Func<VaultSession, Task> write, string success, Action? completed = null)
+        async void WriteVault(Func<VaultSession, Task> write, string success, Action? completed = null, Action? settled = null)
         {
-            if (session?.IsUnlocked != true || _vaultOperationPending) return;
+            if (session?.IsUnlocked != true || _vaultOperationPending) { settled?.Invoke(); return; }
             var epoch = _securityEpoch;
             var saved = false;
             _vaultOperationPending = true;
@@ -347,7 +347,7 @@ internal sealed partial class VaultWindow : Component
                     : t.Choose("密码库操作失败。请检查连接、权限或服务器版本。", "The vault operation failed. Check the connection, permissions, or server version."),
                     InfoBarSeverity.Error);
             }
-            finally { _vaultOperationPending = false; setVaultBusy(false); RefreshVault(); }
+            finally { _vaultOperationPending = false; settled?.Invoke(); setVaultBusy(false); RefreshVault(); }
         }
 
         UseEffect(() =>
@@ -748,12 +748,12 @@ internal sealed partial class VaultWindow : Component
             }),
             _ when vault is not null => new ComponentElement(typeof(UnlockedVault),
                 new VaultProps(t, session!, vault, account!, visiblePage, vaultBusy, syncing, Lock, () => SyncVault(), CopyPassword, CopyField,
-                    (id, change) => WriteVault(value => value.ModifyItemAsync(id, change, CancellationToken.None),
+                    (id, change, settled) => WriteVault(value => value.ModifyItemAsync(id, change, CancellationToken.None),
                         change == VaultMutation.PermanentDelete ? t.Choose("项目已永久删除。", "Item permanently deleted.")
-                            : t.Choose("已更新项目。", "Item updated.")),
-                    (ids, change) => WriteVault(value => value.ModifyItemsAsync(ids, change, CancellationToken.None),
+                            : t.Choose("已更新项目。", "Item updated."), settled: settled),
+                    (ids, change, settled) => WriteVault(value => value.ModifyItemsAsync(ids, change, CancellationToken.None),
                         change == VaultMutation.PermanentDelete ? t.Choose("所选项目已永久删除。", "Selected items permanently deleted.")
-                            : t.Choose("已更新所选项目。", "Selected items updated.")),
+                            : t.Choose("已更新所选项目。", "Selected items updated."), settled: settled),
                     (draft, completed) => WriteVault(value => draft.Id == Guid.Empty
                         ? value.CreateItemAsync(draft, CancellationToken.None) : value.UpdateItemAsync(draft, CancellationToken.None),
                         t.Choose("已保存。", "Saved."), completed),
