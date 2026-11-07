@@ -19,7 +19,7 @@ internal sealed partial class VaultWindow
             footer?.Margin(0, 12, 0, 0).Grid(row: 2, column: 0)), 14);
 
     private sealed record EditorProps(UiText Text, VaultEditDraft Draft, IReadOnlyList<VaultFolder> Folders,
-        bool Busy, Action<VaultEditDraft> Save, Action Cancel, GeneratorProps Generator);
+        bool Busy, Action<VaultEditDraft> Save, Action Cancel, GeneratorProps Generator, Action? AddAttachment);
 
     private sealed class VaultEditor : Component<EditorProps>
     {
@@ -174,6 +174,8 @@ internal sealed partial class VaultWindow
                 ? t.Choose($"新增{kind}", $"New {kind.ToLowerInvariant()}")
                 : t.Choose($"编辑{kind}", $"Edit {kind.ToLowerInvariant()}");
             var content = VStack(16, Field("name"),
+                Props.AddAttachment is null ? null : IconButton(t.Choose("添加附件", "Add attachment"), "\uE723", Props.AddAttachment)
+                    .IsEnabled(!Props.Busy),
                 fields.Length == 0 ? null : VStack(12, fields),
                 Props.Draft.Type == 1 ? VStack(8,
                     BodyStrong(t.Choose("网站和应用", "Websites and apps")),

@@ -168,7 +168,7 @@ internal sealed partial class VaultWindow
             return ScrollView(VStack(16, HStack(12, Title(title), busy ? BusyRing() : null),
                 !Props.IsExport ? Surface(VStack(10,
                     Subtitle(t.Choose("导入个人密码库", "Import personal vault")),
-                    Description(t.Choose("导入会创建新条目。重复导入同一份数据会产生重复条目。",
+                    Description(t.Choose("导入会创建新项目。重复导入同一份数据会产生重复项目。",
                         "Import creates new items. Importing the same data again creates duplicates.")),
                     Choice(t.Choose("文件格式", "File format"), importLabels, (int)importFormat, i =>
                     {

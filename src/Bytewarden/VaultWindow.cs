@@ -78,7 +78,7 @@ internal sealed partial class VaultWindow : Component
         var quickUnlockAvailable = session is not null && _unlockKeys.ContainsKey(session.AccountId);
         var unlocked = session?.IsUnlocked == true;
         var vault = UseMemo(() => unlocked ? session!.ReadItems() : null, session, unlocked, session?.Revision ?? 0);
-        var hasCodes = vault?.Items.Any(item => item.HasTotp) == true;
+        var hasCodes = vault?.Items.Any(item => item.HasTotp && !item.IsDeleted) == true;
         var visiblePage = page == VerificationCodes && !hasCodes ? Vault : page;
         var tray = UseTrayIcon(new TrayIconSpec(unlocked ? TrayIcon : LockedTrayIcon,
             unlocked ? t.Choose("Bytewarden · 密码库已解锁", "Bytewarden · Vault unlocked")
@@ -513,7 +513,7 @@ internal sealed partial class VaultWindow : Component
             }
             catch (Exception error) when (error is CryptographicException or BitwardenException or FormatException)
             {
-                Notify(t.Choose("无法读取该条目的密码。", "Could not read the password for this item."), InfoBarSeverity.Error);
+                Notify(t.Choose("无法读取该项目的密码。", "Could not read the password for this item."), InfoBarSeverity.Error);
             }
         }
 
@@ -749,9 +749,11 @@ internal sealed partial class VaultWindow : Component
             _ when vault is not null => new ComponentElement(typeof(UnlockedVault),
                 new VaultProps(t, session!, vault, account!, visiblePage, vaultBusy, syncing, Lock, () => SyncVault(), CopyPassword, CopyField,
                     (id, change) => WriteVault(value => value.ModifyItemAsync(id, change, CancellationToken.None),
-                        t.Choose("已更新条目。", "Item updated.")),
+                        change == VaultMutation.PermanentDelete ? t.Choose("项目已永久删除。", "Item permanently deleted.")
+                            : t.Choose("已更新项目。", "Item updated.")),
                     (ids, change) => WriteVault(value => value.ModifyItemsAsync(ids, change, CancellationToken.None),
-                        t.Choose("已更新所选项目。", "Selected items updated.")),
+                        change == VaultMutation.PermanentDelete ? t.Choose("所选项目已永久删除。", "Selected items permanently deleted.")
+                            : t.Choose("已更新所选项目。", "Selected items updated.")),
                     (draft, completed) => WriteVault(value => draft.Id == Guid.Empty
                         ? value.CreateItemAsync(draft, CancellationToken.None) : value.UpdateItemAsync(draft, CancellationToken.None),
                         t.Choose("已保存。", "Saved."), completed),
@@ -760,7 +762,8 @@ internal sealed partial class VaultWindow : Component
                     id => WriteVault(value => value.DeleteFolderAsync(id, CancellationToken.None),
                         t.Choose("文件夹已删除。", "Folder deleted."), () => Navigate(Vault)),
                     Notify, openItem, sort, setSort,
-                    new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme)))
+                    new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme), preferences.VaultPaneWidth,
+                    width => SavePreferences(_preferences with { VaultPaneWidth = width })))
                 .WithKey($"{session!.AccountId:N}:{visiblePage}"),
             _ => VaultPage(t, account, () => OpenLogin(account), quickUnlockAvailable && helloEnabled
                 ? () => VerifyHello(false) : null, quickUnlockAvailable && pinEnabled ? () => VerifyPin(false) : null, vaultBusy),

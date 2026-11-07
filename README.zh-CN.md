@@ -15,12 +15,12 @@ Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 
 ## 功能
 
-- **密码库** — 登录 bitwarden.com、bitwarden.eu 或可自定义服务地址的自托管 HTTPS 服务器。支持新增、克隆和编辑个人条目，管理附件，按名称或日期排序，以及批量归档和删除。解锁时可自动同步。
+- **密码库** — 登录 bitwarden.com、bitwarden.eu 或可自定义服务地址的自托管 HTTPS 服务器。支持新增、克隆和编辑个人项目，管理附件，按名称或日期排序，以及批量归档和删除。解锁时可自动同步。
 - **Windows 集成** — 支持云母、亚克力和纯色背景。保存窗口位置和大小，支持开机自启动、后台运行及系统托盘菜单。
 - **安全** — 自定义会话超时条件和锁定或退出登录动作。PIN 和 Windows Hello 按账户保存。应用重启后首次解锁需要主密码。
-- **生成器与 TOTP** — 生成密码、密码短语、用户名和电子邮箱地址。从已有 TOTP 密钥的登录条目复制动态验证码。
+- **生成器与 TOTP** — 生成密码、密码短语、用户名和电子邮箱地址。从已有 TOTP 密钥的登录项目复制动态验证码。
 - **Send** — 通过限时链接分享加密文本或文件，可控制访问、添加私密备注和撤销链接。
-- **导入与导出** — 导入 Bitwarden JSON 和 CSV、浏览器 CSV、LastPass CSV、带列标题的 1Password CSV 及 KeePass 2 XML。验证主密码后，可将个人条目导出为 JSON、CSV、两种 Bitwarden 加密 JSON 或含附件的 ZIP。CSV 导出包含登录和安全笔记。
+- **导入与导出** — 导入 Bitwarden JSON 和 CSV、浏览器 CSV、LastPass CSV、带列标题的 1Password CSV 及 KeePass 2 XML。验证主密码后，可将个人项目导出为 JSON、CSV、两种 Bitwarden 加密 JSON 或含附件的 ZIP。CSV 导出包含登录和安全笔记。
 
 ## 从源码构建
 

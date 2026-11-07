@@ -25,7 +25,7 @@ internal sealed partial class VaultWindow
             var item = p.Item;
             var more = this.UseElementRef<Button>();
             var (hovered, setHovered) = UseState(false);
-            var website = item.IsDeleted ? null : WebsiteUri(item.Website);
+            var website = WebsiteUri(item.Website);
             var name = RowLabel(Button(Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
                     IconFor(vault.Account, item, 32).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                     VStack(3, BodyStrong(item.Name).TextTrimming(TextTrimming.CharacterEllipsis),
@@ -41,7 +41,12 @@ internal sealed partial class VaultWindow
             if (item.CanModify && !vault.Busy)
             {
                 if (item.IsDeleted)
+                {
+                    if (item.Editable) actions.Add(new(t.Choose("编辑", "Edit"), "\uE70F", p.Edit));
+                    if (item.CanRead) actions.Add(new(t.Choose("附件", "Attachments"), "\uE723", p.Attachments));
                     actions.Add(new(t.Choose("恢复", "Restore"), "\uE777", () => vault.Mutate(item.Id, VaultMutation.Restore)));
+                    actions.Add(new(DeleteLabel(t, permanent: true), "\uE74D", p.Delete, Destructive: true));
+                }
                 else
                 {
                     actions.Add(new(item.Favorite ? t.Choose("取消收藏", "Remove from favorites") : t.Choose("收藏", "Favorite"),
@@ -57,11 +62,11 @@ internal sealed partial class VaultWindow
             else if (item.CanRead) actions.Add(new(t.Choose("附件", "Attachments"), "\uE723", p.Attachments));
 
             var copy = new List<VaultAction>();
-            if (!item.IsDeleted && item.UserName is { Length: > 0 } user)
+            if (item.UserName is { Length: > 0 } user)
                 copy.Add(new(t.Choose("复制用户名", "Copy username"), "\uE77B", () => vault.Copy(user)));
             if (item.CanCopyPassword)
                 copy.Add(new(t.Choose("复制密码", "Copy password"), "\uE192", () => vault.CopyPassword(item.Id)));
-            if (!item.IsDeleted && item.Website is { Length: > 0 } address)
+            if (item.Website is { Length: > 0 } address)
                 copy.Add(new(t.Choose("复制网址", "Copy website"), "\uE774", () => vault.Copy(address)));
             if (item.HasTotp)
                 copy.Add(new(t.Choose("复制验证码", "Copy verification code"), "\uE916", () =>

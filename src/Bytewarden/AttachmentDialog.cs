@@ -13,7 +13,7 @@ namespace Bytewarden;
 internal sealed partial class VaultWindow
 {
     private sealed record AttachmentProps(UiText Text, VaultSession Session, VaultItem Item, Action Close,
-        Action<string, InfoBarSeverity> Notify);
+        Action<string, InfoBarSeverity> Notify, ElementTheme Theme);
 
     private sealed class AttachmentDialog : Component<AttachmentProps>
     {
@@ -24,7 +24,7 @@ internal sealed partial class VaultWindow
             var (busy, setBusy) = UseState(false);
             var (confirm, setConfirm) = UseState<VaultAttachment?>(null);
             var pending = UseRef<CancellationTokenSource?>(null);
-            UseEffect(() => () => pending.Current?.Cancel());
+            UseEffect(() => () => pending.Current?.Cancel(), []);
             var list = UseMemo(Read, Props.Session.Revision);
 
             IReadOnlyList<VaultAttachment>? Read()
@@ -120,11 +120,11 @@ internal sealed partial class VaultWindow
                     Body(t.Choose($"永久删除附件「{confirm.Name}」？", $"Permanently delete “{confirm.Name}”?")).TextWrapping(),
                     HStack(8, Button(t.Choose("取消", "Cancel"), () => setConfirm(null)).AutomationName(t.Choose("取消", "Cancel")),
                         DeleteButton(t, () => Run(ct => Remove(confirm, ct)), !busy)))));
-            return ContentDialog(t.Choose("附件", "Attachments"), content, "").Closed(_ => Props.Close()) with
+            return (ContentDialog(t.Choose("附件", "Attachments"), content, "").Closed(_ => Props.Close()) with
             {
                 IsOpen = true,
                 CloseButtonText = t.Choose("关闭", "Close"),
-            };
+            }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Theme);
         }
     }
 }
