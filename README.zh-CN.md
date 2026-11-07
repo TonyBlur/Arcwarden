@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong><br>
-  <a href="#从源码构建">从源码构建</a> · <a href="#兼容范围">兼容范围</a> · <a href="LICENSE">MIT 许可证</a>
+  <a href="#界面截图">界面截图</a> · <a href="#从源码构建">从源码构建</a> · <a href="#兼容范围">兼容范围</a> · <a href="#参与贡献与本地化">参与贡献与本地化</a> · <a href="LICENSE">MIT 许可证</a>
 </p>
 
 Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客户端。Windows 应用直接连接配置的服务器。Bitwarden 和 Vaultwarden 是独立项目。
@@ -22,15 +22,25 @@ Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 - **Send** — 通过限时链接分享加密文本或文件。支持搜索、按类型筛选、编辑、停用、私密备注，以及独立的自定义到期和删除日期。编辑保留原链接和访问密码；移除密码需要单独确认。
 - **导入与导出** — 导入 Bitwarden JSON 和 CSV、浏览器 CSV、LastPass CSV、带列标题的 1Password CSV 及 KeePass 2 XML。验证主密码后，可将个人项目导出为 JSON、CSV、两种 Bitwarden 加密 JSON 或含附件的 ZIP。CSV 导出包含登录和安全笔记。
 
+## 界面截图
+
+以下为使用合成演示数据的 Windows 原生界面。点击图片可查看原图。
+
+[![密码库、网站图标与项目操作](docs/screenshots/vault.jpg)](docs/screenshots/vault.jpg)
+
+| 生成器 | 设置 |
+| --- | --- |
+| [![密码生成器与选项](docs/screenshots/generator.jpg)](docs/screenshots/generator.jpg) | [![启动、后台运行、语言与外观设置](docs/screenshots/settings.jpg)](docs/screenshots/settings.jpg) |
+
 ## 从源码构建
 
-需要 **Windows 11 x64**、**.NET 10 SDK** 和 PowerShell。在仓库根目录构建并启动：
+需要 **Windows 11 x64**、**.NET 11 SDK** 和 PowerShell。当前通过 [global.json](global.json) 固定使用候选版本 **11.0.100-rc.3.26522.148**。在仓库根目录构建并启动：
 
 ```powershell
-.\build.ps1 -Dotnet (Get-Command dotnet).Source -CacheRoot 'D:\DevCache\Bytewarden' -Run
+.\build.ps1 -CacheRoot 'D:\DevCache\Bytewarden' -Run
 ```
 
-省略 `-Run` 时仅构建。请选择有足够空间的盘存放 NuGet 缓存、临时文件和产物。脚本默认使用 `D:\DevTools\dotnet\dotnet.exe`，缓存根目录默认为 `D:\DevCache\Bytewarden`。
+省略 `-Run` 时仅构建。请选择有足够空间的盘存放 NuGet 缓存、临时文件和产物。脚本默认使用 `D:\DevTools\dotnet\dotnet.exe`，缓存根目录默认为 `D:\DevCache\Bytewarden`。若 .NET 11 SDK 位于 PATH，可传入 `-Dotnet (Get-Command dotnet).Source`。本地构建不会发布 GitHub Release。
 
 可执行文件位于缓存目录下的 `artifacts\bin\Bytewarden\debug_win-x64\Bytewarden.exe`。
 
@@ -42,7 +52,7 @@ Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 
 ## 兼容范围
 
-目前支持使用旧版 AES-CBC 加密、PBKDF2 或 Argon2id 的个人密码库。V2 加密、组织密码库、SSO 和通行密钥认证尚未实现。Send 文件上传和接收者验证取决于服务器版本与账户策略。
+目前支持使用旧版 AES-CBC 加密、PBKDF2 或 Argon2id 的个人密码库。组织密码库已支持部分 RSA 密钥格式、集合筛选，以及带权限校验的创建、克隆和编辑。V2 加密、SSO 和通行密钥认证尚未实现；组织工作流和策略覆盖仍在完善。Send 文件上传和接收者验证取决于服务器版本与账户策略。
 
 Chrome 和 Edge 的浏览器连接使用传统原生消息协议，需要同一账户并经 Windows Hello 确认。现有 Bitwarden 宿主注册优先。新版 Bitwarden SDK IPC 和实际浏览器扩展解锁仍需验证。
 
@@ -50,13 +60,13 @@ Chrome 和 Edge 的浏览器连接使用传统原生消息协议，需要同一�
 
 ## 回归验证
 
-在 Windows 上使用系统 .NET SDK 运行 Send 协议检查：
+在 Windows 上使用系统 .NET SDK 运行协议与安全回归检查：
 
 ```powershell
 dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path 'D:\DevCache\Bytewarden\checks'
 ```
 
-测试使用合成 HTTP 处理器，不连接真实服务器。覆盖当前和旧版 Send 格式、加密请求、链接与密码保护、日期、并发编辑、文件元数据、项目主密码复验范围、权限拒绝、取消和锁定行为，并输出大型合成密码库的索引查询耗时。真实服务器兼容性需要另外验证。
+测试使用合成 HTTP 处理器，不连接真实服务器。覆盖当前和旧版 Send 格式、加密请求、链接与密码保护、日期、并发编辑、文件元数据、项目主密码复验范围、组织密钥与集合权限、加密创建与克隆、所有权策略、取消和锁定行为，并输出大型合成密码库的索引查询耗时。真实服务器兼容性需要另外验证。
 
 ## 项目结构
 
@@ -65,6 +75,15 @@ dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path 'D:\DevCache\B
 | [src/Bytewarden](src/Bytewarden) | WinUI 界面、Windows 安全和托盘集成、浏览器宿主 |
 | [src/Bytewarden.Core](src/Bytewarden.Core) | 密码库协议、加密、Send 和 TOTP |
 | [build.ps1](build.ps1) | 使用系统 SDK 构建并指定缓存盘 |
+
+## 参与贡献与本地化
+
+欢迎参与代码、Windows 原生界面、无障碍、文档和翻译改进。仓库目前保持私有，参与前需要获得仓库访问权限。
+
+- **反馈问题或建议功能：** 在 [Issues](https://github.com/TonyBlur/Bytewarden/issues) 中提供复现步骤、应用与 Windows 版本、服务器类型和预期行为。截图与日志应先脱敏，不要提交密码、验证码、会话令牌或真实密码库导出文件。发现疑似安全漏洞时，请先私下联系维护者，再决定如何披露技术细节。
+- **提交改进：** 先查看[功能覆盖清单](docs/feature-coverage.md)，较大改动先通过 Issue 讨论，每个 PR 聚焦一个问题。使用系统 .NET SDK 构建，运行相关[回归验证](#回归验证)，并说明行为变化及验证方式。自动化测试使用合成账户和数据。
+- **参与本地化：** 应用目前支持 English、简体中文和跟随 Windows 语言。界面通过 [Preferences.cs](src/Bytewarden/Preferences.cs) 中的 `UiText.Choose(chinese, english)` 选择语言，具体文案位于各视图调用处。修改翻译时需保留占位符和快捷键提示，统一术语，并检查弹窗、菜单和窄窗口下的显示。增加新语言前，请先与维护者讨论语言选项和文本资源的扩展；目前尚未接入外部翻译平台。
+- **同步维护文档：** 修改共用说明或功能描述时，请同步更新[英文 README](README.md) 与本文件，默认 README 保持英文。贡献适用项目的 [MIT 许可证](LICENSE)，并须保留第三方许可证和署名。
 
 ## 许可证与致谢
 

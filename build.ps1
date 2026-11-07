@@ -33,6 +33,10 @@ try {
     $project = Join-Path $PSScriptRoot 'src/Bytewarden/Bytewarden.csproj'
     Push-Location -LiteralPath $PSScriptRoot
     try {
+        $selectedSdk = & $Dotnet --version
+        if ($LASTEXITCODE -ne 0 -or -not ([string]$selectedSdk).StartsWith('11.')) {
+            throw 'Bytewarden requires the .NET 11 SDK selected by global.json. Install it or pass -Dotnet with the correct SDK host.'
+        }
         & $Dotnet build $project -p:Platform=x64 --artifacts-path $artifacts
         if ($LASTEXITCODE -ne 0) { throw "Bytewarden build failed with exit code $LASTEXITCODE." }
         if ($Run) {

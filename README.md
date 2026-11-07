@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a><br>
-  <a href="#build-from-source">Build from source</a> · <a href="#compatibility">Compatibility</a> · <a href="LICENSE">MIT license</a>
+  <a href="#screenshots">Screenshots</a> · <a href="#build-from-source">Build from source</a> · <a href="#compatibility">Compatibility</a> · <a href="#contributing-and-localization">Contribute</a> · <a href="LICENSE">MIT license</a>
 </p>
 
 Bytewarden is an independent client built with .NET, WinUI 3, and Microsoft UI Reactor. It connects directly to your configured server from the Windows app. Bitwarden and Vaultwarden are separate projects.
@@ -22,17 +22,27 @@ Bytewarden is an independent client built with .NET, WinUI 3, and Microsoft UI R
 - **Send** — Share encrypted text or files with a time-limited link. Search and filter Sends, edit their content and settings, deactivate links, and set separate expiration and deletion dates, including custom dates and times. Edits preserve the existing link and access password; removing the password requires confirmation.
 - **Transfer** — Import Bitwarden JSON and CSV, browser CSV, LastPass CSV, 1Password CSV with headers, and KeePass 2 XML. After verifying the master password, export personal items as JSON, CSV, either Bitwarden encrypted JSON format, or ZIP with attachments. CSV exports include logins and secure notes.
 
+## Screenshots
+
+Native Windows UI, shown with synthetic demonstration data. Click an image to view it at full size.
+
+[![Vault with website icons and item actions](docs/screenshots/vault.jpg)](docs/screenshots/vault.jpg)
+
+| Generator | Settings |
+| --- | --- |
+| [![Password generator and options](docs/screenshots/generator.jpg)](docs/screenshots/generator.jpg) | [![Startup, background operation, language and appearance settings](docs/screenshots/settings.jpg)](docs/screenshots/settings.jpg) |
+
 ## Build from source
 
-Requirements: **Windows 11 x64**, **.NET 10 SDK**, and PowerShell.
+Requirements: **Windows 11 x64**, **.NET 11 SDK**, and PowerShell. The current SDK version is pinned in [global.json](global.json) to **11.0.100-rc.3.26522.148**, a release candidate.
 
 From the repository root, build and open the desktop app:
 
 ```powershell
-.\build.ps1 -Dotnet (Get-Command dotnet).Source -CacheRoot 'D:\DevCache\Bytewarden' -Run
+.\build.ps1 -CacheRoot 'D:\DevCache\Bytewarden' -Run
 ```
 
-Omit `-Run` to build without opening the app. Use a drive with sufficient space for NuGet caches, temporary files, and build output. The script defaults to the SDK at `D:\DevTools\dotnet\dotnet.exe` and the cache at `D:\DevCache\Bytewarden`.
+Omit `-Run` to build without opening the app. Use a drive with sufficient space for NuGet caches, temporary files, and build output. The script defaults to the SDK at `D:\DevTools\dotnet\dotnet.exe` and the cache at `D:\DevCache\Bytewarden`. If your .NET 11 SDK is on PATH, pass `-Dotnet (Get-Command dotnet).Source` instead. Building the app does not publish a GitHub release.
 
 The executable is under `artifacts\bin\Bytewarden\debug_win-x64\Bytewarden.exe` in the selected cache directory.
 
@@ -44,7 +54,7 @@ The executable is under `artifacts\bin\Bytewarden\debug_win-x64\Bytewarden.exe` 
 
 ## Compatibility
 
-Bytewarden currently supports personal vaults using Bitwarden's legacy AES-CBC encryption with PBKDF2 or Argon2id. V2 encryption, organization vaults, SSO, and passkey authentication remain outside this implementation. Send file uploads and recipient verification depend on server version and account policy.
+Bytewarden currently supports personal vaults using Bitwarden's legacy AES-CBC encryption with PBKDF2 or Argon2id. Organization support includes supported RSA key envelopes, collection filters, creation, cloning, and editing with permission checks. V2 encryption, SSO, and passkey authentication remain outside this implementation; organization workflows and policy coverage are still being expanded. Send file uploads and recipient verification depend on server version and account policy.
 
 The browser bridge supports the legacy native messaging protocol for Chrome and Edge. It requires a matching account and confirmation through Windows Hello. An existing Bitwarden host registration takes precedence. Compatibility with the newer Bitwarden SDK IPC and live extension unlock still requires validation.
 
@@ -52,13 +62,13 @@ The [feature coverage checklist](docs/feature-coverage.md) tracks implemented be
 
 ## Regression checks
 
-Run the Send protocol regression checks using the system .NET SDK on Windows:
+Run the protocol and security regression checks using the system .NET SDK on Windows:
 
 ```powershell
 dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path 'D:\DevCache\Bytewarden\checks'
 ```
 
-The checks use synthetic HTTP handlers and do not contact a live server. They cover current and legacy Send response formats, encrypted content, link and password preservation, dates, stale edits, file metadata, scoped item re-prompt authorization, policy denials, cancellation and locking. They also report indexed item lookup timing on a large synthetic snapshot. Live Bitwarden and Vaultwarden verification is separate.
+The checks use synthetic HTTP handlers and do not contact a live server. They cover current and legacy Send response formats, encrypted content, link and password preservation, dates, stale edits, file metadata, scoped item re-prompt authorization, organization keys and collection permissions, encrypted creation and cloning, ownership policies, cancellation and locking. They also report indexed item lookup timing on a large synthetic snapshot. Live Bitwarden and Vaultwarden verification is separate.
 
 ## Source layout
 
@@ -67,6 +77,15 @@ The checks use synthetic HTTP handlers and do not contact a live server. They co
 | [src/Bytewarden](src/Bytewarden) | WinUI views, Windows security and tray integration, browser host |
 | [src/Bytewarden.Core](src/Bytewarden.Core) | Vault protocol, encryption, Send, and TOTP |
 | [build.ps1](build.ps1) | System SDK build script with a configurable cache drive |
+
+## Contributing and localization
+
+Contributions to code, native Windows design, accessibility, documentation, and translations are welcome. The repository is currently private; participation requires repository access.
+
+- **Report a problem or suggest a feature:** open an [issue](https://github.com/TonyBlur/Bytewarden/issues) with reproduction steps, the app and Windows versions, server type, and expected behavior. Redact screenshots and logs; never include passwords, verification codes, session tokens, or real vault exports. For a suspected vulnerability, contact a maintainer privately before sharing technical details in an issue.
+- **Contribute a change:** check the [feature coverage checklist](docs/feature-coverage.md), discuss larger changes in an issue, and keep each pull request focused. Build with the system .NET SDK, run the relevant [regression checks](#regression-checks), and describe the behavior changed and how it was verified. Use synthetic accounts and records for automated tests.
+- **Improve localization:** the app currently supports English, Simplified Chinese, and following the Windows language. UI text is selected through `UiText.Choose(chinese, english)` in [Preferences.cs](src/Bytewarden/Preferences.cs), with strings at their view call sites. Translation fixes should preserve placeholders, keyboard hints, and consistent terminology, and be checked in dialogs, menus, and narrow windows. To add another language, first discuss extending the language selector and text resources with a maintainer; there is no external translation platform yet.
+- **Keep documentation aligned:** update both this English README and [简体中文](README.zh-CN.md) when changing shared instructions or feature descriptions. The default README remains English. Contributions are covered by the project's [MIT license](LICENSE); preserve third-party licenses and attribution.
 
 ## License and credits
 
