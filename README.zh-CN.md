@@ -19,7 +19,7 @@ Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 - **Windows 集成** — 支持云母、亚克力和纯色背景。保存窗口位置和大小，支持开机自启动、后台运行及系统托盘菜单。
 - **安全** — 自定义会话超时条件和锁定或退出登录动作。PIN 和 Windows Hello 按账户保存。应用重启后首次解锁需要主密码。
 - **生成器与 TOTP** — 生成密码、密码短语、用户名和电子邮箱地址。从已有 TOTP 密钥的登录项目复制动态验证码。
-- **Send** — 通过限时链接分享加密文本或文件，可控制访问、添加私密备注和撤销链接。
+- **Send** — 通过限时链接分享加密文本或文件。支持搜索、按类型筛选、编辑、停用、私密备注，以及独立的自定义到期和删除日期。编辑保留原链接和访问密码；移除密码需要单独确认。
 - **导入与导出** — 导入 Bitwarden JSON 和 CSV、浏览器 CSV、LastPass CSV、带列标题的 1Password CSV 及 KeePass 2 XML。验证主密码后，可将个人项目导出为 JSON、CSV、两种 Bitwarden 加密 JSON 或含附件的 ZIP。CSV 导出包含登录和安全笔记。
 
 ## 从源码构建
@@ -45,6 +45,18 @@ Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 目前支持使用旧版 AES-CBC 加密、PBKDF2 或 Argon2id 的个人密码库。V2 加密、组织密码库、SSO 和通行密钥认证尚未实现。Send 文件上传和接收者验证取决于服务器版本与账户策略。
 
 Chrome 和 Edge 的浏览器连接使用传统原生消息协议，需要同一账户并经 Windows Hello 确认。现有 Bitwarden 宿主注册优先。新版 Bitwarden SDK IPC 和实际浏览器扩展解锁仍需验证。
+
+[功能覆盖清单](docs/feature-coverage.md)记录了当前实现与官方客户端的剩余差距。目前尚未实现全部功能对齐。
+
+## 回归验证
+
+在 Windows 上使用系统 .NET SDK 运行 Send 协议检查：
+
+```powershell
+dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path 'D:\DevCache\Bytewarden\checks'
+```
+
+测试使用合成 HTTP 处理器，不连接真实服务器。覆盖当前和旧版 Send 格式、加密请求、链接与密码保护、日期校验、并发编辑、文件元数据和锁定行为。真实服务器兼容性需要另外验证。
 
 ## 项目结构
 

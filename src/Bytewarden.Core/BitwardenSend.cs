@@ -10,10 +10,17 @@ using System.Text.Json.Nodes;
 namespace Bytewarden.Core;
 
 public sealed record SendEntry(Guid Id, string Name, int Type, int Views, DateTimeOffset? DeletesAt, bool Inactive,
-    string? PrivateNote = null);
+    string? PrivateNote = null, DateTimeOffset? ExpiresAt = null, bool Disabled = false);
 
 public sealed record SendDraft(string Name, string Text, string? FilePath, TimeSpan Lifetime, string Password,
-    int? MaxViews, bool HideText, bool HideEmail, string? Recipients = null, string? PrivateNote = null);
+    int? MaxViews, bool HideText, bool HideEmail, string? Recipients = null, string? PrivateNote = null,
+    DateTimeOffset? DeletesAt = null, DateTimeOffset? ExpiresAt = null, bool Disabled = false);
+
+public enum SendAudience { Email, Password, Anyone }
+
+public sealed record SendEditDraft(Guid Id, int Type, string? Revision, string Name, string Text, string? FileName,
+    DateTimeOffset DeletesAt, DateTimeOffset? ExpiresAt, int? MaxViews, bool HideText, bool HideEmail,
+    bool Disabled, SendAudience Audience, string? Recipients, string? PrivateNote);
 
 public sealed class SendInputException : Exception;
 
@@ -52,10 +59,91 @@ public sealed partial class VaultSession
     public async Task DeleteSendAsync(Guid id, CancellationToken cancellation) =>
         _ = await RequestSendAsync(HttpMethod.Delete, $"sends/{id}", cancellation).ConfigureAwait(false);
 
+    public async Task<SendEditDraft> ReadSendDraftAsync(Guid id, CancellationToken cancellation)
+    {
+        var response = await RequestSendAsync(HttpMethod.Get, $"sends/{id}", cancellation).ConfigureAwait(false);
+        var key = RequireSendKey();
+        byte[]? secret = null;
+        byte[]? contentKey = null;
+        try
+        {
+            if (response.Text("id") != id.ToString() || response.Number("type") is not (0 or 1)
+                || response.Text("key") is not { Length: > 0 } wrapped
+                || ReadSendDate(response, "deletionDate") is not { } deletes)
+                throw new SendInputException();
+            secret = BitwardenCrypto.Decrypt(wrapped, key);
+            if (secret.Length != 16) throw new SendInputException();
+            contentKey = SendContentKey(secret);
+            var text = response.Object("text");
+            return new(id, response.Number("type"), response.Text("revisionDate"),
+                BitwardenCrypto.DecryptText(response.Text("name"), contentKey) ?? "",
+                BitwardenCrypto.DecryptText(text.Text("text"), contentKey) ?? "",
+                BitwardenCrypto.DecryptText(response.Object("file").Text("fileName"), contentKey),
+                deletes, ReadSendDate(response, "expirationDate"), ReadSendMax(response),
+                text.Field("hidden").ValueKind == JsonValueKind.True,
+                response.Field("hideEmail").ValueKind == JsonValueKind.True,
+                response.Field("disabled").ValueKind == JsonValueKind.True, ReadSendAudience(response),
+                response.Text("emails"), BitwardenCrypto.DecryptText(response.Text("notes"), contentKey));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+            if (secret is not null) CryptographicOperations.ZeroMemory(secret);
+            if (contentKey is not null) CryptographicOperations.ZeroMemory(contentKey);
+        }
+    }
+
+    public async Task<SendEntry> UpdateSendAsync(SendEditDraft draft, CancellationToken cancellation)
+    {
+        ValidateSendDates(draft.DeletesAt, draft.ExpiresAt);
+        if (draft.Id == Guid.Empty || draft.Type is not (0 or 1) || string.IsNullOrWhiteSpace(draft.Name)
+            || draft.Name.Length > 200 || draft.MaxViews is <= 0 || (draft.Type == 0 && string.IsNullOrEmpty(draft.Text)))
+            throw new SendInputException();
+        var current = await RequestSendAsync(HttpMethod.Get, $"sends/{draft.Id}", cancellation).ConfigureAwait(false);
+        // Keep existing access protection and the link's encryption key. Never send a
+        // server password hash back as a new password, which would hash it again.
+        if (current.Text("id") != draft.Id.ToString() || current.Number("type") != draft.Type
+            || current.Text("revisionDate") != draft.Revision || ReadSendAudience(current) != draft.Audience
+            || current.Text("key") is not { Length: > 0 } wrapped) throw new SendInputException();
+        var key = RequireSendKey();
+        byte[]? secret = null;
+        byte[]? contentKey = null;
+        try
+        {
+            secret = BitwardenCrypto.Decrypt(wrapped, key);
+            if (secret.Length != 16) throw new SendInputException();
+            contentKey = SendContentKey(secret);
+            var payload = new JsonObject
+            {
+                ["type"] = draft.Type, ["key"] = wrapped,
+                ["name"] = EncryptSendText(draft.Name.Trim(), contentKey),
+                ["notes"] = string.IsNullOrEmpty(draft.PrivateNote) ? null : EncryptSendText(draft.PrivateNote, contentKey),
+                ["deletionDate"] = draft.DeletesAt.ToUniversalTime(), ["expirationDate"] = draft.ExpiresAt?.ToUniversalTime(),
+                ["maxAccessCount"] = draft.MaxViews, ["disabled"] = draft.Disabled, ["hideEmail"] = draft.HideEmail,
+                ["authType"] = (int)draft.Audience,
+            };
+            if (draft.Audience == SendAudience.Email) payload["emails"] = ParseRecipients(draft.Recipients ?? "");
+            if (draft.Type == 0)
+                payload["text"] = new JsonObject { ["text"] = EncryptSendText(draft.Text, contentKey), ["hidden"] = draft.HideText };
+            var updated = await RequestSendAsync(HttpMethod.Put, $"sends/{draft.Id}", cancellation, payload).ConfigureAwait(false);
+            return ReadSend(updated, key) ?? throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+            if (secret is not null) CryptographicOperations.ZeroMemory(secret);
+            if (contentKey is not null) CryptographicOperations.ZeroMemory(contentKey);
+        }
+    }
+
+    public async Task RemoveSendPasswordAsync(Guid id, CancellationToken cancellation) =>
+        _ = await RequestSendAsync(HttpMethod.Put, $"sends/{id}/remove-password", cancellation).ConfigureAwait(false);
+
     public async Task<SendEntry> CreateSendAsync(SendDraft draft, CancellationToken cancellation)
     {
-        if (string.IsNullOrWhiteSpace(draft.Name) || draft.Lifetime < TimeSpan.FromMinutes(5) ||
-            draft.Lifetime > TimeSpan.FromDays(30) || draft.MaxViews is <= 0 ||
+        var deletion = draft.DeletesAt ?? DateTimeOffset.UtcNow + draft.Lifetime;
+        ValidateSendDates(deletion, draft.ExpiresAt);
+        if (string.IsNullOrWhiteSpace(draft.Name) || draft.Name.Length > 200 || draft.MaxViews is <= 0 ||
             (draft.FilePath is null && string.IsNullOrEmpty(draft.Text)))
             throw new SendInputException();
 
@@ -65,7 +153,6 @@ public sealed partial class VaultSession
         try
         {
             var name = draft.Name.Trim();
-            var deletion = DateTimeOffset.UtcNow + draft.Lifetime;
             var recipients = ParseRecipients(draft.Recipients);
             if (recipients is not null && draft.Password.Length > 0) throw new SendInputException();
             var payload = new JsonObject
@@ -75,6 +162,8 @@ public sealed partial class VaultSession
                 ["name"] = EncryptSendText(name, contentKey),
                 ["key"] = BitwardenCrypto.EncryptMessage(secret, userKey),
                 ["deletionDate"] = deletion,
+                ["expirationDate"] = draft.ExpiresAt,
+                ["disabled"] = draft.Disabled,
                 ["hideEmail"] = draft.HideEmail,
                 ["maxAccessCount"] = draft.MaxViews,
             };
@@ -142,7 +231,8 @@ public sealed partial class VaultSession
             }
 
             if (!Guid.TryParse(response.Text("id"), out var sendId)) throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
-            return new(sendId, name, draft.FilePath is null ? 0 : 1, 0, deletion, false, draft.PrivateNote);
+            return new(sendId, name, draft.FilePath is null ? 0 : 1, 0, deletion, draft.Disabled,
+                draft.PrivateNote, draft.ExpiresAt, draft.Disabled);
         }
         finally
         {
@@ -181,7 +271,8 @@ public sealed partial class VaultSession
             var now = DateTimeOffset.UtcNow;
             return new(id, name, item.Number("type"), count, deletes, item.Field("disabled").ValueKind == JsonValueKind.True
                 || deletes <= now || expires <= now || (max > 0 && count >= max),
-                BitwardenCrypto.DecryptText(item.Text("notes"), contentKey));
+                BitwardenCrypto.DecryptText(item.Text("notes"), contentKey), expires,
+                item.Field("disabled").ValueKind == JsonValueKind.True);
         }
         finally
         {
@@ -200,6 +291,25 @@ public sealed partial class VaultSession
 
     private static DateTimeOffset? ReadSendDate(JsonElement send, string property) =>
         DateTimeOffset.TryParse(send.Text(property), CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
+
+    private static int? ReadSendMax(JsonElement send) => send.Field("maxAccessCount").ValueKind == JsonValueKind.Number
+        && send.Field("maxAccessCount").TryGetInt32(out var max) ? max : null;
+
+    private static SendAudience ReadSendAudience(JsonElement send)
+    {
+        if (send.Field("authType").ValueKind == JsonValueKind.Number && send.Field("authType").TryGetInt32(out var auth))
+            return auth is >= 0 and <= 2 ? (SendAudience)auth : throw new SendInputException();
+        return !string.IsNullOrEmpty(send.Text("password")) ? SendAudience.Password
+            : !string.IsNullOrEmpty(send.Text("emails")) ? SendAudience.Email : SendAudience.Anyone;
+    }
+
+    private static void ValidateSendDates(DateTimeOffset deletion, DateTimeOffset? expiration)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (deletion <= now.AddMinutes(1) || deletion > now.AddDays(31)
+            || (expiration is { } expires && (expires <= now.AddMinutes(1) || expires > deletion)))
+            throw new SendInputException();
+    }
 
     private static byte[] SendContentKey(byte[] secret) =>
         HKDF.DeriveKey(HashAlgorithmName.SHA256, secret, 64, "bitwarden-send"u8.ToArray(), "send"u8.ToArray());

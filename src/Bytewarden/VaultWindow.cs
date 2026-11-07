@@ -737,7 +737,7 @@ internal sealed partial class VaultWindow : Component
             Accounts => AccountsPage(t, preferences, () => OpenLogin(null), SelectAccount, RemoveAccount, EditProfile, Notify),
             Generator => new ComponentElement(typeof(GeneratorPage), new GeneratorProps(t, CopyValue, Notify, _generatorHistory, preferences.Theme)),
             Send when session?.IsUnlocked == true => new ComponentElement(typeof(SendPage),
-                new SendProps(t, session, CopyField, Notify)).WithKey(session.AccountId.ToString("N")),
+                new SendProps(t, session, CopyField, Notify, preferences.Theme)).WithKey(session.AccountId.ToString("N")),
             Import or Export when unlocked => new ComponentElement(typeof(TransferPage),
                 new TransferProps(t, session!, visiblePage == Export, Notify, RefreshVault))
                 .WithKey($"{session!.AccountId:N}:{visiblePage}"),

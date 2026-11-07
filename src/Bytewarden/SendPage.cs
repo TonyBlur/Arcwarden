@@ -12,12 +12,13 @@ namespace Bytewarden;
 
 internal sealed partial class VaultWindow
 {
-    private sealed record SendProps(UiText Text, VaultSession Session, Action<string> Copy, Action<string, InfoBarSeverity> Notify);
+    private sealed record SendProps(UiText Text, VaultSession Session, Action<string> Copy, Action<string, InfoBarSeverity> Notify,
+        ElementTheme Theme);
 
     private sealed class SendPage : Component<SendProps>
     {
-        private static readonly TimeSpan[] Lifetimes = [TimeSpan.FromHours(1), TimeSpan.FromDays(1),
-            TimeSpan.FromDays(7), TimeSpan.FromDays(30)];
+        private static readonly TimeSpan[] Lifetimes = [TimeSpan.FromHours(1), TimeSpan.FromDays(1), TimeSpan.FromDays(2),
+            TimeSpan.FromDays(3), TimeSpan.FromDays(7), TimeSpan.FromDays(30)];
 
         public override Element Render()
         {
@@ -27,12 +28,22 @@ internal sealed partial class VaultWindow
             var (entries, setEntries) = UseState<SendEntry[]?>(null);
             var (busy, setBusy) = UseState(false);
             var (creating, setCreating) = UseState(false);
+            var (editing, setEditing) = UseState<SendEditDraft?>(null);
+            var (removePassword, confirmRemovePassword) = UseState(false);
             var (deleting, confirmDelete) = UseState<Guid?>(null);
             var (name, setName) = UseState("");
             var (text, setText) = UseState("");
             var (file, setFile) = UseState<string?>(null);
             var (type, setType) = UseState(0);
-            var (duration, setDuration) = UseState(2);
+            var (duration, setDuration) = UseState(4);
+            var (expiration, setExpiration) = UseState(0);
+            var (deleteDate, setDeleteDate) = UseState(DateTimeOffset.Now.AddDays(7));
+            var (deleteTime, setDeleteTime) = UseState(DateTime.Now.TimeOfDay);
+            var (expireDate, setExpireDate) = UseState(DateTimeOffset.Now.AddDays(1));
+            var (expireTime, setExpireTime) = UseState(DateTime.Now.TimeOfDay);
+            var (disabled, setDisabled) = UseState(false);
+            var (search, setSearch) = UseState("");
+            var (filter, setFilter) = UseState(0);
             var (views, setViews) = UseState("");
             var (hideText, setHideText) = UseState(false);
             var (hideEmail, setHideEmail) = UseState(true);
@@ -54,7 +65,7 @@ internal sealed partial class VaultWindow
                     source.Cancel();
                     source.Dispose();
                 };
-            });
+            }, []);
 
             async Task Run(Func<CancellationToken, Task> operation)
             {
@@ -69,7 +80,8 @@ internal sealed partial class VaultWindow
                 {
                     if (!cancellation.IsCancellationRequested)
                         props.Notify(error is SendInputException
-                            ? t.Choose("请检查填写的内容、访问设置和文件大小。", "Check the content, access settings, and file size.")
+                            ? t.Choose("请检查内容、访问设置和日期（到期时间不可晚于删除时间，最多保留 31 天）。项目可能已被其他客户端修改，请刷新后重试。",
+                                "Check the content, access settings, and dates (expiration cannot follow deletion; maximum 31 days). If another client edited this Send, refresh and try again.")
                             : error is BitwardenException { Problem: BitwardenProblem.UnsupportedSignIn }
                                 ? t.Choose("服务器无法验证指定接收人。请检查服务器版本和账户权限。", "The server cannot verify designated recipients. Check the server version and account permissions.")
                             : error is BitwardenException { Problem: BitwardenProblem.SessionExpired }
@@ -92,10 +104,44 @@ internal sealed partial class VaultWindow
 
             void StartNew()
             {
-                setName(""); setText(""); setFile(null); setType(0); setDuration(2); setViews("");
+                setEditing(null); setName(""); setText(""); setFile(null); setType(0); setDuration(4); setViews("");
+                setExpiration(0); setDisabled(false);
                 setHideText(false); setHideEmail(true); confirmDelete(null); setCreating(true);
                 setAudience(0); setRecipients(""); setPrivateNote("");
             }
+
+            async Task StartEdit(Guid id, CancellationToken cancellation)
+            {
+                var draft = await props.Session.ReadSendDraftAsync(id, cancellation);
+                if (cancellation.IsCancellationRequested) return;
+                setEditing(draft); setName(draft.Name); setText(draft.Text); setType(draft.Type);
+                setFile(draft.FileName); setViews(draft.MaxViews?.ToString() ?? "");
+                setHideText(draft.HideText); setHideEmail(draft.HideEmail); setDisabled(draft.Disabled);
+                setPrivateNote(draft.PrivateNote ?? ""); setRecipients(draft.Recipients ?? "");
+                setAudience(draft.Audience switch { SendAudience.Email => 1, SendAudience.Password => 2, _ => 0 });
+                setDuration(Lifetimes.Length); setDeleteDate(draft.DeletesAt.ToLocalTime());
+                setDeleteTime(draft.DeletesAt.ToLocalTime().TimeOfDay);
+                setExpiration(draft.ExpiresAt is null ? 0 : Lifetimes.Length + 1);
+                if (draft.ExpiresAt is { } expires)
+                {
+                    setExpireDate(expires.ToLocalTime()); setExpireTime(expires.ToLocalTime().TimeOfDay);
+                }
+                confirmDelete(null); setCreating(true);
+            }
+
+            void CloseEditor()
+            {
+                setCreating(false); setEditing(null); setText(""); setFile(null); setPrivateNote(""); setRecipients("");
+                if (password.Current is { } box) box.Password = "";
+            }
+
+            static DateTimeOffset CombineDate(DateTimeOffset date, TimeSpan time) =>
+                new(DateTime.SpecifyKind(date.Date + time, DateTimeKind.Local));
+
+            Element DateAndTime(DateTimeOffset date, Action<DateTimeOffset> changeDate, TimeSpan time,
+                Action<TimeSpan> changeTime, string label) => HStack(8,
+                DatePicker(date, changeDate).AutomationName(label).IsEnabled(!busy),
+                TimePicker(time, changeTime).AutomationName(t.Choose("时间", "Time")).IsEnabled(!busy));
 
             async Task Pick(CancellationToken cancellation)
             {
@@ -106,7 +152,7 @@ internal sealed partial class VaultWindow
                     setFile(result.Path);
             }
 
-            async Task Create(CancellationToken cancellation)
+            async Task Save(CancellationToken cancellation)
             {
                 int? max = null;
                 if (views.Length != 0)
@@ -114,16 +160,44 @@ internal sealed partial class VaultWindow
                     if (!int.TryParse(views, out var count) || count <= 0) throw new SendInputException();
                     max = count;
                 }
+                var now = DateTimeOffset.UtcNow;
+                var deletion = duration == Lifetimes.Length ? CombineDate(deleteDate, deleteTime) : now + Lifetimes[duration];
+                DateTimeOffset? expires = expiration == 0 ? null : expiration == Lifetimes.Length + 1
+                    ? CombineDate(expireDate, expireTime) : now + Lifetimes[expiration - 1];
+                if (editing is { } original)
+                {
+                    var updated = await props.Session.UpdateSendAsync(original with
+                    {
+                        Name = name, Text = text, DeletesAt = deletion, ExpiresAt = expires, MaxViews = max,
+                        HideText = hideText, HideEmail = hideEmail, Disabled = disabled,
+                        Recipients = original.Audience == SendAudience.Email ? recipients : null, PrivateNote = privateNote,
+                    }, cancellation);
+                    if (cancellation.IsCancellationRequested) return;
+                    setEntries((entries ?? []).Select(entry => entry.Id == updated.Id ? updated : entry).ToArray());
+                    CloseEditor();
+                    props.Notify(t.Choose("Send 已保存。", "Send saved."), InfoBarSeverity.Success);
+                    return;
+                }
                 if (type == 1 && file is null) throw new SendInputException();
                 var accessPassword = audience == 2 ? password.Current?.Password ?? "" : "";
                 if (audience == 2 && accessPassword.Length == 0) throw new SendInputException();
-                var draft = new SendDraft(name, text, type == 1 ? file : null, Lifetimes[duration], accessPassword,
-                    max, hideText, hideEmail, audience == 1 ? recipients : null, privateNote);
+                var draft = new SendDraft(name, text, type == 1 ? file : null, deletion - now, accessPassword,
+                    max, hideText, hideEmail, audience == 1 ? recipients : null, privateNote, deletion, expires, disabled);
                 var created = await props.Session.CreateSendAsync(draft, cancellation);
                 if (cancellation.IsCancellationRequested) return;
                 setEntries([created, .. (entries ?? [])]);
-                setText(""); setFile(null); setPrivateNote(""); setRecipients(""); setCreating(false);
+                CloseEditor();
                 props.Notify(t.Choose("已创建 Send。", "Send created."), InfoBarSeverity.Success);
+            }
+
+            async Task RemovePassword(CancellationToken cancellation)
+            {
+                if (editing is not { } current) return;
+                await props.Session.RemoveSendPasswordAsync(current.Id, cancellation);
+                var latest = await props.Session.ReadSendDraftAsync(current.Id, cancellation);
+                if (cancellation.IsCancellationRequested) return;
+                setEditing(latest); setAudience(0);
+                props.Notify(t.Choose("访问密码已移除。", "Access password removed."), InfoBarSeverity.Success);
             }
 
             async Task Copy(Guid id, CancellationToken cancellation)
@@ -142,43 +216,60 @@ internal sealed partial class VaultWindow
             }
 
             var form = creating ? Surface(VStack(12,
-                Subtitle(t.Choose("创建 Send", "Create Send")),
+                Subtitle(editing is null ? t.Choose("创建 Send", "Create Send") : t.Choose("编辑 Send", "Edit Send")),
                 ComboBox([t.Choose("文本", "Text"), t.Choose("文件", "File")], type,
                     selected => { if (selected is 0 or 1) setType(selected); })
-                    .Header(t.Choose("类型", "Type")).IsEnabled(!busy).CornerRadius(Radius),
+                    .Header(t.Choose("类型", "Type")).IsEnabled(!busy && editing is null).CornerRadius(Radius),
                 TextBox(name, setName, header: t.Choose("名称", "Name"))
-                    .Set(control => { control.MaxLength = 200; EnterToSubmit.Bind(control, () => _ = Run(Create)); }).CornerRadius(Radius).IsEnabled(!busy),
+                    .Set(control => { control.MaxLength = 200; EnterToSubmit.Bind(control, () => _ = Run(Save)); }).CornerRadius(Radius).IsEnabled(!busy),
                 type == 0 ? VStack(8,
                     TextBox(text, setText, header: t.Choose("分享文本", "Text to share"))
-                        .Set(control => { control.AcceptsReturn = true; control.TextWrapping = TextWrapping.Wrap; control.MaxLength = 700; EnterToSubmit.Bind(control, () => _ = Run(Create)); })
+                        .Set(control => { control.AcceptsReturn = true; control.TextWrapping = TextWrapping.Wrap; control.MaxLength = 700; EnterToSubmit.Bind(control, () => _ = Run(Save)); })
                         .MinHeight(88).CornerRadius(Radius).IsEnabled(!busy),
                     CheckBox(hideText, setHideText, t.Choose("默认隐藏正文", "Hide text by default")).IsEnabled(!busy))
-                    : VStack(8, IconButton(t.Choose("选择文件", "Choose file"), "\uE8B7", () => _ = Run(Pick)).IsEnabled(!busy),
+                    : VStack(8, editing is null ? IconButton(t.Choose("选择文件", "Choose file"), "\uE8B7", () => _ = Run(Pick)).IsEnabled(!busy) : null,
                         Description(file is null ? t.Choose("最大 500 MB，需要服务器允许文件 Send。", "Up to 500 MB when allowed by the server.")
                             : Path.GetFileName(file))),
-                ComboBox([t.Choose("1 小时", "1 hour"), t.Choose("1 天", "1 day"), t.Choose("7 天", "7 days"), t.Choose("30 天", "30 days")],
-                    duration, selected => { if (selected >= 0 && selected < Lifetimes.Length) setDuration(selected); })
+                ComboBox([t.Choose("1 小时", "1 hour"), t.Choose("1 天", "1 day"), t.Choose("2 天", "2 days"),
+                        t.Choose("3 天", "3 days"), t.Choose("7 天", "7 days"), t.Choose("30 天", "30 days"), t.Choose("自定义", "Custom")],
+                    duration, selected => { if (selected >= 0 && selected <= Lifetimes.Length) setDuration(selected); })
                     .Header(t.Choose("自动删除时间", "Delete after")).IsEnabled(!busy).CornerRadius(Radius),
+                duration == Lifetimes.Length ? DateAndTime(deleteDate, setDeleteDate, deleteTime, setDeleteTime,
+                    t.Choose("自动删除日期", "Deletion date")) : null,
+                Description(t.Choose("最多保留 31 天。", "A Send can be kept for up to 31 days.")),
+                ComboBox([t.Choose("从不", "Never"), t.Choose("1 小时", "1 hour"), t.Choose("1 天", "1 day"),
+                        t.Choose("2 天", "2 days"), t.Choose("3 天", "3 days"), t.Choose("7 天", "7 days"),
+                        t.Choose("30 天", "30 days"), t.Choose("自定义", "Custom")],
+                    expiration, selected => { if (selected >= 0 && selected <= Lifetimes.Length + 1) setExpiration(selected); })
+                    .Header(t.Choose("到期时间", "Expires after")).IsEnabled(!busy).CornerRadius(Radius),
+                expiration == Lifetimes.Length + 1 ? DateAndTime(expireDate, setExpireDate, expireTime, setExpireTime,
+                    t.Choose("到期日期", "Expiration date")) : null,
+                Description(t.Choose("到期后链接不可访问，内容会保留到自动删除时间。", "The link becomes inaccessible at expiration; content remains until deletion.")),
                 ComboBox([t.Choose("拥有链接的任何人", "Anyone with the link"), t.Choose("指定的人员", "Specific people"),
                         t.Choose("拥有访问密码的任何人", "Anyone with a password")], audience,
                     next => { if (next is >= 0 and <= 2) setAudience(next); })
-                    .Header(t.Choose("谁可以查看", "Who can view")).CornerRadius(Radius).IsEnabled(!busy),
+                    .Header(t.Choose("谁可以查看", "Who can view")).CornerRadius(Radius).IsEnabled(!busy && editing is null),
                 audience == 1 ? TextBox(recipients, setRecipients, header: t.Choose("接收者邮箱（逗号分隔）", "Recipient emails (comma separated)"))
-                    .Set(control => { control.MaxLength = 2500; EnterToSubmit.Bind(control, () => _ = Run(Create)); }).CornerRadius(Radius).IsEnabled(!busy) : null,
-                audience == 2 ? PasswordBox().Header(t.Choose("访问密码", "Access password")).Ref(password)
-                    .MaxLength(256).CornerRadius(Radius).Set(control => EnterToSubmit.Bind(control, () => _ = Run(Create))).IsEnabled(!busy) : null,
+                    .Set(control => { control.MaxLength = 2500; EnterToSubmit.Bind(control, () => _ = Run(Save)); }).CornerRadius(Radius).IsEnabled(!busy) : null,
+                audience == 2 ? editing is null ? PasswordBox().Header(t.Choose("访问密码", "Access password")).Ref(password)
+                    .MaxLength(256).CornerRadius(Radius).Set(control => EnterToSubmit.Bind(control, () => _ = Run(Save))).IsEnabled(!busy)
+                    : VStack(8, Description(t.Choose("已设置访问密码。保存编辑会保留原密码。", "An access password is set. Saving keeps the existing password.")),
+                        IconButton(t.Choose("移除访问密码", "Remove access password"), "\uE785", () => confirmRemovePassword(true)).IsEnabled(!busy)) : null,
                 TextBox(views, setViews, header: t.Choose("访问次数上限（可选）", "Maximum views (optional)"))
-                    .Set(control => { control.MaxLength = 9; EnterToSubmit.Bind(control, () => _ = Run(Create)); }).CornerRadius(Radius).IsEnabled(!busy),
+                    .Set(control => { control.MaxLength = 9; EnterToSubmit.Bind(control, () => _ = Run(Save)); }).CornerRadius(Radius).IsEnabled(!busy),
                 CheckBox(hideEmail, setHideEmail, t.Choose("对接收者隐藏我的邮箱", "Hide my email from recipients")).IsEnabled(!busy),
                 TextBox(privateNote, setPrivateNote, header: t.Choose("私密备注", "Private note"))
-                    .Set(control => { control.AcceptsReturn = true; control.TextWrapping = TextWrapping.Wrap; control.MaxLength = 700; EnterToSubmit.Bind(control, () => _ = Run(Create)); })
+                    .Set(control => { control.AcceptsReturn = true; control.TextWrapping = TextWrapping.Wrap; control.MaxLength = 700; EnterToSubmit.Bind(control, () => _ = Run(Save)); })
                     .MinHeight(64).CornerRadius(Radius).IsEnabled(!busy),
-                HStack(8, IconButton(t.Choose("创建", "Create"), "\uE710", () => _ = Run(Create)).AccentButton().IsEnabled(!busy),
-                    Button(t.Choose("取消", "Cancel"), () => { setText(""); setFile(null); setCreating(false); })
+                CheckBox(disabled, setDisabled, t.Choose("停用此 Send", "Deactivate this Send")).IsEnabled(!busy),
+                HStack(8, IconButton(editing is null ? t.Choose("创建", "Create") : t.Choose("保存", "Save"), "\uE74E", () => _ = Run(Save))
+                        .AccentButton().IsEnabled(!busy && !string.IsNullOrWhiteSpace(name)),
+                    Button(t.Choose("取消", "Cancel"), CloseEditor)
                         .AutomationName(t.Choose("取消", "Cancel"))
                         .CornerRadius(Radius).IsEnabled(!busy)))) : null;
 
-            var rows = (entries ?? []).Select(entry =>
+            var rows = (entries ?? []).Where(entry => (filter == 0 || entry.Type == filter - 1)
+                && entry.Name.Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase)).Select(entry =>
             {
                 var typeName = entry.Type switch
                 {
@@ -189,8 +280,10 @@ internal sealed partial class VaultWindow
                 var date = entry.DeletesAt?.ToLocalTime().ToString("g");
                 return Surface(VStack(8, BodyStrong(entry.Name).TextWrapping(),
                     Description(t.Choose($"{typeName} · 已访问 {entry.Views} 次", $"{typeName} · {entry.Views} views")),
-                    date is null ? null : Description(entry.Inactive ? t.Choose("已失效", "Inactive")
-                        : t.Choose($"删除时间 {date}", $"Deletes {date}")),
+                    entry.Disabled ? Description(t.Choose("已停用", "Deactivated"))
+                        : entry.Inactive ? Description(t.Choose("已失效", "Inactive")) : null,
+                    date is null ? null : Description(t.Choose($"删除时间 {date}", $"Deletes {date}")),
+                    entry.ExpiresAt is not { } expiry ? null : Description(t.Choose($"到期时间 {expiry.ToLocalTime():g}", $"Expires {expiry.ToLocalTime():g}")),
                     string.IsNullOrWhiteSpace(entry.PrivateNote) ? null :
                         Expander(t.Choose("私密备注", "Private note"), Description(entry.PrivateNote)),
                     deleting == entry.Id
@@ -201,16 +294,42 @@ internal sealed partial class VaultWindow
                                 .AutomationName(t.Choose("取消", "Cancel")).CornerRadius(Radius).IsEnabled(!busy))
                         : HStack(8, IconButton(t.Choose("复制链接", "Copy link"), "\uE8C8", () => _ = Run(token => Copy(entry.Id, token)))
                             .IsEnabled(!busy && !entry.Inactive),
+                            entry.Type is 0 or 1 ? IconButton(t.Choose("编辑", "Edit"), "\uE70F",
+                                () => _ = Run(token => StartEdit(entry.Id, token))).IsEnabled(!busy && !creating) : null,
                             IconButton(t.Choose("撤销", "Revoke"), "\uE74D", () => confirmDelete(entry.Id)).IsEnabled(!busy))))
                     .WithKey(entry.Id.ToString("N"));
             }).ToArray();
 
-            return ScrollView(VStack(16, HStack(12, Title("Send"), busy ? BusyRing() : null),
+            var page = ScrollView(VStack(16, HStack(12, Title("Send"), busy ? BusyRing() : null),
                 HStack(8, IconButton(t.Choose("新建", "New"), "\uE710", StartNew).AccentButton().IsEnabled(!busy && !creating),
                     IconButton(t.Choose("刷新", "Refresh"), "\uE72C", () => _ = Run(Load)).IsEnabled(!busy)),
+                creating ? null : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                    AutoSuggestBox(search, setSearch).PlaceholderText(t.Choose("搜索 Send", "Search Sends"))
+                        .AutomationName(t.Choose("搜索 Send", "Search Sends")).QueryIcon(SymbolIcon("Find")).CornerRadius(Radius)
+                        .Grid(row: 0, column: 0),
+                    ComboBox([t.Choose("全部类型", "All types"), t.Choose("文本", "Text"), t.Choose("文件", "File")], filter,
+                        next => { if (next is >= 0 and <= 2) setFilter(next); }).AutomationName(t.Choose("Send 类型", "Send type"))
+                        .CornerRadius(Radius).Margin(8, 0, 0, 0).Grid(row: 0, column: 1)),
                 form,
                 entries is { Length: 0 } && !busy && !creating ? Description(t.Choose("还没有 Send。", "No Sends yet.")) : null,
                 VStack(10, rows)).MaxWidth(720).HAlign(HorizontalAlignment.Stretch).Padding(24));
+            return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()], page,
+                !removePassword ? null : (ContentDialog(t.Choose("移除访问密码", "Remove access password"),
+                    Description(t.Choose("移除后，任何知道链接的人均可访问此 Send。继续移除？",
+                        "Anyone with the link will be able to access this Send after its password is removed. Continue?")),
+                    t.Choose("移除访问密码", "Remove access password")).Closed(result =>
+                    {
+                        confirmRemovePassword(false);
+                        if (result == ContentDialogResult.Primary) _ = Run(RemovePassword);
+                    }) with
+                    {
+                        IsOpen = true, DefaultButton = ContentDialogButton.Close,
+                        CloseButtonText = t.Choose("取消", "Cancel"),
+                    }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) =>
+                    {
+                        dialog.RequestedTheme = Props.Theme;
+                        dialog.PrimaryButtonStyle = CriticalActionStyle.Value;
+                    }));
         }
     }
 }
