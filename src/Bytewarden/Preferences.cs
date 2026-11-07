@@ -42,6 +42,7 @@ internal sealed record Preferences
     public bool CloseToTray { get; init; } = true;
     public bool HideTrayIcon { get; init; }
     public bool PaneOpen { get; init; } = true;
+    public double? VaultPaneWidth { get; init; }
     public bool AutomaticSync { get; init; } = true;
     public int SessionTimeoutMinutes { get; init; } = DefaultTimeout;
     public int CustomTimeoutMinutes { get; init; } = DefaultTimeout;
@@ -80,6 +81,7 @@ internal sealed record Preferences
                     Appearance = Enum.IsDefined(saved.Appearance) ? saved.Appearance : Appearance.System,
                     Material = Enum.IsDefined(saved.Material) ? saved.Material : Material.Mica,
                     Language = Enum.IsDefined(saved.Language) ? saved.Language : Language.System,
+                    VaultPaneWidth = saved.VaultPaneWidth is > 0 and <= 8192 ? saved.VaultPaneWidth : null,
                     SessionTimeoutMinutes = TimeoutOptions.Contains(saved.SessionTimeoutMinutes) ? saved.SessionTimeoutMinutes : DefaultTimeout,
                     CustomTimeoutMinutes = Math.Clamp(saved.CustomTimeoutMinutes, 1, 1440),
                     SessionTimeoutAction = Enum.IsDefined(saved.SessionTimeoutAction) ? saved.SessionTimeoutAction : TimeoutAction.Lock,

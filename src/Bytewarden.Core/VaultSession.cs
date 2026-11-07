@@ -312,7 +312,6 @@ public sealed partial class VaultSession : IDisposable
 
     private static bool CanReadSecrets(JsonElement cipher) => cipher.Text("organizationId") is null
         && cipher.Number("reprompt") <= 0
-        && cipher.Field("deletedDate").ValueKind != JsonValueKind.String
         && cipher.Field("viewPassword").ValueKind != JsonValueKind.False;
 
     private static bool CanCopyPassword(JsonElement cipher) => CanReadSecrets(cipher)

@@ -13,7 +13,7 @@ internal sealed partial class VaultWindow
     private static Element CodesPage(UiText t, VaultSession session, AccountProfile account, VaultItems vault, Action<string> copy,
         Action<Guid> open)
     {
-        var items = vault.Items.Where(item => item.HasTotp).ToArray();
+        var items = vault.Items.Where(item => item.HasTotp && !item.IsDeleted).ToArray();
         return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
             VStack(6,
                 Title(t.Choose("动态验证码", "Verification codes")),

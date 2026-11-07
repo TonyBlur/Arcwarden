@@ -184,7 +184,7 @@ internal sealed partial class VaultWindow
                 {
                     0 => t.Choose("文本", "Text"),
                     1 => t.Choose("文件", "File"),
-                    _ => t.Choose("密码库条目", "Vault item"),
+                    _ => t.Choose("密码库项目", "Vault item"),
                 };
                 var date = entry.DeletesAt?.ToLocalTime().ToString("g");
                 return Surface(VStack(8, BodyStrong(entry.Name).TextWrapping(),

@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 
 namespace Bytewarden.Core;
 
-public enum VaultMutation { Favorite, Archive, Unarchive, Trash, Restore }
+public enum VaultMutation { Favorite, Archive, Unarchive, Trash, Restore, PermanentDelete }
 
 public sealed record VaultWebsite(string Address, int? Match = null, int SourceIndex = -1);
 public enum VaultFieldType { Text, Hidden, Boolean, Linked }
@@ -19,7 +19,8 @@ public sealed record VaultItemDetails(IReadOnlyDictionary<string, string> Fields
 public sealed record VaultEditDraft(Guid Id, int Type, string? Revision, IReadOnlyDictionary<string, string> Fields,
     Guid? CloneSource = null, Guid? FolderId = null, bool? Favorite = null,
     IReadOnlyList<VaultWebsite>? Websites = null, IReadOnlyList<VaultCustomField>? CustomFields = null,
-    IReadOnlyList<VaultPasskey>? Passkeys = null, IReadOnlySet<int>? RemovedPasskeys = null);
+    IReadOnlyList<VaultPasskey>? Passkeys = null, IReadOnlySet<int>? RemovedPasskeys = null,
+    string? ContentFingerprint = null);
 
 public sealed class VaultInputException : Exception;
 
@@ -101,7 +102,7 @@ public sealed partial class VaultSession
                 if (draft.CloneSource is { } source)
                 {
                     var original = FindCipher(source);
-                    if (!CanReadSecrets(original) || !CanEdit(original, draft.Type)
+                    if (!CanReadSecrets(original) || original.Text("deletedDate") is not null || !CanEdit(original, draft.Type)
                         || original.Number("type") != draft.Type || original.Text("revisionDate") != draft.Revision)
                         throw new VaultInputException();
                     var sourceKey = ItemKey(original, vaultKey);
@@ -169,6 +170,11 @@ public sealed partial class VaultSession
     public async Task ModifyItemsAsync(IReadOnlyCollection<Guid> ids, VaultMutation mutation, CancellationToken cancellation)
     {
         if (ids.Count is < 1 or > 500) throw new VaultInputException();
+        if (mutation == VaultMutation.PermanentDelete)
+        {
+            await DeletePermanentlyAsync(ids, cancellation).ConfigureAwait(false);
+            return;
+        }
         var action = mutation switch
         {
             VaultMutation.Trash => "delete",
@@ -179,13 +185,8 @@ public sealed partial class VaultSession
         };
         lock (_state)
         {
-            if (_key is null || ids.Any(id =>
-            {
-                var cipher = FindCipher(id);
-                return cipher.ValueKind != JsonValueKind.Object || cipher.Text("organizationId") is not null
-                    || (cipher.Text("deletedDate") is not null) != (mutation == VaultMutation.Restore)
-                    || cipher.Field("edit").ValueKind == JsonValueKind.False;
-            })) throw new VaultInputException();
+            if (_key is null || ids.Any(id => !CanMutate(FindCipher(id), inTrash: mutation == VaultMutation.Restore)))
+                throw new VaultInputException();
         }
         if (mutation == VaultMutation.Unarchive)
         {
@@ -247,7 +248,8 @@ public sealed partial class VaultSession
                 return new(id, type, cipher.Text("revisionDate"), fields,
                     FolderId: Guid.TryParse(cipher.Text("folderId"), out var folder) ? folder : null,
                     Favorite: cipher.Field("favorite").ValueKind == JsonValueKind.True,
-                    Websites: type == 1 ? websites : null, CustomFields: customFields, Passkeys: passkeys);
+                    Websites: type == 1 ? websites : null, CustomFields: customFields, Passkeys: passkeys,
+                    ContentFingerprint: editing ? EditFingerprint(cipher) : null);
             }
             finally
             {
@@ -315,13 +317,13 @@ public sealed partial class VaultSession
 
     public Task ModifyItemAsync(Guid id, VaultMutation change, CancellationToken cancellation)
     {
+        if (change == VaultMutation.PermanentDelete) return DeletePermanentlyAsync([id], cancellation);
         JsonObject? payload = null;
         string action;
         lock (_state)
         {
             var cipher = FindCipher(id);
-            if (_key is null || cipher.ValueKind != JsonValueKind.Object || cipher.Text("organizationId") is not null
-                || cipher.Field("edit").ValueKind == JsonValueKind.False)
+            if (_key is null || !CanMutate(cipher, inTrash: change == VaultMutation.Restore))
                 throw new VaultInputException();
             action = change switch
             {
@@ -342,6 +344,25 @@ public sealed partial class VaultSession
         return WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{id}/{action}", payload, cancellation);
     }
 
+    private static bool CanMutate(JsonElement cipher, bool inTrash) => cipher.ValueKind == JsonValueKind.Object
+        && cipher.Text("organizationId") is null && cipher.Field("edit").ValueKind != JsonValueKind.False
+        && (cipher.Text("deletedDate") is not null) == inTrash;
+
+    private async Task DeletePermanentlyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellation)
+    {
+        // Refresh before sending an irreversible request in case another client restored an item.
+        await SyncAsync(cancellation).ConfigureAwait(false);
+        lock (_state)
+        {
+            if (_key is null || ids.Any(id => !CanMutate(FindCipher(id), inTrash: true)))
+                throw new VaultInputException();
+        }
+        var path = ids.Count == 1 ? $"ciphers/{ids.First()}" : "ciphers";
+        var body = ids.Count == 1 ? null
+            : new JsonObject { ["ids"] = new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) };
+        await WriteVaultRequestAsync(HttpMethod.Delete, path, body, cancellation).ConfigureAwait(false);
+    }
+
     public Task UpdateItemAsync(VaultEditDraft draft, CancellationToken cancellation)
     {
         if (!draft.Fields.TryGetValue("name", out var name) || string.IsNullOrWhiteSpace(name) || name.Length > 200)
@@ -354,12 +375,14 @@ public sealed partial class VaultSession
             lock (_state)
             {
                 var cipher = FindCipher(draft.Id);
+                var revision = cipher.Text("revisionDate");
                 if (!CanReadSecrets(cipher) || !CanEdit(cipher, draft.Type) || cipher.Number("type") != draft.Type
-                    || cipher.Text("revisionDate") != draft.Revision) throw new VaultInputException();
+                    || (revision != draft.Revision && draft.ContentFingerprint != EditFingerprint(cipher)))
+                    throw new VaultInputException();
                 itemKey = ItemKey(cipher, vaultKey);
                 var key = itemKey ?? vaultKey;
                 payload = CopyProperties(cipher, EditableRequestFields);
-                payload["lastKnownRevisionDate"] = draft.Revision;
+                payload["lastKnownRevisionDate"] = revision;
                 payload["name"] = EncryptVaultText(name.Trim(), key);
                 if (draft.Fields.TryGetValue("notes", out var notes)) payload["notes"] = EncryptVaultText(notes, key);
                 if (draft.Favorite is { } favorite) payload["favorite"] = favorite;
@@ -399,6 +422,14 @@ public sealed partial class VaultSession
             CryptographicOperations.ZeroMemory(vaultKey);
         }
         return WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{draft.Id}", payload, cancellation);
+    }
+
+    private static string EditFingerprint(JsonElement cipher)
+    {
+        // Attachment writes can advance the revision without changing the project's encrypted fields.
+        var content = CopyProperties(cipher, EditableRequestFields);
+        content["deletedDate"] = cipher.Text("deletedDate");
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content.ToJsonString())));
     }
 
     private async Task WriteVaultRequestAsync(HttpMethod method, string path, JsonObject? payload, CancellationToken cancellation) =>
