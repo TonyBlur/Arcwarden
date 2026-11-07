@@ -54,7 +54,7 @@ The executable is under `artifacts\bin\Bytewarden\debug_win-x64\Bytewarden.exe` 
 
 ## Compatibility
 
-Bytewarden currently supports personal vaults using Bitwarden's legacy AES-CBC encryption with PBKDF2 or Argon2id. Organization support includes supported RSA key envelopes, collection filters, creation, cloning, and editing with permission checks. V2 encryption, SSO, and passkey authentication remain outside this implementation; organization workflows and policy coverage are still being expanded. Send file uploads and recipient verification depend on server version and account policy.
+Bytewarden currently supports personal vaults using Bitwarden's legacy AES-CBC encryption with PBKDF2 or Argon2id. Organization support includes supported RSA key envelopes, collection filters, creation, cloning, editing, collection reassignment, and personal-to-organization transfers with attachment migration and permission checks. V2 encryption, SSO, and passkey authentication remain outside this implementation; organization workflows and policy coverage are still being expanded. Send file uploads and recipient verification depend on server version and account policy.
 
 The browser bridge supports the legacy native messaging protocol for Chrome and Edge. It requires a matching account and confirmation through Windows Hello. An existing Bitwarden host registration takes precedence. Compatibility with the newer Bitwarden SDK IPC and live extension unlock still requires validation.
 

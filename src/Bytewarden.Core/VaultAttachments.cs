@@ -17,7 +17,7 @@ public sealed partial class VaultSession
         lock (_state)
         {
             var cipher = RequireAttachmentCipher(item, forExport: forExport);
-            var vaultKey = RequireSendKey();
+            var vaultKey = RequireVaultKey();
             byte[]? itemKey = null;
             try
             {
@@ -47,13 +47,14 @@ public sealed partial class VaultSession
             var cipher = RequireAttachmentCipher(item, forExport: forExport);
             var record = cipher.Array("attachments").FirstOrDefault(a => a.Text("id") == attachment);
             if (record.ValueKind != JsonValueKind.Object) throw new VaultInputException();
-            var vaultKey = RequireSendKey();
+            var vaultKey = RequireVaultKey();
             byte[]? itemKey = null;
             try
             {
                 itemKey = ItemKey(cipher, vaultKey);
                 fileKey = record.Text("key") is { Length: > 0 } wrapped
-                    ? BitwardenCrypto.Decrypt(wrapped, itemKey ?? vaultKey) : (itemKey ?? vaultKey).ToArray();
+                    ? BitwardenCrypto.Decrypt(wrapped, itemKey ?? vaultKey)
+                    : (cipher.Text("organizationId") is null ? vaultKey : itemKey ?? vaultKey).ToArray();
             }
             finally
             {
@@ -88,7 +89,7 @@ public sealed partial class VaultSession
             lock (_state)
             {
                 var cipher = RequireAttachmentCipher(item, write: true);
-                var vaultKey = RequireSendKey();
+                var vaultKey = RequireVaultKey();
                 byte[]? itemKey = null;
                 try
                 {

@@ -71,7 +71,7 @@ internal sealed partial class VaultWindow
     private sealed record VaultProps(UiText Text, VaultSession Session, VaultItems Vault, AccountProfile Account, string Filter,
         bool Busy, bool Syncing, Action Lock, Action Sync, Action<Guid> CopyPassword, Action<string> Copy,
         Action<Guid, VaultMutation, Action?> Mutate, Action<Guid[], VaultMutation, Action?> MutateMany, Action<VaultEditDraft, Action> Update,
-        Action<Guid, string> SaveFolder, Action<Guid> DeleteFolder,
+        Action<Guid, string> SaveFolder, Action<Guid> DeleteFolder, Action<OwnershipChange, Action, Action> ChangeOwnership,
         Action<string, InfoBarSeverity> Notify, Guid? OpenItem, VaultSort Sort, Action<VaultSort> SetSort, GeneratorProps Generator,
         double? PaneWidth, Action<double> SavePaneWidth);
 
@@ -86,10 +86,12 @@ internal sealed partial class VaultWindow
             var emptySelection = UseMemo(() => new HashSet<Guid>(), []);
             var (marked, mark) = UseState(emptySelection);
             var (attachments, showAttachments) = UseState<VaultItem?>(null);
+            var (ownership, setOwnership) = UseState<VaultItem?>(null);
             var (authorization, setAuthorization) = UseState<ItemAuthorizationRequest?>(null);
             var paneAccess = UseRef<VaultItemAccess?>(null);
             var attachmentAccess = UseRef<VaultItemAccess?>(null);
             var historyAccess = UseRef<VaultItemAccess?>(null);
+            var ownershipAccess = UseRef<VaultItemAccess?>(null);
             var active = UseRef(true);
             var handledOpenItem = UseRef<Guid?>(null);
             UseEffect(() => () =>
@@ -98,6 +100,7 @@ internal sealed partial class VaultWindow
                 paneAccess.Current?.Dispose();
                 attachmentAccess.Current?.Dispose();
                 historyAccess.Current?.Dispose();
+                ownershipAccess.Current?.Dispose();
             }, []);
             var (confirmDelete, setConfirmDelete) = UseState<VaultItem[]?>(null);
             var (history, showHistory) = UseState<IReadOnlyList<VaultPasswordHistoryEntry>?>(null);
@@ -149,6 +152,18 @@ internal sealed partial class VaultWindow
                 attachmentAccess.Current = access;
                 showAttachments(item);
             });
+
+            void ChangeOwnership(VaultItem item) => WithAccess([item.Id], item.Name, access =>
+            {
+                ownershipAccess.Current?.Dispose(); ownershipAccess.Current = access;
+                setOwnership(item);
+            });
+
+            void CloseOwnership()
+            {
+                setOwnership(null);
+                ownershipAccess.Current?.Dispose(); ownershipAccess.Current = null;
+            }
 
             void Mutate(Guid[] ids, VaultMutation change) => WithAccess(ids,
                 ids.Length == 1 ? vault.Items.FirstOrDefault(item => item.Id == ids[0])?.Name ?? ""
@@ -300,7 +315,7 @@ internal sealed partial class VaultWindow
                     (item, _) => new ComponentElement(typeof(VaultRow), new VaultRowProps(Props, item,
                         item.Id == selectedId, draft is not null, marked.Contains(item.Id), () => View(item),
                         () => OpenEditor(item), () => OpenEditor(item, clone: true), () => Delete([item]),
-                        () => Attachments(item), check => ToggleCheck(item.Id, check), change => Mutate([item.Id], change),
+                        () => Attachments(item), () => ChangeOwnership(item), check => ToggleCheck(item.Id, check), change => Mutate([item.Id], change),
                         () => CopySecret(item, false), () => CopySecret(item, true), value => CopyField(item, value))));
             var content = Grid(columns: pane is null ? [GridSize.Star()] : [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()],
                 rows: [GridSize.Star()],
@@ -342,6 +357,8 @@ internal sealed partial class VaultWindow
                         : null).Grid(row: 0, column: 0),
                 content.Margin(0, 12, 0, 0).Grid(row: 1, column: 0),
                 confirmDelete is not { Length: > 0 } pending ? null : ConfirmDeletion(pending),
+                ownership is null ? null : new ComponentElement(typeof(VaultOwnershipDialog), new OwnershipProps(Props, ownership,
+                    CloseOwnership, () => { select(null); ReleasePane(); CloseOwnership(); })).WithKey("ownership:" + ownership.Id),
                 attachments is null ? null : new ComponentElement(typeof(AttachmentDialog),
                     new AttachmentProps(t, Props.Session, attachments, () =>
                     {

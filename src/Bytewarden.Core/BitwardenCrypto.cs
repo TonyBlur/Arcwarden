@@ -80,10 +80,14 @@ internal static class BitwardenCrypto
 
     public static string EncryptMessage(ReadOnlySpan<byte> clear, ReadOnlySpan<byte> key)
     {
+        if (key.Length is not (32 or 64)) throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
         var iv = RandomNumberGenerator.GetBytes(16);
         using var aes = Aes.Create();
         aes.SetKey(key[..32]);
         var ciphertext = aes.EncryptCbc(clear, iv, PaddingMode.PKCS7);
+        // Existing 32-byte user keys require the historical envelope. New item
+        // and attachment keys are always 64 bytes and use authenticated type 2.
+        if (key.Length == 32) return $"0.{Convert.ToBase64String(iv)}|{Convert.ToBase64String(ciphertext)}";
         using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, key[32..]);
         hmac.AppendData(iv);
         hmac.AppendData(ciphertext);
