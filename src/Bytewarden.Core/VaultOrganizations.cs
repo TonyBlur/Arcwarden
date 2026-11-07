@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Bytewarden.Core;
 
 public sealed record VaultOrganization(Guid Id, string Name);
-public sealed record VaultCollection(Guid Id, Guid OrganizationId, string Name);
+public sealed record VaultCollection(Guid Id, Guid OrganizationId, string Name, bool CanAddItems = false);
 public sealed record VaultItemPermissions(bool Favorite, bool Archive, bool Delete, bool Restore, bool Attachments, bool Secrets = true);
 
 public sealed partial class VaultSession
@@ -12,6 +12,32 @@ public sealed partial class VaultSession
     private readonly Dictionary<Guid, ProcessProtectedKey> _organizationKeys = [];
     private readonly Dictionary<Guid, JsonElement> _organizations = [];
     private bool _organizationKeysLoaded;
+
+    public bool AllowsPersonalOwnership
+    {
+        get
+        {
+            lock (_state) return _key is not null && !_snapshot.Body.Array("policies")
+                .Any(policy => policy.Number("type") == 5 && PolicyApplies(policy));
+        }
+    }
+
+    private bool PolicyApplies(JsonElement policy)
+    {
+        if (policy.Field("enabled").ValueKind != JsonValueKind.True) return false;
+        if (!Guid.TryParse(policy.Text("organizationId"), out var organizationId)) return true;
+        var matching = _snapshot.Body.Object("profile").Array("organizations")
+            .Where(owner => Guid.TryParse(owner.Text("id"), out var id) && id == organizationId).ToArray();
+        if (matching.Length != 1) return true;
+        var organization = matching[0];
+        if (organization.Field("enabled").ValueKind == JsonValueKind.False
+            || organization.Field("usePolicies").ValueKind == JsonValueKind.False) return false;
+        var status = organization.Field("status");
+        if (status.ValueKind == JsonValueKind.Number && status.TryGetInt32(out var membership) && membership is not (1 or 2)) return false;
+        var role = organization.Field("type");
+        return !(role.ValueKind == JsonValueKind.Number && role.TryGetInt32(out var value) && value is 0 or 1)
+            && !Guid.TryParse(organization.Text("providerId"), out _);
+    }
 
     private void ClearOrganizationKeys()
     {
@@ -112,7 +138,7 @@ public sealed partial class VaultSession
             try
             {
                 if (BitwardenCrypto.DecryptText(collection.Text("name"), key) is { Length: > 0 } name)
-                    collections.Add(new(group.Key, organization, name));
+                    collections.Add(new(group.Key, organization, name, CanAddToCollection(collection)));
             }
             catch (Exception error) when (error is CryptographicException or FormatException or BitwardenException) { }
             finally { CryptographicOperations.ZeroMemory(key); }
@@ -123,6 +149,25 @@ public sealed partial class VaultSession
     private static Guid[] CollectionIds(JsonElement cipher) => cipher.Array("collectionIds")
         .Where(value => value.ValueKind == JsonValueKind.String && Guid.TryParse(value.GetString(), out _))
         .Select(value => Guid.Parse(value.GetString()!)).Distinct().ToArray();
+
+    private static bool CanAddToCollection(JsonElement collection) =>
+        (collection.Field("manage").ValueKind == JsonValueKind.True || collection.Field("readOnly").ValueKind == JsonValueKind.False)
+        && collection.Field("hasEnabledAccessRule").ValueKind is JsonValueKind.False or JsonValueKind.Null or JsonValueKind.Undefined;
+
+    private byte[] OrganizationDestinationKey(Guid organization, IReadOnlyList<Guid>? selected, byte[] userKey)
+    {
+        EnsureOrganizationKeys(userKey);
+        if (selected is not { Count: > 0 and <= 500 } || selected.Distinct().Count() != selected.Count
+            || !_organizationKeys.TryGetValue(organization, out var protectedKey)) throw new VaultInputException();
+        foreach (var id in selected)
+        {
+            var matches = _snapshot.Body.Array("collections").Where(collection => collection.Text("id") is { } value
+                && Guid.TryParse(value, out var collectionId) && collectionId == id).ToArray();
+            if (matches.Length != 1 || !Guid.TryParse(matches[0].Text("organizationId"), out var owner) || owner != organization
+                || !CanAddToCollection(matches[0])) throw new VaultInputException();
+        }
+        return protectedKey.Open() ?? throw new VaultInputException();
+    }
 
     private bool AllowsMutation(JsonElement cipher, VaultMutation change)
     {

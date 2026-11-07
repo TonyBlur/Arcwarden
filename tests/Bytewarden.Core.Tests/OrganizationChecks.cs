@@ -14,13 +14,13 @@ internal static class OrganizationChecks
         using var session = server.Open(http);
         var token = CancellationToken.None;
         var vault = session.ReadItems();
-        Check(vault.Organizations.Count == 2 && vault.Collections.Count == 2
+        Check(vault.Organizations.Count == 2 && vault.Collections.Count == 3
             && vault.Organizations.Any(o => o.Name == "Fixture team"), "Both RSA wrapping schemes and collection names must decrypt");
         Check(vault.Unavailable == 4, "Unknown, revoked, duplicate and incorrectly wrapped organizations must remain unavailable");
         var item = vault.Items.Single(i => i.Id == server.Editable);
         Check(item.OrganizationId == server.Organization && item.OrganizationName == "Fixture team"
             && item.CollectionIds!.Single() == server.Collection && item.Editable && !item.CanDelete && !item.CanRestore
-            && item.CanEditAttachments && !item.CanClone, "Ownership, collections and independent operation permissions must be preserved");
+            && item.CanEditAttachments && item.CanClone, "Ownership, collections and independent operation permissions must be preserved");
         Check(!item.CanArchive, "Organization projects must not expose personal-vault archiving");
         Check(session.ReadPassword(server.Editable) == "fixture org password"
             && session.ReadPassword(server.Legacy) == "fixture legacy password"
@@ -70,7 +70,7 @@ internal static class OrganizationChecks
                 "All direct secret APIs must honor hidden-password access");
             Reject(() => session.ReadAttachments(server.Hidden));
         }
-        await RejectAsync(() => session.CreateItemAsync(draft with { Id = Guid.Empty, CloneSource = server.Editable }, token));
+        await CheckCreationAsync(session, server);
         Check(!vault.Items.Single(i => i.Id == server.Limited).CanDelete, "Legacy deletion fallback must respect organization restrictions");
         var deletable = vault.Items.Single(i => i.Id == server.Legacy);
         Check(deletable.CanDelete && deletable.CanRestore, "Explicit server permissions must authorize deletion and restoration");
@@ -93,10 +93,87 @@ internal static class OrganizationChecks
         await session.SyncAsync(token);
         Check(session.ReadPassword(server.Editable) is null && !session.ReadItems().Items.Any(i => i.Id == server.Editable),
             "A synchronization that revokes membership must invalidate cached organization keys");
-        Console.WriteLine("PASS: organization RSA-SHA256/SHA1 keys, item keys, collections, encrypted edits, read-only and hidden-password access, independent delete permissions, batch rejection, lock/unlock and membership revocation.");
+        var revokedDraft = VaultSession.NewDraft(2, organization: server.Organization, collections: [server.Collection]);
+        await RejectAsync(() => session.CreateItemAsync(revokedDraft with
+            { Fields = new Dictionary<string, string>(revokedDraft.Fields) { ["name"] = "Fixture revoked create" } }, token));
+        Console.WriteLine("PASS: organization RSA-SHA256/SHA1 keys, collections, encrypted edits/creation/cloning, independent clone keys, ownership policies and exemptions, read-only/hidden-password access, delete permissions, batch rejection, lock/unlock and revocation.");
     }
 
     private static void Check(bool value, string message) { if (!value) throw new Exception(message); }
+
+    private static async Task CheckCreationAsync(VaultSession session, OrganizationServer server)
+    {
+        var token = CancellationToken.None;
+        var draft = VaultSession.NewDraft(1, organization: server.Organization, collections: [server.Collection]);
+        draft = draft with { Fields = new Dictionary<string, string>(draft.Fields)
+            { ["name"] = "Fixture new organization login", ["password"] = "fixture new org password" } };
+        await session.CreateItemAsync(draft, token);
+        Check(server.LastPath!.EndsWith("/ciphers/create", StringComparison.Ordinal)
+            && server.LastCollections!.Single()!.GetValue<string>() == server.Collection.ToString(), "Organization creation must use the collection-aware endpoint");
+        var created = server.Created;
+        await session.SyncAsync(token);
+        Check(session.ReadPassword(created) == "fixture new org password"
+            && session.ReadItems().Items.Single(i => i.Id == created).OrganizationId == server.Organization,
+            "New organization items must decrypt after sync");
+        foreach (var type in new[] { 2, 3, 4, 5 })
+        {
+            var typed = VaultSession.NewDraft(type, organization: server.Organization, collections: [server.Collection]);
+            var values = new Dictionary<string, string>(typed.Fields) { ["name"] = $"Fixture organization type {type}", ["notes"] = "fixture typed private note" };
+            values[type switch { 3 => "number", 4 => "ssn", 5 => "privateKey", _ => "notes" }] = "fixture typed secret";
+            await session.CreateItemAsync(typed with { Fields = values }, token);
+            var typedId = server.Created;
+            Check(values.Values.Where(value => value.Length > 0).All(value => !server.LastWrite!.ToJsonString().Contains(value, StringComparison.Ordinal)),
+                "Created fields must be encrypted on the wire for every supported type");
+            await session.SyncAsync(token);
+            var read = session.ReadEditDraft(typedId)!;
+            Check(read.Type == type && values.All(field => read.Fields.GetValueOrDefault(field.Key) == field.Value),
+                "Every supported organization type must round-trip all populated fields");
+        }
+        var original = session.ReadEditDraft(server.Editable)!;
+        var clone = original with { Id = Guid.Empty, CloneSource = original.Id,
+            Fields = new Dictionary<string, string>(original.Fields) { ["name"] = "Fixture cloned organization login" } };
+        var originalWrappedKey = server.OriginalItemKey();
+        await session.CreateItemAsync(clone, token);
+        var sourceKey = BitwardenCrypto.Decrypt(originalWrappedKey, server.OrganizationKey);
+        var cloneKey = BitwardenCrypto.Decrypt(server.LastWrite!["key"]!.GetValue<string>(), server.OrganizationKey);
+        try { Check(!CryptographicOperations.FixedTimeEquals(sourceKey, cloneKey), "A clone must receive an independent encryption key"); }
+        finally { CryptographicOperations.ZeroMemory(sourceKey); CryptographicOperations.ZeroMemory(cloneKey); }
+        Check(server.LastWrite["passwordHistory"] is null && server.LastWrite["login"]!["fido2Credentials"] is null,
+            "A clone must omit password history and existing passkeys");
+        var cloned = server.Created;
+        await session.SyncAsync(token);
+        Check(session.ReadPassword(cloned) == "fixture changed password"
+            && session.ReadEditDraft(cloned)!.CustomFields!.Single().Value == "fixture secret",
+            "Organization clone must retain supported content, including hidden custom fields");
+        await session.CreateItemAsync(clone with { OrganizationId = null, CollectionIds = [] }, token);
+        var personal = server.Created;
+        Check(server.LastPath!.EndsWith("/ciphers", StringComparison.Ordinal), "Personal creation must retain its compatible endpoint");
+        await session.SyncAsync(token);
+        Check(session.ReadPassword(personal) == "fixture changed password"
+            && session.ReadItems().Items.Single(i => i.Id == personal).OrganizationId is null,
+            "Authorized cloning into a personal vault must rewrap the new key for the user");
+        var writes = server.Writes;
+        await RejectAsync(() => session.CreateItemAsync(draft with { CollectionIds = [] }, token));
+        await RejectAsync(() => session.CreateItemAsync(draft with { CollectionIds = [Guid.NewGuid()] }, token));
+        await RejectAsync(() => session.CreateItemAsync(draft with { CollectionIds = [server.ReadOnlyCollection] }, token));
+        await RejectAsync(() => session.CreateItemAsync(draft with { CollectionIds = [server.Collection, server.Collection] }, token));
+        await RejectAsync(() => session.CreateItemAsync(draft with { OrganizationId = Guid.NewGuid() }, token));
+        Check(writes == server.Writes, "Invalid or unauthorized destinations must be rejected before HTTP");
+        server.OwnershipPolicy(true);
+        await session.SyncAsync(token);
+        Check(!session.AllowsPersonalOwnership, "Organization ownership policy must disable personal destinations");
+        await RejectAsync(() => session.CreateItemAsync(draft with { OrganizationId = null, CollectionIds = [] }, token));
+        await RejectAsync(() => session.CreateItemAsync(clone with { OrganizationId = null, CollectionIds = [] }, token));
+        await RejectAsync(() => session.ImportBackupAsync("{}"u8.ToArray(), VaultImportFormat.BitwardenJson, null, token));
+        server.SetRole(0);
+        await session.SyncAsync(token);
+        Check(session.AllowsPersonalOwnership, "Organization owners must retain the official policy exemption");
+        server.SetRole(1);
+        await session.SyncAsync(token);
+        Check(session.AllowsPersonalOwnership, "Organization admins must retain the official policy exemption");
+        server.SetRole(2); server.OwnershipPolicy(false);
+        await session.SyncAsync(token);
+    }
     private static void Reject(Action action)
     {
         try { action(); throw new Exception("Expected organization permission rejection"); }
@@ -113,15 +190,19 @@ internal static class OrganizationChecks
         internal readonly byte[] UserKey = RandomNumberGenerator.GetBytes(64);
         internal readonly byte[] OrganizationKey = RandomNumberGenerator.GetBytes(64);
         private readonly byte[] _otherKey = RandomNumberGenerator.GetBytes(64);
-        internal readonly Guid Organization = Guid.NewGuid(), Collection = Guid.NewGuid();
+        internal readonly Guid Organization = Guid.NewGuid(), Collection = Guid.NewGuid(), ReadOnlyCollection = Guid.NewGuid();
         internal readonly Guid Editable = Guid.NewGuid(), Legacy = Guid.NewGuid(), ReadOnly = Guid.NewGuid(), Hidden = Guid.NewGuid(), Limited = Guid.NewGuid();
         private readonly Guid _user = Guid.NewGuid(), _second = Guid.NewGuid();
         private readonly AccountProfile _account = new(Guid.NewGuid(), "org@example.invalid", AccountServer.SelfHosted, "https://organization.invalid");
         private readonly JsonArray _organizations = [], _collections = [], _ciphers = [];
         private readonly string _wrappedPrivate;
         private bool _accountKeys;
+        private bool _ownershipPolicy;
         internal int Writes;
         internal JsonObject? LastWrite;
+        internal JsonArray? LastCollections;
+        internal string? LastPath;
+        internal Guid Created;
 
         internal OrganizationServer()
         {
@@ -131,7 +212,7 @@ internal static class OrganizationChecks
             finally { CryptographicOperations.ZeroMemory(privateKey); }
             JsonObject Org(Guid id, string name, byte[] key, bool sha256 = true) => new()
             {
-                ["id"] = id.ToString(), ["name"] = name, ["status"] = 2, ["enabled"] = true,
+                ["id"] = id.ToString(), ["name"] = name, ["status"] = 2, ["enabled"] = true, ["type"] = 2, ["usePolicies"] = true,
                 ["key"] = (sha256 ? "3." : "4.") + Convert.ToBase64String(rsa.Encrypt(key, sha256 ? RSAEncryptionPadding.OaepSHA256 : RSAEncryptionPadding.OaepSHA1)),
             };
             _organizations.Add(Org(Organization, "Fixture team", OrganizationKey));
@@ -143,12 +224,19 @@ internal static class OrganizationChecks
             var duplicate = Guid.NewGuid();
             _organizations.Add(Org(duplicate, "Duplicate", OrganizationKey)); _organizations.Add(Org(duplicate, "Duplicate", OrganizationKey));
             AddCollection(Collection, Organization, "Engineering", OrganizationKey);
+            AddCollection(ReadOnlyCollection, Organization, "Read only", OrganizationKey);
+            _collections[1]!["readOnly"] = true;
             AddCollection(Guid.NewGuid(), _second, "Shared", _otherKey);
             var itemKey = RandomNumberGenerator.GetBytes(64);
             try
             {
                 var cipher = Add(Editable, Organization, OrganizationKey, itemKey, "fixture org password");
                 cipher["permissions"] = new JsonObject { ["delete"] = false, ["restore"] = false };
+                cipher["login"]!["fido2Credentials"] = new JsonArray((JsonNode)new JsonObject
+                {
+                    ["rpName"] = Encrypt("Fixture relying party", itemKey), ["userName"] = Encrypt("Fixture passkey user", itemKey),
+                    ["keyValue"] = Encrypt("fixture private passkey", itemKey),
+                });
             }
             finally { CryptographicOperations.ZeroMemory(itemKey); }
             Add(Legacy, _second, _otherKey, null, "fixture legacy password")["permissions"] = new JsonObject { ["delete"] = true, ["restore"] = true };
@@ -163,7 +251,7 @@ internal static class OrganizationChecks
 
         private void AddCollection(Guid id, Guid owner, string name, byte[] key) => _collections.Add((JsonNode)new JsonObject
         {
-            ["id"] = id.ToString(), ["organizationId"] = owner.ToString(), ["name"] = Encrypt(name, key),
+            ["id"] = id.ToString(), ["organizationId"] = owner.ToString(), ["name"] = Encrypt(name, key), ["readOnly"] = false,
         });
 
         private JsonObject Add(Guid id, Guid owner, byte[] organizationKey, byte[]? itemKey, string password)
@@ -191,6 +279,9 @@ internal static class OrganizationChecks
             new VaultSnapshot(_user, Snapshot()), UserKey.ToArray(), "fixture-envelope");
         internal void UseAccountKeys() => _accountKeys = true;
         internal void Revoke() => _organizations[0]!["status"] = -1;
+        internal void OwnershipPolicy(bool enabled) => _ownershipPolicy = enabled;
+        internal void SetRole(int type) => _organizations[0]!["type"] = type;
+        internal string OriginalItemKey() => _ciphers.Single(c => c!["id"]!.GetValue<string>() == Editable.ToString())!["key"]!.GetValue<string>();
         private JsonElement Snapshot()
         {
             var profile = new JsonObject { ["id"] = _user.ToString(), ["email"] = _account.Email,
@@ -200,6 +291,7 @@ internal static class OrganizationChecks
             using var document = JsonDocument.Parse(new JsonObject
             {
                 ["profile"] = profile, ["ciphers"] = _ciphers.DeepClone(), ["collections"] = _collections.DeepClone(), ["folders"] = new JsonArray(),
+                ["policies"] = new JsonArray((JsonNode)new JsonObject { ["type"] = 5, ["enabled"] = _ownershipPolicy, ["organizationId"] = Organization.ToString() }),
             }.ToJsonString());
             return document.RootElement.Clone();
         }
@@ -210,6 +302,18 @@ internal static class OrganizationChecks
             var path = request.RequestUri.AbsolutePath;
             if (request.Method == HttpMethod.Get && path.EndsWith("/sync", StringComparison.Ordinal))
                 return new(HttpStatusCode.OK) { Content = new StringContent(Snapshot().GetRawText(), Encoding.UTF8, "application/json") };
+            if (request.Method == HttpMethod.Post && (path.EndsWith("/ciphers/create", StringComparison.Ordinal) || path.EndsWith("/ciphers", StringComparison.Ordinal)))
+            {
+                Writes++; LastPath = path;
+                var envelope = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellation))!.AsObject();
+                LastCollections = envelope["collectionIds"]?.AsArray();
+                LastWrite = envelope["cipher"]?.AsObject() ?? envelope;
+                var created = LastWrite.DeepClone().AsObject();
+                Created = Guid.NewGuid(); created["id"] = Created.ToString(); created["revisionDate"] = DateTimeOffset.UtcNow;
+                created["collectionIds"] = LastCollections?.DeepClone(); created["edit"] = true; created["viewPassword"] = true;
+                _ciphers.Add((JsonNode)created);
+                return new(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+            }
             if (request.Method != HttpMethod.Put || !path.Contains("/ciphers/", StringComparison.Ordinal))
                 throw new Exception("Unexpected organization test request");
             Writes++;

@@ -20,7 +20,8 @@ public sealed record VaultEditDraft(Guid Id, int Type, string? Revision, IReadOn
     Guid? CloneSource = null, Guid? FolderId = null, bool? Favorite = null,
     IReadOnlyList<VaultWebsite>? Websites = null, IReadOnlyList<VaultCustomField>? CustomFields = null,
     IReadOnlyList<VaultPasskey>? Passkeys = null, IReadOnlySet<int>? RemovedPasskeys = null,
-    string? ContentFingerprint = null, bool? RequireMasterPassword = null);
+    string? ContentFingerprint = null, bool? RequireMasterPassword = null,
+    Guid? OrganizationId = null, IReadOnlyList<Guid>? CollectionIds = null);
 
 public sealed class VaultInputException : Exception;
 
@@ -42,13 +43,13 @@ public sealed partial class VaultSession
 
     private static readonly string[] TypeNames = ["login", "secureNote", "card", "identity", "sshKey"];
 
-    public static VaultEditDraft NewDraft(int type, Guid? folder = null)
+    public static VaultEditDraft NewDraft(int type, Guid? folder = null, Guid? organization = null, IReadOnlyList<Guid>? collections = null)
     {
         if (type is < 1 or > 5) throw new VaultInputException();
         var fields = new Dictionary<string, string>(StringComparer.Ordinal) { ["name"] = "", ["notes"] = "" };
         foreach (var field in TypeFields[type - 1]) fields[field] = "";
         return new(Guid.Empty, type, null, fields, FolderId: folder, Favorite: false,
-            Websites: type == 1 ? [new("")] : null, CustomFields: []);
+            Websites: type == 1 ? [new("")] : null, CustomFields: [], OrganizationId: organization, CollectionIds: collections);
     }
 
     public Task SaveFolderAsync(Guid id, string name, CancellationToken cancellation)
@@ -91,6 +92,7 @@ public sealed partial class VaultSession
             || string.IsNullOrWhiteSpace(name) || name.Length > 200) throw new VaultInputException();
         var vaultKey = RequireSendKey();
         var itemKey = RandomNumberGenerator.GetBytes(64);
+        byte[]? organizationKey = null;
         JsonObject payload;
         try
         {
@@ -98,31 +100,25 @@ public sealed partial class VaultSession
             lock (_state)
             {
                 if (_key is null) throw new VaultInputException();
+                if (draft.OrganizationId is { } owner)
+                    organizationKey = OrganizationDestinationKey(owner, draft.CollectionIds, vaultKey);
+                else if (!AllowsPersonalOwnership || draft.CollectionIds is { Count: > 0 }) throw new VaultInputException();
                 payload = new JsonObject();
                 if (draft.CloneSource is { } source)
                 {
                     var original = FindCipher(source);
-                    if (!CanReadSecrets(original) || original.Text("organizationId") is not null
-                        || original.Text("deletedDate") is not null || !CanEdit(original, draft.Type)
+                    if (!CanReadSecrets(original) || original.Text("deletedDate") is not null || !CanEdit(original, draft.Type)
                         || original.Number("type") != draft.Type || original.Text("revisionDate") != draft.Revision)
                         throw new VaultInputException();
-                    var sourceKey = ItemKey(original, vaultKey);
-                    try
-                    {
-                        payload = CopyProperties(original, EditableRequestFields);
-                        payload.Remove("key");
-                        payload.Remove("archivedDate");
-                        payload.Remove("passwordHistory");
-                        if (payload["login"] is JsonObject login)
-                        {
-                            SetProperty(login, "fido2Credentials", null);
-                            SetProperty(login, "passwordRevisionDate", null);
-                        }
-                        TransformItem(payload, sourceKey ?? vaultKey, encrypt: false);
-                    }
-                    finally { if (sourceKey is not null) CryptographicOperations.ZeroMemory(sourceKey); }
+                    // Rebuild supported content from the authorized draft. Copying an
+                    // opaque source section could retain a passkey or a value wrapped
+                    // with the source key after the clone receives its independent key.
+                    if (draft.Type == 1)
+                        payload["login"] = CopyProperties(original.Object("login"), ["autofillOnPageLoad", "httpAuthenticationEnabled"]);
                 }
                 payload["type"] = draft.Type;
+                payload["organizationId"] = draft.OrganizationId?.ToString();
+                payload.Remove("collectionIds");
                 payload["folderId"] = draft.FolderId;
                 if (draft.RequireMasterPassword is { } reprompt) payload["reprompt"] = reprompt ? 1 : 0;
                 if (draft.Favorite is { } favorite) payload["favorite"] = favorite;
@@ -158,15 +154,21 @@ public sealed partial class VaultSession
                 TransformItem(payload, itemKey, encrypt: true);
                 if (draft.Type == 1 && draft.Websites is { } websites) ApplyWebsites(data, websites, itemKey);
                 if (draft.CustomFields is { } customFields) ApplyCustomFields(payload, customFields, itemKey);
-                payload["key"] = BitwardenCrypto.EncryptMessage(itemKey, vaultKey);
+                payload["key"] = BitwardenCrypto.EncryptMessage(itemKey, organizationKey ?? vaultKey);
             }
         }
         finally
         {
             CryptographicOperations.ZeroMemory(itemKey);
+            if (organizationKey is not null) CryptographicOperations.ZeroMemory(organizationKey);
             CryptographicOperations.ZeroMemory(vaultKey);
         }
-        return WriteVaultRequestAsync(HttpMethod.Post, "ciphers", payload, cancellation);
+        return draft.OrganizationId is null ? WriteVaultRequestAsync(HttpMethod.Post, "ciphers", payload, cancellation)
+            : WriteVaultRequestAsync(HttpMethod.Post, "ciphers/create", new JsonObject
+            {
+                ["cipher"] = payload,
+                ["collectionIds"] = new JsonArray(draft.CollectionIds!.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()),
+            }, cancellation);
     }
 
     public async Task ModifyItemsAsync(IReadOnlyCollection<Guid> ids, VaultMutation mutation, CancellationToken cancellation)
@@ -253,7 +255,9 @@ public sealed partial class VaultSession
                     Favorite: cipher.Field("favorite").ValueKind == JsonValueKind.True,
                     Websites: type == 1 ? websites : null, CustomFields: customFields, Passkeys: passkeys,
                     ContentFingerprint: editing ? EditFingerprint(cipher) : null,
-                    RequireMasterPassword: ItemReprompt(cipher) == 1);
+                    RequireMasterPassword: ItemReprompt(cipher) == 1,
+                    OrganizationId: Guid.TryParse(cipher.Text("organizationId"), out var organization) ? organization : null,
+                    CollectionIds: CollectionIds(cipher));
             }
             finally
             {
@@ -380,7 +384,9 @@ public sealed partial class VaultSession
                 var cipher = FindCipher(draft.Id);
                 var revision = cipher.Text("revisionDate");
                 if (!CanReadSecrets(cipher) || !CanEdit(cipher, draft.Type) || cipher.Number("type") != draft.Type
-                    || (revision != draft.Revision && draft.ContentFingerprint != EditFingerprint(cipher)))
+                    || (revision != draft.Revision && draft.ContentFingerprint != EditFingerprint(cipher))
+                    || (Guid.TryParse(cipher.Text("organizationId"), out var organization) ? organization : (Guid?)null) != draft.OrganizationId
+                    || (draft.CollectionIds is { } collections && !CollectionIds(cipher).Order().SequenceEqual(collections.Order())))
                     throw new VaultInputException();
                 itemKey = ItemKey(cipher, vaultKey);
                 var key = itemKey ?? vaultKey;
