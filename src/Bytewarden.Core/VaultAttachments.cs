@@ -154,7 +154,7 @@ public sealed partial class VaultSession
         var canExport = forExport && cipher.Text("organizationId") is null && cipher.Text("deletedDate") is null
             && cipher.Field("viewPassword").ValueKind != JsonValueKind.False;
         if (_key is null || cipher.ValueKind != JsonValueKind.Object || !(forExport ? canExport : CanReadSecrets(cipher))
-            || (write && cipher.Field("edit").ValueKind == JsonValueKind.False)) throw new VaultInputException();
+            || (write && !HasEditPermission(cipher))) throw new VaultInputException();
         return cipher;
     }
 

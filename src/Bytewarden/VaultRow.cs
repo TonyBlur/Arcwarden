@@ -34,6 +34,8 @@ internal sealed partial class VaultWindow
                             .ToolTip(t.Choose("再次验证主密码", "Master password re-prompt")).Grid(row: 0, column: 0) : null,
                         BodyStrong(item.Name).TextTrimming(TextTrimming.CharacterEllipsis).Grid(row: 0, column: 1)),
                         Caption(item.UserName ?? ItemType(t, item.Type)).Foreground(Theme.SecondaryText)
+                            .TextTrimming(TextTrimming.CharacterEllipsis),
+                        item.OrganizationName is null ? null : Caption(item.OrganizationName).Foreground(Theme.SecondaryText)
                             .TextTrimming(TextTrimming.CharacterEllipsis)).Margin(10, 0, 0, 0).Grid(row: 0, column: 1)), p.View)
                 .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(HorizontalAlignment.Stretch)
                 .AutomationName(item.Name).CornerRadius(Radius).Padding(8).IsEnabled(!p.Editing));
@@ -47,23 +49,23 @@ internal sealed partial class VaultWindow
                 if (item.IsDeleted)
                 {
                     if (item.Editable) actions.Add(new(t.Choose("编辑", "Edit"), "\uE70F", p.Edit));
-                    if (item.CanRead) actions.Add(new(t.Choose("附件", "Attachments"), "\uE723", p.Attachments));
-                    actions.Add(new(t.Choose("恢复", "Restore"), "\uE777", () => p.Mutate(VaultMutation.Restore)));
-                    actions.Add(new(DeleteLabel(t, permanent: true), "\uE74D", p.Delete, Destructive: true));
+                    if (item.CanReadSensitive) actions.Add(new(t.Choose("附件", "Attachments"), "\uE723", p.Attachments));
+                    if (item.CanRestore) actions.Add(new(t.Choose("恢复", "Restore"), "\uE777", () => p.Mutate(VaultMutation.Restore)));
+                    if (item.CanDelete) actions.Add(new(DeleteLabel(t, permanent: true), "\uE74D", p.Delete, Destructive: true));
                 }
                 else
                 {
-                    actions.Add(new(item.Favorite ? t.Choose("取消收藏", "Remove from favorites") : t.Choose("收藏", "Favorite"),
+                    if (item.CanFavorite) actions.Add(new(item.Favorite ? t.Choose("取消收藏", "Remove from favorites") : t.Choose("收藏", "Favorite"),
                         item.Favorite ? "\uE735" : "\uE734", () => p.Mutate(VaultMutation.Favorite)));
                     if (item.Editable) actions.Add(new(t.Choose("编辑", "Edit"), "\uE70F", p.Edit));
-                    if (item.CanRead) actions.Add(new(t.Choose("附件", "Attachments"), "\uE723", p.Attachments));
-                    if (item.Editable) actions.Add(new(t.Choose("克隆", "Clone"), "\uE8C8", p.CloneItem));
-                    actions.Add(new(item.IsArchived ? t.Choose("取消归档", "Unarchive") : t.Choose("归档", "Archive"), "\uE7B8",
+                    if (item.CanReadSensitive) actions.Add(new(t.Choose("附件", "Attachments"), "\uE723", p.Attachments));
+                    if (item.CanClone) actions.Add(new(t.Choose("克隆", "Clone"), "\uE8C8", p.CloneItem));
+                    if (item.CanArchive) actions.Add(new(item.IsArchived ? t.Choose("取消归档", "Unarchive") : t.Choose("归档", "Archive"), "\uE7B8",
                         () => p.Mutate(item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive)));
-                    actions.Add(new(t.Choose("删除", "Delete"), "\uE74D", p.Delete, Destructive: true));
+                    if (item.CanDelete) actions.Add(new(t.Choose("删除", "Delete"), "\uE74D", p.Delete, Destructive: true));
                 }
             }
-            else if (item.CanRead) actions.Add(new(t.Choose("附件", "Attachments"), "\uE723", p.Attachments));
+            else if (item.CanReadSensitive) actions.Add(new(t.Choose("附件", "Attachments"), "\uE723", p.Attachments));
 
             var copy = new List<VaultAction>();
             if (item.UserName is { Length: > 0 } user)

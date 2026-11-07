@@ -29,7 +29,7 @@ public sealed partial class VaultSession
     public const int MaxFolderNameLength = 1000;
 
     private static readonly string[] EditableRequestFields =
-        ["type", "key", "organizationId", "folderId", "name", "notes", "favorite", "reprompt", "login", "secureNote",
+        ["type", "key", "organizationId", "collectionIds", "folderId", "name", "notes", "favorite", "reprompt", "login", "secureNote",
          "card", "identity", "sshKey", "fields", "passwordHistory", "archivedDate"];
 
     private static readonly string[][] TypeFields =
@@ -102,7 +102,8 @@ public sealed partial class VaultSession
                 if (draft.CloneSource is { } source)
                 {
                     var original = FindCipher(source);
-                    if (!CanReadSecrets(original) || original.Text("deletedDate") is not null || !CanEdit(original, draft.Type)
+                    if (!CanReadSecrets(original) || original.Text("organizationId") is not null
+                        || original.Text("deletedDate") is not null || !CanEdit(original, draft.Type)
                         || original.Number("type") != draft.Type || original.Text("revisionDate") != draft.Revision)
                         throw new VaultInputException();
                     var sourceKey = ItemKey(original, vaultKey);
@@ -186,7 +187,7 @@ public sealed partial class VaultSession
         };
         lock (_state)
         {
-            if (_key is null || ids.Any(id => !CanMutate(FindCipher(id), inTrash: mutation == VaultMutation.Restore)))
+            if (_key is null || ids.Any(id => !CanMutate(FindCipher(id), mutation)))
                 throw new VaultInputException();
         }
         if (mutation == VaultMutation.Unarchive)
@@ -219,7 +220,8 @@ public sealed partial class VaultSession
             {
                 var cipher = FindCipher(id);
                 var type = cipher.Number("type");
-                if (!CanReadSecrets(cipher) || type is < 1 or > 5 || (editing && !CanEdit(cipher, type))) return null;
+                if (!(editing ? CanReadSecrets(cipher) : CanReadItem(cipher)) || type is < 1 or > 5
+                    || (editing && !CanEdit(cipher, type))) return null;
                 itemKey = ItemKey(cipher, vaultKey);
                 var key = itemKey ?? vaultKey;
                 string Read(string? encrypted, bool mask = false) => mask && !editing && !string.IsNullOrEmpty(encrypted)
@@ -325,7 +327,7 @@ public sealed partial class VaultSession
         lock (_state)
         {
             var cipher = FindCipher(id);
-            if (_key is null || !CanMutate(cipher, inTrash: change == VaultMutation.Restore))
+            if (_key is null || !CanMutate(cipher, change))
                 throw new VaultInputException();
             action = change switch
             {
@@ -346,10 +348,8 @@ public sealed partial class VaultSession
         return WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{id}/{action}", payload, cancellation);
     }
 
-    private bool CanMutate(JsonElement cipher, bool inTrash) => cipher.ValueKind == JsonValueKind.Object
-        && cipher.Text("organizationId") is null && cipher.Field("edit").ValueKind != JsonValueKind.False
-        && CanReadSecrets(cipher)
-        && (cipher.Text("deletedDate") is not null) == inTrash;
+    private bool CanMutate(JsonElement cipher, VaultMutation change) => CanReadItem(cipher) && AllowsMutation(cipher, change)
+        && (cipher.Text("deletedDate") is not null) == (change is VaultMutation.Restore or VaultMutation.PermanentDelete);
 
     private async Task DeletePermanentlyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellation)
     {
@@ -357,7 +357,7 @@ public sealed partial class VaultSession
         await SyncAsync(cancellation).ConfigureAwait(false);
         lock (_state)
         {
-            if (_key is null || ids.Any(id => !CanMutate(FindCipher(id), inTrash: true)))
+            if (_key is null || ids.Any(id => !CanMutate(FindCipher(id), VaultMutation.PermanentDelete)))
                 throw new VaultInputException();
         }
         var path = ids.Count == 1 ? $"ciphers/{ids.First()}" : "ciphers";
@@ -440,8 +440,11 @@ public sealed partial class VaultSession
         _ = await WithAccessAsync(token => _client.SendAsync(_account, token, method, path, payload, cancellation, expectJson: false),
             cancellation).ConfigureAwait(false);
 
+    private static bool HasEditPermission(JsonElement cipher) => cipher.Text("organizationId") is null
+        ? cipher.Field("edit").ValueKind != JsonValueKind.False : cipher.Field("edit").ValueKind == JsonValueKind.True;
+
     private static bool CanEdit(JsonElement cipher, int type) =>
-        type is >= 1 and <= 5 && cipher.Field("edit").ValueKind != JsonValueKind.False && cipher.Text("name") is not null
+        type is >= 1 and <= 5 && HasEditPermission(cipher) && cipher.Text("name") is not null
         && (type == 2 || cipher.Object(TypeNames[type - 1]).ValueKind == JsonValueKind.Object)
         && (cipher.Text("data") is not { } data || data.TrimStart().StartsWith('{'));
 

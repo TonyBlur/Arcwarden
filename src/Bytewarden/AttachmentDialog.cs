@@ -104,7 +104,7 @@ internal sealed partial class VaultWindow
             }
 
             var content = VStack(12, Description(Props.Item.Name),
-                Props.Item.CanModify && list is not null
+                Props.Item.CanEditAttachments && list is not null
                     ? IconButton(t.Choose("添加附件", "Add attachment"), "\uE710", () => Run(Upload)).IsEnabled(!busy) : null,
                 list is null ? Description(t.Choose("无法读取附件。", "Attachments could not be read.")) :
                 list.Count == 0 ? Description(t.Choose("暂无附件。", "No attachments.")) :
@@ -114,7 +114,7 @@ internal sealed partial class VaultWindow
                     HStack(4,
                         ActionGlyph(t.Choose("下载附件", "Download attachment"), "\uE896", () => Run(ct => Download(attachment, ct)))
                             .IsEnabled(!busy),
-                        Props.Item.CanModify ? DeleteButton(t, () => setConfirm(attachment), !busy, iconOnly: true) : null)
+                        Props.Item.CanEditAttachments ? DeleteButton(t, () => setConfirm(attachment), !busy, iconOnly: true) : null)
                         .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1))).ToArray())).MaxHeight(300),
                 confirm is null ? null : Surface(VStack(8,
                     Body(t.Choose($"永久删除附件「{confirm.Name}」？", $"Permanently delete “{confirm.Name}”?")).TextWrapping(),
