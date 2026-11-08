@@ -25,44 +25,83 @@ internal sealed partial class VaultWindow
     private enum VaultSort { Name, Modified, Created }
     private static readonly int[] VaultTypes = [1, 3, 6, 4, 7, 8, 2, 5];
 
-    private static NavigationViewItemData[] VaultNavigation(UiText t, VaultItems vault, bool hasCodes)
+    private const string TypeGroup = "sidebar:types";
+    private const string VaultGroup = "sidebar:vault";
+    private const string ToolsGroup = "sidebar:tools";
+    private const string OwnershipGroup = "sidebar:vaults";
+
+    private static bool IsSidebarHeading(string tag) => tag is VaultGroup or TypeGroup or ToolsGroup or OwnershipGroup or FolderGroup;
+    private static bool ShowSidebarItem(Preferences preferences, string tag) => !preferences.HiddenSidebarItems.Contains(tag);
+
+    private static NavigationViewItemData[] VaultNavigation(UiText t, VaultItems vault, bool hasCodes, Preferences preferences)
     {
         var items = new List<NavigationViewItemData>
         {
-            NavItemHeader(t.Choose("密码库", "Vault")),
             NavItem(t.Choose("所有项目", "All items"), "\uE8FD", Vault),
-            NavItem(t.Choose("收藏", "Favorites"), "\uE734", Favorites),
         };
-        if (hasCodes)
+        if (ShowSidebarItem(preferences, Favorites))
+            items.Add(NavItem(t.Choose("收藏", "Favorites"), "\uE734", Favorites));
+        if (hasCodes && ShowSidebarItem(preferences, VerificationCodes))
             items.Add(NavItem(t.Choose("动态验证码", "Verification codes"), "\uE916", VerificationCodes));
-        foreach (var type in VaultTypes)
-            items.Add(NavItem(ItemType(t, type), ItemGlyph(type), TypePrefix + type));
+        var types = VaultTypes.Where(type => ShowSidebarItem(preferences, TypePrefix + type))
+            .Select(type => NavItem(ItemType(t, type), ItemGlyph(type), TypePrefix + type)).ToArray();
+        if (types.Length > 0)
+            items.Add(NavItem(t.Choose("项目类型", "Item types"), "\uE80A", TypeGroup) with { Children = types });
         if (vault.Organizations.Count > 0)
         {
-            items.Add(NavItem(t.Choose("我的密码库", "My vault"), "\uE77B", Personal));
+            var owners = new List<NavigationViewItemData> { NavItem(t.Choose("我的密码库", "My vault"), "\uE77B", Personal) };
             foreach (var organization in vault.Organizations)
             {
                 var collections = vault.Collections.Where(collection => collection.OrganizationId == organization.Id)
                     .Select(collection => NavItem(collection.Name, "\uE8F1", CollectionPrefix + collection.Id.ToString("N"))).ToArray();
-                items.Add(NavItem(organization.Name, "\uE902", OrganizationPrefix + organization.Id.ToString("N")) with
+                owners.Add(NavItem(organization.Name, "\uE902", OrganizationPrefix + organization.Id.ToString("N")) with
                 {
                     Children = collections,
                 });
             }
+            items.Add(NavItem(t.Choose("归属", "Ownership"), "\uE902", OwnershipGroup) with { Children = owners.ToArray() });
         }
         if (vault.Folders.Count > 0)
             items.Add(NavItem(t.Choose("文件夹", "Folders"), "\uE8B7", FolderGroup) with
             {
                 Children = vault.Folders.Select(folder => NavItem(folder.Name, "\uE8B7", FolderPrefix + folder.Id.ToString("N"))).ToArray(),
             });
-        items.Add(NavItem(t.Choose("归档", "Archive"), "\uE7B8", Archive));
-        items.Add(NavItem(t.Choose("回收站", "Trash"), "\uE74D", Trash));
-        items.Add(NavItemHeader(t.Choose("工具", "Tools")));
-        items.Add(NavItem("Send", "\uE724", Send));
-        items.Add(GeneratorNavigation(t));
-        items.Add(NavItem(t.Choose("导入", "Import"), "\uE898", Import));
-        items.Add(NavItem(t.Choose("导出", "Export"), "\uE896", Export));
+        if (ShowSidebarItem(preferences, Archive)) items.Add(NavItem(t.Choose("归档", "Archive"), "\uE7B8", Archive));
+        if (ShowSidebarItem(preferences, Trash)) items.Add(NavItem(t.Choose("回收站", "Trash"), "\uE74D", Trash));
+        var groups = new List<NavigationViewItemData>
+        {
+            NavItem(t.Choose("密码库", "Vault"), "\uE8F1", VaultGroup) with { Children = items.ToArray() },
+        };
+        AddToolsNavigation(groups, t, preferences, unlocked: true);
+        return groups.ToArray();
+    }
+
+    private static NavigationViewItemData[] LockedNavigation(UiText t, Preferences preferences)
+    {
+        var items = new List<NavigationViewItemData> { NavItem(t.Choose("密码库", "Vault"), "\uE72E", Vault) };
+        AddToolsNavigation(items, t, preferences, unlocked: false);
         return items.ToArray();
+    }
+
+    private static void AddToolsNavigation(List<NavigationViewItemData> items, UiText t, Preferences preferences, bool unlocked)
+    {
+        var tools = new[] { NavItem("Send", "\uE724", Send), GeneratorNavigation(t),
+            NavItem(t.Choose("导入", "Import"), "\uE898", Import), NavItem(t.Choose("导出", "Export"), "\uE896", Export) }
+            .Where(item => ShowSidebarItem(preferences, item.Tag!) && (unlocked || item.Tag == Generator)).ToArray();
+        if (tools.Length > 0)
+            items.Add(NavItem(t.Choose("工具", "Tools"), "\uE90F", ToolsGroup) with { Children = tools });
+    }
+
+    private static void RestoreSidebarExpansion(IEnumerable<object> items, Preferences preferences)
+    {
+        foreach (var item in items.OfType<Microsoft.UI.Xaml.Controls.NavigationViewItem>())
+        {
+            if (item.MenuItems.Count == 0 || item.Tag is not string tag) continue;
+            if (IsSidebarHeading(tag)) item.SelectsOnInvoked = false;
+            var expanded = !preferences.CollapsedSidebarGroups.Contains(tag);
+            if (item.IsExpanded != expanded) item.IsExpanded = expanded;
+            RestoreSidebarExpansion(item.MenuItems, preferences);
+        }
     }
 
     private static NavigationViewItemData GeneratorNavigation(UiText t) =>

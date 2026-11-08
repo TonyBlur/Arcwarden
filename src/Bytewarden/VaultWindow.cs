@@ -58,6 +58,8 @@ internal sealed partial class VaultWindow : Component
         var window = UseWindow();
         var accountTrigger = this.UseElementRef<Microsoft.UI.Xaml.Controls.Button>();
         var noticeRef = this.UseElementRef<Microsoft.UI.Xaml.Controls.InfoBar>();
+        var navigationRef = this.UseElementRef<Microsoft.UI.Xaml.Controls.NavigationView>();
+        var unlockSync = UseRef(new UnlockSyncGate<VaultSession>());
         var (_, renderPreferences) = UseState(_preferences);
         var preferences = _preferences;
         var (startup, setStartup) = UseState(_initialStartup);
@@ -179,7 +181,7 @@ internal sealed partial class VaultWindow : Component
 
         void Navigate(string? nextPage)
         {
-            if (nextPage is null || nextPage == page || nextPage == FolderGroup) return;
+            if (nextPage is null || nextPage == page || IsSidebarHeading(nextPage)) return;
             setOpenItem(null);
             setPage(nextPage);
             Notify("");
@@ -261,9 +263,10 @@ internal sealed partial class VaultWindow : Component
 
         UseEffect(() =>
         {
-            if (unlocked && session?.IsOffline == true && preferences.AutomaticSync) SyncVault(automatic: true);
+            if (unlockSync.Current.ShouldSync(session, unlocked, session?.IsOffline == true, vaultBusy || _vaultOperationPending))
+                SyncVault(automatic: true);
             return () => { };
-        }, session, unlocked);
+        }, session, unlocked, vaultBusy);
 
         Task LockVaultAsync()
         {
@@ -874,17 +877,35 @@ internal sealed partial class VaultWindow : Component
             if (control.Transitions is null or { Count: 0 })
                 control.Transitions = new TransitionCollection { new EntranceThemeTransition { FromVerticalOffset = 10 } };
         });
-        var navigation = NavigationView(vault is not null ? VaultNavigation(t, vault, hasCodes) :
-            [NavItem(t.Choose("密码库", "Vault"), "\uE72E", Vault), NavItemHeader(t.Choose("工具", "Tools")), GeneratorNavigation(t)], animated)
+        void SaveSidebarExpansion(string? tag, bool expanded)
+        {
+            if (tag is null || _preferences.CollapsedSidebarGroups.Contains(tag) == !expanded) return;
+            SavePreferences(_preferences with
+            {
+                CollapsedSidebarGroups = expanded ? _preferences.CollapsedSidebarGroups.Where(key => key != tag).ToArray()
+                    : [.. _preferences.CollapsedSidebarGroups, tag],
+            });
+        }
+
+        var sidebarItems = vault is not null ? VaultNavigation(t, vault, hasCodes, preferences) : LockedNavigation(t, preferences);
+        UseEffect(() =>
+        {
+            if (navigationRef.Current is { } control) RestoreSidebarExpansion(control.MenuItems, preferences);
+        }, sidebarItems, preferences.CollapsedSidebarGroups);
+        var navigation = NavigationView(sidebarItems, animated)
             .PaneDisplayMode(NavigationViewPaneDisplayMode.Left)
-            .CompactPaneLength(48).OpenPaneLength(192)
+            .CompactPaneLength(48).OpenPaneLength(232)
             .PaneToggleButtonVisible(false)
             .TitleBarAutoPadding(false).AlwaysShowHeader(false).BackButtonVisible(false)
+            .PaneFooter(new ComponentElement(typeof(SidebarBoundary), new SidebarBoundaryProps(() => navigationRef.Current)))
             .FooterMenuItems([
                 NavItem(t.Choose("账户管理", "Manage accounts"), "\uE77B", Accounts),
                 NavItem(t.Choose("设置", "Settings"), "\uE713", Settings),
             ])
             .IsPaneOpen(preferences.PaneOpen, open => SavePreferences(_preferences with { PaneOpen = open }))
+            .ItemExpanding(tag => SaveSidebarExpansion(tag, expanded: true))
+            .ItemCollapsed(tag => SaveSidebarExpansion(tag, expanded: false))
+            .Ref(navigationRef)
             .ItemInvoked(Navigate);
         navigation = navigation with { IsSettingsVisible = false, SelectedTag = visiblePage == Login ? Accounts : visiblePage };
 

@@ -42,6 +42,8 @@ internal sealed record Preferences
     public bool CloseToTray { get; init; } = true;
     public bool HideTrayIcon { get; init; }
     public bool PaneOpen { get; init; } = true;
+    public string[] HiddenSidebarItems { get; init; } = [];
+    public string[] CollapsedSidebarGroups { get; init; } = ["sidebar:types", "sidebar:vaults", "vault:folders"];
     public double? VaultPaneWidth { get; init; }
     public bool AutomaticSync { get; init; } = true;
     public int SessionTimeoutMinutes { get; init; } = DefaultTimeout;
@@ -81,6 +83,8 @@ internal sealed record Preferences
                     Appearance = Enum.IsDefined(saved.Appearance) ? saved.Appearance : Appearance.System,
                     Material = Enum.IsDefined(saved.Material) ? saved.Material : Material.Mica,
                     Language = Enum.IsDefined(saved.Language) ? saved.Language : Language.System,
+                    HiddenSidebarItems = NormalizeSidebarKeys(saved.HiddenSidebarItems),
+                    CollapsedSidebarGroups = NormalizeSidebarKeys(saved.CollapsedSidebarGroups),
                     VaultPaneWidth = saved.VaultPaneWidth is > 0 and <= 8192 ? saved.VaultPaneWidth : null,
                     SessionTimeoutMinutes = TimeoutOptions.Contains(saved.SessionTimeoutMinutes) ? saved.SessionTimeoutMinutes : DefaultTimeout,
                     CustomTimeoutMinutes = Math.Clamp(saved.CustomTimeoutMinutes, 1, 1440),
@@ -122,4 +126,8 @@ internal sealed record Preferences
             return false;
         }
     }
+
+    private static string[] NormalizeSidebarKeys(string[]? keys) => (keys ?? [])
+        .Where(key => !string.IsNullOrWhiteSpace(key) && key.Length <= 128)
+        .Distinct(StringComparer.Ordinal).Take(64).ToArray();
 }

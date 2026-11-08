@@ -78,6 +78,7 @@ await OwnershipChecks.RunAsync();
 await AttachmentChecks.RunAsync();
 await OfflineCacheChecks.RunAsync();
 await VaultTypeChecks.RunAsync();
+UnlockSyncChecks.Run();
 
 static void Assert(bool condition, string message)
 {

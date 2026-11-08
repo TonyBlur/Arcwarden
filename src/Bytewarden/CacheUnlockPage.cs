@@ -41,12 +41,17 @@ internal sealed partial class VaultWindow
                 Description(t.Choose("在此设备解锁已同步的加密副本，无需网络连接。", "Unlock the synced encrypted copy on this device. A network connection is not required.")),
                 Button(HStack(8, Props.Busy ? BusyRing() : null, Body(t.Choose("解锁", "Unlock"))), Unlock)
                     .AutomationName(t.Choose("解锁", "Unlock")).AccentButton().CornerRadius(Radius).Height(42)
-                    .HAlign(HorizontalAlignment.Stretch).IsEnabled(!Props.Busy),
-                Props.Hello is null && Props.Pin is null ? null : HStack(8,
-                    Props.Hello is null ? null : IconButton("Windows Hello", HelloGlyph, Props.Hello).IsEnabled(!Props.Busy),
-                    Props.Pin is null ? null : IconButton("PIN", PinGlyph, Props.Pin).IsEnabled(!Props.Busy)),
+                    .HorizontalContentAlignment(HorizontalAlignment.Center).HAlign(HorizontalAlignment.Stretch).IsEnabled(!Props.Busy),
+                Props.Hello is null ? null : UnlockOption(t.Choose("使用 Windows Hello 解锁", "Unlock with Windows Hello"),
+                    HelloGlyph, Props.Hello, Props.Busy),
+                Props.Pin is null ? null : UnlockOption(t.Choose("使用 PIN 解锁", "Unlock with PIN"),
+                    PinGlyph, Props.Pin, Props.Busy),
                 Button(t.Choose("重新登录", "Sign in again"), Props.SignIn).AutomationName(t.Choose("重新登录", "Sign in again"))
                     .SubtleButton().CornerRadius(Radius).IsEnabled(!Props.Busy)), 24).Width(440));
         }
     }
+
+    private static ButtonElement UnlockOption(string label, string glyph, Action action, bool busy) =>
+        IconButton(label, glyph, action).Height(42).HAlign(HorizontalAlignment.Stretch)
+            .HorizontalContentAlignment(HorizontalAlignment.Center).IsEnabled(!busy);
 }
