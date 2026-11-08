@@ -9,7 +9,7 @@ public sealed record VaultItem(Guid Id, string Name, int Type, string? UserName,
     bool Favorite, Guid? FolderId, bool IsArchived, bool IsDeleted, bool Editable, bool CanModify,
     DateTimeOffset? Modified = null, DateTimeOffset? Created = null, bool CanRead = false, bool HasPasswordHistory = false,
     bool RequiresMasterPassword = false, Guid? OrganizationId = null, string? OrganizationName = null,
-    IReadOnlyList<Guid>? CollectionIds = null, VaultItemPermissions? Permissions = null)
+    IReadOnlyList<Guid>? CollectionIds = null, VaultItemPermissions? Permissions = null, IReadOnlyList<string>? CopyFields = null)
 {
     public bool CanFavorite => Permissions?.Favorite ?? CanModify;
     public bool CanArchive => Permissions?.Archive ?? CanModify;
@@ -259,7 +259,9 @@ public sealed partial class VaultSession : IDisposable
                         canViewSecrets && cipher.Array("passwordHistory").Any(), ItemReprompt(cipher) == 1,
                         organization, organization is { } owner ? _organizations.GetValueOrDefault(owner).Text("name") : null,
                         CollectionIds(cipher), new(canRead, canRead && AllowsMutation(cipher, VaultMutation.Archive), canDelete, canRestore,
-                            canViewSecrets && HasEditPermission(cipher), canViewSecrets)));
+                            canViewSecrets && HasEditPermission(cipher), canViewSecrets),
+                        IsSupportedItemType(type) ? QuickCopyFields[type - 1].Where(field => canRead && (canViewSecrets || !IsSensitiveField(field))
+                            && (field == "notes" ? cipher : cipher.Object(TypeNames[type - 1])).Text(field) is { Length: > 0 }).ToArray() : []));
                 }
                 finally { if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey); }
             }

@@ -14,7 +14,7 @@ internal sealed partial class VaultWindow
 {
     private sealed record VaultRowProps(VaultProps Vault, VaultItem Item, bool Selected, bool Editing, bool Checked,
         Action View, Action Edit, Action CloneItem, Action Delete, Action Attachments, Action ChangeOwnership, Action<bool> Check,
-        Action<VaultMutation> Mutate, Action CopyPassword, Action CopyTotp, Action<string> CopyField);
+        Action<VaultMutation> Mutate, Action CopyPassword, Action CopyTotp, Action<string> CopyField, Action<string> CopyItemField);
 
     private sealed class VaultRow : Component<VaultRowProps>
     {
@@ -80,6 +80,11 @@ internal sealed partial class VaultWindow
                 copy.Add(new(t.Choose("复制网址", "Copy website"), "\uE774", () => p.CopyField(address)));
             if (item.HasTotp)
                 copy.Add(new(t.Choose("复制验证码", "Copy verification code"), "\uE916", p.CopyTotp));
+            foreach (var field in item.CopyFields ?? [])
+            {
+                var label = VaultEditor.FieldLabel(t, field);
+                copy.Add(new(t.Choose("复制" + label, "Copy " + label), "\uE8C8", () => p.CopyItemField(field)));
+            }
 
             var row = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                 CheckBox(p.Checked, p.Check).MinWidth(30).Width(30).VAlign(VerticalAlignment.Center)

@@ -37,6 +37,14 @@ internal sealed partial class VaultWindow
             ["address1"] = "地址 1", ["address2"] = "地址 2", ["address3"] = "地址 3", ["city"] = "城市",
             ["state"] = "州或省", ["postalCode"] = "邮编", ["country"] = "国家或地区",
             ["privateKey"] = "私钥", ["publicKey"] = "公钥", ["keyFingerprint"] = "密钥指纹",
+            ["bankName"] = "银行名称", ["nameOnAccount"] = "账户持有人", ["accountType"] = "账户类型",
+            ["accountNumber"] = "账号", ["routingNumber"] = "路由号码", ["branchNumber"] = "分行号码",
+            ["pin"] = "PIN 码", ["swiftCode"] = "SWIFT 代码", ["iban"] = "IBAN", ["bankContactPhone"] = "银行联系电话",
+            ["dateOfBirth"] = "出生日期", ["issuingCountry"] = "签发国家或地区", ["issuingState"] = "签发州或省",
+            ["issueDate"] = "签发日期", ["expirationDate"] = "到期日期", ["issuingAuthority"] = "签发机关",
+            ["licenseClass"] = "准驾车型", ["surname"] = "姓", ["givenName"] = "名", ["sex"] = "性别",
+            ["birthPlace"] = "出生地点", ["nationality"] = "国籍", ["passportType"] = "护照类型",
+            ["nationalIdentificationNumber"] = "国家身份号码",
         };
 
         public override Element Render()
@@ -83,7 +91,8 @@ internal sealed partial class VaultWindow
 
             void Save()
             {
-                if (Props.Busy || !validDestination || string.IsNullOrWhiteSpace(values.GetValueOrDefault("name"))) return;
+                if (Props.Busy || !validDestination || !VaultSession.AreItemFieldsValid(Props.Draft.Type, values)
+                    || string.IsNullOrWhiteSpace(values.GetValueOrDefault("name"))) return;
                 Props.Save(Props.Draft with
                 {
                     Fields = values,
@@ -107,17 +116,28 @@ internal sealed partial class VaultWindow
             {
                 var value = values[name];
                 var label = FieldLabel(t, name);
-                void Change(string next) => SetValue(name, next);
+                void Change(string next) => SetValue(name, name == "pin" ? string.Concat(next.Where(char.IsAsciiDigit)) : next);
+                if (name is "dateOfBirth" or "issueDate" or "expirationDate")
+                    return new ComponentElement(typeof(ItemDateField), new ItemDateProps(t, label, value, Change, Save, Props.Busy)).WithKey(name);
+                if (name == "accountType")
+                {
+                    var choices = new[] { "" }.Concat(BankAccountTypes).ToList();
+                    if (!choices.Contains(value)) choices.Add(value);
+                    return EditorChoice(label, choices.Select(choice => choice.Length == 0 ? t.Choose("未指定", "Not specified")
+                        : DisplayField(t, name, choice)).ToArray(), choices.IndexOf(value), index => Change(choices[index]), Props.Busy);
+                }
                 if (VaultSession.IsSensitiveField(name))
                 {
-                    var secret = SecretBox(t, value, label, Change, Save, Props.Busy, multiline: name == "privateKey");
+                    var secret = SecretBox(t, value, label, Change, Save, Props.Busy, multiline: name == "privateKey",
+                        maxLength: Props.Draft.Type >= 6 ? 1000 : 0);
                     return name == "password" ? VStack(6, secret.WithKey(showGenerator ? "picker-open" : "picker-closed"),
                         IconButton(t.Choose("生成密码", "Generate password"), "\uE72C",
                             () => setShowGenerator(true))
                             .IsEnabled(!Props.Busy)) : secret;
                 }
                 return EditBox(value, label, Change, Save, Props.Busy,
-                    multiline: name is "notes" or "publicKey", maxLength: name == "name" ? 200 : 10000);
+                    multiline: name is "notes" or "publicKey", maxLength: name == "name" ? 200
+                        : Props.Draft.Type >= 6 && name != "notes" ? 1000 : 10000);
             }
 
             var links = LinkedFields(Props.Draft.Type);
@@ -245,7 +265,8 @@ internal sealed partial class VaultWindow
                     Button(t.Choose("取消", "Cancel"), Props.Cancel).AutomationName(t.Choose("取消", "Cancel"))
                         .CornerRadius(Radius).IsEnabled(!Props.Busy),
                     IconButton(t.Choose("保存", "Save"), "\uE74E", Save).AccentButton()
-                        .IsEnabled(!Props.Busy && validDestination && !string.IsNullOrWhiteSpace(values.GetValueOrDefault("name"))))
+                    .IsEnabled(!Props.Busy && validDestination && VaultSession.AreItemFieldsValid(Props.Draft.Type, values)
+                        && !string.IsNullOrWhiteSpace(values.GetValueOrDefault("name"))))
                     .HAlign(HorizontalAlignment.Right));
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()], pane,
                 !showGenerator ? null : new ComponentElement(typeof(GeneratorPage), Props.Generator with
@@ -267,7 +288,7 @@ internal sealed partial class VaultWindow
         private static Element EditorChoice(string label, string[] labels, int selected, Action<int> change, bool busy) =>
             ComboBox(labels, selected >= 0 && selected < labels.Length ? selected : -1,
                     next => { if (next >= 0 && next < labels.Length) change(next); })
-                .Set(control => control.Header = label).CornerRadius(Radius).AutomationName(label).IsEnabled(!busy);
+                .Set(control => control.Header = label).CornerRadius(Radius).AutomationName(label).HAlign(HorizontalAlignment.Stretch).IsEnabled(!busy);
 
         private static Element EditBox(string value, string label, Action<string> change, Action save, bool busy,
             bool multiline = false, int maxLength = 10000) =>
@@ -281,7 +302,7 @@ internal sealed partial class VaultWindow
                 });
 
         private static Element SecretBox(UiText t, string value, string label, Action<string> change, Action save, bool busy,
-            bool multiline = false) => new ComponentElement(typeof(SecretInput), new SecretInputProps(t, label, value, change, save, busy, multiline))
+            bool multiline = false, int maxLength = 0) => new ComponentElement(typeof(SecretInput), new SecretInputProps(t, label, value, change, save, busy, multiline, maxLength))
                 .WithKey(label);
 
         public static (int Id, string Field)[] LinkedFields(int type) => type switch
@@ -299,11 +320,22 @@ internal sealed partial class VaultWindow
         public static string FieldLabel(UiText t, string name) =>
             t.Choose(Chinese.GetValueOrDefault(name, name), Label(name));
 
+        internal static readonly string[] BankAccountTypes = ["checking", "savings", "certificateOfDeposit", "lineOfCredit", "investmentBrokerage", "moneyMarket", "other"];
+
+        public static string DisplayField(UiText t, string name, string value) => name == "accountType" ? value switch
+        {
+            "checking" => t.Choose("支票账户", "Checking"), "savings" => t.Choose("储蓄账户", "Savings"),
+            "certificateOfDeposit" => t.Choose("定期存款", "Certificate of deposit"), "lineOfCredit" => t.Choose("信用额度", "Line of credit"),
+            "investmentBrokerage" => t.Choose("投资与证券账户", "Investment / brokerage"), "moneyMarket" => t.Choose("货币市场账户", "Money market"),
+            "other" => t.Choose("其他", "Other"), _ => value,
+        } : value;
+
         private static string Label(string name) => name switch
         {
             "uri" => "Primary website",
             "totp" => "Authenticator key (TOTP)",
             "ssn" => "Social security number",
+            "pin" => "PIN", "iban" => "IBAN", "swiftCode" => "SWIFT code",
             _ => char.ToUpperInvariant(name[0]) + string.Concat(name.Skip(1)
                 .Select(character => char.IsUpper(character) ? $" {char.ToLowerInvariant(character)}" : character.ToString())),
         };
@@ -315,7 +347,7 @@ internal sealed partial class VaultWindow
         ActionGlyph(visible ? t.Choose("隐藏", "Hide") : t.Choose("显示", "Show"), visible ? "\uED1A" : "\uE890", toggle);
 
     private sealed record SecretInputProps(UiText Text, string Label, string Value, Action<string> Change, Action Submit,
-        bool Busy, bool Multiline);
+        bool Busy, bool Multiline, int MaxLength = 0);
 
     private sealed class SecretInput : Component<SecretInputProps>
     {
@@ -330,11 +362,13 @@ internal sealed partial class VaultWindow
                         control.IsReadOnly = !visible;
                         control.AcceptsReturn = visible;
                         control.TextWrapping = TextWrapping.Wrap;
+                        control.MaxLength = Props.MaxLength;
                         EnterToSubmit.Bind(control, Props.Submit);
                     }).WithKey(visible ? "multiline-visible" : "multiline-hidden")
                 : PasswordBox(Props.Value, Props.Change).AutomationName(Props.Label).Padding(10, 5, 40, 5).Set(control =>
                 {
                     control.PasswordRevealMode = visible ? PasswordRevealMode.Visible : PasswordRevealMode.Hidden;
+                    control.MaxLength = Props.MaxLength;
                     EnterToSubmit.Bind(control, Props.Submit);
                 });
             return VStack(5, Body(Props.Label),

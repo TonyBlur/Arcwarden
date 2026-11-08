@@ -15,7 +15,7 @@ Bytewarden is an independent client built with .NET, WinUI 3, and Microsoft UI R
 
 ## Features
 
-- **Vault** — Sign in to bitwarden.com, bitwarden.eu, or a self-hosted HTTPS server with optional service URLs. Create, clone, and edit personal items, manage attachments, sort by name or date, and archive or delete selected items. Sync automatically while unlocked.
+- **Vault** — Sign in to bitwarden.com, bitwarden.eu, or a self-hosted HTTPS server with optional service URLs. Create, clone, and edit logins, cards, identities, secure notes, SSH keys, bank accounts, driver's licenses, and passports. Manage attachments, copy fields from each item's menu, sort by name or date, and archive or delete selected items. Sync automatically while unlocked. Newer item types require a compatible server version.
 - **Windows integration** — Choose Mica, acrylic, or a solid background. The app remembers window placement and supports startup, background operation, and a system tray menu.
 - **Security** — Configure when the session times out and whether Bytewarden locks or signs out. PIN and Windows Hello are saved per account. The first unlock after an app restart requires the master password. Individual items can require the master password again before viewing, editing or copying; closing their access scope or locking revokes that authorization.
 - **Generator and TOTP** — Generate passwords, passphrases, usernames, and email addresses. Copy rotating verification codes from login items that already contain a TOTP secret.
@@ -68,7 +68,7 @@ Run the protocol and security regression checks using the system .NET SDK on Win
 dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path artifacts/checks
 ```
 
-The checks use synthetic HTTP handlers and do not contact a live server. They cover current and legacy Send response formats, encrypted content, link and password preservation, dates, stale edits, file metadata, scoped item re-prompt authorization, organization keys and collection permissions, encrypted creation and cloning, ownership policies, cancellation and locking. They also report indexed item lookup timing on a large synthetic snapshot. Live Bitwarden and Vaultwarden verification is separate.
+The checks use synthetic HTTP handlers and do not contact a live server. They cover current and legacy Send response formats, encrypted content, link and password preservation, dates, stale edits, file metadata, scoped item re-prompt authorization, organization keys and collection permissions, encrypted creation and cloning, ownership policies, cancellation and locking. Additional checks exercise all fields in bank accounts, driver's licenses and passports, document-date encryption, quick-copy permissions, and JSON/ZIP export and import with both supported user-key lengths. They also report indexed item lookup timing on a large synthetic snapshot. Live Bitwarden and Vaultwarden verification is separate.
 
 ## Source layout
 

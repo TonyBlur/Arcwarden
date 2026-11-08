@@ -23,7 +23,7 @@ internal sealed partial class VaultWindow
     private const string OrganizationPrefix = "vault:organization:";
     private const string CollectionPrefix = "vault:collection:";
     private enum VaultSort { Name, Modified, Created }
-    private static readonly int[] VaultTypes = [1, 3, 4, 2, 5];
+    private static readonly int[] VaultTypes = [1, 3, 6, 4, 7, 8, 2, 5];
 
     private static NavigationViewItemData[] VaultNavigation(UiText t, VaultItems vault, bool hasCodes)
     {
@@ -190,6 +190,20 @@ internal sealed partial class VaultWindow
             void CopyField(VaultItem item, string value) => WithAccess([item.Id], item.Name,
                 access => { using (access) Props.Copy(value); });
 
+            void CopyItemField(VaultItem item, string field) => WithAccess([item.Id], item.Name, access =>
+            {
+                using (access)
+                {
+                    try
+                    {
+                        if (Props.Session.ReadItemCopyValue(item.Id, item.Modified, field) is { Length: > 0 } value)
+                        { Props.Copy(value); return; }
+                    }
+                    catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
+                    Props.Notify(t.Choose("无法复制此字段，请同步后重试。", "Could not copy this field. Sync and try again."), InfoBarSeverity.Error);
+                }
+            });
+
             UseEffect(() =>
             {
                 if (Props.OpenItem is { } id && handledOpenItem.Current != id
@@ -316,7 +330,7 @@ internal sealed partial class VaultWindow
                         item.Id == selectedId, draft is not null, marked.Contains(item.Id), () => View(item),
                         () => OpenEditor(item), () => OpenEditor(item, clone: true), () => Delete([item]),
                         () => Attachments(item), () => ChangeOwnership(item), check => ToggleCheck(item.Id, check), change => Mutate([item.Id], change),
-                        () => CopySecret(item, false), () => CopySecret(item, true), value => CopyField(item, value))));
+                        () => CopySecret(item, false), () => CopySecret(item, true), value => CopyField(item, value), field => CopyItemField(item, field))));
             var content = Grid(columns: pane is null ? [GridSize.Star()] : [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()],
                 rows: [GridSize.Star()],
                 Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
@@ -537,8 +551,9 @@ internal sealed partial class VaultWindow
                 .Select(field =>
                 {
                     var label = VaultEditor.FieldLabel(t, field.Key);
+                    var display = VaultEditor.DisplayField(t, field.Key, field.Value);
                     return VaultSession.IsSensitiveField(field.Key) ? SecretField(label, field.Key)
-                        : DetailField(label, field.Value, CopyValue(field.Value));
+                        : DetailField(label, display, CopyValue(display));
                 }).ToArray() ?? [];
             var websites = data?.Websites.Where(website => website.Address.Length > 0).Select(website =>
             {
@@ -740,6 +755,9 @@ internal sealed partial class VaultWindow
         3 => t.Choose("支付卡", "Cards"),
         4 => t.Choose("身份", "Identities"),
         5 => t.Choose("SSH 密钥", "SSH keys"),
+        6 => t.Choose("银行账户", "Bank accounts"),
+        7 => t.Choose("驾照", "Driver’s licenses"),
+        8 => t.Choose("护照", "Passports"),
         _ => t.Choose("项目", "Item"),
     };
 
@@ -750,12 +768,16 @@ internal sealed partial class VaultWindow
         3 => t.Choose("支付卡", "Card"),
         4 => t.Choose("身份", "Identity"),
         5 => t.Choose("SSH 密钥", "SSH key"),
+        6 => t.Choose("银行账户", "Bank account"),
+        7 => t.Choose("驾照", "Driver’s license"),
+        8 => t.Choose("护照", "Passport"),
         _ => t.Choose("项目", "Item"),
     };
 
     private static string ItemGlyph(int type) => type switch
     {
-        1 => "\uE774", 2 => "\uE70B", 3 => "\uE8C7", 4 => "\uE779", 5 => "\uE192", _ => "\uE8B7",
+        1 => "\uE774", 2 => "\uE70B", 3 => "\uE8C7", 4 => "\uE779", 5 => "\uE192",
+        6 => "\uE825", 7 => "\uE8D4", 8 => "\uE909", _ => "\uE8B7",
     };
 
     private static Uri? WebsiteUri(string? value)

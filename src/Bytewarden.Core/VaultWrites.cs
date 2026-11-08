@@ -31,7 +31,7 @@ public sealed partial class VaultSession
 
     private static readonly string[] EditableRequestFields =
         ["type", "key", "organizationId", "collectionIds", "folderId", "name", "notes", "favorite", "reprompt", "login", "secureNote",
-         "card", "identity", "sshKey", "fields", "passwordHistory", "archivedDate"];
+         "card", "identity", "sshKey", "bankAccount", "driversLicense", "passport", "fields", "passwordHistory", "archivedDate"];
 
     private static readonly string[][] TypeFields =
     [
@@ -39,13 +39,54 @@ public sealed partial class VaultSession
         ["title", "firstName", "middleName", "lastName", "username", "company", "email", "phone", "ssn",
          "passportNumber", "licenseNumber", "address1", "address2", "address3", "city", "state", "postalCode", "country"],
         ["privateKey", "publicKey", "keyFingerprint"],
+        ["bankName", "nameOnAccount", "accountType", "accountNumber", "routingNumber", "branchNumber", "pin", "swiftCode", "iban", "bankContactPhone"],
+        ["firstName", "middleName", "lastName", "licenseNumber", "dateOfBirth", "issuingCountry", "issuingState", "issuingAuthority", "issueDate", "expirationDate", "licenseClass"],
+        ["givenName", "surname", "dateOfBirth", "sex", "birthPlace", "nationality", "passportNumber", "passportType", "nationalIdentificationNumber", "issuingCountry", "issuingAuthority", "issueDate", "expirationDate"],
     ];
 
-    private static readonly string[] TypeNames = ["login", "secureNote", "card", "identity", "sshKey"];
+    private static readonly string[] TypeNames = ["login", "secureNote", "card", "identity", "sshKey", "bankAccount", "driversLicense", "passport"];
+
+    private static bool IsSupportedItemType(int type) => type >= 1 && type <= TypeNames.Length;
+
+    private static readonly string[][] QuickCopyFields =
+    [
+        [], ["notes"], ["number", "code"], ["username", "email", "phone", "ssn", "passportNumber", "licenseNumber"],
+        ["privateKey", "publicKey", "keyFingerprint"], ["accountNumber", "routingNumber", "branchNumber", "pin", "swiftCode", "iban"],
+        ["licenseNumber"], ["passportNumber", "nationalIdentificationNumber"],
+    ];
+
+    public string? ReadItemCopyValue(Guid id, DateTimeOffset? revision, string field)
+    {
+        lock (_state)
+        {
+            var cipher = FindCipher(id);
+            var type = cipher.Number("type");
+            if (_key is null || !IsSupportedItemType(type) || !CanReadItem(cipher)
+                || ItemDate(cipher.Text("revisionDate")) != revision || !QuickCopyFields[type - 1].Contains(field)) return null;
+            return IsSensitiveField(field) ? ReadItemSecret(id, revision, field) : ReadItemDetails(id)?.Fields.GetValueOrDefault(field);
+        }
+    }
+
+    public static bool IsValidItemDate(string? value) => string.IsNullOrEmpty(value)
+        || DateOnly.TryParseExact(value, ["yyyy-MM-dd", "yyyy-M-d", "yyyy-MM-d", "yyyy-M-dd"],
+            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _);
+
+    public static bool AreItemFieldsValid(int type, IReadOnlyDictionary<string, string> fields)
+    {
+        if (!IsSupportedItemType(type)) return false;
+        if (type < 6) return true;
+        foreach (var field in TypeFields[type - 1])
+        {
+            if (!fields.TryGetValue(field, out var value)) continue;
+            if (value.Length > 1000 || (field is "dateOfBirth" or "issueDate" or "expirationDate" && !IsValidItemDate(value))
+                || (field == "pin" && value.Any(character => !char.IsAsciiDigit(character)))) return false;
+        }
+        return true;
+    }
 
     public static VaultEditDraft NewDraft(int type, Guid? folder = null, Guid? organization = null, IReadOnlyList<Guid>? collections = null)
     {
-        if (type is < 1 or > 5) throw new VaultInputException();
+        if (!IsSupportedItemType(type)) throw new VaultInputException();
         var fields = new Dictionary<string, string>(StringComparer.Ordinal) { ["name"] = "", ["notes"] = "" };
         foreach (var field in TypeFields[type - 1]) fields[field] = "";
         return new(Guid.Empty, type, null, fields, FolderId: folder, Favorite: false,
@@ -59,7 +100,7 @@ public sealed partial class VaultSession
             throw new VaultInputException();
         if (id != Guid.Empty) RequireExistingFolder(id);
 
-        var key = RequireSendKey();
+        var key = RequireVaultKey();
         try
         {
             var payload = new JsonObject { ["name"] = EncryptVaultText(trimmed, key) };
@@ -88,9 +129,9 @@ public sealed partial class VaultSession
 
     public Task CreateItemAsync(VaultEditDraft draft, CancellationToken cancellation)
     {
-        if (draft.Id != Guid.Empty || draft.Type is < 1 or > 5 || !draft.Fields.TryGetValue("name", out var name)
+        if (draft.Id != Guid.Empty || !AreItemFieldsValid(draft.Type, draft.Fields) || !draft.Fields.TryGetValue("name", out var name)
             || string.IsNullOrWhiteSpace(name) || name.Length > 200) throw new VaultInputException();
-        var vaultKey = RequireSendKey();
+        var vaultKey = RequireVaultKey();
         var itemKey = RandomNumberGenerator.GetBytes(64);
         byte[]? organizationKey = null;
         JsonObject payload;
@@ -210,7 +251,8 @@ public sealed partial class VaultSession
             : null;
 
     public static bool IsSensitiveField(string field) =>
-        field is "password" or "totp" or "number" or "code" or "ssn" or "passportNumber" or "licenseNumber" or "privateKey";
+        field is "password" or "totp" or "number" or "code" or "ssn" or "passportNumber" or "licenseNumber" or "privateKey"
+            or "accountNumber" or "pin" or "swiftCode" or "iban" or "nationalIdentificationNumber";
 
     private VaultEditDraft? ReadDraft(Guid id, bool editing)
     {
@@ -222,7 +264,7 @@ public sealed partial class VaultSession
             {
                 var cipher = FindCipher(id);
                 var type = cipher.Number("type");
-                if (!(editing ? CanReadSecrets(cipher) : CanReadItem(cipher)) || type is < 1 or > 5
+                if (!(editing ? CanReadSecrets(cipher) : CanReadItem(cipher)) || !IsSupportedItemType(type)
                     || (editing && !CanEdit(cipher, type))) return null;
                 itemKey = ItemKey(cipher, vaultKey);
                 var key = itemKey ?? vaultKey;
@@ -273,7 +315,7 @@ public sealed partial class VaultSession
         {
             var cipher = FindCipher(id);
             var type = cipher.Number("type");
-            if (type is < 1 or > 5 || !CanReadSecrets(cipher)
+            if (!IsSupportedItemType(type) || !CanReadSecrets(cipher)
                 || ItemDate(cipher.Text("revisionDate")) != revision) return null;
             string? encrypted;
             if (customIndex >= 0)
@@ -372,9 +414,9 @@ public sealed partial class VaultSession
 
     public Task UpdateItemAsync(VaultEditDraft draft, CancellationToken cancellation)
     {
-        if (!draft.Fields.TryGetValue("name", out var name) || string.IsNullOrWhiteSpace(name) || name.Length > 200)
+        if (!AreItemFieldsValid(draft.Type, draft.Fields) || !draft.Fields.TryGetValue("name", out var name) || string.IsNullOrWhiteSpace(name) || name.Length > 200)
             throw new VaultInputException();
-        var vaultKey = RequireSendKey();
+        var vaultKey = RequireVaultKey();
         byte[]? itemKey = null;
         JsonObject payload;
         try
@@ -450,7 +492,7 @@ public sealed partial class VaultSession
         ? cipher.Field("edit").ValueKind != JsonValueKind.False : cipher.Field("edit").ValueKind == JsonValueKind.True;
 
     private static bool CanEdit(JsonElement cipher, int type) =>
-        type is >= 1 and <= 5 && HasEditPermission(cipher) && cipher.Text("name") is not null
+        IsSupportedItemType(type) && HasEditPermission(cipher) && cipher.Text("name") is not null
         && (type == 2 || cipher.Object(TypeNames[type - 1]).ValueKind == JsonValueKind.Object)
         && (cipher.Text("data") is not { } data || data.TrimStart().StartsWith('{'));
 
