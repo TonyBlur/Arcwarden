@@ -20,7 +20,7 @@ internal static class OrganizationChecks
         var item = vault.Items.Single(i => i.Id == server.Editable);
         Check(item.OrganizationId == server.Organization && item.OrganizationName == "Fixture team"
             && item.CollectionIds!.Single() == server.Collection && item.Editable && !item.CanDelete && !item.CanRestore
-            && item.CanEditAttachments && item.CanClone, "Ownership, collections and independent operation permissions must be preserved");
+            && item.CanEditAttachments && !item.CanDeleteAttachments && item.CanClone, "Ownership, collections and independent operation permissions must be preserved");
         Check(!item.CanArchive, "Organization projects must not expose personal-vault archiving");
         Check(session.ReadPassword(server.Editable) == "fixture org password"
             && session.ReadPassword(server.Legacy) == "fixture legacy password"
@@ -50,6 +50,10 @@ internal static class OrganizationChecks
         await RejectAsync(() => session.ModifyItemAsync(server.Editable, VaultMutation.Trash, token));
         await RejectAsync(() => session.ModifyItemAsync(server.Editable, VaultMutation.Archive, token));
         await RejectAsync(() => session.ModifyItemsAsync([server.Editable, server.Legacy], VaultMutation.Trash, token));
+        await RejectAsync(() => session.RemoveAttachmentAsync(server.Editable, "fixture-file", token));
+        await RejectAsync(() => session.RemoveAttachmentAsync(server.ReadOnly, "fixture-file", token));
+        await RejectAsync(() => session.RemoveAttachmentAsync(server.Hidden, "fixture-file", token));
+        await RejectAsync(() => session.RemoveAttachmentAsync(server.Limited, "fixture-file", token));
         Check(server.Writes == writes, "An unauthorized individual or mixed batch deletion must never reach HTTP");
         await session.ModifyItemAsync(server.ReadOnly, VaultMutation.Favorite, token);
         Check(session.ReadEditDraft(server.ReadOnly) is null && !vault.Items.Single(i => i.Id == server.ReadOnly).CanEditAttachments,
@@ -73,7 +77,11 @@ internal static class OrganizationChecks
         await CheckCreationAsync(session, server);
         Check(!vault.Items.Single(i => i.Id == server.Limited).CanDelete, "Legacy deletion fallback must respect organization restrictions");
         var deletable = vault.Items.Single(i => i.Id == server.Legacy);
-        Check(deletable.CanDelete && deletable.CanRestore, "Explicit server permissions must authorize deletion and restoration");
+        Check(deletable.CanDelete && deletable.CanRestore && deletable.CanDeleteAttachments,
+            "Explicit server permissions must authorize deletion, restoration and attachment deletion");
+        await session.RemoveAttachmentAsync(server.Legacy, "fixture-file", token);
+        await session.SyncAsync(token);
+        Check(session.ReadAttachments(server.Legacy).Count == 0, "Authorized attachment deletion must round-trip");
         await session.ModifyItemAsync(server.Legacy, VaultMutation.Trash, token);
         await session.SyncAsync(token);
         Check(session.ReadItems().Items.Single(i => i.Id == server.Legacy).IsDeleted, "Organization deletion must round-trip");
@@ -326,6 +334,14 @@ internal static class OrganizationChecks
                 created["collectionIds"] = LastCollections?.DeepClone(); created["edit"] = true; created["viewPassword"] = true;
                 _ciphers.Add((JsonNode)created);
                 return new(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+            }
+            var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (request.Method == HttpMethod.Delete && segments.Length == 5 && segments[1] == "ciphers" && segments[3] == "attachment")
+            {
+                Writes++;
+                var attachments = Cipher(Guid.Parse(segments[2]))["attachments"]!.AsArray();
+                attachments.Remove(attachments.Single(value => value!["id"]!.GetValue<string>() == segments[4]));
+                return new(HttpStatusCode.NoContent);
             }
             if (request.Method != HttpMethod.Put || !path.Contains("/ciphers/", StringComparison.Ordinal))
                 throw new Exception("Unexpected organization test request");

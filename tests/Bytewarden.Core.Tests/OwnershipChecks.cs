@@ -188,7 +188,7 @@ internal static class OwnershipChecks
         throw new Exception("Expected ownership operation to fail: " + typeof(T).Name);
     }
 
-    private sealed class OwnershipServer : HttpMessageHandler
+    internal sealed class OwnershipServer : HttpMessageHandler
     {
         internal static readonly byte[] PlainFile = Encoding.UTF8.GetBytes("Synthetic attachment content\nNo real credentials or personal data.");
         internal readonly Guid Personal = Guid.NewGuid(), Shared = Guid.NewGuid(), Organization = Guid.NewGuid();
@@ -202,8 +202,9 @@ internal static class OwnershipChecks
         internal int Mutations;
         internal bool LegacyCollectionsEndpoint, FailFinalSync, FailUpload, FailDeleteOld, FailShare, FailShareResponseAfterCommit;
         internal bool OrganizationEnabled = true;
-        internal Action? OnDownload, OnUpload, BeforeSync;
+        internal Action? OnDownload, OnUpload, OnAllocation, BeforeSync;
         internal string? ShareBody;
+        internal string? ReturnedAttachmentId;
         private readonly Guid _user = Guid.NewGuid();
         private readonly AccountProfile _account = new(Guid.NewGuid(), "ownership@example.invalid", AccountServer.SelfHosted, "https://ownership.invalid");
         private readonly string _privateKey, _organizationKey;
@@ -338,7 +339,8 @@ internal static class OwnershipChecks
                 Events.Add("allocate");
                 var allocation = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellation))!.AsObject();
                 var id = "upgraded-" + ++_slots; allocation["id"] = id; records.Add((JsonNode)allocation); Advance();
-                return Json(new JsonObject { ["attachmentId"] = id, ["fileUploadType"] = 0 });
+                OnAllocation?.Invoke();
+                return Json(new JsonObject { ["attachmentId"] = ReturnedAttachmentId ?? id, ["fileUploadType"] = 0 });
             }
             if (request.Method == HttpMethod.Post)
             {

@@ -79,6 +79,16 @@ public sealed partial class VaultSession
     {
         var fileName = Path.GetFileName(path);
         if (string.IsNullOrWhiteSpace(fileName) || fileName.Length > 255) throw new VaultInputException();
+        cancellation.ThrowIfCancellationRequested();
+        long epoch;
+        HashSet<string> existingIds;
+        lock (_state)
+        {
+            var cipher = RequireAttachmentCipher(item, write: true);
+            RequireUniqueAttachmentName(item, fileName);
+            epoch = _itemAccessEpoch;
+            existingIds = cipher.Array("attachments").Select(record => record.Text("id")).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        }
         var fileKey = RandomNumberGenerator.GetBytes(64);
         string? attachment = null;
         string? allocationToken = null;
@@ -86,9 +96,13 @@ public sealed partial class VaultSession
         {
             await using var encrypted = await SendFile.EncryptAsync(path, fileKey, cancellation).ConfigureAwait(false);
             JsonObject payload;
+            string fingerprint;
             lock (_state)
             {
+                if (epoch != _itemAccessEpoch) throw new VaultInputException();
                 var cipher = RequireAttachmentCipher(item, write: true);
+                RequireUniqueAttachmentName(item, fileName);
+                fingerprint = EditFingerprint(cipher);
                 var vaultKey = RequireVaultKey();
                 byte[]? itemKey = null;
                 try
@@ -111,15 +125,34 @@ public sealed partial class VaultSession
             }
             var allocation = await WithAccessAsync(async token =>
             {
+                lock (_state)
+                {
+                    if (epoch != _itemAccessEpoch || EditFingerprint(RequireAttachmentCipher(item, write: true)) != fingerprint)
+                        throw new VaultInputException();
+                    RequireUniqueAttachmentName(item, fileName);
+                }
+                cancellation.ThrowIfCancellationRequested();
+                // Once dispatched, finish reading this small allocation response even
+                // if the caller cancels. Its ID is needed to remove the reserved slot.
+                using var allocationTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
                 var response = await _client.SendAsync(_account, token, HttpMethod.Post,
-                    $"ciphers/{item}/attachment/v2", payload, cancellation).ConfigureAwait(false);
+                    $"ciphers/{item}/attachment/v2", payload, allocationTimeout.Token).ConfigureAwait(false);
                 allocationToken = token;
                 return response;
             }, cancellation).ConfigureAwait(false);
-            attachment = allocation.Text("attachmentId");
-            if (!ValidAttachmentId(attachment)) throw new VaultInputException();
-            await WithAccessAsync(token => _client.UploadAttachmentFileAsync(_account, token, item, attachment!,
-                allocation, encrypted, cancellation), cancellation).ConfigureAwait(false);
+            var allocated = allocation.Text("attachmentId");
+            // A malformed response must never turn failure cleanup into deletion of
+            // a pre-existing attachment, or upload over its existing file slot.
+            if (!ValidAttachmentId(allocated) || existingIds.Contains(allocated!)) throw new VaultInputException();
+            attachment = allocated;
+            await WithAccessAsync(token =>
+            {
+                lock (_state)
+                    if (epoch != _itemAccessEpoch || EditFingerprint(RequireAttachmentCipher(item, write: true)) != fingerprint)
+                        throw new VaultInputException();
+                cancellation.ThrowIfCancellationRequested();
+                return _client.UploadAttachmentFileAsync(_account, token, item, attachment!, allocation, encrypted, cancellation);
+            }, cancellation).ConfigureAwait(false);
             attachment = null;
         }
         finally
@@ -141,12 +174,36 @@ public sealed partial class VaultSession
     public Task RemoveAttachmentAsync(Guid item, string attachment, CancellationToken cancellation)
     {
         if (!ValidAttachmentId(attachment)) throw new VaultInputException();
+        long epoch;
         lock (_state)
         {
-            if (!RequireAttachmentCipher(item, write: true).Array("attachments").Any(a => a.Text("id") == attachment))
+            RequireRemoval();
+            epoch = _itemAccessEpoch;
+        }
+        return WithAccessAsync(token =>
+        {
+            lock (_state)
+            {
+                if (epoch != _itemAccessEpoch) throw new VaultInputException();
+                RequireRemoval();
+            }
+            cancellation.ThrowIfCancellationRequested();
+            return _client.SendAsync(_account, token, HttpMethod.Delete, $"ciphers/{item}/attachment/{attachment}",
+                null, cancellation, expectJson: false);
+        }, cancellation);
+
+        void RequireRemoval()
+        {
+            var cipher = RequireAttachmentCipher(item, write: true);
+            if (!AllowsMutation(cipher, VaultMutation.Trash) || !cipher.Array("attachments").Any(a => a.Text("id") == attachment))
                 throw new VaultInputException();
         }
-        return WriteVaultRequestAsync(HttpMethod.Delete, $"ciphers/{item}/attachment/{attachment}", null, cancellation);
+    }
+
+    private void RequireUniqueAttachmentName(Guid item, string name)
+    {
+        if (ReadAttachments(item).Any(attachment => string.Equals(attachment.Name, name, StringComparison.Ordinal)))
+            throw new VaultInputException();
     }
 
     private JsonElement RequireAttachmentCipher(Guid item, bool write = false, bool forExport = false)

@@ -61,6 +61,11 @@ internal sealed partial class VaultWindow
                 var picker = new FileOpenPicker(window!.AppWindow.Id);
                 picker.FileTypeFilter.Add("*");
                 if (await picker.PickSingleFileAsync() is not { } file || cancellation.IsCancellationRequested) return;
+                if (Props.Session.ReadAttachments(Props.Item.Id).Any(attachment => attachment.Name == Path.GetFileName(file.Path)))
+                {
+                    Props.Notify(t.Choose("已存在同名附件，请重命名后重试。", "An attachment with this name already exists. Rename the file and try again."), InfoBarSeverity.Error);
+                    return;
+                }
                 await Props.Session.AddAttachmentAsync(Props.Item.Id, file.Path, cancellation);
                 await Props.Session.SyncAsync(cancellation);
                 Props.Notify(t.Choose("附件已上传。", "Attachment uploaded."), InfoBarSeverity.Success);
@@ -104,6 +109,7 @@ internal sealed partial class VaultWindow
             }
 
             var content = VStack(12, Description(Props.Item.Name),
+                !busy ? null : HStack(8, BusyRing(), Description(t.Choose("正在处理附件…", "Working on attachment…"))),
                 Props.Item.CanEditAttachments && list is not null
                     ? IconButton(t.Choose("添加附件", "Add attachment"), "\uE710", () => Run(Upload)).IsEnabled(!busy) : null,
                 list is null ? Description(t.Choose("无法读取附件。", "Attachments could not be read.")) :
@@ -114,7 +120,7 @@ internal sealed partial class VaultWindow
                     HStack(4,
                         ActionGlyph(t.Choose("下载附件", "Download attachment"), "\uE896", () => Run(ct => Download(attachment, ct)))
                             .IsEnabled(!busy),
-                        Props.Item.CanEditAttachments ? DeleteButton(t, () => setConfirm(attachment), !busy, iconOnly: true) : null)
+                        Props.Item.CanDeleteAttachments ? DeleteButton(t, () => setConfirm(attachment), !busy, iconOnly: true) : null)
                         .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1))).ToArray())).MaxHeight(300),
                 confirm is null ? null : Surface(VStack(8,
                     Body(t.Choose($"永久删除附件「{confirm.Name}」？", $"Permanently delete “{confirm.Name}”?")).TextWrapping(),

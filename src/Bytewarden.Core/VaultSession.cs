@@ -16,6 +16,7 @@ public sealed record VaultItem(Guid Id, string Name, int Type, string? UserName,
     public bool CanDelete => Permissions?.Delete ?? CanModify;
     public bool CanRestore => Permissions?.Restore ?? CanModify;
     public bool CanEditAttachments => Permissions?.Attachments ?? CanModify;
+    public bool CanDeleteAttachments => CanEditAttachments && CanDelete;
     public bool CanReadSensitive => Permissions?.Secrets ?? CanRead;
     public bool CanClone => Editable;
 }
