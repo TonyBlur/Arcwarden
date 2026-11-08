@@ -185,9 +185,9 @@ internal static class OrganizationChecks
         catch (VaultInputException) { }
     }
 
-    private sealed class OrganizationServer : HttpMessageHandler
+    internal sealed class OrganizationServer : HttpMessageHandler
     {
-        internal readonly byte[] UserKey = RandomNumberGenerator.GetBytes(64);
+        internal readonly byte[] UserKey;
         internal readonly byte[] OrganizationKey = RandomNumberGenerator.GetBytes(64);
         private readonly byte[] _otherKey = RandomNumberGenerator.GetBytes(64);
         internal readonly Guid Organization = Guid.NewGuid(), Collection = Guid.NewGuid(), ReadOnlyCollection = Guid.NewGuid();
@@ -204,8 +204,9 @@ internal static class OrganizationChecks
         internal string? LastPath;
         internal Guid Created;
 
-        internal OrganizationServer()
+        internal OrganizationServer(int userKeyBytes = 64)
         {
+            UserKey = RandomNumberGenerator.GetBytes(userKeyBytes);
             using var rsa = RSA.Create(2048);
             var privateKey = rsa.ExportPkcs8PrivateKey();
             try { _wrappedPrivate = BitwardenCrypto.EncryptMessage(privateKey, UserKey); }
@@ -282,6 +283,7 @@ internal static class OrganizationChecks
         internal void OwnershipPolicy(bool enabled) => _ownershipPolicy = enabled;
         internal void SetRole(int type) => _organizations[0]!["type"] = type;
         internal string OriginalItemKey() => _ciphers.Single(c => c!["id"]!.GetValue<string>() == Editable.ToString())!["key"]!.GetValue<string>();
+        internal JsonObject Cipher(Guid id) => _ciphers.Single(c => c!["id"]!.GetValue<string>() == id.ToString())!.AsObject();
         private JsonElement Snapshot()
         {
             var profile = new JsonObject { ["id"] = _user.ToString(), ["email"] = _account.Email,
@@ -302,6 +304,17 @@ internal static class OrganizationChecks
             var path = request.RequestUri.AbsolutePath;
             if (request.Method == HttpMethod.Get && path.EndsWith("/sync", StringComparison.Ordinal))
                 return new(HttpStatusCode.OK) { Content = new StringContent(Snapshot().GetRawText(), Encoding.UTF8, "application/json") };
+            if (request.Method == HttpMethod.Post && path.EndsWith("/ciphers/import", StringComparison.Ordinal))
+            {
+                Writes++; LastWrite = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellation))!.AsObject();
+                foreach (var cipher in LastWrite["ciphers"]!.AsArray().OfType<JsonObject>())
+                {
+                    var created = cipher.DeepClone().AsObject();
+                    created["id"] = Guid.NewGuid().ToString(); created["revisionDate"] = DateTimeOffset.UtcNow.ToString("O");
+                    _ciphers.Add((JsonNode)created);
+                }
+                return new(HttpStatusCode.NoContent);
+            }
             if (request.Method == HttpMethod.Post && (path.EndsWith("/ciphers/create", StringComparison.Ordinal) || path.EndsWith("/ciphers", StringComparison.Ordinal)))
             {
                 Writes++; LastPath = path;
@@ -328,6 +341,8 @@ internal static class OrganizationChecks
                 var original = _ciphers.Single(c => c!["id"]!.GetValue<string>() == id.ToString())!.AsObject();
                 if (path.EndsWith("/delete", StringComparison.Ordinal)) original["deletedDate"] = DateTimeOffset.UtcNow;
                 if (path.EndsWith("/restore", StringComparison.Ordinal)) original["deletedDate"] = null;
+                if (path.EndsWith("/archive", StringComparison.Ordinal)) original["archivedDate"] = DateTimeOffset.UtcNow.ToString("O");
+                if (path.EndsWith("/unarchive", StringComparison.Ordinal)) original["archivedDate"] = null;
             }
             return new(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
         }

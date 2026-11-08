@@ -18,8 +18,8 @@ public sealed partial class VaultSession
     private const int BackupIterations = 600_000;
     private static readonly string[] ExportProperties =
         ["id", "type", "folderId", "name", "notes", "favorite", "reprompt", "login", "secureNote",
-         "card", "identity", "sshKey", "fields", "passwordHistory", "revisionDate", "creationDate", "archivedDate"];
-    private static readonly string[] SecretParts = ["login", "card", "identity", "sshKey", "fields", "passwordHistory"];
+         "card", "identity", "sshKey", "bankAccount", "driversLicense", "passport", "fields", "passwordHistory", "revisionDate", "creationDate", "archivedDate"];
+    private static readonly string[] SecretParts = ["login", "card", "identity", "sshKey", "bankAccount", "driversLicense", "passport", "fields", "passwordHistory"];
 
     public async Task ExportVaultAsync(VaultExportFormat format, string? password, Stream output, CancellationToken cancellation)
     {
@@ -78,7 +78,7 @@ public sealed partial class VaultSession
     public async Task<int> ImportBackupAsync(byte[] data, VaultImportFormat format, string? password, CancellationToken cancellation)
     {
         if (data.Length is <= 0 or > MaxTransferBytes || !AllowsPersonalOwnership) throw new VaultInputException();
-        var vaultKey = RequireSendKey();
+        var vaultKey = RequireVaultKey();
         byte[]? decrypted = null;
         byte[]? backupKey = null;
         JsonObject payload;
@@ -131,7 +131,7 @@ public sealed partial class VaultSession
 
     private JsonObject ExportItems(bool accountRestricted = false)
     {
-        var vaultKey = RequireSendKey();
+        var vaultKey = RequireVaultKey();
         try
         {
             lock (_state)
@@ -150,7 +150,7 @@ public sealed partial class VaultSession
                 foreach (var cipher in _snapshot.Body.Array("ciphers"))
                 {
                     if (cipher.Text("organizationId") is not null || cipher.Text("deletedDate") is not null) continue;
-                    if (cipher.Number("type") is < 1 or > 5 || cipher.Text("name") is null ||
+                    if (!IsSupportedItemType(cipher.Number("type")) || cipher.Text("name") is null ||
                         cipher.Field("viewPassword").ValueKind == JsonValueKind.False) throw new VaultInputException();
                     if (accountRestricted)
                     {
@@ -262,7 +262,7 @@ public sealed partial class VaultSession
         foreach (var node in items)
         {
             if (node is not JsonObject item || Property(item, "organizationId") is not null ||
-                Property(item, "type")?.GetValue<int>() is not (>= 1 and <= 5) ||
+                !IsSupportedItemType(Property(item, "type")?.GetValue<int>() ?? 0) ||
                 string.IsNullOrWhiteSpace(Property(item, "name")?.GetValue<string>()))
                 throw new VaultInputException();
             if (Property(item, "deletedDate") is not null) continue;
@@ -294,15 +294,16 @@ public sealed partial class VaultSession
             if (Property(item, property) is JsonValue value && value.TryGetValue<string>(out var text))
                 SetProperty(item, property, ConvertText(text, key, encrypt));
         foreach (var property in SecretParts)
-            if (Property(item, property) is { } data) TransformFields(data, key, encrypt);
+            if (Property(item, property) is { } data) TransformFields(data, key, encrypt,
+                property == "passwordHistory" ? "lastUsedDate" : null, property == "login");
     }
 
-    private static void TransformFields(JsonNode node, byte[] key, bool encrypt)
+    private static void TransformFields(JsonNode node, byte[] key, bool encrypt, string? plainTimestamp = null, bool login = false)
     {
         if (node is JsonArray array)
         {
             foreach (var child in array)
-                if (child is not null) TransformFields(child, key, encrypt);
+                if (child is not null) TransformFields(child, key, encrypt, plainTimestamp);
             return;
         }
         if (node is not JsonObject entry) return;
@@ -311,7 +312,9 @@ public sealed partial class VaultSession
             address.TryGetValue<string>(out var clearAddress) ? clearAddress : null;
         foreach (var (property, value) in entry.ToArray())
         {
-            if (property.EndsWith("Date", StringComparison.OrdinalIgnoreCase)) continue;
+            // Only known history/passkey timestamps are public metadata. A
+            // similarly named field in another section remains encrypted.
+            if (property.Equals(plainTimestamp, StringComparison.OrdinalIgnoreCase)) continue;
             if (property.Equals("uriChecksum", StringComparison.OrdinalIgnoreCase)) { entry.Remove(property); continue; }
             if (property.Equals("counter", StringComparison.OrdinalIgnoreCase) && value is JsonValue count)
             {
@@ -326,7 +329,8 @@ public sealed partial class VaultSession
             else if (value is JsonValue stringValue && stringValue.TryGetValue<string>(out var text))
                 entry[property] = ConvertText(text, key, encrypt);
             else if (value is JsonArray or JsonObject)
-                TransformFields(value, key, encrypt);
+                TransformFields(value, key, encrypt, login && property.Equals("fido2Credentials", StringComparison.OrdinalIgnoreCase)
+                    ? "creationDate" : null);
         }
         if (uri is not null)
             entry["uriChecksum"] = EncryptVaultText(Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(uri))), key);

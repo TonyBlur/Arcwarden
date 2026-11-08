@@ -55,6 +55,24 @@ internal static class OwnershipChecks
                 "Transfer payload must not contain plaintext credentials");
         }
 
+        foreach (var example in new[] { (6, "bankAccount", "accountNumber", "Synthetic account number"),
+            (7, "driversLicense", "licenseNumber", "Synthetic license number"), (8, "passport", "passportNumber", "Synthetic passport number") })
+        {
+            using var server = new OwnershipServer(); using var http = new HttpClient(server); using var session = server.Open(http);
+            server.Source["type"] = example.Item1; server.Source.Remove("login");
+            server.Source[example.Item2] = new JsonObject { [example.Item3] = server.EncryptSource(example.Item4),
+                ["futureSecretDate"] = server.EncryptSource("2032-02-29") };
+            await session.SyncAsync(token);
+            var source = session.ReadItems().Items.Single(item => item.Id == server.Personal);
+            await session.MoveItemToOrganizationAsync(source.Id, source.Modified, server.Organization, [server.CollectionA], token);
+            Check(session.ReadEditDraft(source.Id)!.Fields[example.Item3] == example.Item4,
+                "New-type secret fields must survive organization transfer");
+            var key = BitwardenCrypto.Decrypt(server.Source["key"]!.GetValue<string>(), server.OrganizationKey);
+            try { Check(BitwardenCrypto.DecryptText(server.Source[example.Item2]!["futureSecretDate"]!.GetValue<string>(), key) == "2032-02-29",
+                "New-type future encrypted fields must be rewrapped during organization transfer"); }
+            finally { CryptographicOperations.ZeroMemory(key); }
+        }
+
         foreach (var legacyEndpoint in new[] { false, true })
         {
             using var server = new OwnershipServer { LegacyCollectionsEndpoint = legacyEndpoint };
