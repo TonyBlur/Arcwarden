@@ -44,6 +44,7 @@ public sealed partial class VaultSession : IDisposable
     private int _revision;
     private DateTimeOffset _lastSynced = DateTimeOffset.UtcNow;
     private bool _disposed;
+    private bool _offline;
 
     internal VaultSession(BitwardenClient client, AccountProfile account, string token, string? refreshToken,
         VaultSnapshot snapshot, byte[] key, string wrappedKey, KdfParameters? unlockKdf = null)
@@ -63,6 +64,7 @@ public sealed partial class VaultSession : IDisposable
     public Guid AccountId => _account.Id;
     public Guid UserId => _snapshot.UserId;
     public bool IsUnlocked { get { lock (_state) return _key is not null; } }
+    public bool IsOffline { get { lock (_state) return _offline; } }
 
     private byte[] RequireVaultKey()
     {
@@ -150,7 +152,21 @@ public sealed partial class VaultSession : IDisposable
 
     public async Task SyncAsync(CancellationToken cancellation)
     {
-        await WithAccessAsync(token => _client.FetchVaultAsync(_account, token, cancellation), cancellation, ApplySnapshot).ConfigureAwait(false);
+        try
+        {
+            await WithAccessAsync(token => _client.FetchVaultAsync(_account, token, cancellation), cancellation,
+                ApplySnapshot, allowOffline: true).ConfigureAwait(false);
+        }
+        catch (HttpRequestException)
+        {
+            lock (_state) { if (!_disposed && _key is not null) { _offline = true; _revision++; } }
+            throw;
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            lock (_state) { if (!_disposed && _key is not null) { _offline = true; _revision++; } }
+            throw;
+        }
     }
 
     private void ApplySnapshot(VaultSnapshot snapshot)
@@ -169,11 +185,13 @@ public sealed partial class VaultSession : IDisposable
             ClearOrganizationKeys();
             _cipherIndex = IndexCiphers(snapshot.Body);
             _lastSynced = DateTimeOffset.UtcNow;
+            _offline = false;
             _revision++;
         }
     }
 
-    private async Task<T> WithAccessAsync<T>(Func<string, Task<T>> operation, CancellationToken cancellation, Action<T>? apply = null)
+    private async Task<T> WithAccessAsync<T>(Func<string, Task<T>> operation, CancellationToken cancellation,
+        Action<T>? apply = null, bool allowOffline = false)
     {
         await _syncGate.WaitAsync(cancellation).ConfigureAwait(false);
         try
@@ -183,6 +201,7 @@ public sealed partial class VaultSession : IDisposable
             lock (_state)
             {
                 if (_disposed || _key is null) throw new BitwardenException(BitwardenProblem.SessionExpired);
+                if (_offline && !allowOffline) throw new BitwardenException(BitwardenProblem.Offline);
                 token = _accessToken;
                 refresh = _refreshToken;
             }
@@ -255,12 +274,12 @@ public sealed partial class VaultSession : IDisposable
                         Guid.TryParse(cipher.Text("folderId"), out var folderId) ? folderId : null,
                         cipher.Field("archivedDate").ValueKind == JsonValueKind.String,
                         cipher.Field("deletedDate").ValueKind == JsonValueKind.String,
-                        canViewSecrets && CanEdit(cipher, type), canRead,
+                        !_offline && canViewSecrets && CanEdit(cipher, type), !_offline && canRead,
                         ItemDate(cipher.Text("revisionDate")), ItemDate(cipher.Text("creationDate")), canRead,
                         canViewSecrets && cipher.Array("passwordHistory").Any(), ItemReprompt(cipher) == 1,
                         organization, organization is { } owner ? _organizations.GetValueOrDefault(owner).Text("name") : null,
-                        CollectionIds(cipher), new(canRead, canRead && AllowsMutation(cipher, VaultMutation.Archive), canDelete, canRestore,
-                            canViewSecrets && HasEditPermission(cipher), canViewSecrets),
+                        CollectionIds(cipher), new(!_offline && canRead, !_offline && canRead && AllowsMutation(cipher, VaultMutation.Archive),
+                            !_offline && canDelete, !_offline && canRestore, !_offline && canViewSecrets && HasEditPermission(cipher), canViewSecrets),
                         IsSupportedItemType(type) ? QuickCopyFields[type - 1].Where(field => canRead && (canViewSecrets || !IsSensitiveField(field))
                             && (field == "notes" ? cipher : cipher.Object(TypeNames[type - 1])).Text(field) is { Length: > 0 }).ToArray() : []));
                 }

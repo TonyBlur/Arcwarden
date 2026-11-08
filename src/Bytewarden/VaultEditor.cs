@@ -20,7 +20,7 @@ internal sealed partial class VaultWindow
 
     private sealed record EditorProps(UiText Text, VaultEditDraft Draft, IReadOnlyList<VaultFolder> Folders,
         bool Busy, Action<VaultEditDraft> Save, Action Cancel, GeneratorProps Generator, Action? AddAttachment,
-        bool HasMasterPassword, VaultItems Vault, bool AllowPersonalOwnership);
+        bool HasMasterPassword, VaultItems Vault, bool AllowPersonalOwnership, bool ReadOnly, Action Reconnect);
 
     private sealed class VaultEditor : Component<EditorProps>
     {
@@ -91,7 +91,7 @@ internal sealed partial class VaultWindow
 
             void Save()
             {
-                if (Props.Busy || !validDestination || !VaultSession.AreItemFieldsValid(Props.Draft.Type, values)
+                if (Props.Busy || Props.ReadOnly || !validDestination || !VaultSession.AreItemFieldsValid(Props.Draft.Type, values)
                     || string.IsNullOrWhiteSpace(values.GetValueOrDefault("name"))) return;
                 Props.Save(Props.Draft with
                 {
@@ -227,12 +227,18 @@ internal sealed partial class VaultWindow
                 CheckBox(reprompt, setReprompt, t.Choose("再次验证主密码", "Master password re-prompt"))
                     .IsEnabled(!Props.Busy && Props.HasMasterPassword));
             var passkeys = Props.Draft.Id == Guid.Empty ? null : Props.Draft.Passkeys;
-            var fields = values.Keys.Where(name => name is not ("name" or "notes" or "uri")).Select(Field).ToArray();
+            var fields = values.Keys.Where(name => name is not ("name" or "notes" or "uri")).Select(name => Field(name).WithKey(name)).ToArray();
             var kind = ItemKind(t, Props.Draft.Type);
             var title = Props.Draft.Id == Guid.Empty
                 ? t.Choose($"新增{kind}", $"New {kind.ToLowerInvariant()}")
                 : t.Choose($"编辑{kind}", $"Edit {kind.ToLowerInvariant()}");
-            var content = VStack(16, Field("name"),
+            var content = VStack(16,
+                Border(Surface(VStack(8,
+                    Description(t.Choose("离线期间保留未保存的编辑内容，重新连接后可保存。", "Your unsaved edits are retained while offline. Reconnect to save them.")),
+                    IconButton(t.Choose("重新连接", "Reconnect"), "\uE895", Props.Reconnect).IsEnabled(!Props.Busy))))
+                    .IsVisible(Props.ReadOnly)
+                    .WithKey("offline-edit-notice"),
+                Field("name").WithKey("name"),
                 fields.Length == 0 ? null : VStack(12, fields),
                 Props.Draft.Type == 1 ? VStack(8,
                     BodyStrong(t.Choose("网站和应用", "Websites and apps")),
@@ -259,13 +265,13 @@ internal sealed partial class VaultWindow
                     IconButton(t.Choose("添加字段", "Add field"), "\uE710",
                         () => setCustomFields([.. customFields, new(Guid.NewGuid(), new(""))])).IsEnabled(!Props.Busy)),
                 Props.AddAttachment is null ? null : IconButton(t.Choose("添加附件", "Add attachment"), "\uE723", Props.AddAttachment)
-                    .IsEnabled(!Props.Busy));
+                    .IsEnabled(!Props.Busy && !Props.ReadOnly));
             var pane = ItemPane(title, content, Props.Busy ? BusyRing() : null,
                 HStack(8,
                     Button(t.Choose("取消", "Cancel"), Props.Cancel).AutomationName(t.Choose("取消", "Cancel"))
                         .CornerRadius(Radius).IsEnabled(!Props.Busy),
                     IconButton(t.Choose("保存", "Save"), "\uE74E", Save).AccentButton()
-                    .IsEnabled(!Props.Busy && validDestination && VaultSession.AreItemFieldsValid(Props.Draft.Type, values)
+                    .IsEnabled(!Props.Busy && !Props.ReadOnly && validDestination && VaultSession.AreItemFieldsValid(Props.Draft.Type, values)
                         && !string.IsNullOrWhiteSpace(values.GetValueOrDefault("name"))))
                     .HAlign(HorizontalAlignment.Right));
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()], pane,

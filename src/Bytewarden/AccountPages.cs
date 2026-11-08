@@ -319,6 +319,7 @@ internal sealed partial class VaultWindow
         BitwardenProblem.UnsupportedEncryption => t.Choose("此账户使用了此版本尚未支持的密码库加密格式。", "This version does not support the account’s vault encryption format."),
         BitwardenProblem.UnsupportedSignIn => t.Choose("此账户要求的登录方式或操作目前不受支持。", "The required sign-in method or account action is not supported."),
         BitwardenProblem.SessionExpired => t.Choose("会话已过期或密码库密钥已更新，请重新登录。", "The session expired or the vault key changed. Sign in again."),
+        BitwardenProblem.Offline => t.Choose("离线模式下无法执行此操作，请连接服务器后同步。", "This operation is unavailable offline. Reconnect and sync."),
         _ => t.Choose("服务器响应与 Bitwarden 协议不符。", "The server returned an unexpected Bitwarden response."),
     } : error is CryptographicException or FormatException
         ? t.Choose("无法验证或解密密码库密钥。", "Could not verify or decrypt the vault key.")

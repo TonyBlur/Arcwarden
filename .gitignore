@@ -4,3 +4,6 @@ artifacts/
 .vs/
 *.user
 .bytewarden-build.local.json
+/vaults/
+/avatars/
+/preferences.json

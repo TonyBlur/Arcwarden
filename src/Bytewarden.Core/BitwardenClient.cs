@@ -10,7 +10,7 @@ namespace Bytewarden.Core;
 public enum BitwardenProblem
 {
     SignInRejected, TwoFactorRequired, NewDeviceRequired, UnsupportedSignIn, UnsupportedKdf,
-    UnsupportedEncryption, SessionExpired, InvalidServerResponse,
+    UnsupportedEncryption, SessionExpired, InvalidServerResponse, Offline,
 }
 
 public sealed class BitwardenException(BitwardenProblem problem, int? provider = null) : Exception(problem.ToString())

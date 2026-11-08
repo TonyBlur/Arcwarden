@@ -206,6 +206,7 @@ internal static class OrganizationChecks
         private readonly string _wrappedPrivate;
         private bool _accountKeys;
         private bool _ownershipPolicy;
+        private string _userEnvelope = "fixture-envelope";
         internal int Writes;
         internal JsonObject? LastWrite;
         internal JsonArray? LastCollections;
@@ -285,7 +286,19 @@ internal static class OrganizationChecks
 
         private static string Encrypt(string value, byte[] key) => BitwardenCrypto.EncryptMessage(Encoding.UTF8.GetBytes(value), key);
         internal VaultSession Open(HttpClient http) => new(new BitwardenClient(http), _account, "fixture-org-token", null,
-            new VaultSnapshot(_user, Snapshot()), UserKey.ToArray(), "fixture-envelope");
+            new VaultSnapshot(_user, Snapshot()), UserKey.ToArray(), _userEnvelope);
+        internal async Task<VaultSession> OpenWithPasswordAsync(HttpClient http, string password, KdfParameters kdf)
+        {
+            var secret = Encoding.UTF8.GetBytes(password);
+            var master = await BitwardenCrypto.DeriveMasterKeyAsync(secret, kdf);
+            try
+            {
+                _userEnvelope = BitwardenCrypto.EncryptMessage(UserKey, master);
+                return new VaultSession(new BitwardenClient(http), _account, "fixture-org-token", "fixture-refresh-token",
+                    new VaultSnapshot(_user, Snapshot()), UserKey.ToArray(), _userEnvelope, kdf);
+            }
+            finally { CryptographicOperations.ZeroMemory(secret); CryptographicOperations.ZeroMemory(master); }
+        }
         internal void UseAccountKeys() => _accountKeys = true;
         internal void Revoke() => _organizations[0]!["status"] = -1;
         internal void OwnershipPolicy(bool enabled) => _ownershipPolicy = enabled;
@@ -295,7 +308,7 @@ internal static class OrganizationChecks
         private JsonElement Snapshot()
         {
             var profile = new JsonObject { ["id"] = _user.ToString(), ["email"] = _account.Email,
-                ["key"] = "fixture-envelope", ["organizations"] = _organizations.DeepClone() };
+                ["key"] = _userEnvelope, ["organizations"] = _organizations.DeepClone() };
             if (_accountKeys) profile["accountKeys"] = new JsonObject { ["publicKeyEncryptionKeyPair"] = new JsonObject { ["wrappedPrivateKey"] = _wrappedPrivate } };
             else profile["privateKey"] = _wrappedPrivate;
             using var document = JsonDocument.Parse(new JsonObject
