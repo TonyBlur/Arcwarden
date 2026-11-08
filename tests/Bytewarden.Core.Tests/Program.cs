@@ -75,6 +75,7 @@ Console.WriteLine($"PASS: {passed} Send regression groups (current and legacy se
 await ItemAuthorizationChecks.RunAsync();
 await OrganizationChecks.RunAsync();
 await OwnershipChecks.RunAsync();
+await AttachmentChecks.RunAsync();
 await VaultTypeChecks.RunAsync();
 
 static void Assert(bool condition, string message)
