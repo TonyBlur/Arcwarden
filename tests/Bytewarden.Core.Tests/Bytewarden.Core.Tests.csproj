@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Bytewarden.Core/Bytewarden.Core.csproj" />
+    <Compile Include="../../src/Bytewarden/UnlockSyncGate.cs" Link="UnlockSyncGate.cs" />
   </ItemGroup>
 </Project>

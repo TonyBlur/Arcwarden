@@ -58,6 +58,7 @@ internal sealed partial class VaultWindow
                     t.Choose("应用于窗口、头像菜单和托盘菜单。", "Applies to the window, account menu, and tray menu."),
                     Choice(t.Choose("背景材质", "Background material"), [t.Choose("云母", "Mica"), t.Choose("亚克力", "Acrylic"), t.Choose("纯色", "Solid")],
                         (int)preferences.Material, index => save(preferences with { Material = (Material)index }))))),
+            Section(t.Choose("侧栏", "Sidebar"), SidebarSettings(t, preferences, save)),
             Section(t.Choose("安全", "Security"),
                 Row("\uE917", t.Choose("会话超时时间", "Session timeout"), TimeoutHelp(t, preferences.SessionTimeoutMinutes),
                     Choice(t.Choose("会话超时时间", "Session timeout"), Preferences.TimeoutOptions.Select(minutes => TimeoutLabel(t, minutes)).ToArray(),
@@ -89,7 +90,7 @@ internal sealed partial class VaultWindow
                         .AutomationName(t.Choose("设置快速锁定快捷键", "Set quick lock shortcut")).CornerRadius(Radius))),
             Section(t.Choose("连接", "Connections"),
                 Row("\uE895", t.Choose("自动同步", "Automatic sync"),
-                    t.Choose("密码库解锁时每 15 分钟同步一次。", "Sync every 15 minutes while the vault is unlocked."),
+                    t.Choose("解锁后始终同步一次。此开关控制解锁后每 15 分钟的定时同步。", "Unlocking always triggers one sync. This switch controls subsequent syncs every 15 minutes."),
                     Switch(t.Choose("自动同步", "Automatic sync"), preferences.AutomaticSync,
                         enabled => save(preferences with { AutomaticSync = enabled }))),
                 Row("\uE774", t.Choose("浏览器扩展", "Browser extension"), browserHelp,
@@ -121,6 +122,38 @@ internal sealed partial class VaultWindow
                 .HAlign(HorizontalAlignment.Left).Margin(48, 0, 0, 0))
             .HeaderTemplate(header).CornerRadius(Radius).MinHeight(SettingsRowHeight).HAlign(HorizontalAlignment.Stretch)
             .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);
+    }
+
+    private static Element SidebarSettings(UiText t, Preferences preferences, Action<Preferences> save)
+    {
+        Element Visibility(string label, string glyph, string tag) => Row(glyph, label, null,
+            Switch(t.Choose($"在侧栏显示{label}", $"Show {label} in sidebar"), ShowSidebarItem(preferences, tag), enabled =>
+                save(preferences with
+                {
+                    HiddenSidebarItems = enabled ? preferences.HiddenSidebarItems.Where(key => key != tag).ToArray()
+                        : [.. preferences.HiddenSidebarItems, tag],
+                })));
+        return ExpandableSettings("\uE700", t.Choose("自定义侧栏", "Customize sidebar"),
+            t.Choose("选择显示的分类和工具。自动记住折叠状态；隐藏分类中的项目仍可在所有项目中找到。",
+                "Choose visible categories and tools. Group expansion is remembered; hidden categories remain in All items."),
+            VStack(5,
+                Subtitle(t.Choose("密码库分类", "Vault categories")),
+                Visibility(t.Choose("收藏", "Favorites"), "\uE734", Favorites),
+                Visibility(t.Choose("动态验证码", "Verification codes"), "\uE916", VerificationCodes),
+                VStack(5, VaultTypes.Select(type => Visibility(ItemType(t, type), ItemGlyph(type), TypePrefix + type)
+                    .WithKey(TypePrefix + type)).ToArray()),
+                Visibility(t.Choose("归档", "Archive"), "\uE7B8", Archive),
+                Visibility(t.Choose("回收站", "Trash"), "\uE74D", Trash),
+                Subtitle(t.Choose("工具", "Tools")).Margin(0, 12, 0, 0),
+                Visibility("Send", "\uE724", Send),
+                Visibility(t.Choose("生成器", "Generator"), "\uE72C", Generator),
+                Visibility(t.Choose("导入", "Import"), "\uE898", Import),
+                Visibility(t.Choose("导出", "Export"), "\uE896", Export),
+                Button(t.Choose("恢复侧栏默认设置", "Reset sidebar defaults"), () => save(preferences with
+                {
+                    HiddenSidebarItems = [], CollapsedSidebarGroups = new Preferences().CollapsedSidebarGroups,
+                })).AutomationName(t.Choose("恢复侧栏默认设置", "Reset sidebar defaults"))
+                    .CornerRadius(Radius).HAlign(HorizontalAlignment.Left)));
     }
 
     private static Element Section(string title, params Element?[] rows) => VStack(8, Subtitle(title), VStack(5, rows));

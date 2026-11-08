@@ -37,13 +37,10 @@ internal sealed partial class VaultWindow
                     "Add a Bitwarden or self-hosted account to set up your vault connection."))
                 : VStack(5, BodyStrong(ProfileName(account)).TextWrapping(), Description(ServerLabel(t, account))),
             VStack(8,
-                hello is null && pin is null ? null : HStack(8,
-                    hello is null ? null : IconButton(t.Choose("使用 Windows Hello 解锁", "Unlock with Windows Hello"), HelloGlyph, hello)
-                        .IsEnabled(!busy).AccentButton(),
-                    pin is null ? null : IconButton(t.Choose("使用 PIN 解锁", "Unlock with PIN"), PinGlyph, pin)
-                        .IsEnabled(!busy)),
+                hello is null ? null : UnlockOption(t.Choose("使用 Windows Hello 解锁", "Unlock with Windows Hello"), HelloGlyph, hello, busy),
+                pin is null ? null : UnlockOption(t.Choose("使用 PIN 解锁", "Unlock with PIN"), PinGlyph, pin, busy),
                 IconButton(account is null ? t.Choose("登录", "Sign in") : t.Choose("使用主密码", "Use master password"), "\uE192", login)
-                    .IsEnabled(!busy).HAlign(HorizontalAlignment.Left))))
+                    .Height(42).HorizontalContentAlignment(HorizontalAlignment.Center).HAlign(HorizontalAlignment.Stretch).IsEnabled(!busy))))
             .Width(480));
 
     private static Element AccountsPage(UiText t, Preferences preferences, Action add,
