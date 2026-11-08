@@ -109,6 +109,7 @@ internal sealed partial class VaultWindow
             }
 
             var content = VStack(12, Description(Props.Item.Name),
+                !Props.Session.IsOffline ? null : Description(t.Choose("附件传输需要连接服务器。", "Attachment transfers need a server connection.")),
                 !busy ? null : HStack(8, BusyRing(), Description(t.Choose("正在处理附件…", "Working on attachment…"))),
                 Props.Item.CanEditAttachments && list is not null
                     ? IconButton(t.Choose("添加附件", "Add attachment"), "\uE710", () => Run(Upload)).IsEnabled(!busy) : null,
@@ -119,7 +120,7 @@ internal sealed partial class VaultWindow
                     VStack(2, Body(attachment.Name).TextWrapping(), Description(attachment.Size ?? "")).Grid(row: 0, column: 0),
                     HStack(4,
                         ActionGlyph(t.Choose("下载附件", "Download attachment"), "\uE896", () => Run(ct => Download(attachment, ct)))
-                            .IsEnabled(!busy),
+                            .IsEnabled(!busy && !Props.Session.IsOffline),
                         Props.Item.CanDeleteAttachments ? DeleteButton(t, () => setConfirm(attachment), !busy, iconOnly: true) : null)
                         .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1))).ToArray())).MaxHeight(300),
                 confirm is null ? null : Surface(VStack(8,

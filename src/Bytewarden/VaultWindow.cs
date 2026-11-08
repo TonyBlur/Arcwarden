@@ -33,6 +33,7 @@ internal sealed partial class VaultWindow : Component
     private static readonly string Logo = new Uri(Program.AssetPath("Bytewarden.png")).AbsoluteUri;
     private readonly WindowsClipboard _clipboard = new();
     private readonly BitwardenClient _client = new();
+    private readonly VaultCacheStore _cache = new(Path.Combine(Preferences.StorageDirectory, "vaults"));
     private readonly Dictionary<Guid, VaultSession> _sessions = [];
     private readonly Dictionary<Guid, SessionUnlockKey> _unlockKeys = [];
     private readonly Dictionary<Guid, int> _failedPins = [];
@@ -190,6 +191,80 @@ internal sealed partial class VaultWindow : Component
             Navigate(Login);
         }
 
+        async Task UnlockCached(string password, CancellationToken cancellation)
+        {
+            if (account is null || vaultBusy) return;
+            var epoch = _securityEpoch;
+            setVaultBusy(true);
+            VaultSession? restored = null;
+            try
+            {
+                restored = await _cache.UnlockAsync(_client, account, password, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                if (epoch != _securityEpoch || _exitRequested) return;
+                if (restored is null)
+                {
+                    Notify(t.Choose("主密码不正确，或本地密码库无法读取。请重试或重新登录。",
+                        "The master password is incorrect or the local vault cannot be read. Try again or sign in again."), InfoBarSeverity.Error);
+                    return;
+                }
+                _ = LockVaultAsync();
+                if (_sessions.Remove(account.Id, out var previous)) previous.Dispose();
+                DropUnlockKey(account.Id);
+                _failedPins.Remove(account.Id);
+                _sessions.Add(account.Id, restored);
+                if (account.WindowsHelloEnabled || !string.IsNullOrEmpty(account.ProtectedPinVerifier)) ProtectUnlockKey(restored);
+                restored = null;
+                _activity.Mark();
+                setPage(Vault);
+                RefreshVault();
+                Notify(t.Choose("已解锁本地密码库，正在使用离线只读副本。", "Local vault unlocked. Using the offline read-only copy."));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or BitwardenException or CryptographicException or FormatException)
+            {
+                if (epoch == _securityEpoch)
+                    Notify(t.Choose("无法解锁本地密码库。请重新登录以获取服务器副本。", "Could not unlock the local vault. Sign in again to fetch the server copy."), InfoBarSeverity.Error);
+            }
+            finally { restored?.Dispose(); setVaultBusy(false); }
+        }
+
+        async Task<bool> ClearCache(AccountProfile profile)
+        {
+            try { await _cache.DeleteAsync(profile, CancellationToken.None); return true; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Notify(t.Choose("无法清理此账户的本地密码库，请检查文件权限后重试注销。",
+                    "Could not remove this account's local vault. Check file permissions and retry signing out."), InfoBarSeverity.Error);
+                return false;
+            }
+        }
+
+        UseEffect(() =>
+        {
+            if (!unlocked || session is null || session.IsOffline || _exitRequested) return () => { };
+            var pending = new CancellationTokenSource();
+            var epoch = _securityEpoch;
+            async Task SaveCache()
+            {
+                try { await _cache.SaveAsync(session, pending.Token); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or BitwardenException
+                    or VaultInputException or CryptographicException or OperationCanceledException)
+                {
+                    if (!pending.IsCancellationRequested && epoch == _securityEpoch)
+                        Notify(t.Choose("无法保存加密离线副本，请检查磁盘空间和文件权限。",
+                            "Could not save the encrypted offline copy. Check free disk space and file permissions."), InfoBarSeverity.Error);
+                }
+            }
+            _ = SaveCache();
+            return () => { pending.Cancel(); };
+        }, session, unlocked, session?.Revision ?? 0);
+
+        UseEffect(() =>
+        {
+            if (unlocked && session?.IsOffline == true && preferences.AutomaticSync) SyncVault(automatic: true);
+            return () => { };
+        }, session, unlocked);
+
         Task LockVaultAsync()
         {
             _securityEpoch++;
@@ -247,7 +322,7 @@ internal sealed partial class VaultWindow : Component
             if (saved) Notify(t.Choose("已解锁密码库。", "Vault unlocked."), InfoBarSeverity.Success);
         }
 
-        void RemoveAccount(Guid id)
+        async void RemoveAccount(Guid id)
         {
             var current = _preferences;
             var accounts = current.Accounts.Where(profile => profile.Id != id).ToArray();
@@ -256,6 +331,11 @@ internal sealed partial class VaultWindow : Component
             if (_sessions.Remove(id, out var sessionToRemove)) sessionToRemove.Dispose();
             DropUnlockKey(id);
             _failedPins.Remove(id);
+            if (current.ActiveAccountId == id) _ = LockVaultAsync();
+            RefreshVault();
+            if (removed is not null && !await ClearCache(removed)) { RefreshVault(); return; }
+            current = _preferences;
+            accounts = current.Accounts.Where(profile => profile.Id != id).ToArray();
             var active = current.ActiveAccountId;
             if (active == id)
             {
@@ -303,6 +383,7 @@ internal sealed partial class VaultWindow : Component
                     _sessions.Remove(session.AccountId);
                     DropUnlockKey(session.AccountId);
                     _failedPins.Remove(session.AccountId);
+                    await ClearCache(session.CacheAccount);
                 }
                 if (!automatic || error is BitwardenException { Problem: BitwardenProblem.SessionExpired })
                     Notify(SignInError(t, error), InfoBarSeverity.Error);
@@ -343,6 +424,7 @@ internal sealed partial class VaultWindow : Component
                     session.Dispose();
                     _sessions.Remove(session.AccountId);
                     DropUnlockKey(session.AccountId);
+                    await ClearCache(session.CacheAccount);
                 }
                 Notify(saved || error is VaultOperationCommittedException ? t.Choose("服务器已保存更改，请重新同步。", "The server saved the change. Sync again.")
                     : error is VaultInputException ? t.Choose("请检查填写内容，或同步后再试。", "Check the input, or sync and try again.")
@@ -583,7 +665,7 @@ internal sealed partial class VaultWindow : Component
             SavePreferences(_preferences with { QuickLockShortcut = result.Shortcut });
         }
 
-        void ExpireSession()
+        async void ExpireSession()
         {
             if (_exitRequested || !_sessions.Values.Any(value => value.IsUnlocked)) return;
             Lock();
@@ -597,6 +679,9 @@ internal sealed partial class VaultWindow : Component
                 _unlockKeys.Clear();
                 _failedPins.Clear();
                 RefreshVault();
+                var cleaned = true;
+                foreach (var profile in _preferences.Accounts) cleaned &= await ClearCache(profile);
+                if (!cleaned) return;
             }
             Notify(signOut ? text.Choose("会话超时，已退出登录。", "Session timed out. Signed out.")
                 : text.Choose("会话超时，已锁定密码库。", "Session timed out. Vault locked."));
@@ -738,6 +823,10 @@ internal sealed partial class VaultWindow : Component
                 .WithKey(loginAccount?.Id.ToString() ?? "new-account"),
             Accounts => AccountsPage(t, preferences, () => OpenLogin(null), SelectAccount, RemoveAccount, EditProfile, Notify),
             Generator => new ComponentElement(typeof(GeneratorPage), new GeneratorProps(t, CopyValue, Notify, _generatorHistory, preferences.Theme)),
+            Send or Import when unlocked && session!.IsOffline => CenteredPage(Surface(VStack(16,
+                Tile("\uE753", 40), Title(t.Choose("离线模式", "Offline mode")),
+                Description(t.Choose("此操作需要连接服务器。密码库中的项目仍可查看和复制。", "This operation needs a server connection. Vault items remain available to view and copy.")),
+                IconButton(t.Choose("重新连接并同步", "Reconnect and sync"), "\uE895", () => SyncVault()).IsEnabled(!vaultBusy))).Width(440)),
             Send when session?.IsUnlocked == true => new ComponentElement(typeof(SendPage),
                 new SendProps(t, session, CopyField, Notify, preferences.Theme)).WithKey(session.AccountId.ToString("N")),
             Import or Export when unlocked => new ComponentElement(typeof(TransferPage),
@@ -772,6 +861,10 @@ internal sealed partial class VaultWindow : Component
                     new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme), preferences.VaultPaneWidth,
                     width => SavePreferences(_preferences with { VaultPaneWidth = width })))
                 .WithKey($"{session!.AccountId:N}:{visiblePage}"),
+            _ when account is not null && _cache.Exists(account) => new ComponentElement(typeof(CacheUnlockPage),
+                new CacheUnlockProps(t, account, UnlockCached, () => OpenLogin(account), vaultBusy,
+                    quickUnlockAvailable && helloEnabled ? () => VerifyHello(false) : null,
+                    quickUnlockAvailable && pinEnabled ? () => VerifyPin(false) : null)).WithKey("unlock:" + account.Id),
             _ => VaultPage(t, account, () => OpenLogin(account), quickUnlockAvailable && helloEnabled
                 ? () => VerifyHello(false) : null, quickUnlockAvailable && pinEnabled ? () => VerifyPin(false) : null, vaultBusy),
         };

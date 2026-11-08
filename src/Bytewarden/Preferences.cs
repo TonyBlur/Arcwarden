@@ -32,8 +32,8 @@ internal sealed record Preferences
     internal static readonly int[] TimeoutOptions = [1, 5, 15, 30, 60, 240,
         WhenSystemIdle, WhenSystemSleeps, WhenSystemLocks, WhenAppRestarts, 0, CustomTimeout];
     private const int DefaultTimeout = 15;
-    private static readonly string DirectoryPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bytewarden");
+    private static readonly string DirectoryPath = AppStorage.DirectoryPath;
+    internal static string StorageDirectory => DirectoryPath;
     private static readonly string FilePath = Path.Combine(DirectoryPath, "preferences.json");
 
     public Appearance Appearance { get; init; }

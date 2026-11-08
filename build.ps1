@@ -51,10 +51,29 @@ try {
         if ($LASTEXITCODE -ne 0 -or -not ([string]$selectedSdk).StartsWith('11.')) {
             throw 'Bytewarden requires the .NET 11 SDK selected by global.json. Install it or pass -Dotnet with the correct SDK host.'
         }
-        & $Dotnet build $project -p:Platform=x64 --artifacts-path $artifacts
+        # Reuse the selected system runtime when opening the built EXE directly,
+        # including SDKs installed on a different drive. A junction adds no copy.
+        $runtimeRoot = [IO.Path]::GetFullPath($paths.DOTNET_ROOT)
+        $hasher = [Security.Cryptography.SHA256]::Create()
+        try { $runtimeId = ([BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($runtimeRoot.ToUpperInvariant())))).Replace('-', '').Substring(0, 12) }
+        finally { $hasher.Dispose() }
+        $runtimeLinks = Join-Path $artifacts 'dotnet'
+        [IO.Directory]::CreateDirectory($runtimeLinks) | Out-Null
+        $runtimeLink = Join-Path $runtimeLinks $runtimeId
+        if (Test-Path -LiteralPath $runtimeLink) {
+            $existingLink = Get-Item -LiteralPath $runtimeLink -Force
+            $existingTarget = [string](@($existingLink.Target)[0])
+            if ($existingLink.LinkType -ne 'Junction' -or [IO.Path]::GetFullPath($existingTarget) -ne $runtimeRoot) {
+                throw 'The build runtime link is occupied by another file or directory. Choose a different cache root.'
+            }
+        } else {
+            New-Item -ItemType Junction -Path $runtimeLink -Target $runtimeRoot | Out-Null
+        }
+        $hostRuntime = "-p:AppHostRelativeDotNet=../../../dotnet/$runtimeId"
+        & $Dotnet build $project -p:Platform=x64 $hostRuntime --artifacts-path $artifacts
         if ($LASTEXITCODE -ne 0) { throw "Bytewarden build failed with exit code $LASTEXITCODE." }
         if ($Run) {
-            & $Dotnet run --project $project -p:Platform=x64 --artifacts-path $artifacts --no-build
+            & $Dotnet run --project $project -p:Platform=x64 $hostRuntime --artifacts-path $artifacts --no-build
             if ($LASTEXITCODE -ne 0) { throw "Bytewarden exited with code $LASTEXITCODE." }
         }
     } finally {

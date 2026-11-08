@@ -9,8 +9,7 @@ namespace Bytewarden;
 
 internal static class AccountAvatar
 {
-    private static readonly string DirectoryPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bytewarden", "avatars");
+    private static readonly string DirectoryPath = Path.Combine(AppStorage.DirectoryPath, "avatars");
 
     public static async Task<Guid?> PickAsync(WindowId window)
     {

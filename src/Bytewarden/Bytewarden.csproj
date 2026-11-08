@@ -20,4 +20,16 @@
     <None Update="Assets/Bytewarden.ico;Assets/Bytewarden.Locked.ico;Assets/Bytewarden.png;Assets/EffWords.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- The SDK applies runtime-search options during publish. Apply the same
+       SDK task to local build output when build.ps1 supplies a runtime link. -->
+  <Target Name="ConfigureLocalRuntimeHost" AfterTargets="Build"
+          Condition="'$(AppHostRelativeDotNet)' != '' and '$(SelfContained)' != 'true'">
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                   AppHostDestinationPath="$(TargetDir)$(AssemblyName).exe"
+                   AppBinaryName="$(TargetFileName)"
+                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
+                   WindowsGraphicalUserInterface="true"
+                   DotNetSearchLocations="AppRelative;EnvironmentVariable;Global"
+                   AppRelativeDotNet="$(AppHostRelativeDotNet)" />
+  </Target>
 </Project>

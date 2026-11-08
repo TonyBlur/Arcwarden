@@ -247,7 +247,8 @@ internal sealed partial class VaultWindow
             UseEffect(() =>
             {
                 var source = draft?.CloneSource ?? draft?.Id;
-                if (source is { } id && id != Guid.Empty && !vault.Items.Any(item => item.Id == id && item.Editable))
+                if (source is { } id && id != Guid.Empty && !vault.Items.Any(item => item.Id == id
+                    && (item.Editable || Props.Session.IsOffline && Props.Session.ReadEditDraft(id) is not null)))
                 {
                     edit(null); ReleasePane();
                     Props.Notify(t.Choose("此项目已无法编辑，请同步后重试。", "This item can no longer be edited. Sync and try again."), InfoBarSeverity.Warning);
@@ -291,7 +292,7 @@ internal sealed partial class VaultWindow
                 ? new ComponentElement(typeof(VaultEditor), new EditorProps(t, draft, vault.Folders, Props.Busy,
                     value => Props.Update(value, () => ClosePane(() => edit(null))), () => ClosePane(() => edit(null)), Props.Generator,
                     attachmentTarget is null ? null : () => Attachments(attachmentTarget), Props.Session.HasMasterPassword,
-                    vault, Props.Session.AllowsPersonalOwnership))
+                    vault, Props.Session.AllowsPersonalOwnership, Props.Session.IsOffline, Props.Sync))
                     .WithKey(paneKey!)
                 : selected is null ? null : Details(t, selected, vault,
                     () => ClosePane(() => { select(null); ReleasePane(); }),
@@ -312,13 +313,14 @@ internal sealed partial class VaultWindow
             })).Append(new VaultAction(t.Choose("文件夹", "Folder"), "\uE8B7",
                 () => EditFolder(new VaultFolder(Guid.Empty, "")))).ToArray();
             var title = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                Title(FilterTitle(t, vault, filter)).TextTrimming(TextTrimming.CharacterEllipsis)
+                VStack(3, Title(FilterTitle(t, vault, filter)).TextTrimming(TextTrimming.CharacterEllipsis),
+                    !Props.Session.IsOffline ? null : Caption(t.Choose("离线 · 只读", "Offline · Read only")).Foreground(Theme.SecondaryText))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 HStack(8,
                     currentFolder is null ? null : ActionGlyph(t.Choose("编辑文件夹", "Edit folder"), "\uE70F",
-                        () => EditFolder(currentFolder)).IsEnabled(!Props.Busy && draft is null),
+                        () => EditFolder(currentFolder)).IsEnabled(!Props.Busy && !Props.Session.IsOffline && draft is null),
                     ActionMenu(IconButton(t.Choose("新增", "New"), "\uE710").AccentButton()
-                        .IsEnabled(!Props.Busy && draft is null), newActions),
+                        .IsEnabled(!Props.Busy && !Props.Session.IsOffline && draft is null), newActions),
                     Button(HStack(7, Props.Syncing ? BusyRing() : Glyph("\uE895"), Body(syncLabel)), Props.Sync)
                         .AutomationName(syncLabel).CornerRadius(Radius).IsEnabled(!Props.Busy && draft is null)
                         .ToolTip(t.Choose($"上次同步：{lastSync}", $"Last synced: {lastSync}")),
