@@ -57,7 +57,7 @@ Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 
 目前支持使用旧版 AES-CBC 加密、PBKDF2 或 Argon2id 的个人密码库。组织密码库已支持部分 RSA 密钥格式、集合筛选，以及带权限校验的创建、克隆、编辑和集合调整；支持将个人项目及其附件转移到组织。V2 加密、SSO 和通行密钥认证尚未实现；组织工作流和策略覆盖仍在完善。Send 文件上传和接收者验证取决于服务器版本与账户策略。
 
-Chrome 和 Edge 的浏览器连接支持旧版原生消息协议，以及 Bitwarden SDK IPC 使用的 P-256 Noise 通道。解锁请求需要同一账户并经 Windows Hello 确认。现有 Bitwarden 宿主注册优先。已用合成账户和密钥测试官方 SDK 与 Windows 宿主互通。真实浏览器扩展与 Windows Hello 联调仍待验证。
+Chrome、Edge 和 Firefox 的浏览器连接支持旧版原生消息协议，以及 Bitwarden SDK IPC 使用的 P-256 Noise 通道。Firefox 在「设置 → 连接」中有独立开关。解锁请求需要同一账户并经 Windows Hello 确认。现有 Bitwarden 宿主注册在对应浏览器组中优先。已用合成账户和密钥测试官方 SDK 与 Windows 宿主互通。真实浏览器扩展与 Windows Hello 联调仍待验证。
 
 [功能覆盖清单](docs/feature-coverage.md)记录了当前实现与官方客户端的剩余差距。目前尚未实现全部功能对齐。
 

@@ -9,13 +9,13 @@ namespace Bytewarden;
 
 internal sealed partial class VaultWindow
 {
-    private int BrowserStatus(Guid user) => BrowserSession(user) is { } session
+    private int BrowserStatus(BrowserFamily family, Guid user) => BrowserSession(family, user) is { } session
         ? BrowserHelloKey(session.AccountId) is not null ? 0 : 8
         : -1;
 
-    private VaultSession? BrowserSession(Guid user)
+    private VaultSession? BrowserSession(BrowserFamily family, Guid user)
     {
-        if (_exitRequested || _browserRegistration != BrowserRegistration.On ||
+        if (_exitRequested || _browserRegistrations[family] != BrowserRegistration.On ||
             _preferences.ActiveAccountId is not { } active || !_sessions.TryGetValue(active, out var session)
             || session.UserId != user || _sessions.Values.Count(item => item.UserId == user) != 1)
             return null;
@@ -26,9 +26,9 @@ internal sealed partial class VaultWindow
         _preferences.Accounts.Any(profile => profile.Id == account && profile.WindowsHelloEnabled)
             ? _unlockKeys.GetValueOrDefault(account) : null;
 
-    private async Task<bool> AuthenticateBrowserAsync(ReactorWindow window, Guid user, CancellationToken cancellation)
+    private async Task<bool> AuthenticateBrowserAsync(ReactorWindow window, BrowserFamily family, Guid user, CancellationToken cancellation)
     {
-        if (BrowserSession(user) is not { } session || _browserPromptOpen || BrowserHelloKey(session.AccountId) is null)
+        if (BrowserSession(family, user) is not { } session || _browserPromptOpen || BrowserHelloKey(session.AccountId) is null)
             return false;
         _browserPromptOpen = true;
         var epoch = _securityEpoch;
@@ -40,14 +40,14 @@ internal sealed partial class VaultWindow
             var result = await WindowsHelloUnlock.VerifyAsync(window.NativeWindow, t,
                 t.Choose("验证身份以连接 Bitwarden 浏览器扩展", "Verify your identity to connect the Bitwarden browser extension"));
             return result.Verified && epoch == _securityEpoch && !cancellation.IsCancellationRequested
-                && ReferenceEquals(session, BrowserSession(user)) && BrowserHelloKey(session.AccountId) is not null;
+                && ReferenceEquals(session, BrowserSession(family, user)) && BrowserHelloKey(session.AccountId) is not null;
         }
         finally { _browserPromptOpen = false; }
     }
 
-    private async Task<byte[]?> UnlockBrowserAsync(ReactorWindow window, Guid user, CancellationToken cancellation)
+    private async Task<byte[]?> UnlockBrowserAsync(ReactorWindow window, BrowserFamily family, Guid user, CancellationToken cancellation)
     {
-        if (BrowserSession(user) is not { } session || _browserPromptOpen ||
+        if (BrowserSession(family, user) is not { } session || _browserPromptOpen ||
             BrowserHelloKey(session.AccountId) is not { } sealedKey) return null;
 
         _browserPromptOpen = true;
@@ -83,7 +83,7 @@ internal sealed partial class VaultWindow
         finally { _browserPromptOpen = false; }
 
         bool Current() => epoch == _securityEpoch && !cancellation.IsCancellationRequested
-            && ReferenceEquals(session, BrowserSession(user))
+            && ReferenceEquals(session, BrowserSession(family, user))
             && ReferenceEquals(sealedKey, BrowserHelloKey(session.AccountId));
     }
 
