@@ -16,6 +16,7 @@ public sealed class BrowserUnlockProtocol(
 
     public async Task<byte[]> ReplyAsync(byte[] payload, CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested();
         using var envelope = JsonDocument.Parse(payload);
         var appId = envelope.RootElement.Text("appId");
         if (string.IsNullOrWhiteSpace(appId) || appId.Length > 128) throw new InvalidDataException();
@@ -23,14 +24,19 @@ public sealed class BrowserUnlockProtocol(
         if (message.Text("command") == "setupEncryption")
             return await SetUpAsync(appId, message, cancellation).ConfigureAwait(false);
         var secret = _secret;
-        var encrypted = message.ValueKind == JsonValueKind.String ? message.GetString() : null;
-        if (secret is null || appId != _appId || encrypted is null)
-            return Command(appId, "invalidateEncryption");
+        var encrypted = ReadEncryptedMessage(message);
+        if (secret is null || appId != _appId || encrypted is null) return Invalidate(appId);
 
-        var clear = BitwardenCrypto.Decrypt(encrypted, secret);
+        byte[] clear;
+        try { clear = BitwardenCrypto.Decrypt(encrypted, secret); }
+        catch (Exception error) when (error is CryptographicException or FormatException or ArgumentException or BitwardenException)
+        { return Invalidate(appId); }
         try
         {
-            using var request = JsonDocument.Parse(clear);
+            JsonDocument parsed;
+            try { parsed = JsonDocument.Parse(clear); }
+            catch (JsonException) { return Invalidate(appId); }
+            using var request = parsed;
             var root = request.RootElement;
             var command = root.Text("command") ?? "";
             var id = root.Number("messageId");
@@ -38,7 +44,7 @@ public sealed class BrowserUnlockProtocol(
             if (root.Field("timestamp") is not { ValueKind: JsonValueKind.Number } timestamp ||
                 !timestamp.TryGetInt64(out var stamp) || stamp < now - 10_000 || stamp > now + 10_000 ||
                 id < 0 || _seen.ContainsKey(id))
-                return Command(appId, "invalidateEncryption");
+                return Invalidate(appId);
             foreach (var expired in _seen.Where(item => item.Value < now - 20_000).Select(item => item.Key).ToArray())
                 _seen.Remove(expired);
             if (_seen.Count >= 256) throw new InvalidDataException();
@@ -60,15 +66,16 @@ public sealed class BrowserUnlockProtocol(
                         state = matchingUser && availability >= 0 ? availability : 8;
                         break;
                     case "authenticateWithBiometrics":
-                        if (availability >= 0) accepted = await authenticate(_userId, cancellation).ConfigureAwait(false);
+                        if (matchingUser && availability == 0)
+                            accepted = await authenticate(_userId, cancellation).ConfigureAwait(false);
                         break;
                     case "unlockWithBiometricsForUser":
                         if (matchingUser && availability == 0)
                             vaultKey = await unlock(_userId, cancellation).ConfigureAwait(false);
-                        accepted = vaultKey is not null;
+                        accepted = vaultKey is { Length: 32 or 64 };
                         break;
                     default:
-                        return Command(appId, "invalidateEncryption");
+                        return Invalidate(appId);
                 }
 
                 cancellation.ThrowIfCancellationRequested();
@@ -79,7 +86,7 @@ public sealed class BrowserUnlockProtocol(
                     writer.WriteNumber("timestamp", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                     if (state is { } result) writer.WriteNumber("response", result);
                     else writer.WriteBoolean("response", accepted);
-                    if (vaultKey is not null) writer.WriteBase64String("userKeyB64", vaultKey);
+                    if (accepted && vaultKey is not null) writer.WriteBase64String("userKeyB64", vaultKey);
                 });
                 string wrapped;
                 try { wrapped = BitwardenCrypto.EncryptMessage(response, secret); }
@@ -88,12 +95,50 @@ public sealed class BrowserUnlockProtocol(
                 {
                     writer.WriteString("appId", appId);
                     writer.WriteNumber("messageId", id);
-                    writer.WriteString("message", wrapped);
+                    if (message.ValueKind == JsonValueKind.Object) WriteEncryptedMessage(writer, wrapped);
+                    else writer.WriteString("message", wrapped);
                 });
             }
             finally { if (vaultKey is not null) CryptographicOperations.ZeroMemory(vaultKey); }
         }
         finally { CryptographicOperations.ZeroMemory(clear); }
+    }
+
+    private static string? ReadEncryptedMessage(JsonElement message)
+    {
+        var encrypted = message.ValueKind == JsonValueKind.String ? message.GetString() : message.Text("encryptedString");
+        if (encrypted?.StartsWith("2.", StringComparison.Ordinal) != true) return null;
+        if (message.ValueKind == JsonValueKind.String) return encrypted;
+
+        // Official browser extensions serialize EncString as an object. Authenticate
+        // the canonical ciphertext and reject any conflicting redundant fields.
+        var pieces = encrypted[2..].Split('|', 3);
+        if (pieces.Length != 3 || (message.Field("encryptionType").ValueKind != JsonValueKind.Undefined
+            && message.Number("encryptionType") != 2)
+            || !Matches("iv", pieces[0]) || !Matches("data", pieces[1]) || !Matches("mac", pieces[2]))
+            return null;
+        return encrypted;
+
+        bool Matches(string name, string value) =>
+            message.Field(name).ValueKind == JsonValueKind.Undefined || message.Text(name) == value;
+    }
+
+    private static void WriteEncryptedMessage(Utf8JsonWriter writer, string wrapped)
+    {
+        var pieces = wrapped[2..].Split('|', 3);
+        writer.WriteStartObject("message");
+        writer.WriteString("encryptedString", wrapped);
+        writer.WriteNumber("encryptionType", 2);
+        writer.WriteString("iv", pieces[0]);
+        writer.WriteString("data", pieces[1]);
+        writer.WriteString("mac", pieces[2]);
+        writer.WriteEndObject();
+    }
+
+    private byte[] Invalidate(string appId)
+    {
+        Dispose();
+        return Command(appId, "invalidateEncryption");
     }
 
     private async Task<byte[]> SetUpAsync(string appId, JsonElement message, CancellationToken cancellation)
@@ -102,6 +147,7 @@ public sealed class BrowserUnlockProtocol(
         if (!Guid.TryParse(message.Text("userId"), out var userId)
             || await status(userId, cancellation).ConfigureAwait(false) < 0)
             return Command(appId, "wrongUserId");
+        cancellation.ThrowIfCancellationRequested();
         if (message.Text("publicKey") is not { Length: > 0 and <= 4096 } publicKey) throw new InvalidDataException();
         var der = Convert.FromBase64String(publicKey);
         using var rsa = RSA.Create();
@@ -125,6 +171,7 @@ public sealed class BrowserUnlockProtocol(
         if (_secret is not null) CryptographicOperations.ZeroMemory(_secret);
         _secret = null;
         _appId = null;
+        _userId = Guid.Empty;
         _seen.Clear();
     }
 
@@ -137,11 +184,15 @@ public sealed class BrowserUnlockProtocol(
     private static byte[] Write(Action<Utf8JsonWriter> write)
     {
         using var buffer = new MemoryStream();
-        using var writer = new Utf8JsonWriter(buffer);
-        writer.WriteStartObject();
-        write(writer);
-        writer.WriteEndObject();
-        writer.Flush();
-        return buffer.ToArray();
+        try
+        {
+            using var writer = new Utf8JsonWriter(buffer);
+            writer.WriteStartObject();
+            write(writer);
+            writer.WriteEndObject();
+            writer.Flush();
+            return buffer.ToArray();
+        }
+        finally { CryptographicOperations.ZeroMemory(buffer.GetBuffer().AsSpan(0, (int)buffer.Length)); }
     }
 }

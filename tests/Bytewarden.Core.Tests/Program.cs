@@ -80,6 +80,7 @@ await OfflineCacheChecks.RunAsync();
 await VaultTypeChecks.RunAsync();
 UnlockSyncChecks.Run();
 await VaultCreationChecks.RunAsync();
+await BrowserUnlockChecks.RunAsync();
 
 static void Assert(bool condition, string message)
 {
