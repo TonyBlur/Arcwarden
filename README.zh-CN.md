@@ -57,7 +57,7 @@ Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 
 目前支持使用旧版 AES-CBC 加密、PBKDF2 或 Argon2id 的个人密码库。组织密码库已支持部分 RSA 密钥格式、集合筛选，以及带权限校验的创建、克隆、编辑和集合调整；支持将个人项目及其附件转移到组织。V2 加密、SSO 和通行密钥认证尚未实现；组织工作流和策略覆盖仍在完善。Send 文件上传和接收者验证取决于服务器版本与账户策略。
 
-Chrome 和 Edge 的浏览器连接使用传统原生消息协议，需要同一账户并经 Windows Hello 确认。现有 Bitwarden 宿主注册优先。新版 Bitwarden SDK IPC 和实际浏览器扩展解锁仍需验证。
+Chrome 和 Edge 的浏览器连接支持旧版原生消息协议，以及 Bitwarden SDK IPC 使用的 P-256 Noise 通道。解锁请求需要同一账户并经 Windows Hello 确认。现有 Bitwarden 宿主注册优先。已用合成账户和密钥测试官方 SDK 与 Windows 宿主互通。真实浏览器扩展与 Windows Hello 联调仍待验证。
 
 [功能覆盖清单](docs/feature-coverage.md)记录了当前实现与官方客户端的剩余差距。目前尚未实现全部功能对齐。
 
@@ -94,6 +94,6 @@ dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path artifacts/chec
 
 ## 许可证与致谢
 
-Bytewarden 采用 [MIT 许可证](LICENSE)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK) 和 [Konscious.Security.Cryptography](https://github.com/kmaragon/Konscious.Security.Cryptography)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+Bytewarden 采用 [MIT 许可证](LICENSE)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[Konscious.Security.Cryptography](https://github.com/kmaragon/Konscious.Security.Cryptography) 和 [System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 
 协议和设计参考了 [Bitwarden 桌面客户端](https://github.com/bitwarden/clients)和 [Bitwarden Android](https://github.com/bitwarden/android)。

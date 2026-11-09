@@ -116,6 +116,7 @@ internal sealed partial class VaultWindow
                 Link("Microsoft UI Reactor · MIT", "https://github.com/microsoft/microsoft-ui-reactor"),
                 Link("WinUI / Windows App SDK · Microsoft", "https://github.com/microsoft/WindowsAppSDK"),
                 Link("Konscious.Security.Cryptography · MIT", "https://github.com/kmaragon/Konscious.Security.Cryptography"),
+                Link("System.Formats.Cbor · MIT", "https://www.nuget.org/packages/System.Formats.Cbor"),
                 Link("EFF Long Wordlist · CC BY 4.0", "https://www.eff.org/dice"),
                 Link("Bitwarden Desktop · API reference", "https://github.com/bitwarden/clients"),
                 Link("Bitwarden Android · UI reference", "https://github.com/bitwarden/android"))

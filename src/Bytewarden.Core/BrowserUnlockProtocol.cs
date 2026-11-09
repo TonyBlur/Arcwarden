@@ -16,11 +16,16 @@ public sealed class BrowserUnlockProtocol(
 
     public async Task<byte[]> ReplyAsync(byte[] payload, CancellationToken cancellation)
     {
-        cancellation.ThrowIfCancellationRequested();
         using var envelope = JsonDocument.Parse(payload);
-        var appId = envelope.RootElement.Text("appId");
+        return await ReplyAsync(envelope.RootElement, cancellation).ConfigureAwait(false);
+    }
+
+    internal async Task<byte[]> ReplyAsync(JsonElement envelope, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var appId = envelope.Text("appId");
         if (string.IsNullOrWhiteSpace(appId) || appId.Length > 128) throw new InvalidDataException();
-        var message = envelope.RootElement.Field("message");
+        var message = envelope.Field("message");
         if (message.Text("command") == "setupEncryption")
             return await SetUpAsync(appId, message, cancellation).ConfigureAwait(false);
         var secret = _secret;
@@ -181,7 +186,7 @@ public sealed class BrowserUnlockProtocol(
         writer.WriteString("command", command);
     });
 
-    private static byte[] Write(Action<Utf8JsonWriter> write)
+    internal static byte[] Write(Action<Utf8JsonWriter> write)
     {
         using var buffer = new MemoryStream();
         try
