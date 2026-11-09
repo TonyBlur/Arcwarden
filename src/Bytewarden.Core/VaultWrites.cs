@@ -24,6 +24,8 @@ public sealed record VaultEditDraft(Guid Id, int Type, string? Revision, IReadOn
     Guid? OrganizationId = null, IReadOnlyList<Guid>? CollectionIds = null);
 
 public sealed class VaultInputException : Exception;
+public sealed class VaultCreationUnconfirmedException(Exception? inner = null)
+    : Exception("The server may have created the item. Sync and check the vault before creating it again.", inner);
 
 public sealed partial class VaultSession
 {
@@ -127,7 +129,13 @@ public sealed partial class VaultSession
         }
     }
 
-    public Task CreateItemAsync(VaultEditDraft draft, CancellationToken cancellation)
+    public Task CreateItemAsync(VaultEditDraft draft, CancellationToken cancellation) =>
+        CreateItemCoreAsync(draft, cancellation, requireId: false);
+
+    public Task<Guid> CreateItemWithIdAsync(VaultEditDraft draft, CancellationToken cancellation) =>
+        CreateItemCoreAsync(draft, cancellation, requireId: true);
+
+    private Task<Guid> CreateItemCoreAsync(VaultEditDraft draft, CancellationToken cancellation, bool requireId)
     {
         if (draft.Id != Guid.Empty || !AreItemFieldsValid(draft.Type, draft.Fields) || !draft.Fields.TryGetValue("name", out var name)
             || string.IsNullOrWhiteSpace(name) || name.Length > 200) throw new VaultInputException();
@@ -204,12 +212,30 @@ public sealed partial class VaultSession
             if (organizationKey is not null) CryptographicOperations.ZeroMemory(organizationKey);
             CryptographicOperations.ZeroMemory(vaultKey);
         }
-        return draft.OrganizationId is null ? WriteVaultRequestAsync(HttpMethod.Post, "ciphers", payload, cancellation)
-            : WriteVaultRequestAsync(HttpMethod.Post, "ciphers/create", new JsonObject
+        var request = draft.OrganizationId is null ? payload : new JsonObject
             {
                 ["cipher"] = payload,
                 ["collectionIds"] = new JsonArray(draft.CollectionIds!.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()),
-            }, cancellation);
+            };
+        var path = draft.OrganizationId is null ? "ciphers" : "ciphers/create";
+        return WithAccessAsync(async token =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            JsonElement response;
+            try { response = await _client.SendAsync(_account, token, HttpMethod.Post, path, request, cancellation, expectJson: requireId).ConfigureAwait(false); }
+            catch (Exception error) when (requireId && (error is OperationCanceledException
+                or BitwardenException { Problem: BitwardenProblem.InvalidServerResponse }
+                || error is HttpRequestException network && (network.StatusCode is null || (int)network.StatusCode >= 500)))
+            { throw new VaultCreationUnconfirmedException(error); }
+            if (!requireId) return Guid.Empty;
+            if (!Guid.TryParse(response.Text("id"), out var id) || id == Guid.Empty
+                || response.Text("key") is { } responseKey && responseKey != payload["key"]?.GetValue<string>()
+                || response.Field("type").ValueKind != JsonValueKind.Undefined && response.Number("type") != draft.Type)
+                throw new VaultCreationUnconfirmedException();
+            lock (_state)
+                if (FindCipher(id).ValueKind == JsonValueKind.Object) throw new VaultCreationUnconfirmedException();
+            return id;
+        }, cancellation);
     }
 
     public async Task ModifyItemsAsync(IReadOnlyCollection<Guid> ids, VaultMutation mutation, CancellationToken cancellation)
