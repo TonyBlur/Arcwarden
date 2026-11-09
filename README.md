@@ -59,7 +59,7 @@ Local builds create a directory junction to reuse the selected system .NET insta
 
 Bytewarden currently supports personal vaults using Bitwarden's legacy AES-CBC encryption with PBKDF2 or Argon2id. Organization support includes supported RSA key envelopes, collection filters, creation, cloning, editing, collection reassignment, and personal-to-organization transfers with attachment migration and permission checks. V2 encryption, SSO, and passkey authentication remain outside this implementation; organization workflows and policy coverage are still being expanded. Send file uploads and recipient verification depend on server version and account policy.
 
-The browser bridge supports the legacy native messaging protocol for Chrome and Edge. It requires a matching account and confirmation through Windows Hello. An existing Bitwarden host registration takes precedence. Compatibility with the newer Bitwarden SDK IPC and live extension unlock still requires validation.
+The Chrome and Edge browser bridge supports both the legacy native messaging protocol and the P-256 Noise channel used by Bitwarden SDK IPC. Unlock requests require a matching account and confirmation through Windows Hello. An existing Bitwarden host registration takes precedence. The official SDK has been tested against the Windows host with synthetic accounts and keys. Live extension unlock with Windows Hello remains to be verified.
 
 The [feature coverage checklist](docs/feature-coverage.md) tracks implemented behavior and remaining differences from the official clients. Full feature parity has not been reached.
 
@@ -96,6 +96,6 @@ Contributions to code, native Windows design, accessibility, documentation, and 
 
 ## License and credits
 
-Bytewarden is licensed under the [MIT License](LICENSE). The desktop app uses [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor), [Windows App SDK](https://github.com/microsoft/WindowsAppSDK), and [Konscious.Security.Cryptography](https://github.com/kmaragon/Konscious.Security.Cryptography). The passphrase word list is the [EFF Long Wordlist](https://www.eff.org/dice), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Bytewarden is licensed under the [MIT License](LICENSE). The desktop app uses [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor), [Windows App SDK](https://github.com/microsoft/WindowsAppSDK), [Konscious.Security.Cryptography](https://github.com/kmaragon/Konscious.Security.Cryptography), and [System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor). The passphrase word list is the [EFF Long Wordlist](https://www.eff.org/dice), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 Protocol and design references include the [Bitwarden desktop clients](https://github.com/bitwarden/clients) and [Bitwarden Android](https://github.com/bitwarden/android).

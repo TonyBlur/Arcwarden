@@ -81,6 +81,7 @@ await VaultTypeChecks.RunAsync();
 UnlockSyncChecks.Run();
 await VaultCreationChecks.RunAsync();
 await BrowserUnlockChecks.RunAsync();
+await BrowserSdkChecks.RunAsync();
 
 static void Assert(bool condition, string message)
 {

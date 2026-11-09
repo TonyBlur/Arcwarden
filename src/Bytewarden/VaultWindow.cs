@@ -745,13 +745,19 @@ internal sealed partial class VaultWindow : Component
             if (window is null || _browserRegistration != BrowserRegistration.On) return () => { };
             var dispatcher = window.NativeWindow.DispatcherQueue;
             var lifetime = new CancellationTokenSource();
-            var listener = BrowserBridge.ListenAsync(() => new BrowserUnlockProtocol(
-                (user, cancellation) => DispatchAsync(dispatcher,
-                    () => Task.FromResult(BrowserStatus(user)), cancellation),
-                (user, cancellation) => DispatchAsync(dispatcher,
-                    () => AuthenticateBrowserAsync(window, user, cancellation), cancellation),
-                (user, cancellation) => DispatchAsync(dispatcher,
-                    () => UnlockBrowserAsync(window, user, cancellation), cancellation)), lifetime.Token);
+            var version = typeof(VaultWindow).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+            Task<int> Status(Guid user, CancellationToken cancellation) => DispatchAsync(dispatcher,
+                () => Task.FromResult(BrowserStatus(user)), cancellation);
+            Task<bool> Authenticate(Guid user, CancellationToken cancellation) => DispatchAsync(dispatcher,
+                () => AuthenticateBrowserAsync(window, user, cancellation), cancellation);
+            Task<bool> AuthenticateActive(CancellationToken cancellation) => DispatchAsync(dispatcher,
+                () => _preferences.ActiveAccountId is { } id && _sessions.TryGetValue(id, out var active)
+                    ? AuthenticateBrowserAsync(window, active.UserId, cancellation) : Task.FromResult(false), cancellation);
+            Task<byte[]?> Unlock(Guid user, CancellationToken cancellation) => DispatchAsync(dispatcher,
+                () => UnlockBrowserAsync(window, user, cancellation), cancellation);
+            var listener = BrowserBridge.ListenAsync(() => new BrowserUnlockConnection(
+                new BrowserUnlockProtocol(Status, Authenticate, Unlock),
+                new BrowserSdkProtocol(Status, AuthenticateActive, Unlock, version)), lifetime.Token);
             return () =>
             {
                 lifetime.Cancel();

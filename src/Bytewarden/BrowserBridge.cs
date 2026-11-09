@@ -15,6 +15,8 @@ internal enum BrowserRegistration { Off, On, Conflict, Unavailable }
 internal static class BrowserBridge
 {
     private const int MaxMessage = 64 * 1024;
+    // Each browser profile can open an SDK port and a legacy port separately.
+    private const int MaxConnections = 8;
     private const string ChromeOrigin = "chrome-extension://nngceckbapebfimnlniiiahkandclblb/";
     private const string EdgeOrigin = "chrome-extension://jbkfoedolllekgbhcbcoahefnbanhhlh/";
     private const string HostName = "com.8bit.bitwarden";
@@ -143,23 +145,23 @@ internal static class BrowserBridge
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(65));
             await WriteFrameAsync(pipe, request, deadline.Token).ConfigureAwait(false);
-            var response = await ReadFrameAsync(pipe, deadline.Token).ConfigureAwait(false);
+            var response = await ReadFrameAsync(pipe, deadline.Token, allowEmpty: true).ConfigureAwait(false);
             if (response is null) return;
-            await WriteFrameAsync(output, response, deadline.Token).ConfigureAwait(false);
+            if (response.Length != 0) await WriteFrameAsync(output, response, deadline.Token).ConfigureAwait(false);
         }
     }
 
-    public static Task ListenAsync(Func<BrowserUnlockProtocol> connect, CancellationToken cancellation) =>
-        Task.WhenAll(Enumerable.Range(0, 3).Select(_ => ListenOnPipeAsync(connect, cancellation)));
+    public static Task ListenAsync(Func<BrowserUnlockConnection> connect, CancellationToken cancellation) =>
+        Task.WhenAll(Enumerable.Range(0, MaxConnections).Select(_ => ListenOnPipeAsync(connect, cancellation)));
 
-    private static async Task ListenOnPipeAsync(Func<BrowserUnlockProtocol> connect, CancellationToken cancellation)
+    private static async Task ListenOnPipeAsync(Func<BrowserUnlockConnection> connect, CancellationToken cancellation)
     {
         var name = PipeName();
         while (!cancellation.IsCancellationRequested)
         {
             try
             {
-                await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 3,
+                await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, MaxConnections,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(cancellation).ConfigureAwait(false);
                 using var protocol = connect();
@@ -171,7 +173,9 @@ internal static class BrowserBridge
                     if (request is null) break;
                     deadline.CancelAfter(TimeSpan.FromSeconds(60));
                     var reply = await protocol.ReplyAsync(request, deadline.Token).ConfigureAwait(false);
-                    await WriteFrameAsync(pipe, reply, deadline.Token).ConfigureAwait(false);
+                    // A zero-length reply is private to the pipe. The native
+                    // port never sees acknowledgements for discarded frames.
+                    await WriteFrameAsync(pipe, reply ?? [], deadline.Token).ConfigureAwait(false);
                 }
             }
             catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException
@@ -184,12 +188,13 @@ internal static class BrowserBridge
         }
     }
 
-    private static async Task<byte[]?> ReadFrameAsync(Stream input, CancellationToken cancellation)
+    private static async Task<byte[]?> ReadFrameAsync(Stream input, CancellationToken cancellation, bool allowEmpty = false)
     {
         var header = new byte[4];
         if (await input.ReadAsync(header.AsMemory(0, 1), cancellation).ConfigureAwait(false) == 0) return null;
         await input.ReadExactlyAsync(header.AsMemory(1), cancellation).ConfigureAwait(false);
         var length = BinaryPrimitives.ReadInt32LittleEndian(header);
+        if (length == 0 && allowEmpty) return [];
         if (length is <= 0 or > MaxMessage) throw new InvalidDataException();
         var body = new byte[length];
         await input.ReadExactlyAsync(body, cancellation).ConfigureAwait(false);
