@@ -79,6 +79,7 @@ await AttachmentChecks.RunAsync();
 await OfflineCacheChecks.RunAsync();
 await VaultTypeChecks.RunAsync();
 UnlockSyncChecks.Run();
+await VaultCreationChecks.RunAsync();
 
 static void Assert(bool condition, string message)
 {

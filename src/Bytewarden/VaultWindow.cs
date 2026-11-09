@@ -400,6 +400,32 @@ internal sealed partial class VaultWindow : Component
             }
         }
 
+        async Task RunEditorSave(Func<Task> save, CancellationToken cancellation)
+        {
+            if (session?.IsUnlocked != true || _vaultOperationPending) throw new VaultInputException();
+            var epoch = _securityEpoch;
+            _vaultOperationPending = true;
+            setVaultBusy(true);
+            try
+            {
+                cancellation.ThrowIfCancellationRequested();
+                await save();
+            }
+            catch (BitwardenException error) when (error.Problem == BitwardenProblem.SessionExpired)
+            {
+                if (epoch == _securityEpoch)
+                {
+                    session.Dispose();
+                    _sessions.Remove(session.AccountId);
+                    DropUnlockKey(session.AccountId);
+                    _failedPins.Remove(session.AccountId);
+                    await ClearCache(session.CacheAccount);
+                }
+                throw;
+            }
+            finally { _vaultOperationPending = false; setVaultBusy(false); RefreshVault(); }
+        }
+
         async void WriteVault(Func<VaultSession, Task> write, string success, Action? completed = null, Action? settled = null,
             bool synchronize = true)
         {
@@ -848,9 +874,7 @@ internal sealed partial class VaultWindow : Component
                     (ids, change, settled) => WriteVault(value => value.ModifyItemsAsync(ids, change, CancellationToken.None),
                         change == VaultMutation.PermanentDelete ? t.Choose("所选项目已永久删除。", "Selected items permanently deleted.")
                             : t.Choose("已更新所选项目。", "Selected items updated."), settled: settled),
-                    (draft, completed) => WriteVault(value => draft.Id == Guid.Empty
-                        ? value.CreateItemAsync(draft, CancellationToken.None) : value.UpdateItemAsync(draft, CancellationToken.None),
-                        t.Choose("已保存。", "Saved."), completed),
+                    RunEditorSave,
                     (id, name) => WriteVault(value => value.SaveFolderAsync(id, name, CancellationToken.None),
                         t.Choose("文件夹已保存。", "Folder saved.")),
                     id => WriteVault(value => value.DeleteFolderAsync(id, CancellationToken.None),
@@ -897,7 +921,7 @@ internal sealed partial class VaultWindow : Component
             .CompactPaneLength(48).OpenPaneLength(232)
             .PaneToggleButtonVisible(false)
             .TitleBarAutoPadding(false).AlwaysShowHeader(false).BackButtonVisible(false)
-            .PaneFooter(new ComponentElement(typeof(SidebarBoundary), new SidebarBoundaryProps(() => navigationRef.Current)))
+            .PaneFooter(SidebarBoundary())
             .FooterMenuItems([
                 NavItem(t.Choose("账户管理", "Manage accounts"), "\uE77B", Accounts),
                 NavItem(t.Choose("设置", "Settings"), "\uE713", Settings),

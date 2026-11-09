@@ -100,6 +100,7 @@ internal sealed partial class VaultWindow
             if (IsSidebarHeading(tag)) item.SelectsOnInvoked = false;
             var expanded = !preferences.CollapsedSidebarGroups.Contains(tag);
             if (item.IsExpanded != expanded) item.IsExpanded = expanded;
+            SidebarGroupMotion.Attach(item);
             RestoreSidebarExpansion(item.MenuItems, preferences);
         }
     }
@@ -109,7 +110,8 @@ internal sealed partial class VaultWindow
 
     private sealed record VaultProps(UiText Text, VaultSession Session, VaultItems Vault, AccountProfile Account, string Filter,
         bool Busy, bool Syncing, Action Lock, Action Sync, Action<Guid> CopyPassword, Action<string> Copy,
-        Action<Guid, VaultMutation, Action?> Mutate, Action<Guid[], VaultMutation, Action?> MutateMany, Action<VaultEditDraft, Action> Update,
+        Action<Guid, VaultMutation, Action?> Mutate, Action<Guid[], VaultMutation, Action?> MutateMany,
+        Func<Func<Task>, CancellationToken, Task> RunEditorSave,
         Action<Guid, string> SaveFolder, Action<Guid> DeleteFolder, Action<OwnershipChange, Action, Action> ChangeOwnership,
         Action<string, InfoBarSeverity> Notify, Guid? OpenItem, VaultSort Sort, Action<VaultSort> SetSort, GeneratorProps Generator,
         double? PaneWidth, Action<double> SavePaneWidth);
@@ -122,6 +124,8 @@ internal sealed partial class VaultWindow
             var (search, setSearch) = UseState("");
             var (selectedId, select) = UseState<Guid?>(null);
             var (draft, edit) = UseState<VaultEditDraft?>(null);
+            var committedDraft = UseRef<VaultEditDraft?>(null);
+            UseEffect(() => { committedDraft.Current = null; }, draft);
             var emptySelection = UseMemo(() => new HashSet<Guid>(), []);
             var (marked, mark) = UseState(emptySelection);
             var (attachments, showAttachments) = UseState<VaultItem?>(null);
@@ -285,7 +289,8 @@ internal sealed partial class VaultWindow
 
             UseEffect(() =>
             {
-                var source = draft?.CloneSource ?? draft?.Id;
+                var source = draft?.Id == Guid.Empty && ReferenceEquals(committedDraft.Current, draft)
+                    ? null : draft?.CloneSource ?? draft?.Id;
                 if (source is { } id && id != Guid.Empty && !vault.Items.Any(item => item.Id == id
                     && (item.Editable || Props.Session.IsOffline && Props.Session.ReadEditDraft(id) is not null)))
                 {
@@ -329,9 +334,10 @@ internal sealed partial class VaultWindow
 
             Element? pane = draft is not null
                 ? new ComponentElement(typeof(VaultEditor), new EditorProps(t, draft, vault.Folders, Props.Busy,
-                    value => Props.Update(value, () => ClosePane(() => edit(null))), () => ClosePane(() => edit(null)), Props.Generator,
+                    Props.RunEditorSave, () => ClosePane(() => edit(null)), Props.Generator,
                     attachmentTarget is null ? null : () => Attachments(attachmentTarget), Props.Session.HasMasterPassword,
-                    vault, Props.Session.AllowsPersonalOwnership, Props.Session.IsOffline, Props.Sync))
+                    vault, Props.Session.AllowsPersonalOwnership, Props.Session.IsOffline, Props.Sync, Props.Session, Props.Notify,
+                    () => committedDraft.Current = draft))
                     .WithKey(paneKey!)
                 : selected is null ? null : Details(t, selected, vault,
                     () => ClosePane(() => { select(null); ReleasePane(); }),

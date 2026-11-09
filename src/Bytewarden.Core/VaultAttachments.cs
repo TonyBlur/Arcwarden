@@ -10,6 +10,7 @@ public sealed record VaultAttachment(string Id, string Name, string? Size);
 
 public sealed partial class VaultSession
 {
+    public const long MaximumAttachmentBytes = SendFile.MaxBytes;
     public IReadOnlyList<VaultAttachment> ReadAttachments(Guid item) => ReadAttachments(item, forExport: false);
 
     private IReadOnlyList<VaultAttachment> ReadAttachments(Guid item, bool forExport)
