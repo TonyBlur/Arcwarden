@@ -41,7 +41,7 @@ internal sealed partial class VaultWindow : Component
     private readonly GeneratorHistory _generatorHistory = new();
     private WindowSignals? _signals;
     private readonly StartupState _initialStartup = StartupRegistration.Read();
-    private BrowserRegistration _browserRegistration = BrowserBridge.Read();
+    private BrowserRegistrations _browserRegistrations = BrowserBridge.Read();
     private Preferences _preferences = Preferences.Load();
     private bool _exitRequested;
     private int _securityEpoch;
@@ -63,7 +63,7 @@ internal sealed partial class VaultWindow : Component
         var (_, renderPreferences) = UseState(_preferences);
         var preferences = _preferences;
         var (startup, setStartup) = UseState(_initialStartup);
-        var (_, renderBrowserRegistration) = UseState(_browserRegistration);
+        var (_, renderBrowserRegistrations) = UseState(_browserRegistrations);
         var (page, setPage) = UseState(Vault);
         var (openItem, setOpenItem) = UseState<Guid?>(null);
         var (sort, setSort) = UseState(VaultSort.Name);
@@ -655,11 +655,14 @@ internal sealed partial class VaultWindow : Component
             }, result is StartupState.On or StartupState.Off ? InfoBarSeverity.Success : InfoBarSeverity.Error);
         }
 
-        void ChangeBrowserIntegration(bool enabled)
+        void ChangeBrowserIntegration(BrowserFamily family, bool enabled)
         {
-            _browserRegistration = BrowserBridge.Set(enabled);
-            renderBrowserRegistration(_browserRegistration);
-            Notify(_browserRegistration switch
+            var result = BrowserBridge.Set(family, enabled);
+            _browserRegistrations = family == BrowserFamily.Firefox
+                ? _browserRegistrations with { Firefox = result }
+                : _browserRegistrations with { Chromium = result };
+            renderBrowserRegistrations(_browserRegistrations);
+            Notify(result switch
             {
                 BrowserRegistration.Conflict => t.Choose("检测到其他 Bitwarden 桌面连接，无法注册 Bytewarden。",
                     "Another Bitwarden desktop host is registered. Bytewarden could not register its connection."),
@@ -740,22 +743,22 @@ internal sealed partial class VaultWindow : Component
             return () => { timer.Stop(); _activity.Dispose(); signals.Dispose(); _signals = null; };
         }, window ?? (object)"no-window");
 
-        UseEffect(() =>
+        Action ListenBrowser(BrowserFamily family)
         {
-            if (window is null || _browserRegistration != BrowserRegistration.On) return () => { };
+            if (window is null || _browserRegistrations[family] != BrowserRegistration.On) return () => { };
             var dispatcher = window.NativeWindow.DispatcherQueue;
             var lifetime = new CancellationTokenSource();
             var version = typeof(VaultWindow).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
             Task<int> Status(Guid user, CancellationToken cancellation) => DispatchAsync(dispatcher,
-                () => Task.FromResult(BrowserStatus(user)), cancellation);
+                () => Task.FromResult(BrowserStatus(family, user)), cancellation);
             Task<bool> Authenticate(Guid user, CancellationToken cancellation) => DispatchAsync(dispatcher,
-                () => AuthenticateBrowserAsync(window, user, cancellation), cancellation);
+                () => AuthenticateBrowserAsync(window, family, user, cancellation), cancellation);
             Task<bool> AuthenticateActive(CancellationToken cancellation) => DispatchAsync(dispatcher,
                 () => _preferences.ActiveAccountId is { } id && _sessions.TryGetValue(id, out var active)
-                    ? AuthenticateBrowserAsync(window, active.UserId, cancellation) : Task.FromResult(false), cancellation);
+                    ? AuthenticateBrowserAsync(window, family, active.UserId, cancellation) : Task.FromResult(false), cancellation);
             Task<byte[]?> Unlock(Guid user, CancellationToken cancellation) => DispatchAsync(dispatcher,
-                () => UnlockBrowserAsync(window, user, cancellation), cancellation);
-            var listener = BrowserBridge.ListenAsync(() => new BrowserUnlockConnection(
+                () => UnlockBrowserAsync(window, family, user, cancellation), cancellation);
+            var listener = BrowserBridge.ListenAsync(family, () => new BrowserUnlockConnection(
                 new BrowserUnlockProtocol(Status, Authenticate, Unlock),
                 new BrowserSdkProtocol(Status, AuthenticateActive, Unlock, version)), lifetime.Token);
             return () =>
@@ -763,7 +766,9 @@ internal sealed partial class VaultWindow : Component
                 lifetime.Cancel();
                 _ = listener.ContinueWith(_ => lifetime.Dispose(), TaskScheduler.Default);
             };
-        }, window ?? (object)"no-window", _browserRegistration);
+        }
+        UseEffect(() => ListenBrowser(BrowserFamily.Chromium), window ?? (object)"no-window", _browserRegistrations.Chromium);
+        UseEffect(() => ListenBrowser(BrowserFamily.Firefox), window ?? (object)"no-window", _browserRegistrations.Firefox);
 
         UseEffect(() =>
         {
@@ -851,7 +856,7 @@ internal sealed partial class VaultWindow : Component
         Element content = visiblePage switch
         {
             Settings => SettingsPage(t, preferences, SavePreferences, startup, ChangeStartup,
-                _browserRegistration, ChangeBrowserIntegration, new SecuritySettings(helloEnabled, pinEnabled,
+                _browserRegistrations, ChangeBrowserIntegration, new SecuritySettings(helloEnabled, pinEnabled,
                     !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangePin, ChangeShortcut)),
             Login => new ComponentElement(typeof(LoginPage), new LoginProps(t, loginAccount, preferences.RememberedEmail,
                 SignIn, () => Navigate(Accounts), Notify))

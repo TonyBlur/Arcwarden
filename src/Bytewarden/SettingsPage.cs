@@ -17,7 +17,7 @@ internal sealed partial class VaultWindow
         int Revision, Action<bool> ChangeHello, Action<bool> ChangePin, Action ChangeShortcut);
 
     private static Element SettingsPage(UiText t, Preferences preferences, Action<Preferences> save,
-        StartupState startup, Action<bool> changeStartup, BrowserRegistration browser, Action<bool> changeBrowser,
+        StartupState startup, Action<bool> changeStartup, BrowserRegistrations browsers, Action<BrowserFamily, bool> changeBrowser,
         SecuritySettings security)
     {
         var startupHelp = startup switch
@@ -29,9 +29,18 @@ internal sealed partial class VaultWindow
         var trayHelp = preferences.HideTrayIcon
             ? t.Choose("再次启动 Bytewarden 可恢复后台窗口。", "Launch Bytewarden again to reopen the window.")
             : t.Choose("通过任务栏通知区域打开窗口或操作密码库。", "Open the window and manage the vault from the notification area.");
-        var browserHelp = browser == BrowserRegistration.Conflict
-            ? t.Choose("此设备已注册其他 Bitwarden 桌面连接。", "Another Bitwarden desktop connection is registered.")
-            : t.Choose("允许使用传统原生消息协议的官方扩展通过 Windows Hello 请求解锁。", "Allow official extensions using legacy native messaging to request Windows Hello unlock.");
+        Element BrowserRow(BrowserFamily family, string label)
+        {
+            var registration = browsers[family];
+            var help = registration switch
+            {
+                BrowserRegistration.Conflict => t.Choose("已注册其他 Bitwarden 桌面连接。", "Another Bitwarden desktop host is registered."),
+                BrowserRegistration.Unavailable => t.Choose("无法访问浏览器的桌面连接设置。", "The browser's desktop connection settings are unavailable."),
+                _ => t.Choose("允许官方 Bitwarden 扩展请求使用 Windows Hello 解锁。", "Allow the official Bitwarden extension to request Windows Hello unlock."),
+            };
+            return Row("\uE774", label, help, Switch(label, registration == BrowserRegistration.On, enabled => changeBrowser(family, enabled))
+                .IsEnabled(registration is BrowserRegistration.On or BrowserRegistration.Off));
+        }
 
         return ScrollView(VStack(22, Title(t.Choose("设置", "Settings")),
             Section(t.Choose("启动与后台", "Startup and background"),
@@ -93,9 +102,8 @@ internal sealed partial class VaultWindow
                     t.Choose("解锁后始终同步一次。此开关控制解锁后每 15 分钟的定时同步。", "Unlocking always triggers one sync. This switch controls subsequent syncs every 15 minutes."),
                     Switch(t.Choose("自动同步", "Automatic sync"), preferences.AutomaticSync,
                         enabled => save(preferences with { AutomaticSync = enabled }))),
-                Row("\uE774", t.Choose("浏览器扩展", "Browser extension"), browserHelp,
-                    Switch(t.Choose("浏览器扩展", "Browser extension"), browser == BrowserRegistration.On, changeBrowser)
-                        .IsEnabled(browser is BrowserRegistration.On or BrowserRegistration.Off))),
+                BrowserRow(BrowserFamily.Chromium, t.Choose("Chrome 和 Edge 扩展", "Chrome and Edge extensions")),
+                BrowserRow(BrowserFamily.Firefox, t.Choose("Firefox 扩展", "Firefox extension"))),
             Section(t.Choose("关于", "About"), AboutCard(t)))
             .Padding(24));
     }
