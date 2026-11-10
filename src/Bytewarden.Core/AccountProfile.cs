@@ -30,6 +30,7 @@ public sealed record AccountProfile(Guid Id, string Email, AccountServer Server,
     public bool WindowsHelloEnabled { get; init; }
     public string? ProtectedPinVerifier { get; init; }
     public ServerOverrides? Endpoints { get; init; }
+    public ulong MinimumSecurityVersion { get; init; }
 
     public static string? GetServerUrl(AccountServer server, string selfHosted) => server switch
     {

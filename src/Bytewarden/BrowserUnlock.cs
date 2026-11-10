@@ -17,7 +17,7 @@ internal sealed partial class VaultWindow
     {
         if (_exitRequested || _browserRegistrations[family] != BrowserRegistration.On ||
             _preferences.ActiveAccountId is not { } active || !_sessions.TryGetValue(active, out var session)
-            || session.UserId != user || _sessions.Values.Count(item => item.UserId == user) != 1)
+            || session.UserId != user || session.AccountSecurityVersion != 0 || _sessions.Values.Count(item => item.UserId == user) != 1)
             return null;
         return session;
     }

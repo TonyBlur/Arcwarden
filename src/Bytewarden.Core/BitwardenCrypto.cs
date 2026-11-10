@@ -32,7 +32,7 @@ internal static class BitwardenCrypto
         throw new BitwardenException(BitwardenProblem.UnsupportedKdf);
     }
 
-    public static byte[] UnwrapUserKey(string encryptedKey, byte[] masterKey)
+    public static byte[] UnwrapUserKey(string encryptedKey, byte[] masterKey, bool allowV2 = false)
     {
         if (!encryptedKey.StartsWith("2.", StringComparison.Ordinal) && !encryptedKey.StartsWith("0.", StringComparison.Ordinal))
             throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
@@ -43,8 +43,13 @@ internal static class BitwardenCrypto
             HKDF.Expand(HashAlgorithmName.SHA256, masterKey, stretched.AsSpan(32, 32), "mac"u8);
             var key = Decrypt(encryptedKey, encryptedKey[0] == '0' ? masterKey : stretched);
             if (key.Length is 32 or 64) return key;
-            CryptographicOperations.ZeroMemory(key);
-            throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
+            try
+            {
+                if (!allowV2 || encryptedKey[0] != '2') throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
+                BitwardenCoseCrypto.ValidateKey(key);
+                return key;
+            }
+            catch { CryptographicOperations.ZeroMemory(key); throw; }
         }
         finally { CryptographicOperations.ZeroMemory(stretched); }
     }

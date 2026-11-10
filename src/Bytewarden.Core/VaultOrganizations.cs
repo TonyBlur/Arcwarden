@@ -62,10 +62,11 @@ public sealed partial class VaultSession
         byte[]? privateKey = null;
         try
         {
-            var wrapped = profile.Object("accountKeys").Object("publicKeyEncryptionKeyPair").Text("wrappedPrivateKey")
+            var wrapped = _v2Keys?.WrappedPrivateKey ?? profile.Object("accountKeys").Object("publicKeyEncryptionKeyPair").Text("wrappedPrivateKey")
                 ?? profile.Text("privateKey");
             if (string.IsNullOrEmpty(wrapped)) return;
-            privateKey = BitwardenCrypto.Decrypt(wrapped, userKey);
+            privateKey = _v2Keys is null ? BitwardenCrypto.Decrypt(wrapped, userKey)
+                : BitwardenCoseCrypto.UnwrapAccountKey(wrapped, userKey, signing: false);
             using var rsa = RSA.Create();
             rsa.ImportPkcs8PrivateKey(privateKey, out var consumed);
             if (consumed != privateKey.Length || rsa.KeySize != 2048) return;

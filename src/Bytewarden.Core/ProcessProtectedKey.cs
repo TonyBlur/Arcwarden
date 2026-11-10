@@ -6,15 +6,27 @@ namespace Bytewarden.Core;
 internal sealed partial class ProcessProtectedKey : IDisposable
 {
     private const uint SameProcess = 0;
+    private readonly int _length;
     private byte[]? _protected;
 
-    private ProcessProtectedKey(byte[] protectedKey) => _protected = protectedKey;
+    private ProcessProtectedKey(byte[] protectedKey, int length)
+    {
+        _protected = protectedKey;
+        _length = length;
+    }
 
     public static ProcessProtectedKey? Seal(ReadOnlySpan<byte> key)
     {
-        if (key.Length is not (32 or 64)) return null;
-        var copy = key.ToArray();
-        if (CryptProtectMemory(copy, (uint)copy.Length, SameProcess)) return new(copy);
+        if (key.Length is not (32 or 64))
+        {
+            try { BitwardenCoseCrypto.ValidateKey(key); }
+            catch (CryptographicException) { return null; }
+        }
+
+        // Windows protects only complete 16-byte blocks. Preserve the actual encoded key length.
+        var copy = new byte[(key.Length + 15) & ~15];
+        key.CopyTo(copy);
+        if (CryptProtectMemory(copy, (uint)copy.Length, SameProcess)) return new(copy, key.Length);
         CryptographicOperations.ZeroMemory(copy);
         return null;
     }
@@ -23,9 +35,18 @@ internal sealed partial class ProcessProtectedKey : IDisposable
     {
         if (_protected is null) return null;
         var copy = _protected.ToArray();
-        if (CryptUnprotectMemory(copy, (uint)copy.Length, SameProcess)) return copy;
-        CryptographicOperations.ZeroMemory(copy);
-        return null;
+        try
+        {
+            if (!CryptUnprotectMemory(copy, (uint)copy.Length, SameProcess)) return null;
+            if (copy.Length == _length)
+            {
+                var clear = copy;
+                copy = [];
+                return clear;
+            }
+            return copy.AsSpan(0, _length).ToArray();
+        }
+        finally { CryptographicOperations.ZeroMemory(copy); }
     }
 
     public void Dispose()
