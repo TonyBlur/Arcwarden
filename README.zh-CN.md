@@ -94,6 +94,6 @@ dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path artifacts/chec
 
 ## 许可证与致谢
 
-Bytewarden 采用 [MIT 许可证](LICENSE)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[Konscious.Security.Cryptography](https://github.com/kmaragon/Konscious.Security.Cryptography) 和 [System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+Bytewarden 采用 [MIT 许可证](LICENSE)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[Konscious.Security.Cryptography](https://github.com/kmaragon/Konscious.Security.Cryptography)、[BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md) 和 [System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 
 协议和设计参考了 [Bitwarden 桌面客户端](https://github.com/bitwarden/clients)和 [Bitwarden Android](https://github.com/bitwarden/android)。

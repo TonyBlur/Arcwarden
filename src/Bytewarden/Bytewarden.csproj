@@ -18,6 +18,7 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.2.0" />
     <ProjectReference Include="../Bytewarden.Core/Bytewarden.Core.csproj" />
     <None Update="Assets/Bytewarden.ico;Assets/Bytewarden.Locked.ico;Assets/Bytewarden.png;Assets/EffWords.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../licenses/BouncyCastle.Cryptography.md" Link="licenses/BouncyCastle.Cryptography.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- The SDK applies runtime-search options during publish. Apply the same
