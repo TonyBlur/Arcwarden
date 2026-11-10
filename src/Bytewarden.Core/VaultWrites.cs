@@ -285,30 +285,28 @@ public sealed partial class VaultSession
         lock (_state)
         {
             if (_key?.Open() is not { } vaultKey) return null;
-            byte[]? itemKey = null;
             try
             {
                 var cipher = FindCipher(id);
                 var type = cipher.Number("type");
                 if (!(editing ? CanReadSecrets(cipher) : CanReadItem(cipher)) || !IsSupportedItemType(type)
                     || (editing && !CanEdit(cipher, type))) return null;
-                itemKey = ItemKey(cipher, vaultKey);
-                var key = itemKey ?? vaultKey;
-                string Read(string? encrypted, bool mask = false) => mask && !editing && !string.IsNullOrEmpty(encrypted)
-                    ? "••••••••" : BitwardenCrypto.DecryptText(encrypted, key) ?? "";
+                using var content = OpenCipherContent(cipher, vaultKey, type);
+                string Read(string? value, bool mask = false) => mask && !editing && !string.IsNullOrEmpty(value)
+                    ? "••••••••" : content.Read(value) ?? "";
                 var fields = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    ["name"] = BitwardenCrypto.DecryptText(cipher.Text("name"), key) ?? "",
-                    ["notes"] = BitwardenCrypto.DecryptText(cipher.Text("notes"), key) ?? "",
+                    ["name"] = content.Read(content.Properties.Text("name")) ?? "",
+                    ["notes"] = content.Read(content.Properties.Text("notes")) ?? "",
                 };
-                var data = cipher.Object(TypeNames[type - 1]);
+                var data = content.TypeData(type);
                 foreach (var property in TypeFields[type - 1])
-                    fields[property] = Read(data.Text(property), IsSensitiveField(property));
+                    fields[property] = Read(content.Text(data, property), IsSensitiveField(property));
                 var websites = data.Array("uris").Select((entry, index) => new VaultWebsite(
-                    BitwardenCrypto.DecryptText(entry.Text("uri"), key) ?? "", OptionalNumber(entry, "match"), index)).ToArray();
+                    content.Read(entry.Text("uri")) ?? "", OptionalNumber(entry, "match"), index)).ToArray();
                 if (type == 1 && websites.Length == 0)
-                    websites = [new(BitwardenCrypto.DecryptText(data.Text("uri"), key) ?? "")];
-                var customFields = cipher.Array("fields").Select((field, index) =>
+                    websites = [new(content.Read(data.Text("uri")) ?? "")];
+                var customFields = content.Properties.Array("fields").Select((field, index) =>
                 {
                     var fieldType = (VaultFieldType)field.Number("type");
                     return new VaultCustomField(Read(field.Text("name")), fieldType,
@@ -316,8 +314,8 @@ public sealed partial class VaultSession
                         OptionalNumber(field, "linkedId"), index);
                 }).ToArray();
                 var passkeys = data.Array("fido2Credentials").Select((entry, index) => new VaultPasskey(index,
-                    BitwardenCrypto.DecryptText(entry.Text("rpName") ?? entry.Text("rpId"), key) ?? "",
-                    BitwardenCrypto.DecryptText(entry.Text("userName"), key) ?? "")).ToArray();
+                    content.Read(entry.Text("rpName") ?? entry.Text("rpId")) ?? "",
+                    content.Read(entry.Text("userName")) ?? "")).ToArray();
                 return new(id, type, cipher.Text("revisionDate"), fields,
                     FolderId: Guid.TryParse(cipher.Text("folderId"), out var folder) ? folder : null,
                     Favorite: cipher.Field("favorite").ValueKind == JsonValueKind.True,
@@ -329,7 +327,6 @@ public sealed partial class VaultSession
             }
             finally
             {
-                if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey);
                 CryptographicOperations.ZeroMemory(vaultKey);
             }
         }
@@ -342,28 +339,22 @@ public sealed partial class VaultSession
             var cipher = FindCipher(id);
             var type = cipher.Number("type");
             if (!IsSupportedItemType(type) || !CanReadSecrets(cipher)
-                || ItemDate(cipher.Text("revisionDate")) != revision) return null;
-            string? encrypted;
-            if (customIndex >= 0)
-            {
-                var custom = cipher.Array("fields").ElementAtOrDefault(customIndex);
-                encrypted = custom.Number("type") == (int)VaultFieldType.Hidden ? custom.Text("value") : null;
-            }
-            else
-                encrypted = IsSensitiveField(field) && TypeFields[type - 1].Contains(field)
-                    ? cipher.Object(TypeNames[type - 1]).Text(field) : null;
-            if (encrypted is null || _key?.Open() is not { } vaultKey) return null;
-            byte[]? itemKey = null;
+                || ItemDate(cipher.Text("revisionDate")) != revision || _key?.Open() is not { } vaultKey) return null;
             try
             {
-                itemKey = ItemKey(cipher, vaultKey);
-                return BitwardenCrypto.DecryptText(encrypted, itemKey ?? vaultKey);
+                using var content = OpenCipherContent(cipher, vaultKey, type);
+                string? value;
+                if (customIndex >= 0)
+                {
+                    var custom = content.Properties.Array("fields").ElementAtOrDefault(customIndex);
+                    value = custom.Number("type") == (int)VaultFieldType.Hidden ? custom.Text("value") : null;
+                }
+                else
+                    value = IsSensitiveField(field) && TypeFields[type - 1].Contains(field)
+                        ? content.Text(content.TypeData(type), field) : null;
+                return content.Read(value);
             }
-            finally
-            {
-                if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey);
-                CryptographicOperations.ZeroMemory(vaultKey);
-            }
+            finally { CryptographicOperations.ZeroMemory(vaultKey); }
         }
     }
 
@@ -372,24 +363,18 @@ public sealed partial class VaultSession
         lock (_state)
         {
             var cipher = FindCipher(id);
-            if (cipher.ValueKind != JsonValueKind.Object || !CanReadSecrets(cipher)
-                || _key?.Open() is not { } vaultKey) return [];
-            byte[]? itemKey = null;
+            if (!CanReadSecrets(cipher) || _key?.Open() is not { } vaultKey) return [];
             try
             {
-                itemKey = ItemKey(cipher, vaultKey);
-                var key = itemKey ?? vaultKey;
-                return cipher.Array("passwordHistory").Take(5).Select(entry => new VaultPasswordHistoryEntry(
-                    BitwardenCrypto.DecryptText(entry.Text("password"), key) ?? "", ItemDate(entry.Text("lastUsedDate"))))
+                using var content = OpenCipherContent(cipher, vaultKey, cipher.Number("type"));
+                return content.Properties.Array("passwordHistory").Take(5).Select(entry => new VaultPasswordHistoryEntry(
+                    content.Read(entry.Text("password")) ?? "", ItemDate(entry.Text("lastUsedDate"))))
                     .Where(entry => entry.Password.Length > 0).ToArray();
             }
-            finally
-            {
-                if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey);
-                CryptographicOperations.ZeroMemory(vaultKey);
-            }
+            finally { CryptographicOperations.ZeroMemory(vaultKey); }
         }
     }
+
 
     public Task ModifyItemAsync(Guid id, VaultMutation change, CancellationToken cancellation)
     {
@@ -519,6 +504,7 @@ public sealed partial class VaultSession
 
     private static bool CanEdit(JsonElement cipher, int type) =>
         IsSupportedItemType(type) && HasEditPermission(cipher) && cipher.Text("name") is not null
+        && !BitwardenCipherBlob.IsPresent(cipher)
         && (type == 2 || cipher.Object(TypeNames[type - 1]).ValueKind == JsonValueKind.Object)
         && (cipher.Text("data") is not { } data || data.TrimStart().StartsWith('{'));
 

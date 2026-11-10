@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Fixtures/v2-account-state.json" />
+    <EmbeddedResource Include="Fixtures/*.json" />
     <ProjectReference Include="../../src/Bytewarden.Core/Bytewarden.Core.csproj" />
     <Compile Include="../../src/Bytewarden/UnlockSyncGate.cs" Link="UnlockSyncGate.cs" />
     <Compile Include="../../src/Bytewarden/StagedAttachment.cs" Link="StagedAttachment.cs" />
