@@ -277,7 +277,7 @@ public sealed partial class VaultSession
             try
             {
                 TransformItem(cipher, itemKey, encrypt: true);
-                cipher["key"] = BitwardenCrypto.EncryptMessage(itemKey, userKey);
+                cipher["key"] = BitwardenCrypto.WrapSymmetricKey(itemKey, userKey);
             }
             finally { CryptographicOperations.ZeroMemory(itemKey); }
             if (Property(item, "folderId")?.ToString() is { } folder && positions.TryGetValue(folder, out var position))
@@ -354,7 +354,7 @@ public sealed partial class VaultSession
         foreach (var entry in document["items"]?.AsArray() ?? throw new VaultInputException())
         {
             if (entry is not JsonObject item) throw new VaultInputException();
-            var itemKey = item["key"]?.GetValue<string>() is { } wrapped ? BitwardenCrypto.Decrypt(wrapped, userKey) : null;
+            var itemKey = item["key"]?.GetValue<string>() is { } wrapped ? BitwardenCrypto.UnwrapSymmetricKey(wrapped, userKey) : null;
             try { TransformItem(item, itemKey ?? userKey, encrypt: false); }
             finally { if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey); }
         }

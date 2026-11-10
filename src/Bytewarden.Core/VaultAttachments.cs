@@ -54,7 +54,7 @@ public sealed partial class VaultSession
             {
                 itemKey = ItemKey(cipher, vaultKey);
                 fileKey = record.Text("key") is { Length: > 0 } wrapped
-                    ? BitwardenCrypto.Decrypt(wrapped, itemKey ?? vaultKey)
+                    ? BitwardenCrypto.UnwrapSymmetricKey(wrapped, itemKey ?? vaultKey)
                     : (cipher.Text("organizationId") is null ? vaultKey : itemKey ?? vaultKey).ToArray();
             }
             finally
@@ -113,7 +113,7 @@ public sealed partial class VaultSession
                     payload = new JsonObject
                     {
                         ["fileName"] = EncryptVaultText(fileName, key),
-                        ["key"] = BitwardenCrypto.EncryptMessage(fileKey, key),
+                        ["key"] = BitwardenCrypto.WrapSymmetricKey(fileKey, key),
                         ["fileSize"] = encrypted.Length,
                         ["lastKnownRevisionDate"] = cipher.Text("revisionDate"),
                     };

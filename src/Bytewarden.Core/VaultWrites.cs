@@ -203,7 +203,7 @@ public sealed partial class VaultSession
                 TransformItem(payload, itemKey, encrypt: true);
                 if (draft.Type == 1 && draft.Websites is { } websites) ApplyWebsites(data, websites, itemKey);
                 if (draft.CustomFields is { } customFields) ApplyCustomFields(payload, customFields, itemKey);
-                payload["key"] = BitwardenCrypto.EncryptMessage(itemKey, organizationKey ?? vaultKey);
+                payload["key"] = BitwardenCrypto.WrapSymmetricKey(itemKey, organizationKey ?? vaultKey);
             }
         }
         finally
@@ -649,7 +649,7 @@ public sealed partial class VaultSession
     {
         if (string.IsNullOrEmpty(text)) return null;
         var clear = Encoding.UTF8.GetBytes(text);
-        try { return BitwardenCrypto.EncryptMessage(clear, key); }
+        try { return BitwardenCrypto.EncryptText(clear, key); }
         finally { CryptographicOperations.ZeroMemory(clear); }
     }
 }

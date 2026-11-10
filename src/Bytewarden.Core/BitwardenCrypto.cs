@@ -8,6 +8,7 @@ internal sealed record KdfParameters(int Type, int Iterations, int Memory, int P
 
 internal static class BitwardenCrypto
 {
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     public static async Task<byte[]> DeriveMasterKeyAsync(byte[] password, KdfParameters kdf)
     {
         var salt = Encoding.UTF8.GetBytes(kdf.Salt);
@@ -73,9 +74,41 @@ internal static class BitwardenCrypto
     public static string? DecryptText(string? value, ReadOnlySpan<byte> key)
     {
         if (string.IsNullOrEmpty(value)) return null;
-        var clear = Decrypt(value, key);
-        try { return Encoding.UTF8.GetString(clear); }
+        var clear = DecryptTextBytes(value, key);
+        try { return value[0] == '7' ? StrictUtf8.GetString(clear) : Encoding.UTF8.GetString(clear); }
+        catch (DecoderFallbackException error) { throw new CryptographicException("Invalid Bitwarden UTF-8.", error); }
         finally { CryptographicOperations.ZeroMemory(clear); }
+    }
+
+    public static byte[] DecryptTextBytes(string value, ReadOnlySpan<byte> key) =>
+        value.StartsWith("7.", StringComparison.Ordinal) ? BitwardenCoseCrypto.DecryptText(value, key) : Decrypt(value, key);
+
+    public static string EncryptText(ReadOnlySpan<byte> clear, ReadOnlySpan<byte> key) =>
+        key.Length > 64 ? BitwardenCoseCrypto.EncryptText(clear, key) : EncryptMessage(clear, key);
+
+    public static byte[] UnwrapSymmetricKey(string value, ReadOnlySpan<byte> key)
+    {
+        if (value.StartsWith("7.", StringComparison.Ordinal)) return BitwardenCoseCrypto.UnwrapKey(value, key);
+        var clear = Decrypt(value, key);
+        if (clear.Length is 32 or 64) return clear;
+        try
+        {
+            if (value[0] != '2') throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
+            BitwardenCoseCrypto.ValidateKey(clear);
+            return clear;
+        }
+        catch { CryptographicOperations.ZeroMemory(clear); throw; }
+    }
+
+    public static string WrapSymmetricKey(ReadOnlySpan<byte> inner, ReadOnlySpan<byte> key)
+    {
+        if (key.Length > 64) return BitwardenCoseCrypto.WrapKey(inner, key);
+        if (inner.Length is not (32 or 64))
+        {
+            if (key.Length != 64) throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
+            BitwardenCoseCrypto.ValidateKey(inner);
+        }
+        return EncryptMessage(inner, key);
     }
 
     public static string EncryptMessage(ReadOnlySpan<byte> clear, ReadOnlySpan<byte> key)
