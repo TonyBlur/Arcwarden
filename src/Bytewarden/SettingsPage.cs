@@ -34,8 +34,8 @@ internal sealed partial class VaultWindow
             var registration = browsers[family];
             var help = registration switch
             {
-                BrowserRegistration.Conflict => t.Choose("此连接已被其他 Bitwarden 桌面端占用。请在该应用中关闭浏览器集成，然后返回此处。",
-                    "Another Bitwarden desktop app owns this connection. Turn off browser integration in that app, then return here."),
+                BrowserRegistration.Conflict => t.Choose("此连接已被其他 Bitwarden 桌面端占用。每个浏览器只能使用一个桌面连接。",
+                    "Another Bitwarden desktop app owns this connection. Each browser can use one desktop connection at a time."),
                 BrowserRegistration.Unavailable => t.Choose("无法访问浏览器的桌面连接设置。", "The browser's desktop connection settings are unavailable."),
                 _ => t.Choose("允许官方 Bitwarden 扩展请求使用 Windows Hello 解锁。", "Allow the official Bitwarden extension to request Windows Hello unlock."),
             };
