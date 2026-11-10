@@ -1,11 +1,17 @@
 using System.Formats.Cbor;
 using System.Security.Cryptography;
+using Org.BouncyCastle.Crypto;
+using Org.BouncyCastle.Crypto.Modes;
+using Org.BouncyCastle.Crypto.Parameters;
 
 namespace Bytewarden.Core;
 
 internal static class BitwardenCoseCrypto
 {
     private const int XaesAlgorithm = -70010;
+    private const int AesGcmAlgorithm = 3;
+    private const int XChaChaAlgorithm = -70000;
+    private const string PaddedCbor = "application/x.bitwarden.cbor-padded";
     private const int KeySize = 32;
     private const int KeyIdSize = 16;
     private const int NonceSize = 24;
@@ -18,7 +24,7 @@ internal static class BitwardenCoseCrypto
     private enum Operation { Encrypt = 3, Decrypt = 4, WrapKey = 5, UnwrapKey = 6 }
     private enum Content { Text, Legacy, Cose, PrivateKey }
 
-    private sealed record KeyMaterial(byte[] Secret, byte[] Id, int Operations) : IDisposable
+    private sealed record KeyMaterial(byte[] Secret, byte[] Id, int Operations, int Algorithm) : IDisposable
     {
         public void Require(Operation operation)
         {
@@ -96,15 +102,15 @@ internal static class BitwardenCoseCrypto
         throw Invalid();
     }
 
-    private static KeyMaterial ReadPaddedKey(ReadOnlySpan<byte> encoded)
+    private static KeyMaterial ReadPaddedKey(ReadOnlySpan<byte> encoded, bool contentKey = false)
     {
         if (encoded.Length is <= 64 or > 256) throw Invalid();
         var bytes = Unpad(encoded).ToArray();
-        try { return ReadKey(bytes); }
+        try { return ReadKey(bytes, contentKey); }
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 
-    private static KeyMaterial ReadKey(byte[] bytes)
+    private static KeyMaterial ReadKey(byte[] bytes, bool contentKey = false)
     {
         if (bytes.Length > 255) throw Invalid();
         byte[]? secret = null;
@@ -129,9 +135,10 @@ internal static class BitwardenCoseCrypto
                 }
             }
             reader.ReadEndMap();
-            if (reader.BytesRemaining != 0 || kind != 4 || algorithm != XaesAlgorithm
+            var supported = algorithm == XaesAlgorithm || contentKey && algorithm is AesGcmAlgorithm or XChaChaAlgorithm;
+            if (reader.BytesRemaining != 0 || kind != 4 || !supported
                 || id is not { Length: KeyIdSize } || secret is not { Length: KeySize }) throw Invalid();
-            var key = new KeyMaterial(secret, id, operations);
+            var key = new KeyMaterial(secret, id, operations, algorithm);
             secret = null;
             return key;
         }
@@ -163,28 +170,124 @@ internal static class BitwardenCoseCrypto
             if (envelope.ReadStartArray() != 3) throw Invalid();
             var header = envelope.ReadByteString();
             format = ReadHeader(header, key.Id);
-            if (envelope.ReadStartMap() != 1 || envelope.ReadInt32() != 5) throw Invalid();
-            var nonce = envelope.ReadByteString();
-            envelope.ReadEndMap();
-            var ciphertext = envelope.ReadByteString();
-            envelope.ReadEndArray();
-            if (envelope.BytesRemaining != 0 || nonce.Length != NonceSize || ciphertext.Length < TagSize) throw Invalid();
-            var clear = new byte[ciphertext.Length - TagSize];
-            Span<byte> subkey = stackalloc byte[KeySize];
-            try
-            {
-                DeriveSubkey(key.Secret, nonce, subkey);
-                using var aead = new AesGcm(subkey, TagSize);
-                aead.Decrypt(nonce.AsSpan(12), ciphertext.AsSpan(0, clear.Length), ciphertext.AsSpan(clear.Length),
-                    clear, AssociatedData(header));
-                return clear;
-            }
-            catch { CryptographicOperations.ZeroMemory(clear); throw; }
-            finally { CryptographicOperations.ZeroMemory(subkey); }
+            return DecryptPayload(envelope, key, header);
         }
         catch (Exception error) when (error is CborContentException or InvalidOperationException or OverflowException)
         { throw Invalid(error); }
     }
+
+    public static byte[] UnsealVaultItem(string envelope, string wrappedKey, ReadOnlySpan<byte> itemKey)
+    {
+        if (envelope.Length > 4 * 1024 * 1024 || wrappedKey.Length > 1024) throw Invalid();
+        var key = UnwrapContentKey(wrappedKey, itemKey);
+        try
+        {
+            key.Require(Operation.Decrypt);
+            var message = new CborReader(Convert.FromBase64String(envelope), CborConformanceMode.Strict);
+            if (message.ReadStartArray() != 3) throw Invalid();
+            var header = message.ReadByteString();
+            ValidateVaultItemHeader(header, key);
+            var clear = DecryptPayload(message, key, header);
+            try { return Unpad(clear).ToArray(); }
+            finally { CryptographicOperations.ZeroMemory(clear); }
+        }
+        catch (Exception error) when (error is CborContentException or InvalidOperationException or OverflowException)
+        { throw Invalid(error); }
+        finally { key.Dispose(); }
+    }
+
+    private static KeyMaterial UnwrapContentKey(string wrapped, ReadOnlySpan<byte> itemKey)
+    {
+        if (wrapped.StartsWith("2.", StringComparison.Ordinal))
+        {
+            var padded = BitwardenCrypto.Decrypt(wrapped, itemKey);
+            try { return ReadPaddedKey(padded, contentKey: true); }
+            finally { CryptographicOperations.ZeroMemory(padded); }
+        }
+        using var wrappingKey = ReadPaddedKey(itemKey);
+        wrappingKey.Require(Operation.UnwrapKey);
+        var clear = Open(wrapped, wrappingKey, out var format);
+        try
+        {
+            return format switch
+            {
+                Content.Cose => ReadKey(clear, contentKey: true),
+                Content.Legacy => ReadPaddedKey(clear, contentKey: true),
+                _ => throw Invalid(),
+            };
+        }
+        finally { CryptographicOperations.ZeroMemory(clear); }
+    }
+
+    private static void ValidateVaultItemHeader(byte[] header, KeyMaterial key)
+    {
+        var reader = new CborReader(header, CborConformanceMode.Strict);
+        if (reader.ReadStartMap() is not (>= 3 and <= 5)) throw Invalid();
+        var algorithm = false;
+        var content = false;
+        var id = false;
+        while (reader.PeekState() != CborReaderState.EndMap)
+        {
+            switch (reader.ReadInt32())
+            {
+                case 1: algorithm = reader.ReadInt32() == key.Algorithm; break;
+                case 3: content = reader.ReadTextString() == PaddedCbor; break;
+                case 4: id = CryptographicOperations.FixedTimeEquals(reader.ReadByteString(), key.Id); break;
+                // Some early envelopes omit these labels. Present values must match the intended use.
+                case -80002 when reader.ReadInt32() == 2: break;
+                case -80001 when reader.ReadInt32() == 1: break;
+                default: throw Invalid();
+            }
+        }
+        reader.ReadEndMap();
+        if (reader.BytesRemaining != 0 || !algorithm || !content || !id) throw Invalid();
+    }
+
+    private static byte[] DecryptPayload(CborReader envelope, KeyMaterial key, byte[] header)
+    {
+        if (envelope.ReadStartMap() != 1 || envelope.ReadInt32() != 5) throw Invalid();
+        var nonce = envelope.ReadByteString();
+        envelope.ReadEndMap();
+        var ciphertext = envelope.ReadByteString();
+        envelope.ReadEndArray();
+        var nonceSize = key.Algorithm == AesGcmAlgorithm ? 12 : NonceSize;
+        if (envelope.BytesRemaining != 0 || nonce.Length != nonceSize || ciphertext.Length < TagSize) throw Invalid();
+
+        var clear = new byte[ciphertext.Length - TagSize];
+        var associatedData = AssociatedData(header);
+        Span<byte> subkey = stackalloc byte[KeySize];
+        try
+        {
+            switch (key.Algorithm)
+            {
+                case XaesAlgorithm:
+                    DeriveSubkey(key.Secret, nonce, subkey);
+                    using (var xaes = new AesGcm(subkey, TagSize))
+                        xaes.Decrypt(nonce.AsSpan(12), ciphertext.AsSpan(0, clear.Length), ciphertext.AsSpan(clear.Length), clear, associatedData);
+                    break;
+                case AesGcmAlgorithm:
+                    using (var aes = new AesGcm(key.Secret, TagSize))
+                        aes.Decrypt(nonce, ciphertext.AsSpan(0, clear.Length), ciphertext.AsSpan(clear.Length), clear, associatedData);
+                    break;
+                case XChaChaAlgorithm:
+                    var xchacha = new XChaCha20Poly1305();
+                    xchacha.Init(false, new AeadParameters(new KeyParameter(key.Secret), TagSize * 8, nonce, associatedData));
+                    var written = xchacha.ProcessBytes(ciphertext, 0, ciphertext.Length, clear, 0);
+                    if (written + xchacha.DoFinal(clear, written) != clear.Length) throw Invalid();
+                    break;
+                default: throw Invalid();
+            }
+            return clear;
+        }
+        catch (InvalidCipherTextException error)
+        {
+            CryptographicOperations.ZeroMemory(clear);
+            throw Invalid(error);
+        }
+        catch { CryptographicOperations.ZeroMemory(clear); throw; }
+        finally { CryptographicOperations.ZeroMemory(subkey); }
+    }
+
 
     private static Content ReadHeader(byte[] header, byte[] expectedId)
     {

@@ -150,7 +150,7 @@ public sealed partial class VaultSession
                 foreach (var cipher in _snapshot.Body.Array("ciphers"))
                 {
                     if (cipher.Text("organizationId") is not null || cipher.Text("deletedDate") is not null) continue;
-                    if (!IsSupportedItemType(cipher.Number("type")) || cipher.Text("name") is null ||
+                    if (!IsSupportedItemType(cipher.Number("type")) || cipher.Text("name") is null || BitwardenCipherBlob.IsPresent(cipher) ||
                         cipher.Field("viewPassword").ValueKind == JsonValueKind.False) throw new VaultInputException();
                     if (accountRestricted)
                     {
