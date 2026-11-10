@@ -336,7 +336,8 @@ internal sealed partial class VaultWindow
                 ? new ComponentElement(typeof(VaultEditor), new EditorProps(t, draft, vault.Folders, Props.Busy,
                     Props.RunEditorSave, () => ClosePane(() => edit(null)), Props.Generator,
                     attachmentTarget is null ? null : () => Attachments(attachmentTarget), Props.Session.HasMasterPassword,
-                    vault, Props.Session.AllowsPersonalOwnership, Props.Session.IsOffline, Props.Sync, Props.Session, Props.Notify,
+                    Props.Session.AccountSecurityVersion == 0 ? vault : vault with { Organizations = [], Collections = [] },
+                    Props.Session.AllowsPersonalOwnership, Props.Session.IsOffline, Props.Sync, Props.Session, Props.Notify,
                     () => committedDraft.Current = draft))
                     .WithKey(paneKey!)
                 : selected is null ? null : Details(t, selected, vault,
@@ -346,6 +347,9 @@ internal sealed partial class VaultWindow
 
             var syncLabel = Props.Syncing ? t.Choose("正在同步…", "Syncing…") : t.Choose("同步", "Sync");
             var lastSync = Props.Session.LastSynced.ToLocalTime().ToString("HH:mm");
+            var canCreateBlob = Props.Session.CanCreatePersonalBlobItems
+                && !filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
+                && !filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal);
             var newActions = VaultTypes.Select(type => new VaultAction(ItemKind(t, type), ItemGlyph(type), () =>
             {
                 ReleasePane(); select(null);
@@ -355,19 +359,21 @@ internal sealed partial class VaultWindow
                 var owner = collection?.OrganizationId ?? (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal)
                     && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organizationId) ? organizationId : (Guid?)null);
                 edit(VaultSession.NewDraft(type, currentFolder?.Id, owner, collection?.CanAddItems == true ? (Guid[])[collection.Id] : null));
-            })).Append(new VaultAction(t.Choose("文件夹", "Folder"), "\uE8B7",
-                () => EditFolder(new VaultFolder(Guid.Empty, "")))).ToArray();
+            })).ToList();
+            if (Props.Session.CanWriteLegacyActions)
+                newActions.Add(new VaultAction(t.Choose("文件夹", "Folder"), "\uE8B7",
+                    () => EditFolder(new VaultFolder(Guid.Empty, ""))));
             var title = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                 VStack(3, Title(FilterTitle(t, vault, filter)).TextTrimming(TextTrimming.CharacterEllipsis),
-                    !Props.Session.IsReadOnly ? null : Caption(Props.Session.IsOffline
+                    Props.Session.CanWriteLegacyActions ? null : Caption(Props.Session.IsOffline
                         ? t.Choose("离线 · 只读", "Offline · Read only")
-                        : t.Choose("V2 加密 · 只读", "V2 encryption · Read only")).Foreground(Theme.SecondaryText))
+                        : t.Choose("V2 加密", "V2 encryption")).Foreground(Theme.SecondaryText))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 HStack(8,
                     currentFolder is null ? null : ActionGlyph(t.Choose("编辑文件夹", "Edit folder"), "\uE70F",
-                        () => EditFolder(currentFolder)).IsEnabled(!Props.Busy && !Props.Session.IsReadOnly && draft is null),
+                        () => EditFolder(currentFolder)).IsEnabled(!Props.Busy && Props.Session.CanWriteLegacyActions && draft is null),
                     ActionMenu(IconButton(t.Choose("新增", "New"), "\uE710").AccentButton()
-                        .IsEnabled(!Props.Busy && !Props.Session.IsReadOnly && draft is null), newActions),
+                        .IsEnabled(!Props.Busy && (Props.Session.CanWriteLegacyActions || canCreateBlob) && draft is null), newActions),
                     Button(HStack(7, Props.Syncing ? BusyRing() : Glyph("\uE895"), Body(syncLabel)), Props.Sync)
                         .AutomationName(syncLabel).CornerRadius(Radius).IsEnabled(!Props.Busy && draft is null)
                         .ToolTip(t.Choose($"上次同步：{lastSync}", $"Last synced: {lastSync}")),

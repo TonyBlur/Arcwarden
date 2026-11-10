@@ -414,7 +414,7 @@ internal sealed partial class VaultWindow
                         () => setCustomFields([.. customFields, new(Guid.NewGuid(), new(""))])).IsEnabled(!inputBusy)),
                 !creating ? Props.AddAttachment is null ? null : IconButton(t.Choose("添加附件", "Add attachment"), "\uE723", Props.AddAttachment)
                     .IsEnabled(!busy && !Props.ReadOnly && savedId is null)
-                    : VStack(8, BodyStrong(t.Choose("附件", "Attachments")),
+                    : Props.Session.AccountSecurityVersion != 0 ? null : VStack(8, BodyStrong(t.Choose("附件", "Attachments")),
                         Description(t.Choose("保存项目后加密上传，单个文件不超过 500 MB。服务器和账户限制仍然适用。",
                             "Files are encrypted and uploaded after the item is saved. Up to 500 MB per file; server and account limits still apply.")),
                         VStack(6, attachmentRows),

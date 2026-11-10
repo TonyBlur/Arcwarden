@@ -184,6 +184,75 @@ internal static class BitwardenCoseCrypto
         { throw Invalid(error); }
     }
 
+    public static string KeyId(ReadOnlySpan<byte> encoded)
+    {
+        using var key = ReadPaddedKey(encoded);
+        return Convert.ToHexStringLower(key.Id);
+    }
+
+    public static (string Envelope, string WrappedKey) SealVaultItem(ReadOnlySpan<byte> clear, ReadOnlySpan<byte> itemKey)
+    {
+        if (clear.Length > 2 * 1024 * 1024) throw Invalid();
+        var secret = RandomNumberGenerator.GetBytes(KeySize);
+        var id = RandomNumberGenerator.GetBytes(KeyIdSize);
+        byte[]? encoded = null, paddedKey = null, padded = null;
+        try
+        {
+            var coseKey = new CborWriter();
+            coseKey.WriteStartMap(5);
+            coseKey.WriteInt32(1); coseKey.WriteInt32(4);
+            coseKey.WriteInt32(2); coseKey.WriteByteString(id);
+            coseKey.WriteInt32(3); coseKey.WriteInt32(AesGcmAlgorithm);
+            coseKey.WriteInt32(4);
+            coseKey.WriteStartArray(2);
+            coseKey.WriteInt32((int)Operation.Decrypt);
+            coseKey.WriteInt32((int)Operation.Encrypt);
+            coseKey.WriteEndArray();
+            coseKey.WriteInt32(-1); coseKey.WriteByteString(secret);
+            coseKey.WriteEndMap();
+            encoded = coseKey.Encode();
+            coseKey.Reset();
+
+            string wrappedKey;
+            if (itemKey.Length == 64)
+            {
+                paddedKey = Pad(encoded, Math.Max(65, encoded.Length + 1));
+                wrappedKey = BitwardenCrypto.EncryptMessage(paddedKey, itemKey);
+            }
+            else
+            {
+                using var wrappingKey = ReadPaddedKey(itemKey);
+                wrappingKey.Require(Operation.WrapKey);
+                wrappedKey = Seal(encoded, wrappingKey, Content.Cose);
+            }
+
+            var protectedHeader = new CborWriter();
+            protectedHeader.WriteStartMap(5);
+            protectedHeader.WriteInt32(1); protectedHeader.WriteInt32(AesGcmAlgorithm);
+            protectedHeader.WriteInt32(3); protectedHeader.WriteTextString(PaddedCbor);
+            protectedHeader.WriteInt32(4); protectedHeader.WriteByteString(id);
+            protectedHeader.WriteInt32(-80002); protectedHeader.WriteInt32(2);
+            protectedHeader.WriteInt32(-80001); protectedHeader.WriteInt32(1);
+            protectedHeader.WriteEndMap();
+            var header = protectedHeader.Encode();
+
+            padded = Pad(clear, checked((clear.Length / 64 + 1) * 64));
+            var nonce = RandomNumberGenerator.GetBytes(12);
+            var ciphertext = new byte[padded.Length + TagSize];
+            using var aes = new AesGcm(secret, TagSize);
+            aes.Encrypt(nonce, padded, ciphertext.AsSpan(0, padded.Length), ciphertext.AsSpan(padded.Length), AssociatedData(header));
+            return (Convert.ToBase64String(EncodeEnvelope(header, nonce, ciphertext)), wrappedKey);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(secret);
+            if (encoded is not null) CryptographicOperations.ZeroMemory(encoded);
+            if (paddedKey is not null) CryptographicOperations.ZeroMemory(paddedKey);
+            if (padded is not null) CryptographicOperations.ZeroMemory(padded);
+        }
+    }
+
+
     public static byte[] UnsealVaultItem(string envelope, string wrappedKey, ReadOnlySpan<byte> itemKey)
     {
         if (envelope.Length > 4 * 1024 * 1024 || wrappedKey.Length > 1024) throw Invalid();
@@ -361,6 +430,11 @@ internal static class BitwardenCoseCrypto
         }
         finally { CryptographicOperations.ZeroMemory(subkey); }
 
+        return "7." + Convert.ToBase64String(EncodeEnvelope(header, nonce, ciphertext));
+    }
+
+    private static byte[] EncodeEnvelope(byte[] header, byte[] nonce, byte[] ciphertext)
+    {
         var envelope = new CborWriter();
         envelope.WriteStartArray(3);
         envelope.WriteByteString(header);
@@ -370,7 +444,7 @@ internal static class BitwardenCoseCrypto
         envelope.WriteEndMap();
         envelope.WriteByteString(ciphertext);
         envelope.WriteEndArray();
-        return "7." + Convert.ToBase64String(envelope.Encode());
+        return envelope.Encode();
     }
 
     private static byte[] AssociatedData(byte[] header)
