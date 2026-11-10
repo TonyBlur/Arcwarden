@@ -743,6 +743,26 @@ internal sealed partial class VaultWindow : Component
             return () => { timer.Stop(); _activity.Dispose(); signals.Dispose(); _signals = null; };
         }, window ?? (object)"no-window");
 
+        UseEffect(() =>
+        {
+            if (window is null || visiblePage != Settings) return () => { };
+            var nativeWindow = window.NativeWindow;
+            void RefreshBrowserRegistrations()
+            {
+                var registrations = BrowserBridge.Read();
+                if (registrations == _browserRegistrations) return;
+                _browserRegistrations = registrations;
+                renderBrowserRegistrations(registrations);
+            }
+            void OnActivated(object sender, WindowActivatedEventArgs args)
+            {
+                if (args.WindowActivationState != WindowActivationState.Deactivated) RefreshBrowserRegistrations();
+            }
+            nativeWindow.Activated += OnActivated;
+            RefreshBrowserRegistrations();
+            return () => nativeWindow.Activated -= OnActivated;
+        }, window ?? (object)"no-window", visiblePage == Settings);
+
         Action ListenBrowser(BrowserFamily family)
         {
             if (window is null || _browserRegistrations[family] != BrowserRegistration.On) return () => { };
