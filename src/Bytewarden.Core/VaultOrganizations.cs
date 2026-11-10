@@ -117,13 +117,13 @@ public sealed partial class VaultSession
     private byte[]? ItemKey(JsonElement cipher, byte[] userKey)
     {
         if (cipher.Field("organizationId").ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-            return cipher.Text("key") is { Length: > 0 } personalWrapped ? BitwardenCrypto.Decrypt(personalWrapped, userKey) : null;
+            return cipher.Text("key") is { Length: > 0 } personalWrapped ? BitwardenCrypto.UnwrapSymmetricKey(personalWrapped, userKey) : null;
         EnsureOrganizationKeys(userKey);
         if (!Guid.TryParse(cipher.Text("organizationId"), out var id)
             || !_organizationKeys.TryGetValue(id, out var protectedKey) || protectedKey.Open() is not { } organizationKey)
             throw new VaultInputException();
         if (cipher.Text("key") is not { Length: > 0 } wrapped) return organizationKey;
-        try { return BitwardenCrypto.Decrypt(wrapped, organizationKey); }
+        try { return BitwardenCrypto.UnwrapSymmetricKey(wrapped, organizationKey); }
         finally { CryptographicOperations.ZeroMemory(organizationKey); }
     }
 

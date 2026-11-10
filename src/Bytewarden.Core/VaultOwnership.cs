@@ -102,7 +102,7 @@ public sealed partial class VaultSession
                     payload = CopyProperties(cipher, EditableRequestFields);
                     payload.Remove("collectionIds");
                     ReencryptOwnershipFields(payload, sourceKey ?? userKey, itemKey);
-                    payload["key"] = BitwardenCrypto.EncryptMessage(itemKey, destinationKey);
+                    payload["key"] = BitwardenCrypto.WrapSymmetricKey(itemKey, destinationKey);
                     payload["organizationId"] = organization.ToString();
                     payload["lastKnownRevisionDate"] = cipher.Text("revisionDate");
                     var attachments = new JsonObject();
@@ -110,7 +110,7 @@ public sealed partial class VaultSession
                     {
                         var attachmentId = attachment.Text("id");
                         if (!ValidAttachmentId(attachmentId) || attachments.ContainsKey(attachmentId!)) throw new VaultInputException();
-                        var fileKey = BitwardenCrypto.Decrypt(attachment.Text("key") ?? throw new VaultInputException(), sourceKey ?? userKey);
+                        var fileKey = BitwardenCrypto.UnwrapSymmetricKey(attachment.Text("key") ?? throw new VaultInputException(), sourceKey ?? userKey);
                         try
                         {
                             if (fileKey.Length != 64) throw new VaultInputException();
@@ -118,7 +118,7 @@ public sealed partial class VaultSession
                             {
                                 ["fileName"] = EncryptVaultText(BitwardenCrypto.DecryptText(attachment.Text("fileName"), sourceKey ?? userKey)
                                     ?? throw new VaultInputException(), itemKey),
-                                ["key"] = BitwardenCrypto.EncryptMessage(fileKey, itemKey),
+                                ["key"] = BitwardenCrypto.WrapSymmetricKey(fileKey, itemKey),
                             };
                         }
                         finally { CryptographicOperations.ZeroMemory(fileKey); }
@@ -229,9 +229,9 @@ public sealed partial class VaultSession
         {
             if (node is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 2 && text[1] == '.' && char.IsAsciiDigit(text[0]))
             {
-                if (text[0] is not ('0' or '2')) throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
-                var clear = BitwardenCrypto.Decrypt(text, oldKey);
-                try { replace(JsonValue.Create(BitwardenCrypto.EncryptMessage(clear, newKey))); }
+                if (text[0] is not ('0' or '2' or '7')) throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
+                var clear = BitwardenCrypto.DecryptTextBytes(text, oldKey);
+                try { replace(JsonValue.Create(BitwardenCrypto.EncryptText(clear, newKey))); }
                 finally { CryptographicOperations.ZeroMemory(clear); }
             }
             else if (node is JsonObject fields)
@@ -288,7 +288,7 @@ public sealed partial class VaultSession
                     payload = new JsonObject
                     {
                         ["fileName"] = EncryptVaultText(fileName, itemKey ?? userKey),
-                        ["key"] = BitwardenCrypto.EncryptMessage(fileKey, itemKey ?? userKey),
+                        ["key"] = BitwardenCrypto.WrapSymmetricKey(fileKey, itemKey ?? userKey),
                         ["fileSize"] = encrypted.Length, ["lastKnownRevisionDate"] = cipher.Text("revisionDate"),
                     };
                 }
