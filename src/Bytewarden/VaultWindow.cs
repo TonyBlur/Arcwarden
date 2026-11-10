@@ -72,6 +72,7 @@ internal sealed partial class VaultWindow : Component
         var (_, renderVault) = UseState(0);
         var (vaultBusy, setVaultBusy) = UseState(false);
         var (syncing, setSyncing) = UseState(false);
+        var (capturePolicy, setCapturePolicy) = UseState((Failed: false, Revision: 0));
         var systemDark = UseIsDarkTheme();
         var t = new UiText(preferences.Language);
         var account = preferences.Accounts.FirstOrDefault(profile => profile.Id == preferences.ActiveAccountId);
@@ -655,6 +656,21 @@ internal sealed partial class VaultWindow : Component
             }, result is StartupState.On or StartupState.Off ? InfoBarSeverity.Success : InfoBarSeverity.Error);
         }
 
+        void ChangeScreenCapture(bool allowed)
+        {
+            if (allowed == _preferences.AllowScreenCapture && !capturePolicy.Failed) return;
+            if (_signals?.TrySetScreenCaptureAllowed(allowed) != true)
+            {
+                setCapturePolicy((true, capturePolicy.Revision + 1));
+                Notify(t.Choose("Windows 未能应用截图设置。", "Windows could not apply the screen capture setting."),
+                    InfoBarSeverity.Error);
+                return;
+            }
+
+            setCapturePolicy((false, capturePolicy.Revision));
+            SavePreferences(_preferences with { AllowScreenCapture = allowed });
+        }
+
         void ChangeBrowserIntegration(BrowserFamily family, bool enabled)
         {
             var result = BrowserBridge.Set(family, enabled);
@@ -724,6 +740,12 @@ internal sealed partial class VaultWindow : Component
             if (window is null) return () => { };
             var signals = new WindowSignals(window.NativeWindow);
             _signals = signals;
+            if (!signals.TrySetScreenCaptureAllowed(_preferences.AllowScreenCapture))
+            {
+                setCapturePolicy((true, capturePolicy.Revision));
+                Notify(t.Choose("Windows 未能应用截图设置。", "Windows could not apply the screen capture setting."),
+                    InfoBarSeverity.Error);
+            }
             signals.HotkeyPressed += Lock;
             signals.DeviceTimeout += trigger => { if (trigger == _preferences.SessionTimeoutMinutes) ExpireSession(); };
             if (!signals.SetShortcut(_preferences.QuickLockShortcut))
@@ -877,7 +899,8 @@ internal sealed partial class VaultWindow : Component
         {
             Settings => SettingsPage(t, preferences, SavePreferences, startup, ChangeStartup,
                 _browserRegistrations, ChangeBrowserIntegration, new SecuritySettings(helloEnabled, pinEnabled,
-                    !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangePin, ChangeShortcut)),
+                    !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangePin, ChangeShortcut,
+                    capturePolicy.Failed, capturePolicy.Revision, ChangeScreenCapture)),
             Login => new ComponentElement(typeof(LoginPage), new LoginProps(t, loginAccount, preferences.RememberedEmail,
                 SignIn, () => Navigate(Accounts), Notify))
                 .WithKey(loginAccount?.Id.ToString() ?? "new-account"),
