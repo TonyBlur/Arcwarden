@@ -359,13 +359,15 @@ internal sealed partial class VaultWindow
                 () => EditFolder(new VaultFolder(Guid.Empty, "")))).ToArray();
             var title = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                 VStack(3, Title(FilterTitle(t, vault, filter)).TextTrimming(TextTrimming.CharacterEllipsis),
-                    !Props.Session.IsOffline ? null : Caption(t.Choose("离线 · 只读", "Offline · Read only")).Foreground(Theme.SecondaryText))
+                    !Props.Session.IsReadOnly ? null : Caption(Props.Session.IsOffline
+                        ? t.Choose("离线 · 只读", "Offline · Read only")
+                        : t.Choose("V2 加密 · 只读", "V2 encryption · Read only")).Foreground(Theme.SecondaryText))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 HStack(8,
                     currentFolder is null ? null : ActionGlyph(t.Choose("编辑文件夹", "Edit folder"), "\uE70F",
-                        () => EditFolder(currentFolder)).IsEnabled(!Props.Busy && !Props.Session.IsOffline && draft is null),
+                        () => EditFolder(currentFolder)).IsEnabled(!Props.Busy && !Props.Session.IsReadOnly && draft is null),
                     ActionMenu(IconButton(t.Choose("新增", "New"), "\uE710").AccentButton()
-                        .IsEnabled(!Props.Busy && !Props.Session.IsOffline && draft is null), newActions),
+                        .IsEnabled(!Props.Busy && !Props.Session.IsReadOnly && draft is null), newActions),
                     Button(HStack(7, Props.Syncing ? BusyRing() : Glyph("\uE895"), Body(syncLabel)), Props.Sync)
                         .AutomationName(syncLabel).CornerRadius(Radius).IsEnabled(!Props.Busy && draft is null)
                         .ToolTip(t.Choose($"上次同步：{lastSync}", $"Last synced: {lastSync}")),
@@ -695,7 +697,7 @@ internal sealed partial class VaultWindow
 
     private static Element IconFor(AccountProfile account, VaultItem item, double size)
     {
-        var uri = item.Type == 1 && !item.IsDeleted ? WebsiteIconUri(account, item.Website) : null;
+        var uri = item.Type == 1 && !item.IsDeleted && item.CanLoadWebsiteIcon ? WebsiteIconUri(account, item.Website) : null;
         return uri is null ? Tile(ItemGlyph(item.Type), size) :
             new ComponentElement(typeof(WebsiteIcon), new IconProps(uri, size)).WithKey(uri);
     }

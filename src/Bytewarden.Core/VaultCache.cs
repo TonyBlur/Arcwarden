@@ -125,6 +125,7 @@ public sealed partial class VaultSession
         string wrapped, access;
         string? refresh;
         VaultSnapshot snapshot;
+        V2AccountKeys? v2Keys;
         DateTimeOffset lastSynced;
         long epoch;
         lock (_state)
@@ -132,7 +133,7 @@ public sealed partial class VaultSession
             userKey = RequireVaultKey();
             if (_unlockKdf is null) { CryptographicOperations.ZeroMemory(userKey); throw new VaultInputException(); }
             kdf = _unlockKdf; wrapped = _wrappedKey; access = _accessToken; refresh = _refreshToken;
-            snapshot = _snapshot; lastSynced = _lastSynced; epoch = _itemAccessEpoch;
+            snapshot = _snapshot; v2Keys = _v2Keys; lastSynced = _lastSynced; epoch = _itemAccessEpoch;
         }
         byte[]? cacheKey = null;
         using var body = new MemoryStream();
@@ -145,7 +146,13 @@ public sealed partial class VaultSession
                 writer.WriteStartObject(); writer.WriteString("header", header.ToJsonString());
                 writer.WriteString("userId", snapshot.UserId); writer.WriteString("lastSynced", lastSynced);
                 writer.WriteString("accessToken", access); writer.WriteString("refreshToken", refresh);
-                writer.WritePropertyName("snapshot"); snapshot.Body.WriteTo(writer); writer.WriteEndObject();
+                writer.WritePropertyName("snapshot"); snapshot.Body.WriteTo(writer);
+                if (v2Keys is not null)
+                {
+                    writer.WritePropertyName("v2Keys");
+                    v2Keys.ToJson().WriteTo(writer);
+                }
+                writer.WriteEndObject();
             }
             var ciphertext = BitwardenCrypto.EncryptMessage(body.GetBuffer().AsSpan(0, checked((int)body.Length)), cacheKey);
             var headerBytes = Encoding.UTF8.GetBytes(header.ToJsonString());
@@ -188,7 +195,7 @@ public sealed partial class VaultSession
         {
             master = await BitwardenCrypto.DeriveMasterKeyAsync(secret, kdf).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
-            userKey = BitwardenCrypto.UnwrapUserKey(wrapped, master);
+            userKey = BitwardenCrypto.UnwrapUserKey(wrapped, master, allowV2: true);
             cacheKey = CacheKey(userKey, header.Text("account")!);
             clear = BitwardenCrypto.Decrypt(ciphertext, cacheKey);
             using var document = JsonDocument.Parse(clear);
@@ -202,9 +209,16 @@ public sealed partial class VaultSession
                 || snapshot.Field("ciphers").ValueKind != JsonValueKind.Array
                 || !DateTimeOffset.TryParse(body.Text("lastSynced"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var synced)
                 || body.Text("accessToken") is not { Length: > 0 and <= 65536 } token) return null;
+            V2AccountKeys? v2Keys = null;
+            if (userKey.Length > 64)
+            {
+                var decryption = snapshot.Object("userDecryption");
+                BitwardenClient.VerifyV2KeyId(decryption, "userKeyId", userKey);
+                v2Keys = V2AccountKeys.Parse(body.Object("v2Keys"));
+            }
             cancellation.ThrowIfCancellationRequested();
             var session = new VaultSession(client, account, token, body.Text("refreshToken"),
-                new VaultSnapshot(user, snapshot.Clone()), userKey, wrapped, kdf) { _offline = true, _lastSynced = synced };
+                new VaultSnapshot(user, snapshot.Clone()), userKey, wrapped, kdf, v2Keys) { _offline = true, _lastSynced = synced };
             userKey = null;
             return session;
         }

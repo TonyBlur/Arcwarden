@@ -72,21 +72,30 @@ public sealed partial class BitwardenClient
             var wrapped = unlock.Text("masterKeyEncryptedUserKey") ?? tokens.Text("key");
             if (wrapped is null || tokens.Field("forcePasswordReset").ValueKind == JsonValueKind.True)
                 throw new BitwardenException(BitwardenProblem.UnsupportedSignIn);
-            if (unlock.Text("salt") is { Length: > 0 } unlockSalt && !StringComparer.Ordinal.Equals(kdf.Salt, unlockSalt))
+            var unlockKdf = ParseUnlockKdf(unlock, kdf);
+            if (unlockKdf != kdf)
             {
                 CryptographicOperations.ZeroMemory(masterKey);
-                kdf = kdf with { Salt = unlockSalt };
-                masterKey = await BitwardenCrypto.DeriveMasterKeyAsync(password, kdf).ConfigureAwait(false);
+                masterKey = await BitwardenCrypto.DeriveMasterKeyAsync(password, unlockKdf).ConfigureAwait(false);
             }
-            userKey = BitwardenCrypto.UnwrapUserKey(wrapped, masterKey);
+            userKey = BitwardenCrypto.UnwrapUserKey(wrapped, masterKey, allowV2: true);
 
             var accessToken = tokens.Text("access_token") ?? throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
             var snapshot = await FetchVaultAsync(account, accessToken, cancellation).ConfigureAwait(false);
-            var snapshotKey = snapshot.Body.Object("userDecryption").Object("masterPasswordUnlock").Text("masterKeyEncryptedUserKey")
-                ?? snapshot.Body.Object("profile").Text("key");
+            var snapshotKey = SnapshotWrappedKey(snapshot);
             if (snapshotKey is not null && snapshotKey != wrapped)
                 throw new BitwardenException(BitwardenProblem.SessionExpired);
-            var session = new VaultSession(this, account, accessToken, tokens.Text("refresh_token"), snapshot, userKey, wrapped, kdf);
+
+            V2AccountKeys? v2Keys = null;
+            if (userKey.Length > 64)
+            {
+                VerifyV2KeyId(unlock, "containedKeyId", userKey);
+                VerifyV2KeyId(snapshot.Body.Object("userDecryption"), "userKeyId", userKey);
+                v2Keys = await FetchV2AccountKeysAsync(account, accessToken, cancellation).ConfigureAwait(false);
+            }
+            cancellation.ThrowIfCancellationRequested();
+            var session = new VaultSession(this, account, accessToken, tokens.Text("refresh_token"), snapshot, userKey,
+                wrapped, unlockKdf, v2Keys);
             userKey = null;
             return session;
         }
@@ -123,6 +132,42 @@ public sealed partial class BitwardenClient
             : new(body.Number("kdf"), body.Number("kdfIterations"), body.Number("kdfMemory"),
                 body.Number("kdfParallelism"), salt);
     }
+
+    private static KdfParameters ParseUnlockKdf(JsonElement unlock, KdfParameters authentication)
+    {
+        var salt = unlock.Text("salt") ?? authentication.Salt;
+        if (salt.Length is 0 or > 4096) throw new BitwardenException(BitwardenProblem.UnsupportedKdf);
+        var settings = unlock.Field("kdf");
+        return settings.ValueKind switch
+        {
+            JsonValueKind.Null or JsonValueKind.Undefined => authentication with { Salt = salt },
+            JsonValueKind.Object => new(settings.Number("kdfType"), settings.Number("iterations"),
+                settings.Number("memory"), settings.Number("parallelism"), salt),
+            _ => throw new BitwardenException(BitwardenProblem.InvalidServerResponse),
+        };
+    }
+
+    internal static string? SnapshotWrappedKey(VaultSnapshot snapshot) =>
+        snapshot.Body.Object("userDecryption").Object("masterPasswordUnlock").Text("masterKeyEncryptedUserKey")
+        ?? snapshot.Body.Object("profile").Text("key");
+
+    internal static void VerifyV2KeyId(JsonElement container, string property, ReadOnlySpan<byte> key)
+    {
+        var value = container.Field(property);
+        if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return;
+        if (value.ValueKind != JsonValueKind.String || !BitwardenCoseCrypto.MatchesKeyId(key, value.GetString()!))
+            throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
+    }
+
+    internal async Task<V2AccountKeys> FetchV2AccountKeysAsync(AccountProfile account, string token, CancellationToken cancellation)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, Api(account, "accounts/keys"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await _http.SendAsync(request, cancellation).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.Unauthorized) throw new BitwardenException(BitwardenProblem.SessionExpired);
+        return V2AccountKeys.Parse(await ReadAsync(response, cancellation).ConfigureAwait(false));
+    }
+
 
     internal async Task<JsonElement> TokenAsync(AccountProfile account, Dictionary<string, string> form,
         string? email, CancellationToken cancellation)

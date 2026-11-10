@@ -1,0 +1,9 @@
+{
+  "password": "synthetic-v2-password",
+  "loginSalt": "synthetic-login@example.invalid",
+  "unlockSalt": "synthetic-unlock@example.invalid",
+  "authIterations": 600000,
+  "unlockIterations": 625000,
+  "wrapped": "2.fifvxXq/s9/AcYLTcR4QzA==|DAE/Eo8cJ7dMufNH4I1k2rCYn7xLFgZx3aY6vE9go5L7ixmlMwcLEArrG4COlej0cDLOSIFxUvMVMYJaMZss4hfdmlGRkEuqQssh12TI7lk=|Y4ABskBzZ1rv0h3KgVW1uWy3aXGf+8JGt+mFpdGxE08=",
+  "authenticationHash": "OVKpaJG6m0OQFYsEEyESMaambGdi9XOg7XvViNJ3sO0="
+}

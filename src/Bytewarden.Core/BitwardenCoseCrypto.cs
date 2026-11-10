@@ -39,6 +39,14 @@ internal static class BitwardenCoseCrypto
         using var key = ReadPaddedKey(encoded);
     }
 
+    public static bool MatchesKeyId(ReadOnlySpan<byte> encoded, string value)
+    {
+        using var key = ReadPaddedKey(encoded);
+        if (value.Length != KeyIdSize * 2) return false;
+        try { return CryptographicOperations.FixedTimeEquals(key.Id, Convert.FromHexString(value)); }
+        catch (FormatException) { return false; }
+    }
+
     public static byte[] DecryptText(string value, ReadOnlySpan<byte> encoded)
     {
         using var key = ReadPaddedKey(encoded);

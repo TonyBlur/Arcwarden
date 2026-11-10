@@ -153,7 +153,7 @@ public sealed partial class VaultSession
     }
 
     private async Task RefreshOwnershipSnapshotAsync(string token, CancellationToken cancellation) =>
-        ApplySnapshot(await _client.FetchVaultAsync(_account, token, cancellation).ConfigureAwait(false));
+        ApplySnapshot(await _client.FetchVaultAsync(_account, token, cancellation).ConfigureAwait(false), keys: null);
 
     private async Task RefreshAfterOwnershipWriteAsync(string token, CancellationToken cancellation)
     {

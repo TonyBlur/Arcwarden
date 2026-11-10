@@ -317,7 +317,10 @@ internal sealed partial class VaultWindow : Component
             _activity.Mark();
             var saved = PersistPreferences(current with
             {
-                Accounts = existing is null ? [.. current.Accounts, profile] : current.Accounts,
+                Accounts = existing is null ? [.. current.Accounts, profile with { MinimumSecurityVersion = signedIn.AccountSecurityVersion }]
+                    : current.Accounts.Select(item => item.Id == profile.Id
+                        ? item with { MinimumSecurityVersion = Math.Max(item.MinimumSecurityVersion, signedIn.AccountSecurityVersion) }
+                        : item).ToArray(),
                 ActiveAccountId = profile.Id,
                 RememberedEmail = rememberEmail ? email : null,
             });
@@ -375,7 +378,15 @@ internal sealed partial class VaultWindow : Component
             try
             {
                 await session.SyncAsync(CancellationToken.None);
-                if (epoch == _securityEpoch && !automatic)
+                if (epoch != _securityEpoch) return;
+                var version = session.AccountSecurityVersion;
+                var saved = !_preferences.Accounts.Any(item => item.Id == session.AccountId && item.MinimumSecurityVersion < version)
+                    || PersistPreferences(_preferences with
+                    {
+                        Accounts = _preferences.Accounts.Select(item => item.Id == session.AccountId
+                            ? item with { MinimumSecurityVersion = Math.Max(item.MinimumSecurityVersion, version) } : item).ToArray(),
+                    });
+                if (saved && !automatic)
                     Notify(t.Choose("已同步密码库。", "Vault synced."), InfoBarSeverity.Success);
             }
             catch (Exception error) when (error is BitwardenException or HttpRequestException or OperationCanceledException)
@@ -906,6 +917,10 @@ internal sealed partial class VaultWindow : Component
                 .WithKey(loginAccount?.Id.ToString() ?? "new-account"),
             Accounts => AccountsPage(t, preferences, () => OpenLogin(null), SelectAccount, RemoveAccount, EditProfile, Notify),
             Generator => new ComponentElement(typeof(GeneratorPage), new GeneratorProps(t, CopyValue, Notify, _generatorHistory, preferences.Theme)),
+            Send or Import or Export when unlocked && session!.AccountSecurityVersion > 0 => CenteredPage(Surface(VStack(16,
+                Tile("\uE753", 40), Title(t.Choose("V2 密码库 · 只读", "V2 vault · Read only")),
+                Description(t.Choose("当前可同步、查看和复制密码库项目。V2 账户的此项功能仍在开发中。",
+                    "You can sync, view, and copy vault items. This feature is still in development for V2 accounts.")))).Width(440)),
             Send or Import when unlocked && session!.IsOffline => CenteredPage(Surface(VStack(16,
                 Tile("\uE753", 40), Title(t.Choose("离线模式", "Offline mode")),
                 Description(t.Choose("此操作需要连接服务器。密码库中的项目仍可查看和复制。", "This operation needs a server connection. Vault items remain available to view and copy.")),

@@ -290,7 +290,7 @@ public sealed partial class VaultSession
                 var cipher = FindCipher(id);
                 var type = cipher.Number("type");
                 if (!(editing ? CanReadSecrets(cipher) : CanReadItem(cipher)) || !IsSupportedItemType(type)
-                    || (editing && !CanEdit(cipher, type))) return null;
+                    || (editing && (_v2Keys is not null || !CanEdit(cipher, type)))) return null;
                 using var content = OpenCipherContent(cipher, vaultKey, type);
                 string Read(string? value, bool mask = false) => mask && !editing && !string.IsNullOrEmpty(value)
                     ? "••••••••" : content.Read(value) ?? "";

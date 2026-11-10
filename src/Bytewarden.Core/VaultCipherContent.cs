@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace Bytewarden.Core;
@@ -20,6 +21,23 @@ public sealed partial class VaultSession
             if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey);
             throw;
         }
+    }
+
+    private static bool HasAuthenticatedUriChecksum(CipherContent content, string? uri, string? wrappedChecksum)
+    {
+        if (uri is null || wrappedChecksum is not { Length: > 2 }
+            || !(wrappedChecksum.StartsWith("2.", StringComparison.Ordinal) || wrappedChecksum.StartsWith("7.", StringComparison.Ordinal)))
+            return false;
+        try
+        {
+            var checksum = content.Read(wrappedChecksum);
+            Span<byte> expected = stackalloc byte[32];
+            if (checksum is null || !Convert.TryFromBase64String(checksum, expected, out var length) || length != expected.Length)
+                return false;
+            return CryptographicOperations.FixedTimeEquals(expected, SHA256.HashData(Encoding.UTF8.GetBytes(uri)));
+        }
+        catch (Exception error) when (error is CryptographicException or FormatException or BitwardenException)
+        { return false; }
     }
 
     private readonly struct CipherContent(JsonElement cipher, byte[] vaultKey, byte[]? itemKey, BitwardenCipherBlob? blob) : IDisposable
