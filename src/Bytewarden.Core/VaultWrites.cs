@@ -139,6 +139,7 @@ public sealed partial class VaultSession
     {
         if (draft.Id != Guid.Empty || !AreItemFieldsValid(draft.Type, draft.Fields) || !draft.Fields.TryGetValue("name", out var name)
             || string.IsNullOrWhiteSpace(name) || name.Length > 200) throw new VaultInputException();
+        if (WritesPersonalBlobs) return CreatePersonalBlobAsync(draft, name, cancellation, requireId);
         var vaultKey = RequireVaultKey();
         var itemKey = RandomNumberGenerator.GetBytes(64);
         byte[]? organizationKey = null;
@@ -212,6 +213,12 @@ public sealed partial class VaultSession
             if (organizationKey is not null) CryptographicOperations.ZeroMemory(organizationKey);
             CryptographicOperations.ZeroMemory(vaultKey);
         }
+        return SendCreatedItemAsync(draft, payload, cancellation, requireId);
+    }
+
+    private Task<Guid> SendCreatedItemAsync(VaultEditDraft draft, JsonObject payload, CancellationToken cancellation,
+        bool requireId, bool allowV2 = false, long? accessEpoch = null)
+    {
         var request = draft.OrganizationId is null ? payload : new JsonObject
             {
                 ["cipher"] = payload,
@@ -235,7 +242,7 @@ public sealed partial class VaultSession
             lock (_state)
                 if (FindCipher(id).ValueKind == JsonValueKind.Object) throw new VaultCreationUnconfirmedException();
             return id;
-        }, cancellation);
+        }, cancellation, allowV2: allowV2, accessEpoch: accessEpoch);
     }
 
     public async Task ModifyItemsAsync(IReadOnlyCollection<Guid> ids, VaultMutation mutation, CancellationToken cancellation)
@@ -290,7 +297,7 @@ public sealed partial class VaultSession
                 var cipher = FindCipher(id);
                 var type = cipher.Number("type");
                 if (!(editing ? CanReadSecrets(cipher) : CanReadItem(cipher)) || !IsSupportedItemType(type)
-                    || (editing && (_v2Keys is not null || !CanEdit(cipher, type)))) return null;
+                    || (editing && !CanEditVaultItem(cipher, type))) return null;
                 using var content = OpenCipherContent(cipher, vaultKey, type);
                 string Read(string? value, bool mask = false) => mask && !editing && !string.IsNullOrEmpty(value)
                     ? "••••••••" : content.Read(value) ?? "";
@@ -427,6 +434,7 @@ public sealed partial class VaultSession
     {
         if (!AreItemFieldsValid(draft.Type, draft.Fields) || !draft.Fields.TryGetValue("name", out var name) || string.IsNullOrWhiteSpace(name) || name.Length > 200)
             throw new VaultInputException();
+        if (WritesPersonalBlobs) return UpdatePersonalBlobAsync(draft, name, cancellation);
         var vaultKey = RequireVaultKey();
         byte[]? itemKey = null;
         JsonObject payload;
@@ -476,7 +484,7 @@ public sealed partial class VaultSession
                         foreach (var index in removed.OrderDescending()) passkeys.RemoveAt(index);
                     }
                 }
-                RecordPasswordChanges(cipher, payload, draft, key);
+                RecordPasswordChanges(cipher, cipher.Object("login"), payload, payload["login"] as JsonObject, draft, key);
             }
         }
         finally
@@ -492,12 +500,13 @@ public sealed partial class VaultSession
         // Attachment writes can advance the revision without changing the project's encrypted fields.
         var content = CopyProperties(cipher, EditableRequestFields);
         content["deletedDate"] = cipher.Text("deletedDate");
+        if (BitwardenCipherBlob.IsPresent(cipher)) content["data"] = cipher.Text("data");
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content.ToJsonString())));
     }
 
-    private async Task WriteVaultRequestAsync(HttpMethod method, string path, JsonObject? payload, CancellationToken cancellation) =>
+    private async Task WriteVaultRequestAsync(HttpMethod method, string path, JsonObject? payload, CancellationToken cancellation, bool allowV2 = false, long? accessEpoch = null) =>
         _ = await WithAccessAsync(token => _client.SendAsync(_account, token, method, path, payload, cancellation, expectJson: false),
-            cancellation).ConfigureAwait(false);
+            cancellation, allowV2: allowV2, accessEpoch: accessEpoch).ConfigureAwait(false);
 
     private static bool HasEditPermission(JsonElement cipher) => cipher.Text("organizationId") is null
         ? cipher.Field("edit").ValueKind != JsonValueKind.False : cipher.Field("edit").ValueKind == JsonValueKind.True;
@@ -539,7 +548,7 @@ public sealed partial class VaultSession
         original is not null && sourceIndex >= 0 && sourceIndex < original.Count && original[sourceIndex] is JsonObject item
             ? (JsonObject)item.DeepClone() : new();
 
-    private static void ApplyWebsites(JsonObject login, IReadOnlyList<VaultWebsite> websites, byte[] key)
+    private static void ApplyWebsites(JsonObject login, IReadOnlyList<VaultWebsite> websites, byte[]? key)
     {
         var original = Property(login, "uris") as JsonArray;
         var result = new JsonArray();
@@ -548,46 +557,47 @@ public sealed partial class VaultSession
             var address = website.Address.Trim();
             if (address.Length == 0) continue;
             var entry = EditEntry(original, website.SourceIndex);
-            SetProperty(entry, "uri", EncryptVaultText(address, key));
+            SetProperty(entry, "uri", key is null ? address : EncryptVaultText(address, key));
             SetProperty(entry, "match", website.Match);
-            var checksum = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(address)));
-            SetProperty(entry, "uriChecksum", EncryptVaultText(checksum, key));
+            var checksum = key is null ? null : Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(address)));
+            if (key is not null) SetProperty(entry, "uriChecksum", EncryptVaultText(checksum, key));
             result.Add((JsonNode)entry);
         }
         SetProperty(login, "uris", result);
         SetProperty(login, "uri", null);
     }
 
-    private static void ApplyCustomFields(JsonObject cipher, IReadOnlyList<VaultCustomField> fields, byte[] key)
+    private static void ApplyCustomFields(JsonObject cipher, IReadOnlyList<VaultCustomField> fields, byte[]? key)
     {
         var original = Property(cipher, "fields") as JsonArray;
         var result = new JsonArray();
         foreach (var field in fields)
         {
             var entry = EditEntry(original, field.SourceIndex);
-            SetProperty(entry, "name", EncryptVaultText(field.Name, key));
+            SetProperty(entry, "name", key is null ? field.Name : EncryptVaultText(field.Name, key));
             SetProperty(entry, "type", (int)field.Type);
-            SetProperty(entry, "value", field.Type == VaultFieldType.Linked ? null : EncryptVaultText(field.Value, key));
+            SetProperty(entry, "value", field.Type == VaultFieldType.Linked ? null : key is null ? field.Value : EncryptVaultText(field.Value, key));
             SetProperty(entry, "linkedId", field.Type == VaultFieldType.Linked ? field.LinkedId : null);
             result.Add((JsonNode)entry);
         }
         SetProperty(cipher, "fields", result);
     }
 
-    private static void RecordPasswordChanges(JsonElement cipher, JsonObject payload, VaultEditDraft draft, byte[] key)
+    private static void RecordPasswordChanges(JsonElement cipher, JsonElement originalLogin, JsonObject payload,
+        JsonObject? login, VaultEditDraft draft, byte[]? key)
     {
         var history = new JsonArray();
         var now = DateTimeOffset.UtcNow;
         void Remember(string? encrypted, string? replacement)
         {
-            if (encrypted is not null && (BitwardenCrypto.DecryptText(encrypted, key) ?? "") != (replacement ?? ""))
+            if (encrypted is not null && ((key is null ? encrypted : BitwardenCrypto.DecryptText(encrypted, key)) ?? "") != (replacement ?? ""))
                 history.Add((JsonNode)new JsonObject { ["password"] = encrypted, ["lastUsedDate"] = now });
         }
 
         if (draft.Type == 1 && draft.Fields.TryGetValue("password", out var password)
-            && payload["login"] is JsonObject login)
+            && login is not null)
         {
-            var current = cipher.Object("login").Text("password");
+            var current = originalLogin.Text("password");
             Remember(current, password);
             if (history.Count != 0 || (current is null && password.Length != 0))
                 SetProperty(login, "passwordRevisionDate", now);
@@ -608,7 +618,7 @@ public sealed partial class VaultSession
         payload["passwordHistory"] = history;
     }
 
-    private static void ReplacePrimaryUri(JsonObject login, string uri, byte[] key)
+    private static void ReplacePrimaryUri(JsonObject login, string uri, byte[]? key)
     {
         var uris = Property(login, "uris") as JsonArray;
         if (uris is null)
@@ -624,9 +634,9 @@ public sealed partial class VaultSession
         {
             var first = uris.Count > 0 ? uris[0]?.AsObject() : null;
             if (first is null) { first = new JsonObject(); uris.Insert(0, first); }
-            SetProperty(first, "uri", EncryptVaultText(uri, key));
-            var checksum = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(uri)));
-            SetProperty(first, "uriChecksum", EncryptVaultText(checksum, key));
+            SetProperty(first, "uri", key is null ? uri : EncryptVaultText(uri, key));
+            var checksum = key is null ? null : Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(uri)));
+            if (key is not null) SetProperty(first, "uriChecksum", EncryptVaultText(checksum, key));
         }
         SetProperty(login, "uri", null);
     }

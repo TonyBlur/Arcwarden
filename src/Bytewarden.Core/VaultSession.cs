@@ -75,7 +75,7 @@ public sealed partial class VaultSession : IDisposable
     public Guid UserId => _snapshot.UserId;
     public bool IsUnlocked { get { lock (_state) return _key is not null; } }
     public bool IsOffline { get { lock (_state) return _offline; } }
-    public bool IsReadOnly { get { lock (_state) return _offline || _v2Keys is not null; } }
+    public bool CanWriteLegacyActions { get { lock (_state) return !_offline && _v2Keys is null; } }
     public ulong AccountSecurityVersion { get { lock (_state) return _accountSecurityVersion; } }
 
     private byte[] RequireVaultKey()
@@ -178,7 +178,7 @@ public sealed partial class VaultSession : IDisposable
                     : await _client.FetchV2AccountKeysAsync(_account, token, cancellation).ConfigureAwait(false);
                 return (snapshot, keys);
             }, cancellation, result => ApplySnapshot(result.snapshot, result.keys),
-                allowOffline: true, allowReadOnly: true).ConfigureAwait(false);
+                allowOffline: true, allowV2: true).ConfigureAwait(false);
         }
         catch (HttpRequestException)
         {
@@ -234,7 +234,7 @@ public sealed partial class VaultSession : IDisposable
 
 
     private async Task<T> WithAccessAsync<T>(Func<string, Task<T>> operation, CancellationToken cancellation,
-        Action<T>? apply = null, bool allowOffline = false, bool allowReadOnly = false)
+        Action<T>? apply = null, bool allowOffline = false, bool allowV2 = false, long? accessEpoch = null)
     {
         await _syncGate.WaitAsync(cancellation).ConfigureAwait(false);
         try
@@ -245,7 +245,8 @@ public sealed partial class VaultSession : IDisposable
             {
                 if (_disposed || _key is null) throw new BitwardenException(BitwardenProblem.SessionExpired);
                 if (_offline && !allowOffline) throw new BitwardenException(BitwardenProblem.Offline);
-                if (_v2Keys is not null && !allowReadOnly) throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
+                if (_v2Keys is not null && !allowV2) throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
+                if (accessEpoch is { } expected && expected != _itemAccessEpoch) throw new VaultInputException();
                 token = _accessToken;
                 refresh = _refreshToken;
             }
@@ -266,6 +267,7 @@ public sealed partial class VaultSession : IDisposable
                     _accessToken = token;
                     _refreshToken = tokens.Text("refresh_token") ?? refresh;
                     if (_key is null) throw new BitwardenException(BitwardenProblem.SessionExpired);
+                    if (accessEpoch is { } expected && expected != _itemAccessEpoch) throw new VaultInputException();
                 }
                 result = await operation(token).ConfigureAwait(false);
             }
@@ -321,7 +323,7 @@ public sealed partial class VaultSession : IDisposable
                     Guid.TryParse(cipher.Text("folderId"), out var folderId) ? folderId : null,
                     cipher.Field("archivedDate").ValueKind == JsonValueKind.String,
                     cipher.Field("deletedDate").ValueKind == JsonValueKind.String,
-                    canWrite && canViewSecrets && !content.IsBlob && CanEdit(cipher, type), canWrite && canRead,
+                    !_offline && canViewSecrets && CanEditVaultItem(cipher, type), canWrite && canRead,
                     ItemDate(cipher.Text("revisionDate")), ItemDate(cipher.Text("creationDate")), canRead,
                     canViewSecrets && content.Properties.Array("passwordHistory").Any(), ItemReprompt(cipher) == 1,
                     organization, organization is { } owner ? _organizations.GetValueOrDefault(owner).Text("name") : null,

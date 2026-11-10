@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Formats.Cbor;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Bytewarden.Core;
 
@@ -20,6 +21,7 @@ internal sealed class BitwardenCipherBlob : IDisposable
 
     public JsonElement Content => _document.RootElement.Object("content");
     public JsonElement TypeData => Content.Object("typeData");
+    public JsonObject CloneContent() => JsonNode.Parse(_buffer.WrittenSpan)!["content"]!.AsObject();
 
     public static bool IsPresent(JsonElement cipher)
     {
@@ -56,6 +58,58 @@ internal sealed class BitwardenCipherBlob : IDisposable
         catch (Exception error) when (error is JsonException or CborContentException or InvalidOperationException or OverflowException)
         { throw Invalid(error); }
     }
+
+    public static string Seal(JsonObject content, ReadOnlySpan<byte> itemKey)
+    {
+        var writer = new CborWriter();
+        writer.WriteStartMap(2);
+        writer.WriteTextString("version");
+        writer.WriteTextString("1");
+        writer.WriteTextString("content");
+        WriteValue(writer, content, 0);
+        writer.WriteEndMap();
+        var bytes = writer.Encode();
+        writer.Reset();
+        try
+        {
+            var (envelope, wrappedKey) = BitwardenCoseCrypto.SealVaultItem(bytes, itemKey);
+            return new JsonObject { ["format_version"] = 1, ["wrapped_cek"] = wrappedKey, ["envelope"] = envelope }.ToJsonString();
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    private static void WriteValue(CborWriter writer, JsonNode? node, int depth)
+    {
+        if (depth >= MaxDepth) throw Invalid();
+        switch (node)
+        {
+            case JsonObject map:
+                writer.WriteStartMap(map.Count);
+                foreach (var (name, value) in map)
+                {
+                    writer.WriteTextString(name);
+                    WriteValue(writer, value, depth + 1);
+                }
+                writer.WriteEndMap();
+                break;
+            case JsonArray array:
+                writer.WriteStartArray(array.Count);
+                foreach (var value in array) WriteValue(writer, value, depth + 1);
+                writer.WriteEndArray();
+                break;
+            case JsonValue value when value.TryGetValue<string>(out var text): writer.WriteTextString(text); break;
+            case JsonValue value when value.TryGetValue<bool>(out var flag): writer.WriteBoolean(flag); break;
+            case JsonValue value when value.TryGetValue<int>(out var integer): writer.WriteInt32(integer); break;
+            case JsonValue value when value.TryGetValue<long>(out var number): writer.WriteInt64(number); break;
+            case JsonValue value when value.TryGetValue<ulong>(out var positive): writer.WriteUInt64(positive); break;
+            case JsonValue value when value.TryGetValue<DateTimeOffset>(out var date):
+                writer.WriteTextString(date.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+                break;
+            case null: writer.WriteNull(); break;
+            default: throw Invalid();
+        }
+    }
+
 
     private static BitwardenCipherBlob ReadContent(byte[] clear, string expectedType)
     {

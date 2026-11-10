@@ -18,7 +18,7 @@ internal static class V2SignInChecks
         var account = new AccountProfile(Guid.NewGuid(), V2Server.Email, AccountServer.SelfHosted, "https://v2-sign-in.invalid");
         var password = unlock.RootElement.Text("password")!;
         using var session = await client.SignInAsync(account, password, Guid.NewGuid(), null, CancellationToken.None);
-        Assert(session.AccountSecurityVersion == 2 && session.IsReadOnly && !session.IsOffline, "Authenticated V2 account");
+        Assert(session.AccountSecurityVersion == 2 && !session.CanWriteLegacyActions && !session.IsOffline, "Authenticated V2 account");
         Assert(server.KeyRequests == 1 && session.ReadItems().Items.Count == 10, "Signed account state and SDK cipher sync");
                 var listed = session.ReadItems();
         var item = listed.Items.Single(item => item.Name == "V2 fixture login");
@@ -26,7 +26,7 @@ internal static class V2SignInChecks
             && listed.Items.Single(item => item.Name == "Verified legacy URL").CanLoadWebsiteIcon
             && !listed.Items.Single(item => item.Name == "Mismatched legacy URL").CanLoadWebsiteIcon,
             "Only authenticated URI bindings permit a V2 icon request");
-        Assert(session.ReadPassword(item.Id) == "synthetic-not-a-secret" && !item.Editable && !item.CanModify,
+        Assert(session.ReadPassword(item.Id) == "synthetic-not-a-secret" && item.Editable && !item.CanModify && session.CanCreatePersonalBlobItems,
             "V2 account exposes read access");
         await ExpectProblem(() => session.ModifyItemAsync(item.Id, VaultMutation.Favorite, CancellationToken.None),
             BitwardenProblem.UnsupportedEncryption);
@@ -51,6 +51,7 @@ internal static class V2SignInChecks
         await restored!.SyncAsync(CancellationToken.None);
         Assert(!restored.IsOffline && server.KeyRequests == 2, "Reconnecting re-reads account keys");
 
+        await VerifyWritesAsync(restored, server, item, Convert.FromBase64String(blob.RootElement.Text("userKey")!));
         server.UseOldSignedState = true;
         await ExpectProblem(() => restored.SyncAsync(CancellationToken.None), BitwardenProblem.SessionExpired);
         Assert(!restored.IsUnlocked, "Replayed signed version closes the unlocked session");
@@ -66,6 +67,102 @@ internal static class V2SignInChecks
             BitwardenProblem.InvalidServerResponse);
         Console.WriteLine("PASS: V2 sign-in, separate KDFs, signed account state, protected quick unlock, encrypted offline restore, reconnect, and rollback rejection.");
     }
+
+    private static async Task VerifyWritesAsync(VaultSession session, V2Server server, VaultItem login, byte[] userKey)
+    {
+        var token = CancellationToken.None;
+        var ids = new List<Guid>();
+        for (var type = 1; type <= 8; type++)
+        {
+            var draft = VaultSession.NewDraft(type);
+            var fields = new Dictionary<string, string>(draft.Fields) { ["name"] = $"Created V2 type {type}" };
+            if (type == 1)
+            {
+                fields["username"] = "created user";
+                fields["password"] = "created fixture password";
+            }
+            var id = await session.CreateItemWithIdAsync(draft with { Fields = fields }, token);
+            ids.Add(id);
+            Assert(server.Payloads[id]["name"] is null && server.Payloads[id]["data"] is JsonValue
+                && server.Payloads[id]["encryptedByKeyId"]?.GetValue<string>() == V2Server.KeyId,
+                "Only opaque blob content and authenticated key metadata are sent");
+        }
+
+        var original = session.ReadEditDraft(login.Id)!;
+        var fieldsToSave = new Dictionary<string, string>(original.Fields)
+        {
+            ["name"] = "Edited V2 login",
+            ["password"] = "updated fixture password",
+        };
+        await session.UpdateItemAsync(original with { Fields = fieldsToSave, Websites = [new("https://updated.invalid", 0, 0)] }, token);
+        var payload = server.Payloads[login.Id];
+        Assert(payload["lastKnownRevisionDate"]?.GetValue<string>() == original.Revision && payload["name"] is null
+            && payload["attachments2"]?["v2-test-file"]?["fileName"]?.GetValue<string>() == server.AttachmentName,
+            "Edits keep the revision guard and the encrypted attachment metadata");
+        var itemKey = BitwardenCrypto.UnwrapSymmetricKey(payload["key"]!.GetValue<string>(), userKey);
+        try
+        {
+            using var edited = BitwardenCipherBlob.Open(payload["data"]!.GetValue<string>(), itemKey, "login");
+            Assert(edited.TypeData.Field("futureBoolean").ValueKind == JsonValueKind.True
+                && edited.TypeData.Array("fido2Credentials").Single().Text("rpName") == "Fixture Relying Party",
+                "Edits preserve unknown properties and passkey data");
+        }
+        finally { CryptographicOperations.ZeroMemory(itemKey); }
+
+        await session.SyncAsync(token);
+        var items = session.ReadItems().Items;
+        Assert(ids.All(id => items.Any(item => item.Id == id)), "All eight created types appear after sync");
+        var updated = items.Single(item => item.Id == login.Id);
+        Assert(updated.Name == "Edited V2 login" && updated.Website == "https://updated.invalid"
+            && session.ReadPassword(login.Id) == "updated fixture password"
+            && session.ReadPasswordHistory(login.Id).First().Password == "synthetic-not-a-secret"
+            && session.ReadAttachments(login.Id).Single().Name == "synthetic-attachment.txt",
+            "Edited blob, history and attachments are readable after sync");
+        try
+        {
+            await session.UpdateItemAsync(original with { Fields = fieldsToSave }, token);
+            throw new InvalidOperationException("Stale blob draft should be rejected");
+        }
+        catch (VaultInputException) { }
+
+        var latest = session.ReadEditDraft(login.Id)!;
+        var clone = latest with { Id = Guid.Empty, CloneSource = latest.Id,
+            Fields = new Dictionary<string, string>(latest.Fields) { ["name"] = "Cloned V2 login" } };
+        var cloneId = await session.CreateItemWithIdAsync(clone, token);
+        var sourceKey = BitwardenCrypto.UnwrapSymmetricKey(payload["key"]!.GetValue<string>(), userKey);
+        var cloneKey = BitwardenCrypto.UnwrapSymmetricKey(server.Payloads[cloneId]["key"]!.GetValue<string>(), userKey);
+        try { Assert(!CryptographicOperations.FixedTimeEquals(sourceKey, cloneKey), "Clone gets its own item key"); }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(sourceKey);
+            CryptographicOperations.ZeroMemory(cloneKey);
+        }
+        await session.SyncAsync(token);
+        Assert(session.ReadItemDetails(cloneId)!.Passkeys.Count == 0, "Clone never duplicates passkey private material");
+
+        var (entered, release) = server.PauseNextSync();
+        var sync = session.SyncAsync(token);
+        await entered.WaitAsync(TimeSpan.FromSeconds(5), token);
+        Task queued;
+        try
+        {
+            queued = session.UpdateItemAsync(session.ReadEditDraft(login.Id)!, token);
+            session.Lock();
+            Assert(session.Unlock(userKey), "The fixture can unlock again while a write is queued");
+        }
+        finally { release(); }
+        await sync;
+        try
+        {
+            await queued;
+            throw new InvalidOperationException("Queued save from before lock must be rejected");
+        }
+        catch (VaultInputException) { }
+
+        if (Environment.GetEnvironmentVariable("BYTEWARDEN_V2_WRITE_FIXTURE") is { Length: > 0 } output)
+            File.WriteAllText(output, server.WrittenCiphers().ToJsonString());
+    }
+
 
     private static JsonDocument Fixture(string name)
     {
@@ -89,11 +186,25 @@ internal static class V2SignInChecks
     private sealed class V2Server(JsonElement unlock, JsonElement fixture, JsonElement blobs) : HttpMessageHandler
     {
         public const string Email = "account-fixture@example.invalid";
-        private const string KeyId = "00112233445566778899aabbccddeeff";
+        public const string KeyId = "00112233445566778899aabbccddeeff";
         private static readonly Guid User = Guid.NewGuid();
         public bool UseOldSignedState { get; set; }
         public bool MismatchKeyId { get; set; }
         public int KeyRequests { get; private set; }
+        public Dictionary<Guid, JsonObject> Payloads { get; } = [];
+        public string? AttachmentName { get; private set; }
+        private string? _attachmentKey;
+        private string? _withUnknownField;
+
+        private (TaskCompletionSource Entered, TaskCompletionSource Release)? _pause;
+
+        public (Task Entered, Action Release) PauseNextSync()
+        {
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _pause = (entered, release);
+            return (entered.Task, () => release.TrySetResult());
+        }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
         {
@@ -118,6 +229,13 @@ internal static class V2SignInChecks
                 });
             }
             if (request.Method == HttpMethod.Get && path.EndsWith("/sync"))
+            {
+                if (_pause is { } pause)
+                {
+                    _pause = null;
+                    pause.Entered.TrySetResult();
+                    await pause.Release.Task.WaitAsync(cancellation);
+                }
                 return Json(new JsonObject
                 {
                     ["profile"] = new JsonObject { ["id"] = User, ["email"] = Email },
@@ -125,6 +243,7 @@ internal static class V2SignInChecks
                         ["userKeyId"] = MismatchKeyId ? "abcdef0123456789abcdef0123456789" : KeyId },
                     ["ciphers"] = Ciphers(),
                 });
+            }
             if (request.Method == HttpMethod.Get && path.EndsWith("/accounts/keys"))
             {
                 KeyRequests++;
@@ -134,6 +253,20 @@ internal static class V2SignInChecks
                     UseOldSignedState ? account.Text("priorVersion")! : state.Text("security_state")!,
                     UseOldSignedState ? 1UL : 2UL).ToJson());
             }
+            if (request.Method == HttpMethod.Post && path.EndsWith("/ciphers"))
+            {
+                var payload = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellation))!.AsObject();
+                var id = Guid.NewGuid();
+                Payloads.Add(id, payload);
+                return Json(new JsonObject { ["id"] = id, ["key"] = payload["key"]?.DeepClone(), ["type"] = payload["type"]?.DeepClone() });
+            }
+            if (request.Method == HttpMethod.Put && path.Contains("/ciphers/", StringComparison.Ordinal)
+                && Guid.TryParse(path.Split('/').Last(), out var item))
+            {
+                Payloads[item] = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellation))!.AsObject();
+                return new(HttpStatusCode.NoContent);
+            }
+
             throw new InvalidOperationException("Unexpected fixture request");
         }
 
@@ -141,6 +274,7 @@ internal static class V2SignInChecks
         {
             var items = new JsonArray(blobs.Array("items").Select(item => JsonNode.Parse(item.Object("cipher").GetRawText())).ToArray());
             var key = Convert.FromBase64String(blobs.Text("userKey")!);
+            AddAttachmentFixture(items[0]!.AsObject(), key);
             string Encrypt(string value) => BitwardenCrypto.EncryptText(Encoding.UTF8.GetBytes(value), key);
             const string uri = "https://fixture-website.invalid";
             var checksum = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(uri)));
@@ -157,8 +291,60 @@ internal static class V2SignInChecks
                     }) },
                 });
             }
+            ApplyWrites(items);
             return items;
         }
+
+        public JsonArray WrittenCiphers()
+        {
+            var items = new JsonArray();
+            foreach (var value in Ciphers().OfType<JsonObject>())
+                if (Guid.TryParse(value["id"]?.GetValue<string>(), out var id) && Payloads.ContainsKey(id))
+                    items.Add(value.DeepClone());
+            return items;
+        }
+
+        private void AddAttachmentFixture(JsonObject cipher, byte[] userKey)
+        {
+            var key = BitwardenCrypto.UnwrapSymmetricKey(cipher["key"]!.GetValue<string>(), userKey);
+            try
+            {
+                if (AttachmentName is null)
+                {
+                    AttachmentName = BitwardenCrypto.EncryptText("synthetic-attachment.txt"u8, key);
+                    _attachmentKey = BitwardenCrypto.WrapSymmetricKey(new byte[64], key);
+                    using var blob = BitwardenCipherBlob.Open(cipher["data"]!.GetValue<string>(), key, "login");
+                    var content = blob.CloneContent();
+                    content["typeData"]!["futureBoolean"] = true;
+                    _withUnknownField = BitwardenCipherBlob.Seal(content, key);
+                }
+                cipher["data"] = _withUnknownField;
+                cipher["attachments"] = new JsonArray(new JsonObject
+                {
+                    ["id"] = "v2-test-file", ["fileName"] = AttachmentName, ["key"] = _attachmentKey, ["size"] = "32",
+                });
+            }
+            finally { CryptographicOperations.ZeroMemory(key); }
+        }
+
+        private void ApplyWrites(JsonArray items)
+        {
+            foreach (var (id, payload) in Payloads)
+            {
+                var item = items.OfType<JsonObject>().FirstOrDefault(item => item["id"]?.GetValue<string>() == id.ToString());
+                if (item is null)
+                {
+                    item = new JsonObject { ["id"] = id.ToString(), ["creationDate"] = "2026-11-11T00:00:00Z",
+                        ["edit"] = true, ["viewPassword"] = true, ["organizationUseTotp"] = false,
+                        ["favorite"] = false, ["reprompt"] = 0, ["collectionIds"] = new JsonArray() };
+                    items.Add(item);
+                }
+                foreach (var property in new[] { "type", "data", "key", "folderId", "favorite", "reprompt" })
+                    if (payload.TryGetPropertyValue(property, out var value)) item[property] = value?.DeepClone();
+                item["revisionDate"] = "2026-11-11T00:01:00Z";
+            }
+        }
+
 
         private JsonObject UnlockOptions() => new()
         {

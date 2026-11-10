@@ -66,7 +66,7 @@ public sealed partial class VaultSession
         try
         {
             var response = await WithAccessAsync(token => _client.SendAsync(_account, token, HttpMethod.Get,
-                $"ciphers/{item}/attachment/{attachment}", null, cancellation), cancellation, allowReadOnly: true).ConfigureAwait(false);
+                $"ciphers/{item}/attachment/{attachment}", null, cancellation), cancellation, allowV2: true).ConfigureAwait(false);
             if (response.Text("id") != attachment) throw new VaultInputException();
             await using var encrypted = await _client.FetchAttachmentFileAsync(_account, response.Text("url"), cancellation)
                 .ConfigureAwait(false);
