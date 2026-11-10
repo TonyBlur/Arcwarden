@@ -35,7 +35,7 @@ Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 
 ## 从源码构建
 
-需要 **Windows 11 x64**、**.NET 11 SDK** 和 PowerShell。当前通过 [global.json](global.json) 固定使用候选版本 **11.0.100-rc.3.26522.148**。在仓库根目录构建并启动：
+需要 **Windows 11 x64**、**.NET 11 SDK** 和 PowerShell。当前通过 [global.json](global.json) 固定使用正式版 **11.0.100**。在仓库根目录构建并启动：
 
 ```powershell
 .\build.ps1 -Run
@@ -57,7 +57,7 @@ Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 
 目前支持使用旧版 AES-CBC 加密、PBKDF2 或 Argon2id 的个人密码库。这些账户也可以查看和编辑使用 XAES-256-GCM COSE 密钥的字段加密项目。组织密码库已支持部分 RSA 密钥格式、集合筛选，以及带权限校验的创建、克隆、编辑和集合调整。支持将个人项目及其附件转移到组织。V2 账户登录、SSO、通行密钥认证和整项加密数据仍在开发中。Send 文件上传和接收者验证取决于服务器版本与账户策略。
 
-Chrome、Edge 和 Firefox 的浏览器连接支持旧版原生消息协议，以及 Bitwarden SDK IPC 使用的 P-256 Noise 通道。Firefox 在「设置 → 连接」中有独立开关。解锁请求需要同一账户并经 Windows Hello 确认。现有 Bitwarden 宿主注册在对应浏览器组中优先。要改用 Bytewarden，请在另一款桌面端关闭浏览器集成，再回到 Bytewarden 的「连接」设置开启相应开关。已用合成账户和密钥测试官方 SDK 与 Windows 宿主互通。真实浏览器扩展与 Windows Hello 联调仍待验证。
+Chrome、Edge 和 Firefox 的浏览器连接支持旧版原生消息协议，以及 Bitwarden SDK IPC 使用的 P-256 Noise 通道。Firefox 在「设置 → 连接」中有独立开关。解锁请求需要同一账户并经 Windows Hello 确认。现有 Bitwarden 宿主注册在对应浏览器组中优先。新版 Bitwarden 桌面端在启动时会自动注册连接。每个浏览器同一时间只能连接一个桌面端。已用合成账户和密钥测试官方 SDK 与 Windows 宿主互通。真实浏览器扩展与 Windows Hello 联调仍待验证。
 
 [功能覆盖清单](docs/feature-coverage.md)记录了当前实现与官方客户端的剩余差距。目前尚未实现全部功能对齐。
 

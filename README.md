@@ -35,7 +35,7 @@ Native Windows UI, shown with synthetic demonstration data. Click an image to vi
 
 ## Build from source
 
-Requirements: **Windows 11 x64**, **.NET 11 SDK**, and PowerShell. The current SDK version is pinned in [global.json](global.json) to **11.0.100-rc.3.26522.148**, a release candidate.
+Requirements: **Windows 11 x64**, **.NET 11 SDK**, and PowerShell. The current SDK version is pinned in [global.json](global.json) to **11.0.100**, the first stable release.
 
 From the repository root, build and open the desktop app:
 
@@ -59,7 +59,7 @@ Local builds create a directory junction to reuse the selected system .NET insta
 
 Bytewarden currently supports personal vaults using Bitwarden's legacy AES-CBC encryption with PBKDF2 or Argon2id. These accounts can also read and edit field-based items that use XAES-256-GCM COSE keys. Organization support includes supported RSA key envelopes, collection filters, creation, cloning, editing, collection reassignment, and personal-to-organization transfers with attachment migration and permission checks. V2 account sign-in, SSO, passkey authentication, and encrypted item blobs remain under development. Send file uploads and recipient verification depend on server version and account policy.
 
-The Chrome, Edge, and Firefox browser bridge supports both the legacy native messaging protocol and the P-256 Noise channel used by Bitwarden SDK IPC. Firefox has its own switch under **Settings → Connections**. Unlock requests require a matching account and confirmation through Windows Hello. An existing Bitwarden host registration takes precedence for the affected browser group. To use Bytewarden for that connection, turn off browser integration in the other desktop app, then return to Settings → Connections in Bytewarden and enable the switch. The official SDK has been tested against the Windows host with synthetic accounts and keys. Live extension unlock with Windows Hello remains to be verified.
+The Chrome, Edge, and Firefox browser bridge supports both the legacy native messaging protocol and the P-256 Noise channel used by Bitwarden SDK IPC. Firefox has its own switch under **Settings → Connections**. Unlock requests require a matching account and confirmation through Windows Hello. An existing Bitwarden host registration takes precedence for the affected browser group. Recent Bitwarden desktop builds register this connection automatically at startup. The browser can connect to one desktop host at a time. The official SDK has been tested against the Windows host with synthetic accounts and keys. Live extension unlock with Windows Hello remains to be verified.
 
 The [feature coverage checklist](docs/feature-coverage.md) tracks implemented behavior and remaining differences from the official clients. Full feature parity has not been reached.
 
