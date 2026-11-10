@@ -1,0 +1,209 @@
+using System.Formats.Cbor;
+using System.Security.Cryptography;
+using Org.BouncyCastle.Crypto;
+using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Crypto.Signers;
+
+namespace Bytewarden.Core;
+
+internal static class BitwardenV2AccountState
+{
+    private const int EdDsa = -8;
+    private const int MlDsa44 = -48;
+    private const int SigningNamespaceHeader = -80000;
+    private const int PublicKeyNamespace = 1;
+    private const int SecurityStateNamespace = 2;
+    private const int CborContentType = 60;
+    private const int MaxEnvelopeLength = 16 * 1024;
+    private const ulong LatestSecurityVersion = 2;
+
+    public static ulong Verify(ReadOnlySpan<byte> userKey, string wrappedSigningKey, string wrappedPrivateKey,
+        string signedPublicKey, string signedSecurityState, ulong minimumVersion)
+    {
+        try
+        {
+            // Derive trust from the authenticated private seed, independently of server metadata.
+            var signingKey = BitwardenCoseCrypto.UnwrapAccountKey(wrappedSigningKey, userKey, signing: true);
+            VerificationKey verifier;
+            try { verifier = ReadSigningKey(signingKey); }
+            finally { CryptographicOperations.ZeroMemory(signingKey); }
+
+            var publicKey = VerifySignature(signedPublicKey, verifier, PublicKeyNamespace);
+            using var encryptionKey = ReadEncryptionKey(publicKey);
+            var privateKey = BitwardenCoseCrypto.UnwrapAccountKey(wrappedPrivateKey, userKey, signing: false);
+            try
+            {
+                using var rsa = RSA.Create();
+                rsa.ImportPkcs8PrivateKey(privateKey, out var consumed);
+                if (consumed != privateKey.Length
+                    || !rsa.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(encryptionKey.ExportSubjectPublicKeyInfo()))
+                    throw Invalid();
+            }
+            finally { CryptographicOperations.ZeroMemory(privateKey); }
+
+            var version = ReadSecurityVersion(VerifySignature(signedSecurityState, verifier, SecurityStateNamespace));
+            if (version < Math.Max(1UL, minimumVersion) || version > LatestSecurityVersion) throw Invalid();
+            return version;
+        }
+        catch (Exception error) when (error is CborContentException or FormatException or InvalidOperationException
+            or ArgumentException or OverflowException)
+        { throw Invalid(error); }
+    }
+
+    private sealed record VerificationKey(int Algorithm, byte[] Id, ISigner Verifier);
+
+    private static VerificationKey ReadSigningKey(byte[] encoded)
+    {
+        var reader = Reader(encoded);
+        if (reader.ReadStartMap() != 6) throw Invalid();
+        byte[]? id = null;
+        byte[]? seed = null;
+        byte[]? publicKey = null;
+        var type = 0;
+        var algorithm = 0;
+        var curve = 0;
+        var seedLabel = 0;
+        try
+        {
+            for (var field = 0; field < 6; field++)
+            {
+                var label = reader.ReadInt32();
+                switch (label)
+                {
+                    case 1: type = reader.ReadInt32(); break;
+                    case 2: id = reader.ReadByteString(); break;
+                    case 3: algorithm = reader.ReadInt32(); break;
+                    case 4:
+                        if (reader.ReadStartArray() != 1 || reader.ReadInt32() != 1) throw Invalid();
+                        reader.ReadEndArray();
+                        break;
+                    case -1:
+                        if (reader.PeekState() == CborReaderState.ByteString) publicKey = reader.ReadByteString();
+                        else curve = reader.ReadInt32();
+                        break;
+                    case -2 or -4:
+                        if (seed is not null) throw Invalid();
+                        seedLabel = label;
+                        seed = reader.ReadByteString();
+                        break;
+                    default: throw Invalid();
+                }
+            }
+            reader.ReadEndMap();
+            if (reader.BytesRemaining != 0 || id?.Length != 16 || seed?.Length != 32) throw Invalid();
+
+            if (type == 1 && algorithm == EdDsa && curve == 6 && publicKey is null && seedLabel == -4)
+            {
+                var ed25519 = new Ed25519Signer();
+                ed25519.Init(false, new Ed25519PrivateKeyParameters(seed).GeneratePublicKey());
+                return new(algorithm, id, ed25519);
+            }
+            if (type == 7 && algorithm == MlDsa44 && publicKey?.Length == 1312 && seedLabel == -2)
+            {
+                var parameters = MLDsaParameters.ml_dsa_44;
+                var derived = MLDsaPrivateKeyParameters.FromSeed(parameters, seed).GetPublicKey();
+                if (!CryptographicOperations.FixedTimeEquals(derived.GetEncoded(), publicKey)) throw Invalid();
+                var mlDsa = new MLDsaSigner(parameters, deterministic: false);
+                mlDsa.Init(false, derived);
+                return new(algorithm, id, mlDsa);
+            }
+            throw Invalid();
+        }
+        finally { if (seed is not null) CryptographicOperations.ZeroMemory(seed); }
+    }
+
+    private static byte[] VerifySignature(string value, VerificationKey key, int signingNamespace)
+    {
+        if (value.Length > MaxEnvelopeLength) throw Invalid();
+        var reader = Reader(Convert.FromBase64String(value));
+        if (reader.ReadStartArray() != 4) throw Invalid();
+        var protectedHeader = reader.ReadByteString();
+        if (reader.ReadStartMap() != 0) throw Invalid();
+        reader.ReadEndMap();
+        var payload = reader.ReadByteString();
+        var signature = reader.ReadByteString();
+        reader.ReadEndArray();
+        if (reader.BytesRemaining != 0 || signature.Length != key.Verifier.GetMaxSignatureSize()) throw Invalid();
+
+        var headers = Reader(protectedHeader);
+        if (headers.ReadStartMap() != 4) throw Invalid();
+        for (var field = 0; field < 4; field++)
+        {
+            var valid = headers.ReadInt32() switch
+            {
+                1 => headers.ReadInt32() == key.Algorithm,
+                3 => headers.ReadInt32() == CborContentType,
+                4 => CryptographicOperations.FixedTimeEquals(headers.ReadByteString(), key.Id),
+                SigningNamespaceHeader => headers.ReadInt32() == signingNamespace,
+                _ => false,
+            };
+            if (!valid) throw Invalid();
+        }
+        headers.ReadEndMap();
+        if (headers.BytesRemaining != 0) throw Invalid();
+
+        var message = new CborWriter();
+        message.WriteStartArray(4);
+        message.WriteTextString("Signature1");
+        message.WriteByteString(protectedHeader);
+        message.WriteByteString([]);
+        message.WriteByteString(payload);
+        message.WriteEndArray();
+        key.Verifier.BlockUpdate(message.Encode());
+        if (!key.Verifier.VerifySignature(signature)) throw Invalid();
+        return payload;
+    }
+
+    private static RSA ReadEncryptionKey(byte[] payload)
+    {
+        var reader = Reader(payload);
+        if (reader.ReadStartMap() != 3) throw Invalid();
+        byte[]? encoded = null;
+        for (var field = 0; field < 3; field++)
+        {
+            switch (reader.ReadTextString())
+            {
+                case "algorithm" or "contentFormat":
+                    if (reader.ReadInt32() != 0) throw Invalid();
+                    break;
+                case "publicKey": encoded = reader.ReadByteString(); break;
+                default: throw Invalid();
+            }
+        }
+        reader.ReadEndMap();
+        if (reader.BytesRemaining != 0 || encoded is null) throw Invalid();
+        var rsa = RSA.Create();
+        try
+        {
+            rsa.ImportSubjectPublicKeyInfo(encoded, out var consumed);
+            if (consumed != encoded.Length || rsa.KeySize < 2048) throw Invalid();
+            return rsa;
+        }
+        catch { rsa.Dispose(); throw; }
+    }
+
+    private static ulong ReadSecurityVersion(byte[] payload)
+    {
+        var reader = Reader(payload);
+        var fields = reader.ReadStartMap();
+        if (fields is not (1 or 2)) throw Invalid();
+        ulong version = 0;
+        for (var field = 0; field < fields; field++)
+        {
+            switch (reader.ReadTextString())
+            {
+                case "version": version = reader.ReadUInt64(); break;
+                case "identityId": if (reader.ReadByteString().Length != 16) throw Invalid(); break;
+                default: throw Invalid();
+            }
+        }
+        reader.ReadEndMap();
+        if (reader.BytesRemaining != 0) throw Invalid();
+        return version;
+    }
+
+    private static CborReader Reader(byte[] data) => new(data, CborConformanceMode.Strict);
+
+    private static CryptographicException Invalid(Exception? inner = null) =>
+        new("The Bitwarden V2 account cryptographic state is invalid or unsupported.", inner);
+}

@@ -13,9 +13,10 @@ internal static class BitwardenCoseCrypto
     private const string PaddedText = "application/x.bitwarden.utf8-padded";
     private const string LegacyKey = "application/x.bitwarden.legacy-key";
     private const int CoseKey = 101;
+    private const int Pkcs8 = 284;
 
     private enum Operation { Encrypt = 3, Decrypt = 4, WrapKey = 5, UnwrapKey = 6 }
-    private enum Content { Text, Legacy, Cose }
+    private enum Content { Text, Legacy, Cose, PrivateKey }
 
     private sealed record KeyMaterial(byte[] Secret, byte[] Id, int Operations) : IDisposable
     {
@@ -82,6 +83,17 @@ internal static class BitwardenCoseCrypto
         if (inner.Length is 32 or 64) return Seal(inner, key, Content.Legacy);
         using var validated = ReadPaddedKey(inner);
         return Seal(Unpad(inner), key, Content.Cose);
+    }
+
+    public static byte[] UnwrapAccountKey(string value, ReadOnlySpan<byte> encoded, bool signing)
+    {
+        if (value.Length > 16 * 1024) throw Invalid();
+        using var key = ReadPaddedKey(encoded);
+        key.Require(Operation.UnwrapKey);
+        var clear = Open(value, key, out var format);
+        if (format == (signing ? Content.Cose : Content.PrivateKey)) return clear;
+        CryptographicOperations.ZeroMemory(clear);
+        throw Invalid();
     }
 
     private static KeyMaterial ReadPaddedKey(ReadOnlySpan<byte> encoded)
@@ -200,7 +212,12 @@ internal static class BitwardenCoseCrypto
     private static Content ReadFormat(CborReader reader)
     {
         if (reader.PeekState() == CborReaderState.UnsignedInteger)
-            return reader.ReadInt32() == CoseKey ? Content.Cose : throw Invalid();
+            return reader.ReadInt32() switch
+            {
+                CoseKey => Content.Cose,
+                Pkcs8 => Content.PrivateKey,
+                _ => throw Invalid(),
+            };
         return reader.ReadTextString() switch
         {
             PaddedText => Content.Text,

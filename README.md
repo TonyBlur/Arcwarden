@@ -96,6 +96,6 @@ Contributions to code, native Windows design, accessibility, documentation, and 
 
 ## License and credits
 
-Bytewarden is licensed under the [MIT License](LICENSE). The desktop app uses [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor), [Windows App SDK](https://github.com/microsoft/WindowsAppSDK), [Konscious.Security.Cryptography](https://github.com/kmaragon/Konscious.Security.Cryptography), and [System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor). The passphrase word list is the [EFF Long Wordlist](https://www.eff.org/dice), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Bytewarden is licensed under the [MIT License](LICENSE). The desktop app uses [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor), [Windows App SDK](https://github.com/microsoft/WindowsAppSDK), [Konscious.Security.Cryptography](https://github.com/kmaragon/Konscious.Security.Cryptography), [BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md), and [System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor). The passphrase word list is the [EFF Long Wordlist](https://www.eff.org/dice), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 Protocol and design references include the [Bitwarden desktop clients](https://github.com/bitwarden/clients) and [Bitwarden Android](https://github.com/bitwarden/android).

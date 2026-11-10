@@ -83,6 +83,7 @@ await VaultCreationChecks.RunAsync();
 await BrowserUnlockChecks.RunAsync();
 await BrowserSdkChecks.RunAsync();
 await VaultCoseChecks.RunAsync();
+V2AccountStateChecks.Run();
 
 static void Assert(bool condition, string message)
 {
