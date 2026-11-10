@@ -46,6 +46,7 @@ internal sealed record Preferences
     public string[] CollapsedSidebarGroups { get; init; } = ["sidebar:types", "sidebar:vaults", "vault:folders"];
     public double? VaultPaneWidth { get; init; }
     public bool AutomaticSync { get; init; } = true;
+    public bool AllowScreenCapture { get; init; }
     public int SessionTimeoutMinutes { get; init; } = DefaultTimeout;
     public int CustomTimeoutMinutes { get; init; } = DefaultTimeout;
     public TimeoutAction SessionTimeoutAction { get; init; }

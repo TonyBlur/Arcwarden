@@ -14,7 +14,8 @@ internal sealed partial class VaultWindow
     private const double SettingsRowHeight = 72;
 
     private sealed record SecuritySettings(bool HelloEnabled, bool PinEnabled, bool Idle, bool Unlocked,
-        int Revision, Action<bool> ChangeHello, Action<bool> ChangePin, Action ChangeShortcut);
+        int Revision, Action<bool> ChangeHello, Action<bool> ChangePin, Action ChangeShortcut,
+        bool CapturePolicyFailed, int CaptureRevision, Action<bool> ChangeScreenCapture);
 
     private static Element SettingsPage(UiText t, Preferences preferences, Action<Preferences> save,
         StartupState startup, Action<bool> changeStartup, BrowserRegistrations browsers, Action<BrowserFamily, bool> changeBrowser,
@@ -70,6 +71,13 @@ internal sealed partial class VaultWindow
                         (int)preferences.Material, index => save(preferences with { Material = (Material)index }))))),
             Section(t.Choose("侧栏", "Sidebar"), SidebarSettings(t, preferences, save)),
             Section(t.Choose("安全", "Security"),
+                Row("\uE722", t.Choose("允许屏幕截图", "Allow screen capture"),
+                    security.CapturePolicyFailed
+                        ? t.Choose("Windows 未能应用截图设置。", "Windows could not apply the screen capture setting.")
+                        : t.Choose("关闭后，Bytewarden 窗口会从 Windows 截图、录屏和屏幕共享中排除。",
+                            "When off, Windows excludes the Bytewarden window from screenshots, recordings, and screen sharing."),
+                    Switch(t.Choose("允许屏幕截图", "Allow screen capture"), preferences.AllowScreenCapture,
+                        security.ChangeScreenCapture).WithKey($"screen-capture-{security.CaptureRevision}")),
                 Row("\uE917", t.Choose("会话超时时间", "Session timeout"), TimeoutHelp(t, preferences.SessionTimeoutMinutes),
                     Choice(t.Choose("会话超时时间", "Session timeout"), Preferences.TimeoutOptions.Select(minutes => TimeoutLabel(t, minutes)).ToArray(),
                         Array.IndexOf(Preferences.TimeoutOptions, preferences.SessionTimeoutMinutes),

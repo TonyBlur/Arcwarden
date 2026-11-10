@@ -25,6 +25,8 @@ internal sealed partial class WindowSignals : IDisposable
     private const uint PowerSuspend = 4;
     private const int FirstHotkey = 0x4257;
     private const uint NoRepeat = 0x4000;
+    private const uint CaptureAllowed = 0;
+    private const uint ExcludeFromCapture = 0x11;
     private const nuint SubclassId = 0x4257;
 
     private readonly nint _window;
@@ -42,6 +44,13 @@ internal sealed partial class WindowSignals : IDisposable
         _attached = SetWindowSubclass(_window, _callback, SubclassId, 0);
         if (_attached) _ = WTSRegisterSessionNotification(_window, 0);
     }
+
+    public bool TrySetScreenCaptureAllowed(bool allowed) =>
+        SetWindowDisplayAffinity(_window, allowed ? CaptureAllowed : ExcludeFromCapture);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowDisplayAffinity(nint window, uint affinity);
 
     public bool SetShortcut(LockShortcut? shortcut)
     {
