@@ -114,7 +114,7 @@ internal sealed partial class VaultWindow
                         .IsEnabled(canEditSecurity))),
             Section(t.Choose("连接", "Connections"),
                 Row("\uE895", t.Choose("自动同步", "Automatic sync"),
-                    t.Choose("解锁后始终同步一次。此开关控制解锁后每 15 分钟的定时同步。", "Unlocking always triggers one sync. This switch controls subsequent syncs every 15 minutes."),
+                    t.Choose("解锁和网络恢复后会自动同步。此开关仅控制每 15 分钟的定时同步。", "The vault syncs after unlock and when the connection returns. This switch controls the 15-minute sync interval."),
                     Switch(t.Choose("自动同步", "Automatic sync"), preferences.AutomaticSync,
                         enabled => save(preferences with { AutomaticSync = enabled }))),
                 BrowserRow(BrowserFamily.Chromium, t.Choose("Chrome 和 Edge 扩展", "Chrome and Edge extensions")),

@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Windows.Networking.Connectivity;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Bytewarden;
@@ -52,6 +53,7 @@ internal sealed partial class VaultWindow : Component
     private DateTimeOffset _lastAutoSyncAttempt;
 
     private sealed record Notice(long Id, string Message, InfoBarSeverity Severity);
+    private enum SyncTrigger { Manual, Periodic, Unlock, Reconnect }
 
     public override Element Render()
     {
@@ -72,6 +74,8 @@ internal sealed partial class VaultWindow : Component
         var (notice, setNotice) = UseState<Notice?>(null);
         var (_, renderVault) = UseState(0);
         var (vaultBusy, setVaultBusy) = UseState(false);
+        var busyNow = UseRef(false);
+        busyNow.Current = vaultBusy;
         var (syncing, setSyncing) = UseState(false);
         var (capturePolicy, setCapturePolicy) = UseState((Failed: false, Revision: 0));
         var systemDark = UseIsDarkTheme();
@@ -273,7 +277,7 @@ internal sealed partial class VaultWindow : Component
         UseEffect(() =>
         {
             if (unlockSync.Current.ShouldSync(session, unlocked, session?.IsOffline == true, vaultBusy || _vaultOperationPending))
-                SyncVault(automatic: true, onUnlock: true);
+                SyncVault(SyncTrigger.Unlock);
             return () => { };
         }, session, unlocked, vaultBusy);
 
@@ -375,12 +379,12 @@ internal sealed partial class VaultWindow : Component
                 AccountAvatar.Remove(profile.AvatarId);
         }
 
-        async void SyncVault(bool automatic = false, bool onUnlock = false)
+        async void SyncVault(SyncTrigger trigger = SyncTrigger.Manual)
         {
             if (session?.IsUnlocked != true || _vaultOperationPending) return;
             var epoch = _securityEpoch;
             _vaultOperationPending = true;
-            if (automatic) _lastAutoSyncAttempt = DateTimeOffset.UtcNow;
+            if (trigger != SyncTrigger.Manual) _lastAutoSyncAttempt = DateTimeOffset.UtcNow;
             setVaultBusy(true);
             setSyncing(true);
             try
@@ -394,10 +398,13 @@ internal sealed partial class VaultWindow : Component
                         Accounts = _preferences.Accounts.Select(item => item.Id == session.AccountId
                             ? item with { MinimumSecurityVersion = Math.Max(item.MinimumSecurityVersion, version) } : item).ToArray(),
                     });
-                if (saved && onUnlock)
-                    Notify(t.Choose("已解锁密码库。", "Vault unlocked."), InfoBarSeverity.Success);
-                else if (saved && !automatic)
-                    Notify(t.Choose("已同步密码库。", "Vault synced."), InfoBarSeverity.Success);
+                if (saved && trigger != SyncTrigger.Periodic)
+                    Notify(trigger switch
+                    {
+                        SyncTrigger.Unlock => t.Choose("已解锁密码库。", "Vault unlocked."),
+                        SyncTrigger.Reconnect => t.Choose("连接已恢复，密码库已同步。", "Connection restored. Vault synced."),
+                        _ => t.Choose("已同步密码库。", "Vault synced."),
+                    }, InfoBarSeverity.Success);
             }
             catch (Exception error) when (error is BitwardenException or HttpRequestException or OperationCanceledException)
             {
@@ -411,9 +418,9 @@ internal sealed partial class VaultWindow : Component
                     await ClearCache(session.CacheAccount);
                 }
                 if (epoch != _securityEpoch) return;
-                if (onUnlock && session.IsOffline && error is HttpRequestException { StatusCode: null } or OperationCanceledException)
+                if (trigger == SyncTrigger.Unlock && session.IsOffline && error is HttpRequestException { StatusCode: null } or OperationCanceledException)
                     Notify(t.Choose("无法连接服务器，已解锁本地只读密码库。", "Could not reach the server. The local vault is unlocked in read-only mode."));
-                else if (onUnlock || !automatic || error is BitwardenException { Problem: BitwardenProblem.SessionExpired })
+                else if (trigger is SyncTrigger.Unlock or SyncTrigger.Manual || error is BitwardenException { Problem: BitwardenProblem.SessionExpired })
                     Notify(error is HttpRequestException { StatusCode: not null }
                         ? t.Choose("服务器未能完成密码库同步，请重试。", "The server could not complete vault sync. Try again.")
                         : SignInError(t, error), InfoBarSeverity.Error);
@@ -499,11 +506,74 @@ internal sealed partial class VaultWindow : Component
             timer.Tick += (_, _) =>
             {
                 var now = DateTimeOffset.UtcNow;
-                if (now - session.LastSynced >= interval && now - _lastAutoSyncAttempt >= interval) SyncVault(automatic: true);
+                if (now - session.LastSynced >= interval && now - _lastAutoSyncAttempt >= interval) SyncVault(SyncTrigger.Periodic);
             };
             timer.Start();
             return timer.Stop;
         }, session, unlocked, preferences.AutomaticSync);
+
+        UseEffect(() =>
+        {
+            if (window is null || session is null || account is null || !unlocked) return () => { };
+            var epoch = _securityEpoch;
+            var dispatcher = window.NativeWindow.DispatcherQueue;
+            var timer = dispatcher.CreateTimer();
+            timer.Interval = TimeSpan.FromMilliseconds(450);
+            timer.IsRepeating = false;
+            var hadNetwork = HasUsableNetwork(account.Server);
+            var subscribed = true;
+            DateTimeOffset? pendingSince = null;
+
+            bool IsCurrent() => subscribed && !_exitRequested && epoch == _securityEpoch
+                && _preferences.ActiveAccountId == session.AccountId && session.IsUnlocked;
+
+            void ObserveNetwork(bool available)
+            {
+                if (!IsCurrent()) return;
+                var restored = available && !hadNetwork;
+                hadNetwork = available;
+                if (!available)
+                {
+                    pendingSince = null;
+                    timer.Stop();
+                }
+                else if (restored || session.IsOffline || pendingSince is not null)
+                {
+                    pendingSince ??= session.LastSynced;
+                    timer.Stop();
+                    timer.Start();
+                }
+            }
+
+            void NetworkChanged(object sender) => dispatcher.TryEnqueue(() =>
+            {
+                if (IsCurrent()) ObserveNetwork(HasUsableNetwork(account.Server));
+            });
+
+            timer.Tick += (_, _) =>
+            {
+                if (!IsCurrent() || pendingSince is not { } previousSync) return;
+                if (!session.IsOffline && session.LastSynced != previousSync)
+                {
+                    pendingSince = null;
+                    return;
+                }
+                if (_vaultOperationPending || busyNow.Current)
+                {
+                    timer.Start();
+                    return;
+                }
+                pendingSince = null;
+                SyncVault(SyncTrigger.Reconnect);
+            };
+            NetworkInformation.NetworkStatusChanged += NetworkChanged;
+            return () =>
+            {
+                subscribed = false;
+                NetworkInformation.NetworkStatusChanged -= NetworkChanged;
+                timer.Stop();
+            };
+        }, window, session, unlocked);
 
         async void VerifyHello(bool enroll)
         {
@@ -994,20 +1064,26 @@ internal sealed partial class VaultWindow : Component
         }
 
         var sidebarItems = vault is not null ? VaultNavigation(t, vault, hasCodes, preferences) : LockedNavigation(t, preferences);
+        var footerItems = UseMemo(() => new[]
+        {
+            SidebarItem(t.Choose("账户管理", "Manage accounts"), "\uE77B", Accounts),
+            SidebarItem(t.Choose("设置", "Settings"), "\uE713", Settings),
+        }, preferences.Language);
         UseEffect(() =>
         {
-            if (navigationRef.Current is { } control) RestoreSidebarExpansion(control.MenuItems, preferences);
-        }, sidebarItems, preferences.CollapsedSidebarGroups);
+            if (navigationRef.Current is not { } control) return;
+            RestoreSidebarExpansion(control.MenuItems, preferences);
+            if (control.FooterMenuItems.OfType<NavigationViewItem>().FirstOrDefault(item => Equals(item.Tag, Settings))
+                is { Icon: not Microsoft.UI.Xaml.Controls.AnimatedIcon } settings)
+                settings.Icon = WindowsIcons.CreateSettings();
+        }, sidebarItems, footerItems, preferences.CollapsedSidebarGroups);
         var navigation = NavigationView(sidebarItems, animated)
             .PaneDisplayMode(NavigationViewPaneDisplayMode.Left)
             .CompactPaneLength(48).OpenPaneLength(232)
             .PaneToggleButtonVisible(false)
             .TitleBarAutoPadding(false).AlwaysShowHeader(false).BackButtonVisible(false)
             .PaneFooter(SidebarBoundary())
-            .FooterMenuItems([
-                NavItem(t.Choose("账户管理", "Manage accounts"), "\uE77B", Accounts),
-                NavItem(t.Choose("设置", "Settings"), "\uE713", Settings),
-            ])
+            .FooterMenuItems(footerItems)
             .IsPaneOpen(preferences.PaneOpen, open => SavePreferences(_preferences with { PaneOpen = open }))
             .ItemExpanding(tag => SaveSidebarExpansion(tag, expanded: true))
             .ItemCollapsed(tag => SaveSidebarExpansion(tag, expanded: false))
@@ -1121,7 +1197,15 @@ internal sealed partial class VaultWindow : Component
         .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center))
         .Width(size).Height(size).CornerRadius(Radius).Background(Theme.ControlFillSecondary);
 
-    private static Element Glyph(string glyph, double size = 16) => Icon(FontIcon(glyph, "Segoe Fluent Icons", size));
+    private static bool HasUsableNetwork(AccountServer server)
+    {
+        var level = NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel() ?? NetworkConnectivityLevel.None;
+        if (level == NetworkConnectivityLevel.InternetAccess) return true;
+        return server == AccountServer.SelfHosted && (level != NetworkConnectivityLevel.None
+            || NetworkInformation.GetConnectionProfiles().Any(profile => profile.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None));
+    }
+
+    private static Element Glyph(string glyph, double size = 16) => Icon(FontIcon(glyph, WindowsIcons.Family, size));
 
     private static TextBlockElement Description(string text) => Body(text).TextWrapping().Foreground(Theme.SecondaryText);
 
