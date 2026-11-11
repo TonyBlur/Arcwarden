@@ -15,12 +15,14 @@ internal sealed partial class VaultWindow
 
     private sealed record SecuritySettings(bool HelloEnabled, bool PinEnabled, bool Idle, bool Unlocked,
         int Revision, Action<bool> ChangeHello, Action<bool> ChangePin, Action ChangeShortcut,
+        Action<Func<Preferences, Preferences>> Save,
         bool CapturePolicyFailed, int CaptureRevision, Action<bool> ChangeScreenCapture);
 
     private static Element SettingsPage(UiText t, Preferences preferences, Action<Preferences> save,
         StartupState startup, Action<bool> changeStartup, BrowserRegistrations browsers, Action<BrowserFamily, bool> changeBrowser,
         SecuritySettings security)
     {
+        var canEditSecurity = security.Unlocked && security.Idle;
         var startupHelp = startup switch
         {
             StartupState.OtherInstallation => t.Choose("Windows 启动项指向另一份 Bytewarden。", "The startup entry points to another Bytewarden installation."),
@@ -41,7 +43,7 @@ internal sealed partial class VaultWindow
                 _ => t.Choose("允许官方 Bitwarden 扩展请求使用 Windows Hello 解锁。", "Allow the official Bitwarden extension to request Windows Hello unlock."),
             };
             return Row("\uE774", label, help, Switch(label, registration == BrowserRegistration.On, enabled => changeBrowser(family, enabled))
-                .IsEnabled(registration is BrowserRegistration.On or BrowserRegistration.Off));
+                .IsEnabled(canEditSecurity && registration is BrowserRegistration.On or BrowserRegistration.Off));
         }
 
         return ScrollView(VStack(22, Title(t.Choose("设置", "Settings")),
@@ -71,41 +73,45 @@ internal sealed partial class VaultWindow
                         (int)preferences.Material, index => save(preferences with { Material = (Material)index }))))),
             Section(t.Choose("侧栏", "Sidebar"), SidebarSettings(t, preferences, save)),
             Section(t.Choose("安全", "Security"),
+                security.Unlocked ? null : Description(t.Choose("解锁密码库后可更改安全设置、快速锁定快捷键和浏览器集成。",
+                    "Unlock the vault to change security settings, the quick lock shortcut, and browser integration.")),
                 Row("\uE722", t.Choose("允许屏幕截图", "Allow screen capture"),
                     security.CapturePolicyFailed
                         ? t.Choose("Windows 未能应用截图设置。", "Windows could not apply the screen capture setting.")
                         : t.Choose("关闭后，Bytewarden 窗口会从 Windows 截图、录屏和屏幕共享中排除。",
                             "When off, Windows excludes the Bytewarden window from screenshots, recordings, and screen sharing."),
                     Switch(t.Choose("允许屏幕截图", "Allow screen capture"), preferences.AllowScreenCapture,
-                        security.ChangeScreenCapture).WithKey($"screen-capture-{security.CaptureRevision}")),
+                        security.ChangeScreenCapture).IsEnabled(canEditSecurity).WithKey($"screen-capture-{security.CaptureRevision}")),
                 Row("\uE917", t.Choose("会话超时时间", "Session timeout"), TimeoutHelp(t, preferences.SessionTimeoutMinutes),
                     Choice(t.Choose("会话超时时间", "Session timeout"), Preferences.TimeoutOptions.Select(minutes => TimeoutLabel(t, minutes)).ToArray(),
                         Array.IndexOf(Preferences.TimeoutOptions, preferences.SessionTimeoutMinutes),
-                        index => save(preferences with { SessionTimeoutMinutes = Preferences.TimeoutOptions[index] }))),
+                        index => security.Save(current => current with { SessionTimeoutMinutes = Preferences.TimeoutOptions[index] }))
+                        .IsEnabled(canEditSecurity)),
                 preferences.SessionTimeoutMinutes != Preferences.CustomTimeout ? null :
                     Row("\uE916", t.Choose("自定义时长", "Custom duration"), t.Choose("以分钟为单位，1–1440。", "1–1440 minutes."),
                         NumberBox(preferences.CustomTimeoutMinutes, value =>
                         {
-                            if (value is >= 1 and <= 1440) save(preferences with { CustomTimeoutMinutes = (int)value });
+                            if (value is >= 1 and <= 1440) security.Save(current => current with { CustomTimeoutMinutes = (int)value });
                         }).Set(control => { control.Minimum = 1; control.Maximum = 1440; control.SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline; })
-                            .AutomationName(t.Choose("自定义分钟数", "Custom minutes")).Width(160)),
+                            .AutomationName(t.Choose("自定义分钟数", "Custom minutes")).Width(160).IsEnabled(canEditSecurity)),
                 Row("\uE72E", t.Choose("超时动作", "Timeout action"), null,
                     Choice(t.Choose("超时动作", "Timeout action"), [t.Choose("锁定密码库", "Lock vault"), t.Choose("退出登录", "Sign out")],
-                        (int)preferences.SessionTimeoutAction, index => save(preferences with { SessionTimeoutAction = (TimeoutAction)index }))
-                        .IsEnabled(preferences.SessionTimeoutMinutes != 0)),
+                        (int)preferences.SessionTimeoutAction, index => security.Save(current => current with { SessionTimeoutAction = (TimeoutAction)index }))
+                        .IsEnabled(canEditSecurity && preferences.SessionTimeoutMinutes != 0)),
                 Row(PinGlyph, t.Choose("使用 PIN 解锁", "Unlock with PIN"),
                     t.Choose("6–12 位数字。连续输错五次后需要主密码。", "6–12 digits. The master password is required after five failed attempts."),
                     Switch(t.Choose("使用 PIN 解锁", "Unlock with PIN"), security.PinEnabled, security.ChangePin)
-                        .IsEnabled(security.Idle && (security.PinEnabled || security.Unlocked)).WithKey($"pin-{security.Revision}")),
+                        .IsEnabled(canEditSecurity).WithKey($"pin-{security.Revision}")),
                 Row(HelloGlyph, t.Choose("使用 Windows Hello 解锁", "Unlock with Windows Hello"),
                     t.Choose("按账户保存。每次启动后首次解锁使用主密码。", "Saved per account. Use the master password for the first unlock after startup."),
                     Switch(t.Choose("使用 Windows Hello 解锁", "Unlock with Windows Hello"), security.HelloEnabled, security.ChangeHello)
-                        .IsEnabled(security.Idle && (security.HelloEnabled || security.Unlocked)).WithKey($"hello-{security.Revision}"))),
+                        .IsEnabled(canEditSecurity).WithKey($"hello-{security.Revision}"))),
             Section(t.Choose("快捷键", "Keyboard shortcuts"),
                 Row("\uE92E", t.Choose("快速锁定密码库", "Quick lock vault"),
                     t.Choose("即使窗口在后台，组合键也能锁定密码库。", "Lock the vault even when the window is in the background."),
                     Button(preferences.QuickLockShortcut?.Label ?? t.Choose("设置快捷键", "Set shortcut"), security.ChangeShortcut)
-                        .AutomationName(t.Choose("设置快速锁定快捷键", "Set quick lock shortcut")).CornerRadius(Radius))),
+                        .AutomationName(t.Choose("设置快速锁定快捷键", "Set quick lock shortcut")).CornerRadius(Radius)
+                        .IsEnabled(canEditSecurity))),
             Section(t.Choose("连接", "Connections"),
                 Row("\uE895", t.Choose("自动同步", "Automatic sync"),
                     t.Choose("解锁后始终同步一次。此开关控制解锁后每 15 分钟的定时同步。", "Unlocking always triggers one sync. This switch controls subsequent syncs every 15 minutes."),
@@ -175,7 +181,7 @@ internal sealed partial class VaultWindow
                     .CornerRadius(Radius).HAlign(HorizontalAlignment.Left)));
     }
 
-    private static Element Section(string title, params Element?[] rows) => VStack(8, Subtitle(title), VStack(5, rows));
+    private static Element Section(string title, params Element?[] rows) => VStack(8, BodyStrong(title), VStack(5, rows));
 
     private static Element ExpandableSettings(string glyph, string title, string description, params Element[] rows) =>
         Expander(title, VStack(5, rows))

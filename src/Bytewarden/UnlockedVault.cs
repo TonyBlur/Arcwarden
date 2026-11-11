@@ -365,7 +365,7 @@ internal sealed partial class VaultWindow
                     () => EditFolder(new VaultFolder(Guid.Empty, ""))));
             var title = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                 VStack(3, Title(FilterTitle(t, vault, filter)).TextTrimming(TextTrimming.CharacterEllipsis),
-                    Props.Session.CanWriteLegacyActions ? null : Caption(Props.Session.IsOffline
+                    Props.Syncing || Props.Session.CanWriteLegacyActions ? null : Caption(Props.Session.IsOffline
                         ? t.Choose("离线 · 只读", "Offline · Read only")
                         : t.Choose("V2 加密", "V2 encryption")).Foreground(Theme.SecondaryText))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
@@ -380,23 +380,26 @@ internal sealed partial class VaultWindow
                     IconButton(t.Choose("锁定", "Lock"), "\uE72E", Props.Lock)).Grid(row: 0, column: 1));
             var itemList = filtered.Length == 0
                 ? Surface(Description(t.Choose("没有符合条件的项目。", "No matching items."))).VAlign(VerticalAlignment.Top)
-                : LazyVStack(filtered, item => item.Id.ToString(),
+                : Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+                    Border(LazyVStack(filtered, item => item.Id.ToString(),
                     (item, _) => new ComponentElement(typeof(VaultRow), new VaultRowProps(Props, item,
                         item.Id == selectedId, draft is not null, marked.Contains(item.Id), () => View(item),
                         () => OpenEditor(item), () => OpenEditor(item, clone: true), () => Delete([item]),
                         () => Attachments(item), () => ChangeOwnership(item), check => ToggleCheck(item.Id, check), change => Mutate([item.Id], change),
-                        () => CopySecret(item, false), () => CopySecret(item, true), value => CopyField(item, value), field => CopyItemField(item, field))));
+                        () => CopySecret(item, false), () => CopySecret(item, true), value => CopyField(item, value), field => CopyItemField(item, field)))))
+                        .Grid(row: 0, column: 0),
+                    Border(null).Set(ScrollBottomFade.AttachList).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0));
             var content = Grid(columns: pane is null ? [GridSize.Star()] : [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()],
                 rows: [GridSize.Star()],
                 Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
-                    Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                    Grid(columns: [GridSize.Star(), GridSize.Px(3 * ActionGlyphSize + 2 * VaultRowActionGap)], rows: [GridSize.Auto],
                         Caption(t.Choose("名称", "Name")).Foreground(Theme.SecondaryText).Grid(row: 0, column: 0),
                         Caption(t.Choose("操作", "Actions")).Foreground(Theme.SecondaryText).Grid(row: 0, column: 1))
-                        .Padding(94, 4, 20, 8).Grid(row: 0, column: 0),
+                        .Padding(94, 4, VaultRowPadding + VaultRowEndMargin, 8).Grid(row: 0, column: 0),
                     itemList.Grid(row: 1, column: 0)).Grid(row: 0, column: 0),
                 pane is null ? null : new Microsoft.UI.Reactor.Hosting.XamlHostElement(
                     static () => new VaultPaneSplitter(), control => ((VaultPaneSplitter)control).Configure(
-                        Props.PaneWidth, Props.SavePaneWidth, t.Choose("调整项目面板宽度", "Resize item pane")))
+                        Props.PaneWidth, Props.SavePaneWidth, t.Choose("调整宽度", "Resize pane")))
                     .WithKey("vault-splitter").Grid(row: 0, column: 1),
                 pane is null ? null : Border(Border(pane).WithKey(paneKey!).OnMountAdd(PanelMotion.EnterWhenLoaded))
                     .Ref(paneRef).Grid(row: 0, column: 2));
@@ -735,8 +738,10 @@ internal sealed partial class VaultWindow
             VStack(4, Caption(label).Foreground(Theme.SecondaryText), Body(value).TextWrapping()).Grid(row: 0, column: 0),
             actions?.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1));
 
+    private const double ActionGlyphSize = 32;
+
     private static ButtonElement ActionGlyph(string label, string glyph, Action? action = null) =>
-        Button(Glyph(glyph), action).Width(32).Height(32).Padding(4).SubtleButton()
+        Button(Glyph(glyph), action).Width(ActionGlyphSize).Height(ActionGlyphSize).Padding(4).SubtleButton()
             .CornerRadius(Radius).AutomationName(label).ToolTip(label);
 
     private static readonly Lazy<Style> CriticalActionStyle = new(() => (Style)XamlReader.Load("""

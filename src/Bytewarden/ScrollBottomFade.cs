@@ -13,31 +13,40 @@ namespace Bytewarden;
 
 // Capture only the viewport's final 18 DIPs before its parent clip. An alpha
 // mask reveals the actual window material instead of painting over the rows.
-internal sealed class SidebarScrollFade : IDisposable
+internal sealed class ScrollBottomFade : IDisposable
 {
     private static readonly ConditionalWeakTable<Border, Lifetime> Lifetimes = new();
-    public static void Attach(Border anchor) => Lifetimes.GetValue(anchor, static target => new(target)).Load();
+    public static void AttachSidebar(Border anchor) => Lifetimes.GetValue(anchor, static target => new(target, sidebar: true)).Load();
+    public static void AttachList(Border anchor) => Lifetimes.GetValue(anchor, static target => new(target, sidebar: false)).Load();
 
     private sealed class Lifetime
     {
         private readonly Border _anchor;
-        private SidebarScrollFade? _fade;
-        public Lifetime(Border anchor)
+        private readonly bool _sidebar;
+        private ScrollBottomFade? _fade;
+
+        public Lifetime(Border anchor, bool sidebar)
         {
             _anchor = anchor;
+            _sidebar = sidebar;
             anchor.Loaded += (_, _) => Load();
             anchor.Unloaded += (_, _) => { _fade?.Dispose(); _fade = null; };
         }
         public void Load()
         {
             if (_fade is not null || !_anchor.IsLoaded) return;
+            if (!_sidebar)
+            {
+                if (VisualTreeHelper.GetParent(_anchor) is Grid viewport) _fade = new(_anchor, viewport);
+                return;
+            }
             for (DependencyObject? parent = _anchor; parent is not null; parent = VisualTreeHelper.GetParent(parent))
                 if (parent is NavigationView navigation) { _fade = new(_anchor, navigation); break; }
         }
     }
     private const float FadeHeight = 18;
     private readonly Border _anchor;
-    private readonly NavigationView _navigation;
+    private readonly FrameworkElement _root;
     private ScrollViewer? _scroller;
     private FrameworkElement? _host;
     private RectangleGeometry? _originalClip;
@@ -53,11 +62,11 @@ internal sealed class SidebarScrollFade : IDisposable
     private int _generation;
     private bool _disposed;
 
-    public SidebarScrollFade(Border anchor, NavigationView navigation)
+    private ScrollBottomFade(Border anchor, FrameworkElement root)
     {
         _anchor = anchor;
-        _navigation = navigation;
-        navigation.LayoutUpdated += Layout;
+        _root = root;
+        root.LayoutUpdated += Layout;
         Layout(null, EventArgs.Empty);
     }
 
@@ -66,14 +75,14 @@ internal sealed class SidebarScrollFade : IDisposable
         if (_disposed) return;
         if (_scroller is null)
         {
-            _scroller = Find<ScrollViewer>(_navigation, "MenuItemsScrollViewer");
+            _scroller = Find<ScrollViewer>(_root, _root is NavigationView ? "MenuItemsScrollViewer" : null);
             if (_scroller is null) return;
             _host = VisualTreeHelper.GetParent(_scroller) as FrameworkElement;
             if (_host is null) { _scroller = null; return; }
             _originalClip = _host.Clip;
             _scroller.ViewChanged += ViewChanged;
             _extentToken = _scroller.RegisterPropertyChangedCallback(ScrollViewer.ScrollableHeightProperty, (_, _) => Update());
-            if (Find<FrameworkElement>(_navigation, "VisualItemsSeparator") is { } separator)
+            if (_root is NavigationView navigation && Find<FrameworkElement>(navigation, "VisualItemsSeparator") is { } separator)
             { separator.Opacity = 0; separator.Height = 0; separator.Margin = new Thickness(0); }
         }
         Update();
@@ -83,9 +92,17 @@ internal sealed class SidebarScrollFade : IDisposable
 
     private void Update()
     {
-        if (_disposed || _scroller is not { ActualHeight: > FadeHeight } scroller || _host is null || !_anchor.IsLoaded) return;
-        var wanted = _navigation.IsPaneOpen && scroller.ScrollableHeight > 0.5
-            && scroller.VerticalOffset < scroller.ScrollableHeight - 0.5;
+        if (_disposed || _scroller is not { } scroller || _host is null || !_anchor.IsLoaded) return;
+        if (scroller.ActualHeight <= FadeHeight)
+        {
+            if (_wanted is null) return;
+            _wanted = null;
+            ++_generation;
+            RemoveMask();
+            return;
+        }
+        var wanted = (_root is not NavigationView navigation || navigation.IsPaneOpen)
+            && scroller.ScrollableHeight > 0.5 && scroller.VerticalOffset < scroller.ScrollableHeight - 0.5;
         if (_surface is null && !wanted) { _wanted = false; return; }
         EnsureVisual();
         var width = (float)Math.Max(scroller.ActualWidth, 1);
@@ -159,7 +176,7 @@ internal sealed class SidebarScrollFade : IDisposable
         if (_disposed) return;
         _disposed = true;
         ++_generation;
-        _navigation.LayoutUpdated -= Layout;
+        _root.LayoutUpdated -= Layout;
         if (_scroller is not null)
         {
             _scroller.ViewChanged -= ViewChanged;
@@ -170,9 +187,9 @@ internal sealed class SidebarScrollFade : IDisposable
         _visual?.Dispose(); _mask?.Dispose(); _gradient?.Dispose(); _source?.Dispose(); _surface?.Dispose();
     }
 
-    private static T? Find<T>(DependencyObject root, string name) where T : FrameworkElement
+    private static T? Find<T>(DependencyObject root, string? name) where T : FrameworkElement
     {
-        if (root is T element && element.Name == name) return element;
+        if (root is T element && (name is null || element.Name == name)) return element;
         for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
             if (Find<T>(VisualTreeHelper.GetChild(root, index), name) is { } found) return found;
         return null;
