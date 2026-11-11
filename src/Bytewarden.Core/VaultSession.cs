@@ -308,11 +308,13 @@ public sealed partial class VaultSession : IDisposable
                 if (content.Properties.Text("name") is not { } name)
                 { unavailable++; continue; }
                 var login = type == 1 ? content.TypeData(type) : default;
-                var primaryUri = login.Array("uris").FirstOrDefault();
-                var website = content.Read(primaryUri.Text("uri") ?? login.Text("uri"));
-                var canLoadIcon = _accountSecurityVersion < 2 || content.IsBlob
-                    || HasAuthenticatedUriChecksum(content, website, primaryUri.Text("uriChecksum"));
+                var requireUriChecksum = _accountSecurityVersion >= 2 && !content.IsBlob;
+                var website = requireUriChecksum
+                    ? login.Array("uris").Select(entry => content.ReadUri(entry, requireChecksum: true)).FirstOrDefault(uri => uri is not null)
+                    : content.Read(login.Array("uris").FirstOrDefault().Text("uri") ?? login.Text("uri"));
+                var canLoadIcon = !requireUriChecksum || website is not null;
                 var canWrite = !_offline && SupportsItemManagement(cipher);
+                var canWriteContent = _v2Keys is null || content.IsBlob || content.HasAuthenticatedFieldKey;
                 var canRead = HasReadPermission(cipher);
                 var canViewSecrets = canRead && CanViewPasswords(cipher);
                 var organization = Guid.TryParse(cipher.Text("organizationId"), out var orgId) ? orgId : (Guid?)null;
@@ -325,12 +327,12 @@ public sealed partial class VaultSession : IDisposable
                     Guid.TryParse(cipher.Text("folderId"), out var folderId) ? folderId : null,
                     cipher.Field("archivedDate").ValueKind == JsonValueKind.String,
                     cipher.Field("deletedDate").ValueKind == JsonValueKind.String,
-                    !_offline && canViewSecrets && CanEditVaultItem(cipher, type), canWrite && canRead,
+                    !_offline && canViewSecrets && canWriteContent && CanEditVaultItem(cipher, type), canWrite && canRead,
                     ItemDate(cipher.Text("revisionDate")), ItemDate(cipher.Text("creationDate")), canRead,
                     canViewSecrets && content.Properties.Array("passwordHistory").Any(), ItemReprompt(cipher) == 1,
                     organization, organization is { } owner ? _organizations.GetValueOrDefault(owner).Text("name") : null,
                     CollectionIds(cipher), new(canWrite && canRead, canWrite && canRead && AllowsMutation(cipher, VaultMutation.Archive),
-                        canWrite && canDelete, canWrite && canRestore, canWrite && canViewSecrets && SupportsAttachmentWrites(cipher), canViewSecrets),
+                        canWrite && canDelete, canWrite && canRestore, canWrite && canViewSecrets && canWriteContent && SupportsAttachmentWrites(cipher), canViewSecrets),
                     IsSupportedItemType(type) ? QuickCopyFields[type - 1].Where(field => canRead && (canViewSecrets || !IsSensitiveField(field))
                         && content.Text(field == "notes" ? content.Properties : content.TypeData(type), field) is { Length: > 0 }).ToArray() : [],
                     CanLoadWebsiteIcon: canLoadIcon));

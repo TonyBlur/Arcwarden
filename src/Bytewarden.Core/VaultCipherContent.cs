@@ -43,11 +43,18 @@ public sealed partial class VaultSession
     private readonly struct CipherContent(JsonElement cipher, byte[] vaultKey, byte[]? itemKey, BitwardenCipherBlob? blob) : IDisposable
     {
         public bool IsBlob => blob is not null;
+        public bool HasAuthenticatedFieldKey => (itemKey ?? vaultKey).Length != 32;
         public JsonElement Properties => blob?.Content ?? cipher;
         public JsonElement TypeData(int type) => blob?.TypeData ?? cipher.Object(TypeNames[type - 1]);
 
         public string? Text(JsonElement node, string property) =>
-            node.Text(IsBlob && property == "keyFingerprint" ? "fingerprint" : property);
+            property == "keyFingerprint" ? node.Text("fingerprint") ?? node.Text("keyFingerprint") : node.Text(property);
+
+        public string? ReadUri(JsonElement entry, bool requireChecksum)
+        {
+            var uri = Read(entry.Text("uri"));
+            return !requireChecksum || IsBlob || HasAuthenticatedUriChecksum(this, uri, entry.Text("uriChecksum")) ? uri : null;
+        }
 
         public string? Read(string? value) => IsBlob ? value : BitwardenCrypto.DecryptText(value, itemKey ?? vaultKey);
 

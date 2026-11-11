@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bytewarden.Core;
 
-internal static class V2SignInChecks
+internal static partial class V2SignInChecks
 {
     public static async Task RunAsync()
     {
@@ -52,6 +52,7 @@ internal static class V2SignInChecks
 
         await VerifyWritesAsync(restored, server, item, Convert.FromBase64String(blob.RootElement.Text("userKey")!));
         await VerifyManagementAsync(restored, server, item.Id);
+        await VerifyMigrationsAsync(restored, server);
         server.UseOldSignedState = true;
         await ExpectProblem(() => restored.SyncAsync(CancellationToken.None), BitwardenProblem.SessionExpired);
         Assert(!restored.IsUnlocked, "Replayed signed version closes the unlocked session");
@@ -211,10 +212,6 @@ internal static class V2SignInChecks
         {
             var plaintext = "synthetic V2 attachment content"u8.ToArray();
             await File.WriteAllBytesAsync(path, plaintext, token);
-            var legacy = session.ReadItems().Items.Single(item => item.Name == "Verified legacy URL");
-            Assert(!legacy.CanEditAttachments, "A field-based item in a V2 account must not advertise unsupported attachment writes");
-            await ExpectInput(() => session.AddAttachmentAsync(legacy.Id, path, token));
-
             await session.AddAttachmentAsync(login, path, token);
             await session.SyncAsync(token);
             var attachment = session.ReadAttachments(login).Single(file => file.Name == "synthetic-upload.txt");
@@ -318,6 +315,7 @@ internal static class V2SignInChecks
         public bool MismatchKeyId { get; set; }
         public int KeyRequests { get; private set; }
         public Dictionary<Guid, JsonObject> Payloads { get; } = [];
+        public JsonArray MigrationItems { get; } = [];
         public string? AttachmentName { get; private set; }
         public bool FailNextAttachmentUpload { get; set; }
         public Action? BeforeAttachmentDownload { get; set; }
@@ -480,7 +478,8 @@ internal static class V2SignInChecks
                 var metadata = await Body();
                 var revision = Cipher(item)["revisionDate"]!.GetValue<string>();
                 Assert(metadata.Count == 4 && metadata["lastKnownRevisionDate"]?.GetValue<string>() == revision
-                    && metadata["fileName"]?.GetValue<string>() != "synthetic-upload.txt"
+                    && metadata["fileName"]?.GetValue<string>() is { Length: > 2 } encryptedName
+                    && encryptedName[1] == '.'
                     && metadata["key"] is JsonValue && metadata["fileSize"] is JsonValue,
                     "Attachment allocation sends sealed filename and key, size, and a revision guard");
                 var id = $"v2-upload-{++_nextAttachment}";
@@ -548,6 +547,7 @@ internal static class V2SignInChecks
                     }) },
                 });
             }
+            foreach (var cipher in MigrationItems) items.Add(cipher?.DeepClone());
             ApplyWrites(items);
             for (var index = items.Count - 1; index >= 0; index--)
             {
@@ -560,10 +560,11 @@ internal static class V2SignInChecks
                 {
                     if (entry.Item != id || !Uploads.ContainsKey(fileId)) continue;
                     if (item["attachments"] is not JsonArray) item["attachments"] = new JsonArray();
+                    var attachmentMetadata = Payloads.GetValueOrDefault(id)?["attachments2"]?[fileId] ?? entry.Metadata;
                     item["attachments"]!.AsArray().Add(new JsonObject
                     {
-                        ["id"] = fileId, ["fileName"] = entry.Metadata["fileName"]?.DeepClone(),
-                        ["key"] = entry.Metadata["key"]?.DeepClone(), ["size"] = entry.Metadata["fileSize"]!.GetValue<long>().ToString(),
+                        ["id"] = fileId, ["fileName"] = attachmentMetadata["fileName"]?.DeepClone(),
+                        ["key"] = attachmentMetadata["key"]?.DeepClone(), ["size"] = entry.Metadata["fileSize"]!.GetValue<long>().ToString(),
                     });
                 }
             }
@@ -616,6 +617,10 @@ internal static class V2SignInChecks
                 }
                 foreach (var property in new[] { "type", "data", "key", "folderId", "favorite", "reprompt" })
                     if (payload.TryGetPropertyValue(property, out var value)) item[property] = value?.DeepClone();
+                if (payload["data"] is JsonValue)
+                    foreach (var legacy in new[] { "name", "notes", "login", "secureNote", "card", "identity", "sshKey",
+                        "bankAccount", "driversLicense", "passport", "fields", "passwordHistory" })
+                        item.Remove(legacy);
                 item["revisionDate"] = "2026-11-11T00:01:00Z";
             }
         }
