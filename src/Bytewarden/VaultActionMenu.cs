@@ -59,7 +59,7 @@ internal sealed partial class VaultWindow
     private sealed class VaultActionMenu
     {
         private static readonly ConditionalWeakTable<Button, VaultActionMenu> Menus = new();
-        private static readonly FontFamily Icons = new("Segoe Fluent Icons");
+
         private static readonly Lazy<Style> PresenterStyle = new(() => (Style)XamlReader.Load("""
             <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                    TargetType="FlyoutPresenter">
@@ -136,7 +136,7 @@ internal sealed partial class VaultWindow
             {
                 var label = new TextBlock { Text = action.Text, VerticalAlignment = VerticalAlignment.Center };
                 ApplyActionTypography(label);
-                var icon = new FontIcon { Glyph = action.Glyph, FontFamily = Icons, FontSize = 16 };
+                var icon = WindowsIcons.Create(action.Glyph);
                 if (action.Destructive && !highContrast)
                 {
                     var red = button.ActualTheme == ElementTheme.Dark

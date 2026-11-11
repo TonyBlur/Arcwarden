@@ -50,7 +50,7 @@ internal sealed class ScrollEdgeFade : IDisposable
     private readonly Border _anchor;
     private readonly FrameworkElement _root;
     private readonly Edge _bottom;
-    private readonly Edge? _top;
+    private readonly Edge _top;
     private ScrollViewer? _scroller;
     private FrameworkElement? _host;
     private RectangleGeometry? _originalClip;
@@ -64,7 +64,7 @@ internal sealed class ScrollEdgeFade : IDisposable
         _anchor = anchor;
         _root = root;
         _bottom = new Edge(this, top: false);
-        if (root is not NavigationView) _top = new Edge(this, top: true);
+        _top = new Edge(this, top: true);
         root.LayoutUpdated += Layout;
         Layout(null, EventArgs.Empty);
     }
@@ -93,9 +93,9 @@ internal sealed class ScrollEdgeFade : IDisposable
     {
         if (_disposed || _scroller is not { } scroller || _host is null || !_anchor.IsLoaded) return;
         var height = (float)scroller.ActualHeight;
-        if (height <= (_top is null ? FadeHeight : 2 * FadeHeight))
+        if (height <= 2 * FadeHeight)
         {
-            _top?.Reset();
+            _top.Reset();
             _bottom.Reset();
             UpdateClip();
             return;
@@ -103,13 +103,13 @@ internal sealed class ScrollEdgeFade : IDisposable
 
         var canScroll = (_root is not NavigationView navigation || navigation.IsPaneOpen)
             && scroller.ScrollableHeight > ScrollThreshold;
-        var showTop = _top is not null && canScroll && scroller.VerticalOffset > ScrollThreshold;
+        var showTop = canScroll && scroller.VerticalOffset > ScrollThreshold;
         var showBottom = canScroll && scroller.VerticalOffset < scroller.ScrollableHeight - ScrollThreshold;
-        if (!showTop && !showBottom && _top?.IsActive != true && !_bottom.IsActive) return;
+        if (!showTop && !showBottom && !_top.IsActive && !_bottom.IsActive) return;
 
         var size = new Vector2((float)Math.Max(scroller.ActualWidth, 1), FadeHeight);
         var origin = scroller.TransformToVisual(_anchor).TransformPoint(default);
-        _top?.Update(showTop, size, origin, offset: 0);
+        _top.Update(showTop, size, origin, offset: 0);
         _bottom.Update(showBottom, size, origin, height - FadeHeight);
         UpdateClip();
     }
@@ -117,7 +117,7 @@ internal sealed class ScrollEdgeFade : IDisposable
     private void UpdateClip()
     {
         if (_host is null) return;
-        var top = _top?.IsActive == true ? FadeHeight : 0;
+        var top = _top.IsActive ? FadeHeight : 0;
         var bottom = _bottom.IsActive ? FadeHeight : 0;
         if (top == 0 && bottom == 0)
         {
@@ -148,7 +148,7 @@ internal sealed class ScrollEdgeFade : IDisposable
             _scroller.ViewChanged -= ViewChanged;
             _scroller.UnregisterPropertyChangedCallback(ScrollViewer.ScrollableHeightProperty, _extentToken);
         }
-        _top?.Dispose();
+        _top.Dispose();
         _bottom.Dispose();
         UpdateClip();
         if (_overlay is not null)

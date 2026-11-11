@@ -213,11 +213,7 @@ internal sealed partial class TrayContextMenu : IDisposable
     private Button Item(string title, string glyph, Action action)
     {
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        content.Children.Add(new FontIcon
-        {
-            Glyph = glyph, FontSize = 16, FontFamily = new FontFamily("Segoe Fluent Icons"),
-            VerticalAlignment = VerticalAlignment.Center,
-        });
+        content.Children.Add(WindowsIcons.Create(glyph));
         content.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center });
         var item = new Button
         {
