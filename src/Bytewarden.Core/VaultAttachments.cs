@@ -215,8 +215,9 @@ public sealed partial class VaultSession
     private JsonElement RequireAttachmentCipher(Guid item, bool write = false, bool forExport = false)
     {
         var cipher = FindCipher(item);
-        var canExport = forExport && cipher.Text("organizationId") is null && cipher.Text("deletedDate") is null
-            && cipher.Field("viewPassword").ValueKind != JsonValueKind.False;
+        var canExport = forExport && cipher.Field("organizationId").ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+            && cipher.Text("deletedDate") is null && HasReadPermission(cipher) && CanViewPasswords(cipher)
+            && !PersonalExportDisabled() && !RestrictedExportTypes().Contains(cipher.Number("type"));
         if (_key is null || cipher.ValueKind != JsonValueKind.Object || !(forExport ? canExport : CanReadSecrets(cipher))
             || (write && !SupportsAttachmentWrites(cipher))) throw new VaultInputException();
         return cipher;
