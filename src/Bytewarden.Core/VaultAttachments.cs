@@ -114,6 +114,7 @@ public sealed partial class VaultSession
                 {
                     itemKey = ItemKey(cipher, vaultKey);
                     var key = itemKey ?? vaultKey;
+                    if (_v2Keys is not null && key.Length == 32) throw new VaultInputException();
                     payload = new JsonObject
                     {
                         ["fileName"] = EncryptVaultText(fileName, key),

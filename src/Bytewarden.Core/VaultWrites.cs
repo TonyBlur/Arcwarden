@@ -310,6 +310,7 @@ public sealed partial class VaultSession
                 if (!(editing ? CanReadSecrets(cipher) : CanReadItem(cipher)) || !IsSupportedItemType(type)
                     || (editing && !CanEditVaultItem(cipher, type))) return null;
                 using var content = OpenCipherContent(cipher, vaultKey, type);
+                if (editing && _v2Keys is not null && !content.IsBlob && !content.HasAuthenticatedFieldKey) return null;
                 string Read(string? value, bool mask = false) => mask && !editing && !string.IsNullOrEmpty(value)
                     ? "••••••••" : content.Read(value) ?? "";
                 var fields = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -320,9 +321,11 @@ public sealed partial class VaultSession
                 var data = content.TypeData(type);
                 foreach (var property in TypeFields[type - 1])
                     fields[property] = Read(content.Text(data, property), IsSensitiveField(property));
+                var requireUriChecksum = _accountSecurityVersion >= 2 && !content.IsBlob;
                 var websites = data.Array("uris").Select((entry, index) => new VaultWebsite(
-                    content.Read(entry.Text("uri")) ?? "", OptionalNumber(entry, "match"), index)).ToArray();
-                if (type == 1 && websites.Length == 0)
+                    content.ReadUri(entry, requireUriChecksum) ?? "", OptionalNumber(entry, "match"), index))
+                    .Where(website => !requireUriChecksum || website.Address.Length != 0).ToArray();
+                if (type == 1 && websites.Length == 0 && !requireUriChecksum)
                     websites = [new(content.Read(data.Text("uri")) ?? "")];
                 var customFields = content.Properties.Array("fields").Select((field, index) =>
                 {

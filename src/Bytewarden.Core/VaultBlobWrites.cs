@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -14,8 +15,9 @@ public sealed partial class VaultSession
     }
 
     private bool CanEditVaultItem(JsonElement cipher, int type) => _v2Keys is null ? CanEdit(cipher, type)
-        : WritesPersonalBlobs && IsSupportedItemType(type) && cipher.Text("organizationId") is null
-            && HasEditPermission(cipher) && BitwardenCipherBlob.IsPresent(cipher);
+        : WritesPersonalBlobs && IsSupportedItemType(type)
+            && cipher.Field("organizationId").ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+            && (BitwardenCipherBlob.IsPresent(cipher) ? HasEditPermission(cipher) : CanEdit(cipher, type));
 
     private Task<Guid> CreatePersonalBlobAsync(VaultEditDraft draft, string name, CancellationToken cancellation, bool requireId)
     {
@@ -39,6 +41,7 @@ public sealed partial class VaultSession
                         || original.Number("type") != draft.Type || original.Text("revisionDate") != draft.Revision)
                         throw new VaultInputException();
                     using var content = OpenCipherContent(original, vaultKey, draft.Type);
+                    if (!content.IsBlob && !content.HasAuthenticatedFieldKey) throw new VaultInputException();
                     if (draft.Type == 1)
                         foreach (var (property, value) in CopyProperties(content.TypeData(1), ["autofillOnPageLoad", "httpAuthenticationEnabled"]))
                             type[property] = value?.DeepClone();
@@ -64,7 +67,8 @@ public sealed partial class VaultSession
     private Task UpdatePersonalBlobAsync(VaultEditDraft draft, string name, CancellationToken cancellation)
     {
         var vaultKey = RequireVaultKey();
-        byte[]? itemKey = null;
+        byte[]? itemKey = null, replacementKey = null;
+        ArrayBufferWriter<byte>? legacyBuffer = null;
         JsonObject payload;
         long accessEpoch;
         try
@@ -79,25 +83,43 @@ public sealed partial class VaultSession
                 accessEpoch = _itemAccessEpoch;
                 itemKey = ItemKey(cipher, vaultKey);
                 var key = itemKey ?? vaultKey;
-                using var blob = BitwardenCipherBlob.Open(cipher.Text("data")!, key, TypeNames[draft.Type - 1]);
-                var edited = blob.CloneContent();
+                var existingBlob = BitwardenCipherBlob.IsPresent(cipher);
+                if (!existingBlob && key.Length == 32) throw new VaultInputException();
+                using var blob = existingBlob ? BitwardenCipherBlob.Open(cipher.Text("data")!, key, TypeNames[draft.Type - 1]) : null;
+                var edited = blob?.CloneContent() ?? MigrateLegacyContent(cipher, key, draft.Type);
+                using var legacy = existingBlob ? null : SnapshotMigrationContent(edited, legacyBuffer = new());
+                var previous = blob?.Content ?? legacy!.RootElement;
                 var type = edited["typeData"]!.AsObject();
                 ApplyBlobDraft(edited, type, draft, name);
-                RecordPasswordChanges(blob.Content, blob.TypeData, edited, type, draft, key: null);
-                payload = PersonalBlobPayload(draft, cipher, vaultKey, cipher.Text("key"),
-                    BitwardenCipherBlob.Seal(edited, key));
+                RecordPasswordChanges(previous, previous.Object("typeData"), edited, type, draft, key: null);
+                // Older field-based records without an item key used the user key.
+                if (!existingBlob && itemKey is null)
+                    replacementKey = RandomNumberGenerator.GetBytes(64);
+                var wrapped = replacementKey is null ? cipher.Text("key") : BitwardenCrypto.WrapSymmetricKey(replacementKey, vaultKey);
+                payload = PersonalBlobPayload(draft, cipher, vaultKey, wrapped,
+                    BitwardenCipherBlob.Seal(edited, replacementKey ?? key),
+                    replacementKey is null ? null : (key, replacementKey));
             }
         }
         finally
         {
             if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey);
+            if (replacementKey is not null) CryptographicOperations.ZeroMemory(replacementKey);
+            legacyBuffer?.Clear();
             CryptographicOperations.ZeroMemory(vaultKey);
         }
 
         return WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{draft.Id}", payload, cancellation, allowV2: true, accessEpoch: accessEpoch);
     }
 
-    private JsonObject PersonalBlobPayload(VaultEditDraft draft, JsonElement original, byte[] vaultKey, string? itemKey, string data)
+    private static JsonDocument SnapshotMigrationContent(JsonObject content, ArrayBufferWriter<byte> buffer)
+    {
+        using (var writer = new Utf8JsonWriter(buffer)) content.WriteTo(writer);
+        return JsonDocument.Parse(buffer.WrittenMemory);
+    }
+
+    private JsonObject PersonalBlobPayload(VaultEditDraft draft, JsonElement original, byte[] vaultKey, string? itemKey,
+        string data, (byte[] Previous, byte[] Next)? attachmentKeys = null)
     {
         var payload = CopyProperties(original, ["favorite", "reprompt", "archivedDate"]);
         payload["encryptedFor"] = _snapshot.UserId;
@@ -117,7 +139,9 @@ public sealed partial class VaultSession
             {
                 var id = attachment.Text("id");
                 if (!ValidAttachmentId(id) || attachments.ContainsKey(id!)) throw new VaultInputException();
-                attachments[id!] = CopyProperties(attachment, ["fileName", "key"]);
+                attachments[id!] = attachmentKeys is { } keys
+                    ? RewrapAttachmentMetadata(attachment, keys.Previous, keys.Next)
+                    : CopyProperties(attachment, ["fileName", "key"]);
             }
             payload["attachments2"] = attachments;
         }
@@ -125,13 +149,21 @@ public sealed partial class VaultSession
         return payload;
     }
 
+    private static void SetChangedText(JsonObject target, string property, string text)
+    {
+        var existing = Property(target, property);
+        if (existing is JsonValue value && value.TryGetValue<string>(out var previous) ? previous == text
+            : existing is null && text.Length == 0) return;
+        SetProperty(target, property, text);
+    }
+
     private static void ApplyBlobDraft(JsonObject blob, JsonObject type, VaultEditDraft draft, string name)
     {
         SetProperty(blob, "name", name.Trim());
-        if (draft.Fields.TryGetValue("notes", out var notes)) SetProperty(blob, "notes", notes);
+        if (draft.Fields.TryGetValue("notes", out var notes)) SetChangedText(blob, "notes", notes);
         foreach (var field in TypeFields[draft.Type - 1])
             if (draft.Fields.TryGetValue(field, out var value))
-                SetProperty(type, field == "keyFingerprint" ? "fingerprint" : field, value);
+                SetChangedText(type, field == "keyFingerprint" ? "fingerprint" : field, value);
         if (draft.CustomFields is { } fields) ApplyCustomFields(blob, fields, key: null);
         if (draft.Type != 1) return;
         if (draft.Websites is { } websites) ApplyWebsites(type, websites, key: null);
