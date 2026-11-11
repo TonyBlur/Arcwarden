@@ -12,6 +12,9 @@ namespace Bytewarden.Core;
 public enum VaultImportFormat { BitwardenJson, BitwardenCsv, BrowserCsv, LastPassCsv, OnePasswordCsv, KeePassXml }
 public enum VaultExportFormat { PasswordProtectedJson, AccountRestrictedJson, Json, Csv, Zip }
 
+public sealed class VaultImportUnconfirmedException(Exception inner)
+    : Exception("The server may have imported the backup. Sync and check the vault before importing again.", inner);
+
 public sealed partial class VaultSession
 {
     public const int MaxTransferBytes = 64 * 1024 * 1024;
@@ -33,7 +36,7 @@ public sealed partial class VaultSession
     private bool PersonalExportDisabled() => _snapshot.Body.Array("policies")
         .Any(policy => policy.Number("type") == DisablePersonalExportPolicy && PolicyApplies(policy));
 
-    private HashSet<int> RestrictedExportTypes()
+    private HashSet<int> RestrictedPersonalItemTypes()
     {
         var types = new HashSet<int>();
         foreach (var policy in _snapshot.Body.Array("policies"))
@@ -130,13 +133,33 @@ public sealed partial class VaultSession
         finally { CryptographicOperations.ZeroMemory(key); }
     }
 
+    public bool CanImportPersonalVault
+    {
+        get { lock (_state) return !_offline && AllowsPersonalOwnership && (_v2Keys is null || WritesPersonalBlobs); }
+    }
+
     public Task<int> ImportBackupAsync(byte[] data, bool csv, string? password, CancellationToken cancellation) =>
         ImportBackupAsync(data, csv ? VaultImportFormat.BitwardenCsv : VaultImportFormat.BitwardenJson, password, cancellation);
 
     public async Task<int> ImportBackupAsync(byte[] data, VaultImportFormat format, string? password, CancellationToken cancellation)
     {
-        if (data.Length is <= 0 or > MaxTransferBytes || !AllowsPersonalOwnership) throw new VaultInputException();
-        var vaultKey = RequireVaultKey();
+        cancellation.ThrowIfCancellationRequested();
+        if (data.Length is <= 0 or > MaxTransferBytes) throw new VaultInputException();
+        byte[] vaultKey;
+        long epoch;
+        Guid userId;
+        bool useBlob;
+        HashSet<int> restrictedTypes;
+        lock (_state)
+        {
+            if (_offline) throw new BitwardenException(BitwardenProblem.Offline);
+            if (!CanImportPersonalVault) throw new VaultInputException();
+            epoch = _itemAccessEpoch;
+            userId = _snapshot.UserId;
+            useBlob = WritesPersonalBlobs;
+            restrictedTypes = RestrictedPersonalItemTypes();
+            vaultKey = RequireVaultKey();
+        }
         byte[]? decrypted = null;
         byte[]? backupKey = null;
         JsonObject payload;
@@ -151,6 +174,7 @@ public sealed partial class VaultSession
                 VaultImportFormat.KeePassXml => ParseKeePassXml(data),
                 _ => throw new VaultInputException(),
             };
+            var accountRestricted = false;
             if (json["encrypted"]?.GetValue<bool>() == true)
             {
                 var original = json;
@@ -169,11 +193,11 @@ public sealed partial class VaultSession
                 else
                 {
                     CheckBackupKey(original, vaultKey);
-                    json = DecodeAccountBackup(original, vaultKey);
+                    accountRestricted = true;
                 }
             }
             cancellation.ThrowIfCancellationRequested();
-            payload = EncodeImport(json, vaultKey);
+            payload = EncodeImport(json, vaultKey, accountRestricted, useBlob, userId, restrictedTypes, cancellation);
         }
         finally
         {
@@ -181,10 +205,29 @@ public sealed partial class VaultSession
             if (decrypted is not null) CryptographicOperations.ZeroMemory(decrypted);
             if (backupKey is not null) CryptographicOperations.ZeroMemory(backupKey);
         }
-        var count = payload["ciphers"]!.AsArray().Count;
-        if (!AllowsPersonalOwnership) throw new VaultInputException();
-        await WriteVaultRequestAsync(HttpMethod.Post, "ciphers/import", payload, cancellation).ConfigureAwait(false);
-        return count;
+        var ciphers = payload["ciphers"]!.AsArray();
+        var importedTypes = ciphers.Select(item => item!["type"]!.GetValue<int>()).ToHashSet();
+        _ = await WithAccessAsync(async token =>
+        {
+            lock (_state)
+            {
+                if (!CanImportPersonalVault || epoch != _itemAccessEpoch || useBlob != WritesPersonalBlobs
+                    || RestrictedPersonalItemTypes().Overlaps(importedTypes)) throw new VaultInputException();
+            }
+            cancellation.ThrowIfCancellationRequested();
+            try
+            {
+                return await _client.SendAsync(_account, token, HttpMethod.Post, "ciphers/import", payload, cancellation,
+                    expectJson: false).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is HttpRequestException network
+                && (network.StatusCode is null || (int)network.StatusCode >= 500)
+                || error is OperationCanceledException && !cancellation.IsCancellationRequested)
+            {
+                throw new VaultImportUnconfirmedException(error);
+            }
+        }, cancellation, allowV2: useBlob, accessEpoch: epoch).ConfigureAwait(false);
+        return ciphers.Count;
     }
 
     private JsonObject ExportItems(long epoch, CancellationToken cancellation, bool accountRestricted = false)
@@ -197,7 +240,7 @@ public sealed partial class VaultSession
         {
             EnsureExportAccess(epoch);
             snapshot = _snapshot.Body;
-            restrictedTypes = RestrictedExportTypes();
+            restrictedTypes = RestrictedPersonalItemTypes();
             requireVerifiedUris = _v2Keys is not null;
             vaultKey = RequireVaultKey();
         }
@@ -254,7 +297,7 @@ public sealed partial class VaultSession
             lock (_state)
             {
                 EnsureExportAccess(epoch);
-                if (!RestrictedExportTypes().IsSubsetOf(restrictedTypes)) throw new VaultInputException();
+                if (!RestrictedPersonalItemTypes().IsSubsetOf(restrictedTypes)) throw new VaultInputException();
             }
             return result;
         }
@@ -283,7 +326,12 @@ public sealed partial class VaultSession
             return item;
         }
 
-        var clear = content.CloneBlobContent();
+        WritePlainBlobContent(item, content.CloneBlobContent(), type);
+        return item;
+    }
+
+    private static void WritePlainBlobContent(JsonObject item, JsonObject clear, int type)
+    {
         foreach (var field in new[] { "name", "notes", "fields", "passwordHistory" })
             if (clear.Remove(field, out var value)) item[field] = value;
         var data = clear["typeData"]!.AsObject();
@@ -302,7 +350,6 @@ public sealed partial class VaultSession
             }
         }
         item[TypeNames[type - 1]] = data;
-        return item;
     }
 
     private async Task ExportZipAsync(Stream output, long epoch, CancellationToken cancellation)
@@ -374,49 +421,83 @@ public sealed partial class VaultSession
         return output.ToString();
     }
 
-    private static JsonObject EncodeImport(JsonObject document, byte[] userKey)
+    private static JsonObject EncodeImport(JsonObject document, byte[] userKey, bool accountRestricted, bool useBlob,
+        Guid userId, HashSet<int> restrictedTypes, CancellationToken cancellation)
     {
-        if (document["items"] is not JsonArray items || items.Count == 0 || items.Count > 10000)
+        if (document["items"] is not JsonArray items || items.Count > 10000)
             throw new VaultInputException();
         var folders = new JsonArray();
         var relationships = new JsonArray();
         var positions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in document["folders"] as JsonArray ?? new JsonArray())
         {
+            cancellation.ThrowIfCancellationRequested();
             if (folder is not JsonObject value || Property(value, "id")?.ToString() is not { Length: > 0 } id ||
                 Property(value, "name")?.GetValue<string>() is not { Length: > 0 } name || positions.ContainsKey(id))
                 throw new VaultInputException();
+            if (accountRestricted) name = BitwardenCrypto.DecryptText(name, userKey) ?? throw new VaultInputException();
             positions[id] = folders.Count;
             folders.Add((JsonNode)new JsonObject { ["name"] = EncryptVaultText(name, userKey) });
         }
+        var userKeyId = useBlob ? BitwardenCoseCrypto.KeyId(userKey) : null;
         var ciphers = new JsonArray();
         foreach (var node in items)
         {
-            if (node is not JsonObject item || Property(item, "organizationId") is not null ||
-                !IsSupportedItemType(Property(item, "type")?.GetValue<int>() ?? 0) ||
-                string.IsNullOrWhiteSpace(Property(item, "name")?.GetValue<string>()))
+            cancellation.ThrowIfCancellationRequested();
+            if (node is not JsonObject item || Property(item, "organizationId") is not null
+                || Property(item, "type")?.GetValue<int>() is not { } type || !IsSupportedItemType(type))
                 throw new VaultInputException();
-            if (Property(item, "deletedDate") is not null) continue;
-            var cipher = new JsonObject();
-            foreach (var property in EditableRequestFields)
-                if (property is not ("key" or "folderId" or "organizationId") && Property(item, property) is { } value)
-                    cipher[property] = value.DeepClone();
-            var type = cipher["type"]!.GetValue<int>();
-            if (type == 2 && cipher["secureNote"] is null) cipher["secureNote"] = new JsonObject { ["type"] = 0 };
-            if (cipher[TypeNames[type - 1]] is not JsonObject) throw new VaultInputException();
-            var itemKey = RandomNumberGenerator.GetBytes(64);
-            try
-            {
-                TransformItem(cipher, itemKey, encrypt: true);
-                cipher["key"] = BitwardenCrypto.WrapSymmetricKey(itemKey, userKey);
-            }
-            finally { CryptographicOperations.ZeroMemory(itemKey); }
+            if (Property(item, "deletedDate") is not null || restrictedTypes.Contains(type)) continue;
+
+            var content = accountRestricted ? OpenRestrictedImportItem(item, type, userKey, useBlob)
+                : useBlob ? ReadPlainImportBlob(item, type) : CopyImportItem(item);
+            if (string.IsNullOrWhiteSpace(Property(content, "name")?.GetValue<string>()))
+                throw new VaultInputException();
+            var cipher = SealImportedItem(item, content, type, userKey, userId, userKeyId);
             if (Property(item, "folderId")?.ToString() is { } folder && positions.TryGetValue(folder, out var position))
                 relationships.Add((JsonNode)new JsonObject { ["key"] = ciphers.Count, ["value"] = position });
             ciphers.Add((JsonNode)cipher);
         }
-        if (ciphers.Count == 0) throw new VaultInputException();
+        if (ciphers.Count == 0 && folders.Count == 0) throw new VaultInputException();
         return new JsonObject { ["ciphers"] = ciphers, ["folders"] = folders, ["folderRelationships"] = relationships };
+    }
+
+    private static JsonObject CopyImportItem(JsonObject item)
+    {
+        var content = new JsonObject();
+        foreach (var property in EditableRequestFields)
+            if (property is not ("key" or "folderId" or "organizationId" or "collectionIds") && Property(item, property) is { } value)
+                content[property] = value.DeepClone();
+        return content;
+    }
+
+    private static JsonObject SealImportedItem(JsonObject original, JsonObject content, int type, byte[] userKey, Guid userId, string? userKeyId)
+    {
+        var itemKey = RandomNumberGenerator.GetBytes(64);
+        try
+        {
+            if (userKeyId is null)
+            {
+                if (type == 2 && content["secureNote"] is null) content["secureNote"] = new JsonObject { ["type"] = 0 };
+                if (content[TypeNames[type - 1]] is not JsonObject) throw new VaultInputException();
+                TransformItem(content, itemKey, encrypt: true);
+                content["key"] = BitwardenCrypto.WrapSymmetricKey(itemKey, userKey);
+                return content;
+            }
+
+            var payload = new JsonObject
+            {
+                ["type"] = type,
+                ["encryptedFor"] = userId,
+                ["encryptedByKeyId"] = userKeyId,
+                ["key"] = BitwardenCrypto.WrapSymmetricKey(itemKey, userKey),
+                ["data"] = BitwardenCipherBlob.Seal(content, itemKey),
+            };
+            foreach (var field in new[] { "favorite", "reprompt", "archivedDate" })
+                if (Property(original, field) is { } value) payload[field] = value.DeepClone();
+            return payload;
+        }
+        finally { CryptographicOperations.ZeroMemory(itemKey); }
     }
 
     private static void TransformItem(JsonObject item, byte[] key, bool encrypt)
@@ -468,22 +549,6 @@ public sealed partial class VaultSession
         var data = bytes.AsSpan();
         if (data.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) data = data[3..];
         return JsonNode.Parse(data) as JsonObject ?? throw new VaultInputException();
-    }
-
-    private static JsonObject DecodeAccountBackup(JsonObject document, byte[] userKey)
-    {
-        foreach (var folder in document["folders"]?.AsArray() ?? new JsonArray())
-            if (folder is JsonObject value && value["name"]?.GetValue<string>() is { } name)
-                value["name"] = BitwardenCrypto.DecryptText(name, userKey);
-        foreach (var entry in document["items"]?.AsArray() ?? throw new VaultInputException())
-        {
-            if (entry is not JsonObject item) throw new VaultInputException();
-            var itemKey = item["key"]?.GetValue<string>() is { } wrapped ? BitwardenCrypto.UnwrapSymmetricKey(wrapped, userKey) : null;
-            try { TransformItem(item, itemKey ?? userKey, encrypt: false); }
-            finally { if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey); }
-        }
-        document["encrypted"] = false;
-        return document;
     }
 
     private static void CheckBackupKey(JsonObject envelope, byte[] key)

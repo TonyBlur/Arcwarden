@@ -38,6 +38,7 @@ internal sealed partial class VaultWindow
             var pending = UseRef<CancellationTokenSource?>(null);
             UseEffect(() => () => pending.Current?.Cancel(), []);
             var canExport = Props.IsExport && Props.Session.CanExportPersonalVault;
+            var canImport = !Props.IsExport && Props.Session.CanImportPersonalVault;
             string[] importLabels = ["Bitwarden (.json)", "Bitwarden (.csv)",
                 t.Choose("浏览器 (.csv)", "Browsers (.csv)"), "LastPass (.csv)", "1Password (.csv)", "KeePass 2 (.xml)"];
             string[] exportLabels = [
@@ -52,6 +53,12 @@ internal sealed partial class VaultWindow
                 pending.Current = request;
                 setBusy(true);
                 try { await task(request.Token); }
+                catch (VaultImportUnconfirmedException)
+                {
+                    if (!request.IsCancellationRequested)
+                        Props.Notify(t.Choose("未能确认导入结果。请先同步并检查密码库，避免重复导入。",
+                            "The import could not be confirmed. Sync and check the vault before importing again."), InfoBarSeverity.Error);
+                }
                 catch (Exception error) when (error is VaultInputException or BitwardenException or CryptographicException
                     or IOException or UnauthorizedAccessException or HttpRequestException or InvalidOperationException
                     or JsonException or System.Xml.XmlException or FormatException or MalformedLineException or OperationCanceledException
@@ -81,6 +88,7 @@ internal sealed partial class VaultWindow
 
             async Task Import(CancellationToken cancellation)
             {
+                if (!Props.Session.CanImportPersonalVault) return;
                 byte[]? input = null;
                 try
                 {
@@ -99,7 +107,8 @@ internal sealed partial class VaultWindow
                         input = new byte[(int)source.Length];
                         await source.ReadExactlyAsync(input, cancellation);
                     }
-                    var count = await Props.Session.ImportBackupAsync(input, importFormat, importPassword.Current?.Password, cancellation);
+                    var password = importPassword.Current?.Password;
+                    var count = await Task.Run(() => Props.Session.ImportBackupAsync(input, importFormat, password, cancellation), cancellation);
                     if (cancellation.IsCancellationRequested) return;
                     setImportFile(null);
                     if (pastedData.Current is { } sourceBox) sourceBox.Text = "";
@@ -171,6 +180,7 @@ internal sealed partial class VaultWindow
             return ScrollView(VStack(16, HStack(12, Title(title), busy ? BusyRing() : null),
                 !Props.IsExport ? Surface(VStack(10,
                     Subtitle(t.Choose("导入个人密码库", "Import personal vault")),
+                    canImport ? null : Description(t.Choose("组织策略禁止导入个人密码库。", "Your organization has disabled imports to the personal vault.")),
                     Description(t.Choose("导入会创建新项目。重复导入同一份数据会产生重复项目。",
                         "Import creates new items. Importing the same data again creates duplicates.")),
                     Choice(t.Choose("文件格式", "File format"), importLabels, (int)importFormat, i =>
@@ -198,7 +208,7 @@ internal sealed partial class VaultWindow
                         .Ref(importPassword).CornerRadius(Radius).IsEnabled(!busy)
                         .Set(box => EnterToSubmit.Bind(box, () => _ = Run(Import))),
                     IconButton(t.Choose("导入", "Import"), "\uE898", () => _ = Run(Import)).AccentButton()
-                        .IsEnabled((pasteMode ? hasPaste : importFile is not null) && !busy).HAlign(HorizontalAlignment.Left))) :
+                        .IsEnabled(canImport && (pasteMode ? hasPaste : importFile is not null) && !busy).HAlign(HorizontalAlignment.Left))) :
                 Surface(VStack(10,
                     Subtitle(t.Choose("导出个人密码库", "Export personal vault")),
                     canExport ? null : Description(t.Choose("组织策略已禁用密码库导出。", "Your organization has disabled vault export.")),
