@@ -43,8 +43,10 @@ public sealed partial class VaultSession
     {
         if (!ValidAttachmentId(attachment)) throw new VaultInputException();
         byte[] fileKey;
+        long epoch;
         lock (_state)
         {
+            epoch = _itemAccessEpoch;
             var cipher = RequireAttachmentCipher(item, forExport: forExport);
             var record = cipher.Array("attachments").FirstOrDefault(a => a.Text("id") == attachment);
             if (record.ValueKind != JsonValueKind.Object) throw new VaultInputException();
@@ -66,11 +68,13 @@ public sealed partial class VaultSession
         try
         {
             var response = await WithAccessAsync(token => _client.SendAsync(_account, token, HttpMethod.Get,
-                $"ciphers/{item}/attachment/{attachment}", null, cancellation), cancellation, allowV2: true).ConfigureAwait(false);
+                $"ciphers/{item}/attachment/{attachment}", null, cancellation), cancellation,
+                allowV2: true, accessEpoch: epoch).ConfigureAwait(false);
             if (response.Text("id") != attachment) throw new VaultInputException();
             await using var encrypted = await _client.FetchAttachmentFileAsync(_account, response.Text("url"), cancellation)
                 .ConfigureAwait(false);
-            if (!IsUnlocked) throw new BitwardenException(BitwardenProblem.SessionExpired);
+            lock (_state)
+                if (_key is null || epoch != _itemAccessEpoch) throw new BitwardenException(BitwardenProblem.SessionExpired);
             await SendFile.DecryptAsync(encrypted, destination, fileKey, cancellation).ConfigureAwait(false);
         }
         finally { CryptographicOperations.ZeroMemory(fileKey); }
@@ -140,7 +144,7 @@ public sealed partial class VaultSession
                     $"ciphers/{item}/attachment/v2", payload, allocationTimeout.Token).ConfigureAwait(false);
                 allocationToken = token;
                 return response;
-            }, cancellation).ConfigureAwait(false);
+            }, cancellation, allowV2: true, accessEpoch: epoch).ConfigureAwait(false);
             var allocated = allocation.Text("attachmentId");
             // A malformed response must never turn failure cleanup into deletion of
             // a pre-existing attachment, or upload over its existing file slot.
@@ -153,7 +157,7 @@ public sealed partial class VaultSession
                         throw new VaultInputException();
                 cancellation.ThrowIfCancellationRequested();
                 return _client.UploadAttachmentFileAsync(_account, token, item, attachment!, allocation, encrypted, cancellation);
-            }, cancellation).ConfigureAwait(false);
+            }, cancellation, allowV2: true, accessEpoch: epoch).ConfigureAwait(false);
             attachment = null;
         }
         finally
@@ -191,7 +195,7 @@ public sealed partial class VaultSession
             cancellation.ThrowIfCancellationRequested();
             return _client.SendAsync(_account, token, HttpMethod.Delete, $"ciphers/{item}/attachment/{attachment}",
                 null, cancellation, expectJson: false);
-        }, cancellation);
+        }, cancellation, allowV2: true, accessEpoch: epoch);
 
         void RequireRemoval()
         {
@@ -213,9 +217,12 @@ public sealed partial class VaultSession
         var canExport = forExport && cipher.Text("organizationId") is null && cipher.Text("deletedDate") is null
             && cipher.Field("viewPassword").ValueKind != JsonValueKind.False;
         if (_key is null || cipher.ValueKind != JsonValueKind.Object || !(forExport ? canExport : CanReadSecrets(cipher))
-            || (write && !HasEditPermission(cipher))) throw new VaultInputException();
+            || (write && !SupportsAttachmentWrites(cipher))) throw new VaultInputException();
         return cipher;
     }
+
+    private bool SupportsAttachmentWrites(JsonElement cipher) =>
+        _v2Keys is null ? HasEditPermission(cipher) : CanEditVaultItem(cipher, cipher.Number("type"));
 
     private static bool ValidAttachmentId(string? id) => id is { Length: > 0 and <= 128 }
         && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');

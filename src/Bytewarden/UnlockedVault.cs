@@ -353,17 +353,19 @@ internal sealed partial class VaultWindow
             var canCreateBlob = Props.Session.CanCreatePersonalBlobItems
                 && !filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
                 && !filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal);
-            var newActions = VaultTypes.Select(type => new VaultAction(ItemKind(t, type), ItemGlyph(type), () =>
-            {
-                ReleasePane(); select(null);
-                var collection = filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
-                    && Guid.TryParse(filter[CollectionPrefix.Length..], out var collectionId)
-                        ? vault.Collections.FirstOrDefault(value => value.Id == collectionId) : null;
-                var owner = collection?.OrganizationId ?? (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal)
-                    && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organizationId) ? organizationId : (Guid?)null);
-                edit(VaultSession.NewDraft(type, currentFolder?.Id, owner, collection?.CanAddItems == true ? (Guid[])[collection.Id] : null));
-            })).ToList();
-            if (Props.Session.CanWriteLegacyActions)
+            List<VaultAction> newActions = Props.Session.CanWriteLegacyActions || canCreateBlob
+                ? VaultTypes.Select(type => new VaultAction(ItemKind(t, type), ItemGlyph(type), () =>
+                {
+                    ReleasePane(); select(null);
+                    var collection = filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
+                        && Guid.TryParse(filter[CollectionPrefix.Length..], out var collectionId)
+                            ? vault.Collections.FirstOrDefault(value => value.Id == collectionId) : null;
+                    var owner = collection?.OrganizationId ?? (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal)
+                        && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organizationId) ? organizationId : (Guid?)null);
+                    edit(VaultSession.NewDraft(type, currentFolder?.Id, owner, collection?.CanAddItems == true ? (Guid[])[collection.Id] : null));
+                })).ToList()
+                : [];
+            if (Props.Session.CanWriteFolders)
                 newActions.Add(new VaultAction(t.Choose("文件夹", "Folder"), "\uE8B7",
                     () => EditFolder(new VaultFolder(Guid.Empty, ""))));
             var title = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
@@ -374,9 +376,9 @@ internal sealed partial class VaultWindow
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 HStack(8,
                     currentFolder is null ? null : ActionGlyph(t.Choose("编辑文件夹", "Edit folder"), "\uE70F",
-                        () => EditFolder(currentFolder)).IsEnabled(!Props.Busy && Props.Session.CanWriteLegacyActions && draft is null),
+                        () => EditFolder(currentFolder)).IsEnabled(!Props.Busy && Props.Session.CanWriteFolders && draft is null),
                     ActionMenu(IconButton(t.Choose("新增", "New"), "\uE710").AccentButton()
-                        .IsEnabled(!Props.Busy && (Props.Session.CanWriteLegacyActions || canCreateBlob) && draft is null), newActions),
+                        .IsEnabled(!Props.Busy && newActions.Count != 0 && draft is null), newActions),
                     Button(HStack(7, Props.Syncing ? BusyRing() : Glyph("\uE895"), Body(syncLabel)), Props.Sync)
                         .AutomationName(syncLabel).CornerRadius(Radius).IsEnabled(!Props.Busy && draft is null)
                         .ToolTip(t.Choose($"上次同步：{lastSync}", $"Last synced: {lastSync}")),
