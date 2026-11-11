@@ -47,6 +47,7 @@ internal static partial class V2SignInChecks
         using var restored = await VaultSession.DecodeCacheAsync(client, remembered, password, image, CancellationToken.None);
         Assert(restored is { IsOffline: true, AccountSecurityVersion: 2 } && restored.ReadPassword(item.Id) == "synthetic-not-a-secret",
             "Offline restart re-verifies signed V2 account state");
+        await ExpectProblem(() => restored!.ListSendsAsync(CancellationToken.None), BitwardenProblem.Offline);
         await restored!.SyncAsync(CancellationToken.None);
         Assert(!restored.IsOffline && server.KeyRequests == 2, "Reconnecting re-reads account keys");
 
@@ -54,6 +55,7 @@ internal static partial class V2SignInChecks
         await VerifyManagementAsync(restored, server, item.Id);
         await VerifyExportsAsync(restored, server, item.Id);
         await VerifyMigrationsAsync(restored, server);
+        await VerifySendsAsync(restored, server.Sends);
         server.UseOldSignedState = true;
         await ExpectProblem(() => restored.SyncAsync(CancellationToken.None), BitwardenProblem.SessionExpired);
         Assert(!restored.IsUnlocked, "Replayed signed version closes the unlocked session");
@@ -288,6 +290,9 @@ internal static partial class V2SignInChecks
         throw new InvalidOperationException("Expected rejection of the item or attachment operation.");
     }
 
+    private static async Task<JsonObject> ReadObjectAsync(HttpRequestMessage request, CancellationToken cancellation) =>
+        JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellation))!.AsObject();
+
     private static JsonDocument Fixture(string name)
     {
         using var stream = typeof(V2SignInChecks).Assembly.GetManifestResourceStream(
@@ -315,6 +320,7 @@ internal static partial class V2SignInChecks
         public bool UseOldSignedState { get; set; }
         public bool MismatchKeyId { get; set; }
         public int KeyRequests { get; private set; }
+        public V2SendServer Sends { get; } = new();
         public int ImportRequests { get; private set; }
         public bool FailNextImportResponse { get; set; }
         public JsonObject? LastImport { get; private set; }
@@ -350,6 +356,8 @@ internal static partial class V2SignInChecks
         {
             if (request.RequestUri?.Host != "v2-sign-in.invalid") throw new InvalidOperationException("Unexpected fixture host");
             var path = request.RequestUri.AbsolutePath;
+            if (path == "/api/sends" || path.StartsWith("/api/sends/", StringComparison.Ordinal))
+                return await Sends.ReplyAsync(request, cancellation);
             if (request.Method == HttpMethod.Post && path.EndsWith("/accounts/prelogin/password"))
                 return Json(new JsonObject
                 {
@@ -522,8 +530,6 @@ internal static partial class V2SignInChecks
             return null;
         }
 
-        private static async Task<JsonObject> ReadObjectAsync(HttpRequestMessage request, CancellationToken cancellation) =>
-            JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellation))!.AsObject();
 
         private JsonObject Metadata(Guid id)
         {

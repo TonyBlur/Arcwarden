@@ -1,0 +1,22 @@
+{
+  "send": {
+    "id": "50553104-5f50-4108-9d7f-ad13bff68ebd",
+    "accessId": "UFUxBF9QQQidf60Tv_aOvQ",
+    "name": "2.Jp4VGox31rLRC1J0Dua6QA==|K/fCkDlhbmPieA9yVZskD6Zj8+5q+ljbWziH+X3adu8=|SgnlnHBQUPMeJzYRfOoEK8xT+wKJNMst7xZ06Uif1pQ=",
+    "notes": "2.X25JoaN9QWwbuPHOubCOeg==|68/1sn4AacEXOsRvixgEkBxBNXWdVKmIv4orrU9djyA=|Q2lL7sIGxDe6xY8zcrDDgOknrZz94P1GETDYeAT0JXo=",
+    "key": "7.g1gcowE6AAEReQMYKgRQABEiM0RVZneImaq7zN3u/6EFWBghgphEsAkMA8WFcPkuxUMQR6nrO1oO0AdYII9ARla8Qmr/mbTKoMw7QX4kQ9omiQyGCCgFkJEVQl0T",
+    "type": 0,
+    "text": {
+      "text": "2.2o9GJm0Q9XLrfBYtF4kaLw==|rW4f4rT4LxCBPmB6vdErDZogOlTQTH1sIQDPTnsV534=|sKtiM4MdPoHFTiCWUng7y1FmMYweJvbccVk+oMz678o=",
+      "hidden": true
+    },
+    "maxAccessCount": 3,
+    "accessCount": 0,
+    "disabled": false,
+    "hideEmail": true,
+    "revisionDate": "2026-11-12T00:00:00Z",
+    "deletionDate": "2099-01-01T00:00:00Z",
+    "authType": 2
+  },
+  "secret": "b2ZmaWNpYWwtc2FtcGxlIQ"
+}

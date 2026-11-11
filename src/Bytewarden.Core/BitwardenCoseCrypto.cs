@@ -18,11 +18,12 @@ internal static class BitwardenCoseCrypto
     private const int TagSize = 16;
     private const string PaddedText = "application/x.bitwarden.utf8-padded";
     private const string LegacyKey = "application/x.bitwarden.legacy-key";
+    private const int OctetStream = 42;
     private const int CoseKey = 101;
     private const int Pkcs8 = 284;
 
     private enum Operation { Encrypt = 3, Decrypt = 4, WrapKey = 5, UnwrapKey = 6 }
-    private enum Content { Text, Legacy, Cose, PrivateKey }
+    private enum Content { Text, Binary, Legacy, Cose, PrivateKey }
 
     private sealed record KeyMaterial(byte[] Secret, byte[] Id, int Operations, int Algorithm) : IDisposable
     {
@@ -69,6 +70,23 @@ internal static class BitwardenCoseCrypto
         var clear = Pad(text, checked((text.Length / 32 + 1) * 32));
         try { return Seal(clear, key, Content.Text); }
         finally { CryptographicOperations.ZeroMemory(clear); }
+    }
+
+    public static byte[] DecryptOctetStream(string value, ReadOnlySpan<byte> encoded)
+    {
+        using var key = ReadPaddedKey(encoded);
+        key.Require(Operation.Decrypt);
+        var clear = Open(value, key, out var format);
+        if (format == Content.Binary) return clear;
+        CryptographicOperations.ZeroMemory(clear);
+        throw Invalid();
+    }
+
+    public static string EncryptOctetStream(ReadOnlySpan<byte> data, ReadOnlySpan<byte> encoded)
+    {
+        using var key = ReadPaddedKey(encoded);
+        key.Require(Operation.Encrypt);
+        return Seal(data, key, Content.Binary);
     }
 
     public static byte[] UnwrapKey(string value, ReadOnlySpan<byte> encoded)
@@ -394,6 +412,7 @@ internal static class BitwardenCoseCrypto
         if (reader.PeekState() == CborReaderState.UnsignedInteger)
             return reader.ReadInt32() switch
             {
+                OctetStream => Content.Binary,
                 CoseKey => Content.Cose,
                 Pkcs8 => Content.PrivateKey,
                 _ => throw Invalid(),
@@ -413,8 +432,14 @@ internal static class BitwardenCoseCrypto
         protectedHeader.WriteInt32(1);
         protectedHeader.WriteInt32(XaesAlgorithm);
         protectedHeader.WriteInt32(3);
-        if (content == Content.Cose) protectedHeader.WriteInt32(CoseKey);
-        else protectedHeader.WriteTextString(content == Content.Text ? PaddedText : LegacyKey);
+        switch (content)
+        {
+            case Content.Text: protectedHeader.WriteTextString(PaddedText); break;
+            case Content.Binary: protectedHeader.WriteInt32(OctetStream); break;
+            case Content.Legacy: protectedHeader.WriteTextString(LegacyKey); break;
+            case Content.Cose: protectedHeader.WriteInt32(CoseKey); break;
+            default: throw Invalid();
+        }
         protectedHeader.WriteInt32(4);
         protectedHeader.WriteByteString(key.Id);
         protectedHeader.WriteEndMap();
