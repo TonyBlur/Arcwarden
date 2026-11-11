@@ -76,6 +76,7 @@ public sealed partial class VaultSession : IDisposable
     public bool IsUnlocked { get { lock (_state) return _key is not null; } }
     public bool IsOffline { get { lock (_state) return _offline; } }
     public bool CanWriteLegacyActions { get { lock (_state) return !_offline && _v2Keys is null; } }
+    public bool CanWriteFolders { get { lock (_state) return !_offline && (_v2Keys is null || WritesPersonalBlobs); } }
     public ulong AccountSecurityVersion { get { lock (_state) return _accountSecurityVersion; } }
 
     private byte[] RequireVaultKey()
@@ -292,7 +293,7 @@ public sealed partial class VaultSession : IDisposable
         EnsureOrganizationKeys(vaultKey);
         var items = new List<VaultItem>();
         var unavailable = 0;
-        var canWrite = !_offline && _v2Keys is null;
+
         foreach (var cipher in _snapshot.Body.Array("ciphers"))
         {
             try
@@ -311,6 +312,7 @@ public sealed partial class VaultSession : IDisposable
                 var website = content.Read(primaryUri.Text("uri") ?? login.Text("uri"));
                 var canLoadIcon = _accountSecurityVersion < 2 || content.IsBlob
                     || HasAuthenticatedUriChecksum(content, website, primaryUri.Text("uriChecksum"));
+                var canWrite = !_offline && SupportsItemManagement(cipher);
                 var canRead = HasReadPermission(cipher);
                 var canViewSecrets = canRead && CanViewPasswords(cipher);
                 var organization = Guid.TryParse(cipher.Text("organizationId"), out var orgId) ? orgId : (Guid?)null;
@@ -328,7 +330,7 @@ public sealed partial class VaultSession : IDisposable
                     canViewSecrets && content.Properties.Array("passwordHistory").Any(), ItemReprompt(cipher) == 1,
                     organization, organization is { } owner ? _organizations.GetValueOrDefault(owner).Text("name") : null,
                     CollectionIds(cipher), new(canWrite && canRead, canWrite && canRead && AllowsMutation(cipher, VaultMutation.Archive),
-                        canWrite && canDelete, canWrite && canRestore, canWrite && canViewSecrets && HasEditPermission(cipher), canViewSecrets),
+                        canWrite && canDelete, canWrite && canRestore, canWrite && canViewSecrets && SupportsAttachmentWrites(cipher), canViewSecrets),
                     IsSupportedItemType(type) ? QuickCopyFields[type - 1].Where(field => canRead && (canViewSecrets || !IsSensitiveField(field))
                         && content.Text(field == "notes" ? content.Properties : content.TypeData(type), field) is { Length: > 0 }).ToArray() : [],
                     CanLoadWebsiteIcon: canLoadIcon));

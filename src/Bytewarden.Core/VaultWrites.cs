@@ -100,23 +100,31 @@ public sealed partial class VaultSession
         var trimmed = name.Trim();
         if (trimmed.Length == 0 || Encoding.UTF8.GetByteCount(trimmed) > MaxFolderNameLength)
             throw new VaultInputException();
-        if (id != Guid.Empty) RequireExistingFolder(id);
-
-        var key = RequireVaultKey();
-        try
+        JsonObject payload;
+        long epoch;
+        lock (_state)
         {
-            var payload = new JsonObject { ["name"] = EncryptVaultText(trimmed, key) };
-            return id == Guid.Empty
-                ? WriteVaultRequestAsync(HttpMethod.Post, "folders", payload, cancellation)
-                : WriteVaultRequestAsync(HttpMethod.Put, $"folders/{id}", payload, cancellation);
+            if (id != Guid.Empty) RequireExistingFolder(id);
+            epoch = _itemAccessEpoch;
+            var key = RequireVaultKey();
+            try { payload = new JsonObject { ["name"] = EncryptVaultText(trimmed, key) }; }
+            finally { CryptographicOperations.ZeroMemory(key); }
         }
-        finally { CryptographicOperations.ZeroMemory(key); }
+        return id == Guid.Empty
+            ? WriteVaultRequestAsync(HttpMethod.Post, "folders", payload, cancellation, allowV2: WritesPersonalBlobs, accessEpoch: epoch)
+            : WriteVaultRequestAsync(HttpMethod.Put, $"folders/{id}", payload, cancellation, allowV2: WritesPersonalBlobs, accessEpoch: epoch);
     }
 
     public Task DeleteFolderAsync(Guid id, CancellationToken cancellation)
     {
-        RequireExistingFolder(id);
-        return WriteVaultRequestAsync(HttpMethod.Delete, $"folders/{id}", null, cancellation);
+        long epoch;
+        lock (_state)
+        {
+            RequireExistingFolder(id);
+            epoch = _itemAccessEpoch;
+        }
+        return WriteVaultRequestAsync(HttpMethod.Delete, $"folders/{id}", null, cancellation,
+            allowV2: WritesPersonalBlobs, accessEpoch: epoch);
     }
 
     private void RequireExistingFolder(Guid id)
@@ -261,18 +269,21 @@ public sealed partial class VaultSession
             VaultMutation.Unarchive => "unarchive",
             _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
+        long epoch;
         lock (_state)
         {
             if (_key is null || ids.Any(id => !CanMutate(FindCipher(id), mutation)))
                 throw new VaultInputException();
+            epoch = _itemAccessEpoch;
         }
         if (mutation == VaultMutation.Unarchive)
         {
-            foreach (var id in ids) await ModifyItemAsync(id, mutation, cancellation).ConfigureAwait(false);
+            foreach (var id in ids) await ModifyItemAsync(id, mutation, cancellation, epoch).ConfigureAwait(false);
             return;
         }
         await WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{action}",
-            new JsonObject { ["ids"] = new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) }, cancellation)
+            new JsonObject { ["ids"] = new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) }, cancellation,
+            allowV2: true, accessEpoch: epoch)
             .ConfigureAwait(false);
     }
 
@@ -383,16 +394,21 @@ public sealed partial class VaultSession
     }
 
 
-    public Task ModifyItemAsync(Guid id, VaultMutation change, CancellationToken cancellation)
+    public Task ModifyItemAsync(Guid id, VaultMutation change, CancellationToken cancellation) =>
+        change == VaultMutation.PermanentDelete ? DeletePermanentlyAsync([id], cancellation)
+            : ModifyItemAsync(id, change, cancellation, null);
+
+    private Task ModifyItemAsync(Guid id, VaultMutation change, CancellationToken cancellation, long? batchEpoch)
     {
-        if (change == VaultMutation.PermanentDelete) return DeletePermanentlyAsync([id], cancellation);
         JsonObject? payload = null;
         string action;
+        long epoch;
         lock (_state)
         {
             var cipher = FindCipher(id);
-            if (_key is null || !CanMutate(cipher, change))
+            if (_key is null || (batchEpoch is { } expected && expected != _itemAccessEpoch) || !CanMutate(cipher, change))
                 throw new VaultInputException();
+            epoch = _itemAccessEpoch;
             action = change switch
             {
                 VaultMutation.Favorite => "partial",
@@ -409,25 +425,33 @@ public sealed partial class VaultSession
                     ["favorite"] = cipher.Field("favorite").ValueKind != JsonValueKind.True,
                 };
         }
-        return WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{id}/{action}", payload, cancellation);
+        return WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{id}/{action}", payload, cancellation,
+            allowV2: true, accessEpoch: epoch);
     }
 
-    private bool CanMutate(JsonElement cipher, VaultMutation change) => CanReadItem(cipher) && AllowsMutation(cipher, change)
+    private bool SupportsItemManagement(JsonElement cipher) =>
+        _v2Keys is null || WritesPersonalBlobs && cipher.Field("organizationId").ValueKind is JsonValueKind.Null or JsonValueKind.Undefined;
+
+    private bool CanMutate(JsonElement cipher, VaultMutation change) => SupportsItemManagement(cipher)
+        && CanReadItem(cipher) && AllowsMutation(cipher, change)
         && (cipher.Text("deletedDate") is not null) == (change is VaultMutation.Restore or VaultMutation.PermanentDelete);
 
     private async Task DeletePermanentlyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellation)
     {
+        long epoch;
+        lock (_state) epoch = _itemAccessEpoch;
         // Refresh before sending an irreversible request in case another client restored an item.
         await SyncAsync(cancellation).ConfigureAwait(false);
         lock (_state)
         {
-            if (_key is null || ids.Any(id => !CanMutate(FindCipher(id), VaultMutation.PermanentDelete)))
+            if (_key is null || epoch != _itemAccessEpoch || ids.Any(id => !CanMutate(FindCipher(id), VaultMutation.PermanentDelete)))
                 throw new VaultInputException();
         }
         var path = ids.Count == 1 ? $"ciphers/{ids.First()}" : "ciphers";
         var body = ids.Count == 1 ? null
             : new JsonObject { ["ids"] = new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) };
-        await WriteVaultRequestAsync(HttpMethod.Delete, path, body, cancellation).ConfigureAwait(false);
+        await WriteVaultRequestAsync(HttpMethod.Delete, path, body, cancellation,
+            allowV2: true, accessEpoch: epoch).ConfigureAwait(false);
     }
 
     public Task UpdateItemAsync(VaultEditDraft draft, CancellationToken cancellation)

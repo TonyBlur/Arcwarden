@@ -18,18 +18,17 @@ internal static class V2SignInChecks
         var account = new AccountProfile(Guid.NewGuid(), V2Server.Email, AccountServer.SelfHosted, "https://v2-sign-in.invalid");
         var password = unlock.RootElement.Text("password")!;
         using var session = await client.SignInAsync(account, password, Guid.NewGuid(), null, CancellationToken.None);
-        Assert(session.AccountSecurityVersion == 2 && !session.CanWriteLegacyActions && !session.IsOffline, "Authenticated V2 account");
+        Assert(session.AccountSecurityVersion == 2 && !session.CanWriteLegacyActions && session.CanWriteFolders && !session.IsOffline,
+            "Authenticated V2 account exposes encrypted folder operations");
         Assert(server.KeyRequests == 1 && session.ReadItems().Items.Count == 10, "Signed account state and SDK cipher sync");
-                var listed = session.ReadItems();
+        var listed = session.ReadItems();
         var item = listed.Items.Single(item => item.Name == "V2 fixture login");
         Assert(item.CanLoadWebsiteIcon
             && listed.Items.Single(item => item.Name == "Verified legacy URL").CanLoadWebsiteIcon
             && !listed.Items.Single(item => item.Name == "Mismatched legacy URL").CanLoadWebsiteIcon,
             "Only authenticated URI bindings permit a V2 icon request");
-        Assert(session.ReadPassword(item.Id) == "synthetic-not-a-secret" && item.Editable && !item.CanModify && session.CanCreatePersonalBlobItems,
-            "V2 account exposes read access");
-        await ExpectProblem(() => session.ModifyItemAsync(item.Id, VaultMutation.Favorite, CancellationToken.None),
-            BitwardenProblem.UnsupportedEncryption);
+        Assert(session.ReadPassword(item.Id) == "synthetic-not-a-secret" && item.Editable && item.CanModify && item.CanEditAttachments
+            && session.CanCreatePersonalBlobItems, "V2 account exposes supported personal item operations");
         Assert(await session.VerifyMasterPasswordAsync(password, CancellationToken.None)
             && !await session.VerifyMasterPasswordAsync(password + "wrong", CancellationToken.None), "V2 password re-prompt");
         var raw = session.ExportUnlockKey()!;
@@ -52,6 +51,7 @@ internal static class V2SignInChecks
         Assert(!restored.IsOffline && server.KeyRequests == 2, "Reconnecting re-reads account keys");
 
         await VerifyWritesAsync(restored, server, item, Convert.FromBase64String(blob.RootElement.Text("userKey")!));
+        await VerifyManagementAsync(restored, server, item.Id);
         server.UseOldSignedState = true;
         await ExpectProblem(() => restored.SyncAsync(CancellationToken.None), BitwardenProblem.SessionExpired);
         Assert(!restored.IsUnlocked, "Replayed signed version closes the unlocked session");
@@ -163,6 +163,132 @@ internal static class V2SignInChecks
             File.WriteAllText(output, server.WrittenCiphers().ToJsonString());
     }
 
+    private static async Task VerifyManagementAsync(VaultSession session, V2Server server, Guid login)
+    {
+        var token = CancellationToken.None;
+        VaultItem Read(Guid id) => session.ReadItems().Items.Single(item => item.Id == id);
+        var data = server.Cipher(login)["data"]!.GetValue<string>();
+        var other = session.ReadItems().Items.Single(item => item.Name == "Created V2 type 2").Id;
+
+        await session.ModifyItemAsync(login, VaultMutation.Favorite, token);
+        await session.SyncAsync(token);
+        Assert(Read(login).Favorite && server.Cipher(login)["data"]!.GetValue<string>() == data,
+            "Favoriting updates personal metadata without replacing encrypted data");
+
+        await session.ModifyItemsAsync([login, other], VaultMutation.Archive, token);
+        await session.SyncAsync(token);
+        Assert(Read(login).IsArchived && Read(other).IsArchived, "V2 personal items can be archived together");
+        await session.ModifyItemsAsync([login, other], VaultMutation.Unarchive, token);
+        await session.SyncAsync(token);
+        Assert(!Read(login).IsArchived && !Read(other).IsArchived, "V2 personal items can be unarchived together");
+
+        await ExpectInput(() => session.ModifyItemAsync(other, VaultMutation.PermanentDelete, token));
+        await session.ModifyItemsAsync([login, other], VaultMutation.Trash, token);
+        await session.SyncAsync(token);
+        Assert(Read(login).IsDeleted && Read(other).IsDeleted, "V2 personal items can be moved to trash");
+        await session.ModifyItemsAsync([login], VaultMutation.Restore, token);
+        await session.ModifyItemAsync(other, VaultMutation.PermanentDelete, token);
+        Assert(!Read(login).IsDeleted, "A V2 personal item can be restored");
+        await session.SyncAsync(token);
+        Assert(session.ReadItems().Items.All(item => item.Id != other)
+            && server.Cipher(login)["data"]!.GetValue<string>() == data,
+            "Permanent deletion removes only the selected trashed item and preserves other ciphertext");
+
+        await session.SaveFolderAsync(Guid.Empty, "Synthetic V2 folder", token);
+        await session.SyncAsync(token);
+        var folder = session.ReadItems().Folders.Single(item => item.Name == "Synthetic V2 folder");
+        Assert(server.Folders[folder.Id]["name"]?.GetValue<string>().StartsWith("7.", StringComparison.Ordinal) == true,
+            "The V2 folder name is sealed as COSE");
+        await session.SaveFolderAsync(folder.Id, "Renamed V2 folder", token);
+        await session.SyncAsync(token);
+        Assert(session.ReadItems().Folders.Single(item => item.Id == folder.Id).Name == "Renamed V2 folder",
+            "V2 folders can be renamed");
+
+        var directory = Path.Combine(Path.GetTempPath(), "bytewarden-v2-attachment-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "synthetic-upload.txt");
+        try
+        {
+            var plaintext = "synthetic V2 attachment content"u8.ToArray();
+            await File.WriteAllBytesAsync(path, plaintext, token);
+            var legacy = session.ReadItems().Items.Single(item => item.Name == "Verified legacy URL");
+            Assert(!legacy.CanEditAttachments, "A field-based item in a V2 account must not advertise unsupported attachment writes");
+            await ExpectInput(() => session.AddAttachmentAsync(legacy.Id, path, token));
+
+            await session.AddAttachmentAsync(login, path, token);
+            await session.SyncAsync(token);
+            var attachment = session.ReadAttachments(login).Single(file => file.Name == "synthetic-upload.txt");
+            var encrypted = server.Uploads[attachment.Id];
+            using var downloaded = new MemoryStream();
+            await session.DownloadAttachmentAsync(login, attachment.Id, downloaded, token);
+            Assert(downloaded.ToArray().SequenceEqual(plaintext)
+                && encrypted.AsSpan().IndexOf(plaintext) < 0
+                && server.Cipher(login)["data"]!.GetValue<string>() == data,
+                "V2 attachment bytes authenticate and round-trip while the item ciphertext stays identical");
+            await ExpectInput(() => session.AddAttachmentAsync(login, path, token));
+            using var interrupted = new MemoryStream();
+            var unlockKey = session.ExportUnlockKey()!;
+            try
+            {
+                server.BeforeAttachmentDownload = () =>
+                {
+                    session.Lock();
+                    Assert(session.Unlock(unlockKey), "The fixture can unlock during the encrypted file download");
+                };
+                await ExpectProblem(() => session.DownloadAttachmentAsync(login, attachment.Id, interrupted, token),
+                    BitwardenProblem.SessionExpired);
+                Assert(interrupted.Length == 0, "A download from before a lock must not write plaintext after unlocking");
+            }
+            finally
+            {
+                server.BeforeAttachmentDownload = null;
+                CryptographicOperations.ZeroMemory(unlockKey);
+            }
+
+            if (Environment.GetEnvironmentVariable("BYTEWARDEN_V2_ATTACHMENT_FIXTURE") is { Length: > 0 } output)
+                await File.WriteAllTextAsync(output, new JsonObject
+                {
+                    ["cipher"] = server.Cipher(login).DeepClone(),
+                    ["attachmentId"] = attachment.Id,
+                    ["encrypted"] = Convert.ToBase64String(encrypted),
+                    ["folder"] = server.Folders[folder.Id].DeepClone(),
+                }.ToJsonString(), token);
+
+            await session.RemoveAttachmentAsync(login, attachment.Id, token);
+            await session.SyncAsync(token);
+            Assert(session.ReadAttachments(login).Single().Id == "v2-test-file"
+                && server.Cipher(login)["data"]!.GetValue<string>() == data,
+                "Deleting a V2 attachment preserves the original attachment and opaque item content");
+
+            server.FailNextAttachmentUpload = true;
+            try
+            {
+                await session.AddAttachmentAsync(login, path, token);
+                throw new InvalidOperationException("The fixture upload must fail");
+            }
+            catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.ServiceUnavailable) { }
+            Assert(server.AttachmentSlots.Count == 0 && server.Uploads.Count == 0,
+                "Failed upload must remove the allocated V2 attachment slot");
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(directory);
+        }
+
+        await session.DeleteFolderAsync(folder.Id, token);
+        await session.SyncAsync(token);
+        Assert(session.ReadItems().Folders.Count == 0 && Read(login).Favorite && Read(login).Editable,
+            "Deleting a V2 folder preserves personal items and their metadata");
+        Console.WriteLine("PASS: V2 personal item metadata, encrypted folders, attachment upload/download/delete, duplicate rejection, and failed-upload cleanup.");
+    }
+
+    private static async Task ExpectInput(Func<Task> action)
+    {
+        try { await action(); }
+        catch (VaultInputException) { return; }
+        throw new InvalidOperationException("Expected rejection of the item or attachment operation.");
+    }
 
     private static JsonDocument Fixture(string name)
     {
@@ -193,6 +319,14 @@ internal static class V2SignInChecks
         public int KeyRequests { get; private set; }
         public Dictionary<Guid, JsonObject> Payloads { get; } = [];
         public string? AttachmentName { get; private set; }
+        public bool FailNextAttachmentUpload { get; set; }
+        public Action? BeforeAttachmentDownload { get; set; }
+        public Dictionary<Guid, JsonObject> Folders { get; } = [];
+        public Dictionary<string, (Guid Item, JsonObject Metadata)> AttachmentSlots { get; } = [];
+        public Dictionary<string, byte[]> Uploads { get; } = [];
+        private readonly Dictionary<Guid, JsonObject> _metadata = [];
+        private readonly HashSet<Guid> _removed = [];
+        private int _nextAttachment;
         private string? _attachmentKey;
         private string? _withUnknownField;
 
@@ -242,6 +376,7 @@ internal static class V2SignInChecks
                     ["userDecryption"] = new JsonObject { ["masterPasswordUnlock"] = UnlockOptions(),
                         ["userKeyId"] = MismatchKeyId ? "abcdef0123456789abcdef0123456789" : KeyId },
                     ["ciphers"] = Ciphers(),
+                    ["folders"] = new JsonArray(Folders.Values.Select(folder => folder.DeepClone()).ToArray()),
                 });
             }
             if (request.Method == HttpMethod.Get && path.EndsWith("/accounts/keys"))
@@ -267,8 +402,130 @@ internal static class V2SignInChecks
                 return new(HttpStatusCode.NoContent);
             }
 
-            throw new InvalidOperationException("Unexpected fixture request");
+            return await ManageAsync(request, path, cancellation) ?? throw new InvalidOperationException("Unexpected fixture request");
         }
+
+        private async Task<HttpResponseMessage?> ManageAsync(HttpRequestMessage request, string path, CancellationToken cancellation)
+        {
+            var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var method = request.Method;
+            Task<JsonObject> Body() => ReadObjectAsync(request, cancellation);
+            if (parts is ["api", "folders"] && method == HttpMethod.Post)
+            {
+                var id = Guid.NewGuid();
+                var folder = await Body();
+                folder["id"] = id.ToString();
+                folder["revisionDate"] = "2026-11-12T00:00:00Z";
+                Folders.Add(id, folder);
+                return Json(folder);
+            }
+            if (parts is ["api", "folders", var folderId] && Guid.TryParse(folderId, out var folderKey))
+            {
+                Assert(Folders.ContainsKey(folderKey), "Folder route must target an existing folder");
+                if (method == HttpMethod.Delete) Folders.Remove(folderKey);
+                else if (method == HttpMethod.Put) Folders[folderKey]["name"] = (await Body())["name"]?.DeepClone();
+                else return null;
+                return new(HttpStatusCode.NoContent);
+            }
+            if (parts is ["files", var fileId] && AttachmentSlots.ContainsKey(fileId))
+            {
+                Assert(request.Headers.Authorization is null, "Object storage must never receive the vault access token");
+                if (method == HttpMethod.Get)
+                {
+                    BeforeAttachmentDownload?.Invoke();
+                    return new(HttpStatusCode.OK) { Content = new ByteArrayContent(Uploads[fileId]) };
+                }
+                if (method != HttpMethod.Put) return null;
+                if (FailNextAttachmentUpload)
+                {
+                    FailNextAttachmentUpload = false;
+                    return new(HttpStatusCode.ServiceUnavailable);
+                }
+                var contents = await request.Content!.ReadAsByteArrayAsync(cancellation);
+                Assert(contents.LongLength == AttachmentSlots[fileId].Metadata["fileSize"]!.GetValue<long>(),
+                    "The encrypted byte count matches the reserved attachment size");
+                Uploads.Add(fileId, contents);
+                return new(HttpStatusCode.Created);
+            }
+            if (parts is ["api", "ciphers", var batchAction] && method == HttpMethod.Put)
+            {
+                if (Guid.TryParse(batchAction, out _)) return null;
+                foreach (var node in (await Body())["ids"]!.AsArray())
+                    ApplyMetadata(Guid.Parse(node!.GetValue<string>()), batchAction);
+                return new(HttpStatusCode.NoContent);
+            }
+            if (parts is ["api", "ciphers", var deletedId] && method == HttpMethod.Delete)
+            {
+                var id = Guid.Parse(deletedId);
+                Assert(Cipher(id)["deletedDate"] is JsonValue, "Hard delete must target a trashed item");
+                _removed.Add(id);
+                return new(HttpStatusCode.NoContent);
+            }
+            if (parts.Length < 4 || parts[0] != "api" || parts[1] != "ciphers" || !Guid.TryParse(parts[2], out var item))
+                return null;
+            if (parts is [_, _, _, var action] && method == HttpMethod.Put)
+            {
+                if (action == "partial")
+                {
+                    var body = await Body();
+                    Assert(body.Count == 2 && body.ContainsKey("favorite") && body.ContainsKey("folderId"),
+                        "Favorite request must only contain editable metadata");
+                    Metadata(item)["favorite"] = body["favorite"]?.DeepClone();
+                }
+                else ApplyMetadata(item, action);
+                return new(HttpStatusCode.NoContent);
+            }
+            if (parts is [_, _, _, "attachment", "v2"] && method == HttpMethod.Post)
+            {
+                var metadata = await Body();
+                var revision = Cipher(item)["revisionDate"]!.GetValue<string>();
+                Assert(metadata.Count == 4 && metadata["lastKnownRevisionDate"]?.GetValue<string>() == revision
+                    && metadata["fileName"]?.GetValue<string>() != "synthetic-upload.txt"
+                    && metadata["key"] is JsonValue && metadata["fileSize"] is JsonValue,
+                    "Attachment allocation sends sealed filename and key, size, and a revision guard");
+                var id = $"v2-upload-{++_nextAttachment}";
+                AttachmentSlots.Add(id, (item, metadata));
+                return Json(new JsonObject { ["attachmentId"] = id, ["url"] = $"https://v2-sign-in.invalid/files/{id}", ["fileUploadType"] = 1 });
+            }
+            if (parts is [_, _, _, "attachment", var attachment] && AttachmentSlots.TryGetValue(attachment, out var stored)
+                && stored.Item == item)
+            {
+                if (method == HttpMethod.Get)
+                    return Json(new JsonObject { ["id"] = attachment, ["url"] = $"https://v2-sign-in.invalid/files/{attachment}" });
+                if (method == HttpMethod.Delete)
+                {
+                    AttachmentSlots.Remove(attachment);
+                    Uploads.Remove(attachment);
+                    return new(HttpStatusCode.NoContent);
+                }
+            }
+            return null;
+        }
+
+        private static async Task<JsonObject> ReadObjectAsync(HttpRequestMessage request, CancellationToken cancellation) =>
+            JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellation))!.AsObject();
+
+        private JsonObject Metadata(Guid id)
+        {
+            if (!_metadata.TryGetValue(id, out var state)) _metadata.Add(id, state = new JsonObject());
+            return state;
+        }
+
+        private void ApplyMetadata(Guid id, string action)
+        {
+            const string now = "2026-11-12T00:00:00Z";
+            var state = Metadata(id);
+            switch (action)
+            {
+                case "archive": state["archivedDate"] = now; break;
+                case "unarchive": state["archivedDate"] = null; break;
+                case "delete": state["deletedDate"] = now; break;
+                case "restore": state["deletedDate"] = null; break;
+                default: throw new InvalidOperationException("Unexpected metadata route");
+            }
+        }
+
+        public JsonObject Cipher(Guid id) => Ciphers().OfType<JsonObject>().Single(item => item["id"]?.GetValue<string>() == id.ToString());
 
         private JsonArray Ciphers()
         {
@@ -292,6 +549,24 @@ internal static class V2SignInChecks
                 });
             }
             ApplyWrites(items);
+            for (var index = items.Count - 1; index >= 0; index--)
+            {
+                var item = items[index]!.AsObject();
+                var id = Guid.Parse(item["id"]!.GetValue<string>());
+                if (_removed.Contains(id)) { items.RemoveAt(index); continue; }
+                if (_metadata.TryGetValue(id, out var metadata))
+                    foreach (var property in metadata) item[property.Key] = property.Value?.DeepClone();
+                foreach (var (fileId, entry) in AttachmentSlots)
+                {
+                    if (entry.Item != id || !Uploads.ContainsKey(fileId)) continue;
+                    if (item["attachments"] is not JsonArray) item["attachments"] = new JsonArray();
+                    item["attachments"]!.AsArray().Add(new JsonObject
+                    {
+                        ["id"] = fileId, ["fileName"] = entry.Metadata["fileName"]?.DeepClone(),
+                        ["key"] = entry.Metadata["key"]?.DeepClone(), ["size"] = entry.Metadata["fileSize"]!.GetValue<long>().ToString(),
+                    });
+                }
+            }
             return items;
         }
 
@@ -344,7 +619,6 @@ internal static class V2SignInChecks
                 item["revisionDate"] = "2026-11-11T00:01:00Z";
             }
         }
-
 
         private JsonObject UnlockOptions() => new()
         {
