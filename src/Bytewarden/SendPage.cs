@@ -50,6 +50,11 @@ internal sealed partial class VaultWindow
             var (audience, setAudience) = UseState(0);
             var (recipients, setRecipients) = UseState("");
             var (privateNote, setPrivateNote) = UseState("");
+            var nameInput = this.UseElementRef<TextBox>();
+            var textInput = this.UseElementRef<TextBox>();
+            var recipientsInput = this.UseElementRef<TextBox>();
+            var viewsInput = this.UseElementRef<TextBox>();
+            var noteInput = this.UseElementRef<TextBox>();
             var password = this.UseElementRef<PasswordBox>();
             var lifetime = UseRef<CancellationTokenSource?>(null);
             var pending = UseRef(false);
@@ -74,7 +79,7 @@ internal sealed partial class VaultWindow
                 pending.Current = true;
                 setBusy(true);
                 try { await operation(cancellation); }
-                catch (Exception error) when (error is SendInputException or BitwardenException or CryptographicException
+                catch (Exception error) when (error is SendInputException or VaultInputException or BitwardenException or CryptographicException
                     or HttpRequestException or IOException or UnauthorizedAccessException or FormatException or OperationCanceledException
                     or System.Runtime.InteropServices.COMException)
                 {
@@ -154,10 +159,15 @@ internal sealed partial class VaultWindow
 
             async Task Save(CancellationToken cancellation)
             {
+                var sendName = nameInput.Current?.Text ?? name;
+                var sendText = textInput.Current?.Text ?? text;
+                var sendNote = noteInput.Current?.Text ?? privateNote;
+                var sendRecipients = recipientsInput.Current?.Text ?? recipients;
+                var maxViews = viewsInput.Current?.Text ?? views;
                 int? max = null;
-                if (views.Length != 0)
+                if (maxViews.Length != 0)
                 {
-                    if (!int.TryParse(views, out var count) || count <= 0) throw new SendInputException();
+                    if (!int.TryParse(maxViews, out var count) || count <= 0) throw new SendInputException();
                     max = count;
                 }
                 var now = DateTimeOffset.UtcNow;
@@ -168,9 +178,9 @@ internal sealed partial class VaultWindow
                 {
                     var updated = await props.Session.UpdateSendAsync(original with
                     {
-                        Name = name, Text = text, DeletesAt = deletion, ExpiresAt = expires, MaxViews = max,
+                        Name = sendName, Text = sendText, DeletesAt = deletion, ExpiresAt = expires, MaxViews = max,
                         HideText = hideText, HideEmail = hideEmail, Disabled = disabled,
-                        Recipients = original.Audience == SendAudience.Email ? recipients : null, PrivateNote = privateNote,
+                        Recipients = original.Audience == SendAudience.Email ? sendRecipients : null, PrivateNote = sendNote,
                     }, cancellation);
                     if (cancellation.IsCancellationRequested) return;
                     setEntries((entries ?? []).Select(entry => entry.Id == updated.Id ? updated : entry).ToArray());
@@ -181,8 +191,8 @@ internal sealed partial class VaultWindow
                 if (type == 1 && file is null) throw new SendInputException();
                 var accessPassword = audience == 2 ? password.Current?.Password ?? "" : "";
                 if (audience == 2 && accessPassword.Length == 0) throw new SendInputException();
-                var draft = new SendDraft(name, text, type == 1 ? file : null, deletion - now, accessPassword,
-                    max, hideText, hideEmail, audience == 1 ? recipients : null, privateNote, deletion, expires, disabled);
+                var draft = new SendDraft(sendName, sendText, type == 1 ? file : null, deletion - now, accessPassword,
+                    max, hideText, hideEmail, audience == 1 ? sendRecipients : null, sendNote, deletion, expires, disabled);
                 var created = await props.Session.CreateSendAsync(draft, cancellation);
                 if (cancellation.IsCancellationRequested) return;
                 setEntries([created, .. (entries ?? [])]);
@@ -220,10 +230,10 @@ internal sealed partial class VaultWindow
                 ComboBox([t.Choose("文本", "Text"), t.Choose("文件", "File")], type,
                     selected => { if (selected is 0 or 1) setType(selected); })
                     .Header(t.Choose("类型", "Type")).IsEnabled(!busy && editing is null).CornerRadius(Radius),
-                TextBox(name, setName, header: t.Choose("名称", "Name"))
+                TextBox(name, setName, header: t.Choose("名称", "Name")).Ref(nameInput)
                     .Set(control => { control.MaxLength = 200; EnterToSubmit.Bind(control, () => _ = Run(Save)); }).CornerRadius(Radius).IsEnabled(!busy),
                 type == 0 ? VStack(8,
-                    TextBox(text, setText, header: t.Choose("分享文本", "Text to share"))
+                    TextBox(text, setText, header: t.Choose("分享文本", "Text to share")).Ref(textInput)
                         .Set(control => { control.AcceptsReturn = true; control.TextWrapping = TextWrapping.Wrap; control.MaxLength = 700; EnterToSubmit.Bind(control, () => _ = Run(Save)); })
                         .MinHeight(88).CornerRadius(Radius).IsEnabled(!busy),
                     CheckBox(hideText, setHideText, t.Choose("默认隐藏正文", "Hide text by default")).IsEnabled(!busy))
@@ -249,16 +259,16 @@ internal sealed partial class VaultWindow
                         t.Choose("拥有访问密码的任何人", "Anyone with a password")], audience,
                     next => { if (next is >= 0 and <= 2) setAudience(next); })
                     .Header(t.Choose("谁可以查看", "Who can view")).CornerRadius(Radius).IsEnabled(!busy && editing is null),
-                audience == 1 ? TextBox(recipients, setRecipients, header: t.Choose("接收者邮箱（逗号分隔）", "Recipient emails (comma separated)"))
+                audience == 1 ? TextBox(recipients, setRecipients, header: t.Choose("接收者邮箱（逗号分隔）", "Recipient emails (comma separated)")).Ref(recipientsInput)
                     .Set(control => { control.MaxLength = 2500; EnterToSubmit.Bind(control, () => _ = Run(Save)); }).CornerRadius(Radius).IsEnabled(!busy) : null,
                 audience == 2 ? editing is null ? PasswordBox().Header(t.Choose("访问密码", "Access password")).Ref(password)
                     .MaxLength(256).CornerRadius(Radius).Set(control => EnterToSubmit.Bind(control, () => _ = Run(Save))).IsEnabled(!busy)
                     : VStack(8, Description(t.Choose("已设置访问密码。保存编辑会保留原密码。", "An access password is set. Saving keeps the existing password.")),
                         IconButton(t.Choose("移除访问密码", "Remove access password"), "\uE785", () => confirmRemovePassword(true)).IsEnabled(!busy)) : null,
-                TextBox(views, setViews, header: t.Choose("访问次数上限（可选）", "Maximum views (optional)"))
+                TextBox(views, setViews, header: t.Choose("访问次数上限（可选）", "Maximum views (optional)")).Ref(viewsInput)
                     .Set(control => { control.MaxLength = 9; EnterToSubmit.Bind(control, () => _ = Run(Save)); }).CornerRadius(Radius).IsEnabled(!busy),
                 CheckBox(hideEmail, setHideEmail, t.Choose("对接收者隐藏我的邮箱", "Hide my email from recipients")).IsEnabled(!busy),
-                TextBox(privateNote, setPrivateNote, header: t.Choose("私密备注", "Private note"))
+                TextBox(privateNote, setPrivateNote, header: t.Choose("私密备注", "Private note")).Ref(noteInput)
                     .Set(control => { control.AcceptsReturn = true; control.TextWrapping = TextWrapping.Wrap; control.MaxLength = 700; EnterToSubmit.Bind(control, () => _ = Run(Save)); })
                     .MinHeight(64).CornerRadius(Radius).IsEnabled(!busy),
                 CheckBox(disabled, setDisabled, t.Choose("停用此 Send", "Deactivate this Send")).IsEnabled(!busy),
