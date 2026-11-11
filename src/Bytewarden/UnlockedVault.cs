@@ -388,7 +388,7 @@ internal sealed partial class VaultWindow
                         () => Attachments(item), () => ChangeOwnership(item), check => ToggleCheck(item.Id, check), change => Mutate([item.Id], change),
                         () => CopySecret(item, false), () => CopySecret(item, true), value => CopyField(item, value), field => CopyItemField(item, field)))))
                         .Grid(row: 0, column: 0),
-                    Border(null).Set(ScrollBottomFade.AttachList).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0));
+                    Border(null).Set(ScrollEdgeFade.AttachList).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0));
             var content = Grid(columns: pane is null ? [GridSize.Star()] : [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()],
                 rows: [GridSize.Star()],
                 Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],

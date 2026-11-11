@@ -75,13 +75,6 @@ internal sealed partial class VaultWindow
             Section(t.Choose("安全", "Security"),
                 security.Unlocked ? null : Description(t.Choose("解锁密码库后可更改安全设置、快速锁定快捷键和浏览器集成。",
                     "Unlock the vault to change security settings, the quick lock shortcut, and browser integration.")),
-                Row("\uE722", t.Choose("允许屏幕截图", "Allow screen capture"),
-                    security.CapturePolicyFailed
-                        ? t.Choose("Windows 未能应用截图设置。", "Windows could not apply the screen capture setting.")
-                        : t.Choose("关闭后，Bytewarden 窗口会从 Windows 截图、录屏和屏幕共享中排除。",
-                            "When off, Windows excludes the Bytewarden window from screenshots, recordings, and screen sharing."),
-                    Switch(t.Choose("允许屏幕截图", "Allow screen capture"), preferences.AllowScreenCapture,
-                        security.ChangeScreenCapture).IsEnabled(canEditSecurity).WithKey($"screen-capture-{security.CaptureRevision}")),
                 Row("\uE917", t.Choose("会话超时时间", "Session timeout"), TimeoutHelp(t, preferences.SessionTimeoutMinutes),
                     Choice(t.Choose("会话超时时间", "Session timeout"), Preferences.TimeoutOptions.Select(minutes => TimeoutLabel(t, minutes)).ToArray(),
                         Array.IndexOf(Preferences.TimeoutOptions, preferences.SessionTimeoutMinutes),
@@ -105,7 +98,14 @@ internal sealed partial class VaultWindow
                 Row(HelloGlyph, t.Choose("使用 Windows Hello 解锁", "Unlock with Windows Hello"),
                     t.Choose("按账户保存。每次启动后首次解锁使用主密码。", "Saved per account. Use the master password for the first unlock after startup."),
                     Switch(t.Choose("使用 Windows Hello 解锁", "Unlock with Windows Hello"), security.HelloEnabled, security.ChangeHello)
-                        .IsEnabled(canEditSecurity).WithKey($"hello-{security.Revision}"))),
+                        .IsEnabled(canEditSecurity).WithKey($"hello-{security.Revision}")),
+                Row("\uE722", t.Choose("允许屏幕截图", "Allow screen capture"),
+                    security.CapturePolicyFailed
+                        ? t.Choose("Windows 未能应用截图设置。", "Windows could not apply the screen capture setting.")
+                        : t.Choose("关闭后，Bytewarden 窗口会从 Windows 截图、录屏和屏幕共享中排除。",
+                            "When off, Windows excludes the Bytewarden window from screenshots, recordings, and screen sharing."),
+                    Switch(t.Choose("允许屏幕截图", "Allow screen capture"), preferences.AllowScreenCapture,
+                        security.ChangeScreenCapture).IsEnabled(canEditSecurity).WithKey($"screen-capture-{security.CaptureRevision}"))),
             Section(t.Choose("快捷键", "Keyboard shortcuts"),
                 Row("\uE92E", t.Choose("快速锁定密码库", "Quick lock vault"),
                     t.Choose("即使窗口在后台，组合键也能锁定密码库。", "Lock the vault even when the window is in the background."),
