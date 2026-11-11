@@ -7,5 +7,5 @@ namespace Bytewarden;
 internal sealed partial class VaultWindow
 {
     private static Element SidebarBoundary() => Border(null).Height(8)
-        .Set(control => SidebarScrollFade.Attach(control)).IsHitTestVisible(false).AccessibilityHidden();
+        .Set(control => ScrollBottomFade.AttachSidebar(control)).IsHitTestVisible(false).AccessibilityHidden();
 }

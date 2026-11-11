@@ -58,6 +58,7 @@ internal sealed partial class VaultWindow : Component
         var window = UseWindow();
         var accountTrigger = this.UseElementRef<Microsoft.UI.Xaml.Controls.Button>();
         var noticeRef = this.UseElementRef<Microsoft.UI.Xaml.Controls.InfoBar>();
+        var noticeSurface = this.UseElementRef<Microsoft.UI.Xaml.Controls.Border>();
         var navigationRef = this.UseElementRef<Microsoft.UI.Xaml.Controls.NavigationView>();
         var unlockSync = UseRef(new UnlockSyncGate<VaultSession>());
         var (_, renderPreferences) = UseState(_preferences);
@@ -104,9 +105,9 @@ internal sealed partial class VaultWindow : Component
 
         UseEffect(() =>
         {
-            if (notice is null || noticeRef.Current is not { } bar) return () => { };
+            if (notice is null || noticeRef.Current is not { } bar || noticeSurface.Current is not { } surface) return () => { };
             var timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
-            var motion = PanelMotion.Play(bar, showing: true, horizontal: false);
+            var motion = PanelMotion.Play(surface, showing: true, horizontal: false);
             var closing = false;
             void Hide()
             {
@@ -114,7 +115,7 @@ internal sealed partial class VaultWindow : Component
                 closing = true;
                 timer.Stop();
                 motion?.Stop();
-                motion = PanelMotion.Play(bar, showing: false, horizontal: false, () => DismissNotice(notice.Id));
+                motion = PanelMotion.Play(surface, showing: false, horizontal: false, () => DismissNotice(notice.Id));
             }
             void CloseNotice(InfoBar sender, InfoBarClosingEventArgs args)
             {
@@ -167,6 +168,14 @@ internal sealed partial class VaultWindow : Component
         }
 
         void SavePreferences(Preferences next) => PersistPreferences(next);
+
+        bool CanChangeSecurity() => !_exitRequested && !vaultBusy && !_vaultOperationPending
+            && session?.IsUnlocked == true && session.AccountId == _preferences.ActiveAccountId;
+
+        void SaveSecurityPreferences(Func<Preferences, Preferences> change)
+        {
+            if (CanChangeSecurity()) SavePreferences(change(_preferences));
+        }
 
         bool SaveUnlockOptions(Guid accountId, Func<AccountProfile, AccountProfile> change)
         {
@@ -221,7 +230,6 @@ internal sealed partial class VaultWindow : Component
                 _activity.Mark();
                 setPage(Vault);
                 RefreshVault();
-                Notify(t.Choose("已解锁本地密码库，正在使用离线只读副本。", "Local vault unlocked. Using the offline read-only copy."));
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or BitwardenException or CryptographicException or FormatException)
             {
@@ -265,7 +273,7 @@ internal sealed partial class VaultWindow : Component
         UseEffect(() =>
         {
             if (unlockSync.Current.ShouldSync(session, unlocked, session?.IsOffline == true, vaultBusy || _vaultOperationPending))
-                SyncVault(automatic: true);
+                SyncVault(automatic: true, onUnlock: true);
             return () => { };
         }, session, unlocked, vaultBusy);
 
@@ -367,7 +375,7 @@ internal sealed partial class VaultWindow : Component
                 AccountAvatar.Remove(profile.AvatarId);
         }
 
-        async void SyncVault(bool automatic = false)
+        async void SyncVault(bool automatic = false, bool onUnlock = false)
         {
             if (session?.IsUnlocked != true || _vaultOperationPending) return;
             var epoch = _securityEpoch;
@@ -386,7 +394,9 @@ internal sealed partial class VaultWindow : Component
                         Accounts = _preferences.Accounts.Select(item => item.Id == session.AccountId
                             ? item with { MinimumSecurityVersion = Math.Max(item.MinimumSecurityVersion, version) } : item).ToArray(),
                     });
-                if (saved && !automatic)
+                if (saved && onUnlock)
+                    Notify(t.Choose("已解锁密码库。", "Vault unlocked."), InfoBarSeverity.Success);
+                else if (saved && !automatic)
                     Notify(t.Choose("已同步密码库。", "Vault synced."), InfoBarSeverity.Success);
             }
             catch (Exception error) when (error is BitwardenException or HttpRequestException or OperationCanceledException)
@@ -400,8 +410,13 @@ internal sealed partial class VaultWindow : Component
                     _failedPins.Remove(session.AccountId);
                     await ClearCache(session.CacheAccount);
                 }
-                if (!automatic || error is BitwardenException { Problem: BitwardenProblem.SessionExpired })
-                    Notify(SignInError(t, error), InfoBarSeverity.Error);
+                if (epoch != _securityEpoch) return;
+                if (onUnlock && session.IsOffline && error is HttpRequestException { StatusCode: null } or OperationCanceledException)
+                    Notify(t.Choose("无法连接服务器，已解锁本地只读密码库。", "Could not reach the server. The local vault is unlocked in read-only mode."));
+                else if (onUnlock || !automatic || error is BitwardenException { Problem: BitwardenProblem.SessionExpired })
+                    Notify(error is HttpRequestException { StatusCode: not null }
+                        ? t.Choose("服务器未能完成密码库同步，请重试。", "The server could not complete vault sync. Try again.")
+                        : SignInError(t, error), InfoBarSeverity.Error);
             }
             finally
             {
@@ -518,11 +533,7 @@ internal sealed partial class VaultWindow : Component
                     if (epoch != _securityEpoch) return;
                     if (key is null || !session.Unlock(key))
                         Notify(t.Choose("Windows Hello 未能解锁密码库。", "Windows Hello could not unlock the vault."), InfoBarSeverity.Error);
-                    else
-                    {
-                        _activity.Mark();
-                        Notify(t.Choose("已解锁密码库。", "Vault unlocked."), InfoBarSeverity.Success);
-                    }
+                    else _activity.Mark();
                 }
             }
             catch (Exception error) when (error is CryptographicException or System.Runtime.InteropServices.COMException
@@ -541,7 +552,7 @@ internal sealed partial class VaultWindow : Component
 
         void ChangeHello(bool enabled)
         {
-            if (account is null || vaultBusy) return;
+            if (account is null || !CanChangeSecurity()) return;
             if (enabled)
             {
                 VerifyHello(true);
@@ -583,7 +594,6 @@ internal sealed partial class VaultWindow : Component
                     {
                         _failedPins.Remove(account.Id);
                         _activity.Mark();
-                        Notify(t.Choose("已解锁密码库。", "Vault unlocked."), InfoBarSeverity.Success);
                         return;
                     }
                     var attempts = _failedPins.GetValueOrDefault(account.Id) + 1;
@@ -618,7 +628,7 @@ internal sealed partial class VaultWindow : Component
 
         void ChangePin(bool enabled)
         {
-            if (account is null || vaultBusy) return;
+            if (account is null || !CanChangeSecurity()) return;
             if (enabled) { VerifyPin(true); return; }
             _securityEpoch++;
             _failedPins.Remove(account.Id);
@@ -669,6 +679,7 @@ internal sealed partial class VaultWindow : Component
 
         void ChangeScreenCapture(bool allowed)
         {
+            if (!CanChangeSecurity()) return;
             if (allowed == _preferences.AllowScreenCapture && !capturePolicy.Failed) return;
             if (_signals?.TrySetScreenCaptureAllowed(allowed) != true)
             {
@@ -684,6 +695,7 @@ internal sealed partial class VaultWindow : Component
 
         void ChangeBrowserIntegration(BrowserFamily family, bool enabled)
         {
+            if (!CanChangeSecurity()) return;
             var result = BrowserBridge.Set(family, enabled);
             _browserRegistrations = family == BrowserFamily.Firefox
                 ? _browserRegistrations with { Firefox = result }
@@ -712,9 +724,10 @@ internal sealed partial class VaultWindow : Component
 
         async void ChangeShortcut()
         {
-            if (window is null || _signals is null) return;
+            if (window is null || _signals is null || !CanChangeSecurity()) return;
+            var epoch = _securityEpoch;
             var result = await WindowSignals.PromptAsync(window.NativeWindow, t, _preferences.QuickLockShortcut);
-            if (!result.Accepted || _signals is not { } signals) return;
+            if (!result.Accepted || epoch != _securityEpoch || !CanChangeSecurity() || _signals is not { } signals) return;
             if (!signals.SetShortcut(result.Shortcut))
             {
                 Notify(t.Choose("该组合键不可用，请选择其他组合。", "This key combination is unavailable. Choose another one."),
@@ -910,7 +923,7 @@ internal sealed partial class VaultWindow : Component
         {
             Settings => SettingsPage(t, preferences, SavePreferences, startup, ChangeStartup,
                 _browserRegistrations, ChangeBrowserIntegration, new SecuritySettings(helloEnabled, pinEnabled,
-                    !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangePin, ChangeShortcut,
+                    !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangePin, ChangeShortcut, SaveSecurityPreferences,
                     capturePolicy.Failed, capturePolicy.Revision, ChangeScreenCapture)),
             Login => new ComponentElement(typeof(LoginPage), new LoginProps(t, loginAccount, preferences.RememberedEmail,
                 SignIn, () => Navigate(Accounts), Notify))
@@ -1008,10 +1021,11 @@ internal sealed partial class VaultWindow : Component
                 () => SavePreferences(_preferences with { PaneOpen = !_preferences.PaneOpen }), accountTrigger, window?.AppWindow)
                 .Grid(row: 0, column: 0),
             navigation.Grid(row: 1, column: 0),
-            notice is null ? null : (InfoBar(message: notice.Message).Closed(() => DismissNotice(notice.Id)) with
+            notice is null ? null : Border((InfoBar(message: notice.Message).Closed(() => DismissNotice(notice.Id)) with
                 { IsOpen = true, IsClosable = true, Severity = notice.Severity })
-                .Ref(noticeRef)
-                .Set(control => control.IsIconVisible = notice.Severity != InfoBarSeverity.Informational)
+                .Ref(noticeRef).CornerRadius(Radius)
+                .Set(control => control.IsIconVisible = notice.Severity != InfoBarSeverity.Informational))
+                .Ref(noticeSurface).CornerRadius(Radius).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"))
                 .WithKey(notice.Id.ToString()).MaxWidth(460).HAlign(HorizontalAlignment.Right)
                 .VAlign(VerticalAlignment.Bottom).Margin(20).Grid(row: 1, column: 0)))
             .RequestedTheme(preferences.Theme).Set(_activity.Attach);

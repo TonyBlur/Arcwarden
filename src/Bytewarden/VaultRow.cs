@@ -12,6 +12,10 @@ namespace Bytewarden;
 
 internal sealed partial class VaultWindow
 {
+    private const double VaultRowActionGap = 2;
+    private const double VaultRowPadding = 10;
+    private const double VaultRowEndMargin = 2;
+
     private sealed record VaultRowProps(VaultProps Vault, VaultItem Item, bool Selected, bool Editing, bool Checked,
         Action View, Action Edit, Action CloneItem, Action Delete, Action Attachments, Action ChangeOwnership, Action<bool> Check,
         Action<VaultMutation> Mutate, Action CopyPassword, Action CopyTotp, Action<string> CopyField, Action<string> CopyItemField);
@@ -92,13 +96,13 @@ internal sealed partial class VaultWindow
                     .AutomationName(t.Choose($"选择 {item.Name}", $"Select {item.Name}"))
                     .IsEnabled(!p.Editing && !vault.Busy && item.CanModify).Grid(row: 0, column: 0),
                 name.Grid(row: 0, column: 1),
-                HStack(2,
+                HStack(VaultRowActionGap,
                     ActionGlyph(t.Choose("打开网站", "Open website"), "\uE8A7", () => OpenWebsite(website))
                         .IsEnabled(!p.Editing && website is not null),
                     ActionMenu(ActionGlyph(t.Choose("复制", "Copy"), "\uE8C8").IsEnabled(!p.Editing && copy.Count > 0), copy),
                     ActionMenu(ActionGlyph(t.Choose("更多操作", "More actions"), "\uE712").IsEnabled(!p.Editing), actions, more))
                     .Margin(6, 0, 0, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2));
-            return Border(row).Padding(10, 0).CornerRadius(Radius).Margin(0, 0, 2, 4).Background(p.Selected || hovered
+            return Border(row).Padding(VaultRowPadding, 0).CornerRadius(Radius).Margin(0, 0, VaultRowEndMargin, 4).Background(p.Selected || hovered
                 ? Theme.Ref("SubtleFillColorSecondaryBrush") : Theme.Ref("SubtleFillColorTransparentBrush"))
                 .OnPointerEntered((_, _) => setHovered(true)).OnPointerExited((_, _) => setHovered(false))
                 .OnRightTapped((sender, args) =>
