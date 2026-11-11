@@ -164,6 +164,7 @@ internal static partial class V2SignInChecks
                 Assert(session.Unlock(key), "The fixture can unlock after the export checks");
             }
             finally { CryptographicOperations.ZeroMemory(key); }
+            await VerifyImportsAsync(session, server, login, json, restricted, passwordProtected, backupPassword, csv);
         }
         finally
         {

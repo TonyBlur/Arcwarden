@@ -217,7 +217,7 @@ public sealed partial class VaultSession
         var cipher = FindCipher(item);
         var canExport = forExport && cipher.Field("organizationId").ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
             && cipher.Text("deletedDate") is null && HasReadPermission(cipher) && CanViewPasswords(cipher)
-            && !PersonalExportDisabled() && !RestrictedExportTypes().Contains(cipher.Number("type"));
+            && !PersonalExportDisabled() && !RestrictedPersonalItemTypes().Contains(cipher.Number("type"));
         if (_key is null || cipher.ValueKind != JsonValueKind.Object || !(forExport ? canExport : CanReadSecrets(cipher))
             || (write && !SupportsAttachmentWrites(cipher))) throw new VaultInputException();
         return cipher;

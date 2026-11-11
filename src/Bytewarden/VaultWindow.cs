@@ -1000,7 +1000,7 @@ internal sealed partial class VaultWindow : Component
                 .WithKey(loginAccount?.Id.ToString() ?? "new-account"),
             Accounts => AccountsPage(t, preferences, () => OpenLogin(null), SelectAccount, RemoveAccount, EditProfile, Notify),
             Generator => new ComponentElement(typeof(GeneratorPage), new GeneratorProps(t, CopyValue, Notify, _generatorHistory, preferences.Theme)),
-            Send or Import when unlocked && session!.AccountSecurityVersion > 0 => CenteredPage(Surface(VStack(16,
+            Send when unlocked && session!.AccountSecurityVersion > 0 => CenteredPage(Surface(VStack(16,
                 Tile("\uE753", 40), Title(t.Choose("正在适配 V2", "V2 support in progress")),
                 Description(t.Choose("V2 密码库可同步、查看、新增和编辑个人项目。这个页面仍在开发中。",
                     "You can sync, view, create, and edit personal vault items. This page is still in development for V2 accounts.")))).Width(440)),

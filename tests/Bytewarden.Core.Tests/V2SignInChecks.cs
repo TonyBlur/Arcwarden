@@ -315,6 +315,10 @@ internal static partial class V2SignInChecks
         public bool UseOldSignedState { get; set; }
         public bool MismatchKeyId { get; set; }
         public int KeyRequests { get; private set; }
+        public int ImportRequests { get; private set; }
+        public bool FailNextImportResponse { get; set; }
+        public JsonObject? LastImport { get; private set; }
+        public List<Guid> LastImportedIds { get; } = [];
         public Dictionary<Guid, JsonObject> Payloads { get; } = [];
         public JsonArray MigrationItems { get; } = [];
         public JsonArray PolicyFixtures { get; } = [];
@@ -390,6 +394,18 @@ internal static partial class V2SignInChecks
                 return Json(new V2AccountKeys(state.Text("signing_key")!, state.Text("private_key")!, state.Text("signed_public_key")!,
                     UseOldSignedState ? account.Text("priorVersion")! : state.Text("security_state")!,
                     UseOldSignedState ? 1UL : 2UL).ToJson());
+            }
+            if (request.Method == HttpMethod.Post && path.EndsWith("/ciphers/import"))
+            {
+                ImportRequests++;
+                LastImport = await ReadObjectAsync(request, cancellation);
+                ApplyImport(LastImport);
+                if (FailNextImportResponse)
+                {
+                    FailNextImportResponse = false;
+                    return new(HttpStatusCode.ServiceUnavailable);
+                }
+                return new(HttpStatusCode.NoContent);
             }
             if (request.Method == HttpMethod.Post && path.EndsWith("/ciphers"))
             {
@@ -609,6 +625,33 @@ internal static partial class V2SignInChecks
             finally { CryptographicOperations.ZeroMemory(key); }
         }
 
+        private void ApplyImport(JsonObject request)
+        {
+            LastImportedIds.Clear();
+            var folders = new List<Guid>();
+            foreach (var value in request["folders"]!.AsArray().OfType<JsonObject>())
+            {
+                var folder = (JsonObject)value.DeepClone();
+                var id = Guid.NewGuid();
+                folder["id"] = id.ToString();
+                folder["revisionDate"] = "2026-11-12T00:00:00Z";
+                Folders.Add(id, folder);
+                folders.Add(id);
+            }
+            foreach (var value in request["ciphers"]!.AsArray().OfType<JsonObject>())
+            {
+                var id = Guid.NewGuid();
+                LastImportedIds.Add(id);
+                Payloads.Add(id, (JsonObject)value.DeepClone());
+            }
+            foreach (var relationship in request["folderRelationships"]!.AsArray().OfType<JsonObject>())
+            {
+                var item = LastImportedIds[relationship["key"]!.GetValue<int>()];
+                var folder = folders[relationship["value"]!.GetValue<int>()];
+                Payloads[item]["folderId"] = folder.ToString();
+            }
+        }
+
         private void ApplyWrites(JsonArray items)
         {
             foreach (var (id, payload) in Payloads)
@@ -621,7 +664,7 @@ internal static partial class V2SignInChecks
                         ["favorite"] = false, ["reprompt"] = 0, ["collectionIds"] = new JsonArray() };
                     items.Add(item);
                 }
-                foreach (var property in new[] { "type", "data", "key", "folderId", "favorite", "reprompt" })
+                foreach (var property in new[] { "type", "data", "key", "folderId", "favorite", "reprompt", "archivedDate" })
                     if (payload.TryGetPropertyValue(property, out var value)) item[property] = value?.DeepClone();
                 if (payload["data"] is JsonValue)
                     foreach (var legacy in new[] { "name", "notes", "login", "secureNote", "card", "identity", "sshKey",
