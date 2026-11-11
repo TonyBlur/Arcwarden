@@ -52,6 +52,7 @@ internal static partial class V2SignInChecks
 
         await VerifyWritesAsync(restored, server, item, Convert.FromBase64String(blob.RootElement.Text("userKey")!));
         await VerifyManagementAsync(restored, server, item.Id);
+        await VerifyExportsAsync(restored, server, item.Id);
         await VerifyMigrationsAsync(restored, server);
         server.UseOldSignedState = true;
         await ExpectProblem(() => restored.SyncAsync(CancellationToken.None), BitwardenProblem.SessionExpired);
@@ -316,6 +317,9 @@ internal static partial class V2SignInChecks
         public int KeyRequests { get; private set; }
         public Dictionary<Guid, JsonObject> Payloads { get; } = [];
         public JsonArray MigrationItems { get; } = [];
+        public JsonArray PolicyFixtures { get; } = [];
+        public JsonArray OrganizationFixtures { get; } = [];
+        public bool OmitPlaceholderAttachment { get; set; }
         public string? AttachmentName { get; private set; }
         public bool FailNextAttachmentUpload { get; set; }
         public Action? BeforeAttachmentDownload { get; set; }
@@ -370,7 +374,8 @@ internal static partial class V2SignInChecks
                 }
                 return Json(new JsonObject
                 {
-                    ["profile"] = new JsonObject { ["id"] = User, ["email"] = Email },
+                    ["profile"] = new JsonObject { ["id"] = User, ["email"] = Email, ["organizations"] = OrganizationFixtures.DeepClone() },
+                    ["policies"] = PolicyFixtures.DeepClone(),
                     ["userDecryption"] = new JsonObject { ["masterPasswordUnlock"] = UnlockOptions(),
                         ["userKeyId"] = MismatchKeyId ? "abcdef0123456789abcdef0123456789" : KeyId },
                     ["ciphers"] = Ciphers(),
@@ -531,6 +536,7 @@ internal static partial class V2SignInChecks
             var items = new JsonArray(blobs.Array("items").Select(item => JsonNode.Parse(item.Object("cipher").GetRawText())).ToArray());
             var key = Convert.FromBase64String(blobs.Text("userKey")!);
             AddAttachmentFixture(items[0]!.AsObject(), key);
+            if (OmitPlaceholderAttachment) items[0]!.AsObject().Remove("attachments");
             string Encrypt(string value) => BitwardenCrypto.EncryptText(Encoding.UTF8.GetBytes(value), key);
             const string uri = "https://fixture-website.invalid";
             var checksum = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(uri)));

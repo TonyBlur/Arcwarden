@@ -36,7 +36,8 @@ internal sealed partial class VaultWindow
             var backupPassword = this.UseElementRef<PasswordBox>();
             var confirmPassword = this.UseElementRef<PasswordBox>();
             var pending = UseRef<CancellationTokenSource?>(null);
-            UseEffect(() => () => pending.Current?.Cancel());
+            UseEffect(() => () => pending.Current?.Cancel(), []);
+            var canExport = Props.IsExport && Props.Session.CanExportPersonalVault;
             string[] importLabels = ["Bitwarden (.json)", "Bitwarden (.csv)",
                 t.Choose("浏览器 (.csv)", "Browsers (.csv)"), "LastPass (.csv)", "1Password (.csv)", "KeePass 2 (.xml)"];
             string[] exportLabels = [
@@ -122,6 +123,7 @@ internal sealed partial class VaultWindow
 
             async Task Export(CancellationToken cancellation)
             {
+                if (!Props.Session.CanExportPersonalVault) return;
                 var master = masterPassword.Current?.Password ?? "";
                 var password = backupPassword.Current?.Password ?? "";
                 var protectedByPassword = exportFormat == VaultExportFormat.PasswordProtectedJson;
@@ -149,7 +151,8 @@ internal sealed partial class VaultWindow
                 {
                     await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                         65536, FileOptions.Asynchronous))
-                        await Props.Session.ExportVaultAsync(exportFormat, protectedByPassword ? password : null, output, cancellation);
+                        await Task.Run(() => Props.Session.ExportVaultAsync(exportFormat, protectedByPassword ? password : null,
+                            output, cancellation), cancellation);
                     cancellation.ThrowIfCancellationRequested();
                     File.Move(temp, destination.Path, overwrite: true);
                 }
@@ -198,8 +201,9 @@ internal sealed partial class VaultWindow
                         .IsEnabled((pasteMode ? hasPaste : importFile is not null) && !busy).HAlign(HorizontalAlignment.Left))) :
                 Surface(VStack(10,
                     Subtitle(t.Choose("导出个人密码库", "Export personal vault")),
+                    canExport ? null : Description(t.Choose("组织策略已禁用密码库导出。", "Your organization has disabled vault export.")),
                     Choice(t.Choose("文件格式", "File format"), exportLabels, (int)exportFormat, i => setExportFormat((VaultExportFormat)i))
-                        .Header(t.Choose("文件格式", "File format")).Width(270).IsEnabled(!busy),
+                        .Header(t.Choose("文件格式", "File format")).Width(270).IsEnabled(canExport && !busy),
                     Description(exportFormat switch
                     {
                         VaultExportFormat.PasswordProtectedJson => t.Choose("使用备份密码可将文件导入其他账户。", "Use the backup password to import this file into another account."),
@@ -209,13 +213,13 @@ internal sealed partial class VaultWindow
                         _ => t.Choose("能访问此明文文件的人可以读取其中的密码。", "Anyone with this unencrypted file can read its passwords."),
                     }),
                     PasswordBox().Header(t.Choose("主密码", "Master password")).Ref(masterPassword).MaxLength(1024)
-                        .CornerRadius(Radius).IsEnabled(!busy).Set(box => EnterToSubmit.Bind(box, () => _ = Run(Export))),
+                        .CornerRadius(Radius).IsEnabled(canExport && !busy).Set(box => EnterToSubmit.Bind(box, () => _ = Run(Export))),
                     !passwordExport ? null : PasswordBox().Header(t.Choose("备份密码", "Backup password")).Ref(backupPassword).MaxLength(1024)
-                        .CornerRadius(Radius).IsEnabled(!busy).Set(box => EnterToSubmit.Bind(box, () => _ = Run(Export))),
+                        .CornerRadius(Radius).IsEnabled(canExport && !busy).Set(box => EnterToSubmit.Bind(box, () => _ = Run(Export))),
                     !passwordExport ? null : PasswordBox().Header(t.Choose("确认备份密码", "Confirm backup password")).Ref(confirmPassword).MaxLength(1024)
-                        .CornerRadius(Radius).IsEnabled(!busy).Set(box => EnterToSubmit.Bind(box, () => _ = Run(Export))),
+                        .CornerRadius(Radius).IsEnabled(canExport && !busy).Set(box => EnterToSubmit.Bind(box, () => _ = Run(Export))),
                     IconButton(t.Choose("导出", "Export"), "\uE896", () => _ = Run(Export)).AccentButton()
-                        .IsEnabled(!busy).HAlign(HorizontalAlignment.Left))))
+                        .IsEnabled(canExport && !busy).HAlign(HorizontalAlignment.Left))))
                 .MaxWidth(720).Padding(24));
         }
     }

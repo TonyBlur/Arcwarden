@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Bytewarden.Core;
 
@@ -45,6 +46,7 @@ public sealed partial class VaultSession
         public bool IsBlob => blob is not null;
         public bool HasAuthenticatedFieldKey => (itemKey ?? vaultKey).Length != 32;
         public JsonElement Properties => blob?.Content ?? cipher;
+        public JsonObject CloneBlobContent() => blob!.CloneContent();
         public JsonElement TypeData(int type) => blob?.TypeData ?? cipher.Object(TypeNames[type - 1]);
 
         public string? Text(JsonElement node, string property) =>
