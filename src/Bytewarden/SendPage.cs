@@ -226,7 +226,9 @@ internal sealed partial class VaultWindow
 
             var form = creating ? Surface(VStack(12,
                 Subtitle(editing is null ? t.Choose("创建 Send", "Create Send") : t.Choose("编辑 Send", "Edit Send")),
-                ComboBox([t.Choose("文本", "Text"), t.Choose("文件", "File")], type,
+                ComboBox(editing?.Type == 2
+                    ? new[] { t.Choose("文本", "Text"), t.Choose("文件", "File"), t.Choose("密码库项目", "Vault item") }
+                    : [t.Choose("文本", "Text"), t.Choose("文件", "File")], type,
                     selected => { if (selected is 0 or 1) setType(selected); })
                     .Header(t.Choose("类型", "Type")).IsEnabled(!busy && editing is null).CornerRadius(Radius),
                 TextBox(name, setName, header: t.Choose("名称", "Name")).Ref(nameInput)
@@ -236,9 +238,11 @@ internal sealed partial class VaultWindow
                         .Set(control => { control.AcceptsReturn = true; control.TextWrapping = TextWrapping.Wrap; control.MaxLength = 700; EnterToSubmit.Bind(control, () => _ = Run(Save)); })
                         .MinHeight(88).CornerRadius(Radius).IsEnabled(!busy),
                     CheckBox(hideText, setHideText, t.Choose("默认隐藏正文", "Hide text by default")).IsEnabled(!busy))
-                    : VStack(8, editing is null ? IconButton(t.Choose("选择文件", "Choose file"), "\uE8B7", () => _ = Run(Pick)).IsEnabled(!busy) : null,
-                        Description(file is null ? t.Choose("最大 500 MB，需要服务器允许文件 Send。", "Up to 500 MB when allowed by the server.")
-                            : Path.GetFileName(file))),
+                    : type == 2
+                        ? Description(t.Choose("接收者查看的是分享时的项目副本。", "Recipients see the item as it was when shared."))
+                        : VStack(8, editing is null ? IconButton(t.Choose("选择文件", "Choose file"), "\uE8B7", () => _ = Run(Pick)).IsEnabled(!busy) : null,
+                            Description(file is null ? t.Choose("最大 500 MB，需要服务器允许文件 Send。", "Up to 500 MB when allowed by the server.")
+                                : Path.GetFileName(file))),
                 ComboBox([t.Choose("1 小时", "1 hour"), t.Choose("1 天", "1 day"), t.Choose("2 天", "2 days"),
                         t.Choose("3 天", "3 days"), t.Choose("7 天", "7 days"), t.Choose("30 天", "30 days"), t.Choose("自定义", "Custom")],
                     duration, selected => { if (selected >= 0 && selected <= Lifetimes.Length) setDuration(selected); })
@@ -254,10 +258,12 @@ internal sealed partial class VaultWindow
                 expiration == Lifetimes.Length + 1 ? DateAndTime(expireDate, setExpireDate, expireTime, setExpireTime,
                     t.Choose("到期日期", "Expiration date")) : null,
                 Description(t.Choose("到期后链接不可访问，内容会保留到自动删除时间。", "The link becomes inaccessible at expiration; content remains until deletion.")),
-                ComboBox([t.Choose("拥有链接的任何人", "Anyone with the link"), t.Choose("指定的人员", "Specific people"),
-                        t.Choose("拥有访问密码的任何人", "Anyone with a password")], audience,
-                    next => { if (next is >= 0 and <= 2) setAudience(next); })
-                    .Header(t.Choose("谁可以查看", "Who can view")).CornerRadius(Radius).IsEnabled(!busy),
+                type == 2
+                    ? Description(t.Choose("只有验证邮箱的指定人员可以查看。", "Only the specified recipients can view this item after verifying their email."))
+                    : ComboBox([t.Choose("拥有链接的任何人", "Anyone with the link"), t.Choose("指定的人员", "Specific people"),
+                            t.Choose("拥有访问密码的任何人", "Anyone with a password")], audience,
+                        next => { if (next is >= 0 and <= 2) setAudience(next); })
+                        .Header(t.Choose("谁可以查看", "Who can view")).CornerRadius(Radius).IsEnabled(!busy),
                 audience == 1 ? TextBox(recipients, setRecipients, header: t.Choose("接收者邮箱（逗号分隔）", "Recipient emails (comma separated)")).Ref(recipientsInput)
                     .Set(control => { control.MaxLength = 2500; EnterToSubmit.Bind(control, () => _ = Run(Save)); }).CornerRadius(Radius).IsEnabled(!busy) : null,
                 audience == 2 ? VStack(6,
@@ -306,8 +312,8 @@ internal sealed partial class VaultWindow
                                 .AutomationName(t.Choose("取消", "Cancel")).CornerRadius(Radius).IsEnabled(!busy))
                         : HStack(8, IconButton(t.Choose("复制链接", "Copy link"), "\uE8C8", () => _ = Run(token => Copy(entry.Id, token)))
                             .IsEnabled(!busy && !entry.Inactive),
-                            entry.Type is 0 or 1 ? IconButton(t.Choose("编辑", "Edit"), "\uE70F",
-                                () => _ = Run(token => StartEdit(entry.Id, token))).IsEnabled(!busy && !creating) : null,
+                            IconButton(t.Choose("编辑", "Edit"), "\uE70F",
+                                () => _ = Run(token => StartEdit(entry.Id, token))).IsEnabled(!busy && !creating),
                             IconButton(t.Choose("撤销", "Revoke"), "\uE74D", () => confirmDelete(entry.Id)).IsEnabled(!busy))))
                     .WithKey(entry.Id.ToString("N"));
             }).ToArray();
@@ -319,8 +325,9 @@ internal sealed partial class VaultWindow
                     AutoSuggestBox(search, setSearch).PlaceholderText(t.Choose("搜索 Send", "Search Sends"))
                         .AutomationName(t.Choose("搜索 Send", "Search Sends")).QueryIcon(SymbolIcon("Find")).CornerRadius(Radius)
                         .Grid(row: 0, column: 0),
-                    ComboBox([t.Choose("全部类型", "All types"), t.Choose("文本", "Text"), t.Choose("文件", "File")], filter,
-                        next => { if (next is >= 0 and <= 2) setFilter(next); }).AutomationName(t.Choose("Send 类型", "Send type"))
+                    ComboBox([t.Choose("全部类型", "All types"), t.Choose("文本", "Text"), t.Choose("文件", "File"),
+                            t.Choose("密码库项目", "Vault item")], filter,
+                        next => { if (next is >= 0 and <= 3) setFilter(next); }).AutomationName(t.Choose("Send 类型", "Send type"))
                         .CornerRadius(Radius).Margin(8, 0, 0, 0).Grid(row: 0, column: 1)),
                 form,
                 entries is { Length: 0 } && !busy && !creating ? Description(t.Choose("还没有 Send。", "No Sends yet.")) : null,

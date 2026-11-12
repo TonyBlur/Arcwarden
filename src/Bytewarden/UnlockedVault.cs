@@ -133,11 +133,13 @@ internal sealed partial class VaultWindow
             var (marked, mark) = UseState(emptySelection);
             var (attachments, showAttachments) = UseState<VaultItem?>(null);
             var (ownership, setOwnership) = UseState<VaultItem?>(null);
+            var (share, setShare) = UseState<VaultItem?>(null);
             var (authorization, setAuthorization) = UseState<ItemAuthorizationRequest?>(null);
             var paneAccess = UseRef<VaultItemAccess?>(null);
             var attachmentAccess = UseRef<VaultItemAccess?>(null);
             var historyAccess = UseRef<VaultItemAccess?>(null);
             var ownershipAccess = UseRef<VaultItemAccess?>(null);
+            var shareAccess = UseRef<VaultItemAccess?>(null);
             var active = UseRef(true);
             var handledOpenItem = UseRef<Guid?>(null);
             UseEffect(() => () =>
@@ -147,6 +149,7 @@ internal sealed partial class VaultWindow
                 attachmentAccess.Current?.Dispose();
                 historyAccess.Current?.Dispose();
                 ownershipAccess.Current?.Dispose();
+                shareAccess.Current?.Dispose();
             }, []);
             var (confirmDelete, setConfirmDelete) = UseState<VaultItem[]?>(null);
             var (history, showHistory) = UseState<IReadOnlyList<VaultPasswordHistoryEntry>?>(null);
@@ -209,6 +212,18 @@ internal sealed partial class VaultWindow
             {
                 setOwnership(null);
                 ownershipAccess.Current?.Dispose(); ownershipAccess.Current = null;
+            }
+
+            void Share(VaultItem item) => WithAccess([item.Id], item.Name, access =>
+            {
+                shareAccess.Current?.Dispose(); shareAccess.Current = access;
+                setShare(item);
+            });
+
+            void CloseShare()
+            {
+                shareAccess.Current?.Dispose(); shareAccess.Current = null;
+                setShare(null);
             }
 
             void Mutate(Guid[] ids, VaultMutation change) => WithAccess(ids,
@@ -346,7 +361,7 @@ internal sealed partial class VaultWindow
                 : selected is null ? null : Details(t, selected, vault,
                     () => ClosePane(() => { select(null); ReleasePane(); }),
                     () => OpenEditor(selected), () => Delete([selected]), () => OpenHistory(selected.Id),
-                    () => View(selected), change => Mutate([selected.Id], change));
+                    () => View(selected), () => Share(selected), change => Mutate([selected.Id], change));
 
             var syncLabel = Props.Syncing ? t.Choose("正在同步…", "Syncing…") : t.Choose("同步", "Sync");
             var lastSync = Props.Session.LastSynced.ToLocalTime().ToString("HH:mm");
@@ -390,7 +405,8 @@ internal sealed partial class VaultWindow
                     (item, _) => new ComponentElement(typeof(VaultRow), new VaultRowProps(Props, item,
                         item.Id == selectedId, draft is not null, marked.Contains(item.Id), () => View(item),
                         () => OpenEditor(item), () => OpenEditor(item, clone: true), () => Delete([item]),
-                        () => Attachments(item), () => ChangeOwnership(item), check => ToggleCheck(item.Id, check), change => Mutate([item.Id], change),
+                        () => Attachments(item), () => ChangeOwnership(item), () => Share(item),
+                        check => ToggleCheck(item.Id, check), change => Mutate([item.Id], change),
                         () => CopySecret(item, false), () => CopySecret(item, true), value => CopyField(item, value), field => CopyItemField(item, field)))))
                         .Grid(row: 0, column: 0),
                     Border(null).Set(ScrollEdgeFade.AttachList).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0));
@@ -442,6 +458,8 @@ internal sealed partial class VaultWindow
                         showAttachments(null);
                         attachmentAccess.Current?.Dispose(); attachmentAccess.Current = null;
                     }, Props.Notify, Props.Generator.Theme)),
+                share is null ? null : new ComponentElement(typeof(ItemShareDialog), new ItemShareProps(Props, share, CloseShare))
+                    .WithKey("item-share:" + share.Id),
                 authorization is null ? null : new ComponentElement(typeof(ItemAuthorizationDialog),
                     new ItemAuthorizationProps(t, Props.Session, authorization, Props.Generator.Theme, () => setAuthorization(null)))
                     .WithKey("item-authorization"),
@@ -591,7 +609,7 @@ internal sealed partial class VaultWindow
         }
 
         private Element Details(UiText t, VaultItem item, VaultItems vault, Action close, Action edit, Action delete, Action history,
-            Action authorize, Action<VaultMutation> mutate)
+            Action authorize, Action share, Action<VaultMutation> mutate)
         {
             var folder = vault.Folders.FirstOrDefault(value => value.Id == item.FolderId)?.Name;
             VaultItemDetails? data = null;
@@ -665,7 +683,8 @@ internal sealed partial class VaultWindow
                     Caption(t.Choose("自定义字段", "Custom fields")).Foreground(Theme.SecondaryText), VStack(12, customFields))),
                 item.HasPasswordHistory ? IconButton(t.Choose("密码历史记录", "Password history"), "\uE81C", history) : null);
             return ItemPane(t.Choose($"查看{ItemKind(t, item.Type)}", $"View {ItemKind(t, item.Type).ToLowerInvariant()}"), details,
-                ActionGlyph(t.Choose("关闭详情", "Close details"), "\uE711", close),
+                HStack(4, item.CanShare ? ActionGlyph(t.Choose("通过链接分享", "Share via link"), "\uE72D", share)
+                    .IsEnabled(!Props.Busy) : null, ActionGlyph(t.Choose("关闭详情", "Close details"), "\uE711", close)),
                 !item.CanModify && !item.CanRead ? null : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                     item.Editable ? IconButton(t.Choose("编辑", "Edit"), "\uE70F", edit)
                         .AccentButton().IsEnabled(!Props.Busy).HAlign(HorizontalAlignment.Left).Grid(row: 0, column: 0) : null,

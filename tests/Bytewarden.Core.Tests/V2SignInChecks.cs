@@ -52,6 +52,7 @@ internal static partial class V2SignInChecks
         Assert(!restored.IsOffline && server.KeyRequests == 2, "Reconnecting re-reads account keys");
 
         await VerifyWritesAsync(restored, server, item, Convert.FromBase64String(blob.RootElement.Text("userKey")!));
+        await VerifyItemSendsAsync(restored, server, item.Id);
         await VerifyManagementAsync(restored, server, item.Id);
         await VerifyExportsAsync(restored, server, item.Id);
         await VerifyMigrationsAsync(restored, server);
@@ -321,6 +322,7 @@ internal static partial class V2SignInChecks
         public bool MismatchKeyId { get; set; }
         public int KeyRequests { get; private set; }
         public V2SendServer Sends { get; } = new();
+        public bool SendPremium { get; set; }
         public int ImportRequests { get; private set; }
         public bool FailNextImportResponse { get; set; }
         public JsonObject? LastImport { get; private set; }
@@ -386,7 +388,8 @@ internal static partial class V2SignInChecks
                 }
                 return Json(new JsonObject
                 {
-                    ["profile"] = new JsonObject { ["id"] = User, ["email"] = Email, ["organizations"] = OrganizationFixtures.DeepClone() },
+                    ["profile"] = new JsonObject { ["id"] = User, ["email"] = Email, ["premium"] = SendPremium,
+                        ["organizations"] = OrganizationFixtures.DeepClone() },
                     ["policies"] = PolicyFixtures.DeepClone(),
                     ["userDecryption"] = new JsonObject { ["masterPasswordUnlock"] = UnlockOptions(),
                         ["userKeyId"] = MismatchKeyId ? "abcdef0123456789abcdef0123456789" : KeyId },

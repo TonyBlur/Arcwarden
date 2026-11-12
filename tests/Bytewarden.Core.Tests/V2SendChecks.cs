@@ -179,6 +179,7 @@ internal static partial class V2SignInChecks
         public Dictionary<Guid, byte[]> Uploads { get; } = [];
         public JsonObject? LastWrite { get; private set; }
         public Action? AfterDetail { get; set; }
+        public Action? AfterCreate { get; set; }
         public Action? AfterAllocation { get; set; }
         public Action? AfterUpload { get; set; }
         public bool FailUpload { get; set; }
@@ -204,7 +205,11 @@ internal static partial class V2SignInChecks
                 if (send["password"] is not null) send["password"] = "synthetic-server-password";
                 Revise(send);
                 Records.Add(id, send);
-                if (path.Length == 2) return Reply(send);
+                if (path.Length == 2)
+                {
+                    AfterCreate?.Invoke();
+                    return Reply(send);
+                }
                 send["file"]!["id"] = "synthetic-file-id";
                 send["file"]!["size"] = send["fileLength"]!.ToString();
                 AfterAllocation?.Invoke();
