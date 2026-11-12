@@ -77,7 +77,7 @@ public sealed class BrowserUnlockProtocol(
                     case "unlockWithBiometricsForUser":
                         if (matchingUser && availability == 0)
                             vaultKey = await unlock(_userId, cancellation).ConfigureAwait(false);
-                        accepted = vaultKey is { Length: 32 or 64 };
+                        accepted = IsSupportedUserKey(vaultKey);
                         break;
                     default:
                         return Invalidate(appId);
@@ -169,6 +169,17 @@ public sealed class BrowserUnlockProtocol(
             writer.WriteNumber("messageId", -1);
             writer.WriteBase64String("sharedSecret", encryptedSecret);
         });
+    }
+
+    internal static bool IsSupportedUserKey(ReadOnlySpan<byte> key)
+    {
+        if (key.Length is 32 or 64) return true;
+        try
+        {
+            BitwardenCoseCrypto.ValidateKey(key);
+            return true;
+        }
+        catch (CryptographicException) { return false; }
     }
 
     public void Dispose()
