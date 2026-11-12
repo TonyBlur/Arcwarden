@@ -10,7 +10,8 @@ using System.Text.Json.Nodes;
 namespace Bytewarden.Core;
 
 public sealed record SendEntry(Guid Id, string Name, int Type, int Views, DateTimeOffset? DeletesAt, bool Inactive,
-    string? PrivateNote = null, DateTimeOffset? ExpiresAt = null, bool Disabled = false);
+    string? PrivateNote = null, DateTimeOffset? ExpiresAt = null, bool Disabled = false,
+    Guid? SharedItemId = null, string? Recipients = null);
 
 public sealed record SendDraft(string Name, string Text, string? FilePath, TimeSpan Lifetime, string Password,
     int? MaxViews, bool HideText, bool HideEmail, string? Recipients = null, string? PrivateNote = null,
@@ -28,19 +29,25 @@ public sealed class SendInputException : Exception;
 
 public sealed partial class VaultSession
 {
-    public async Task<SendEntry[]> ListSendsAsync(CancellationToken cancellation)
+    public Task<SendEntry[]> ListSendsAsync(CancellationToken cancellation) => ListSendsAsync(null, cancellation);
+
+    public Task<SendEntry[]> ListItemSendsAsync(Guid itemId, CancellationToken cancellation) => ListSendsAsync(itemId, cancellation);
+
+    private async Task<SendEntry[]> ListSendsAsync(Guid? itemId, CancellationToken cancellation)
     {
         var epoch = BeginSend();
         var response = await RequestSendAsync(HttpMethod.Get, "sends", epoch, cancellation).ConfigureAwait(false);
         var key = RequireSendKey(epoch);
         try
         {
-            var entries = response.Array("data").Select(item =>
-            {
-                try { return ReadSend(item, key); }
-                catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException)
-                { return null; }
-            }).OfType<SendEntry>().OrderBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            var entries = response.Array("data").Where(send => itemId is null
+                || (send.Number("type") == 2 && Guid.TryParse(send.Object("data").Object("metadata").Text("itemId"), out var id) && id == itemId))
+                .Select(item =>
+                {
+                    try { return ReadSend(item, key); }
+                    catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException)
+                    { return null; }
+                }).OfType<SendEntry>().OrderBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
             EnsureSendAccess(epoch);
             return entries;
         }
@@ -56,6 +63,7 @@ public sealed partial class VaultSession
         {
             if (!Guid.TryParse(response.Text("id"), out var responseId) || responseId != id
                 || response.Text("key") is not { Length: > 0 } wrapped) throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
+            if (response.Number("type") == 2) _ = RequireItemSendData(response);
             var secret = DecryptSendSecret(wrapped, key);
             try
             {
@@ -80,10 +88,11 @@ public sealed partial class VaultSession
         byte[]? contentKey = null;
         try
         {
-            if (response.Text("id") != id.ToString() || response.Number("type") is not (0 or 1)
+            if (response.Text("id") != id.ToString() || response.Number("type") is not (0 or 1 or 2)
                 || response.Text("key") is not { Length: > 0 } wrapped
                 || ReadSendDate(response, "deletionDate") is not { } deletes)
                 throw new SendInputException();
+            if (response.Number("type") == 2) _ = RequireItemSendData(response);
             secret = DecryptSendSecret(wrapped, key);
             contentKey = SendContentKey(secret);
             var text = response.Object("text");
@@ -113,10 +122,11 @@ public sealed partial class VaultSession
     public async Task<SendEntry> UpdateSendAsync(SendEditDraft draft, SendAccessUpdate access, CancellationToken cancellation)
     {
         ValidateSendDates(draft.DeletesAt, draft.ExpiresAt);
-        if (draft.Id == Guid.Empty || draft.Type is not (0 or 1) || string.IsNullOrWhiteSpace(draft.Name)
+        if (draft.Id == Guid.Empty || draft.Type is not (0 or 1 or 2) || string.IsNullOrWhiteSpace(draft.Name)
             || draft.Name.Length > 200 || draft.MaxViews is <= 0 || (draft.Type == 0 && string.IsNullOrEmpty(draft.Text)))
             throw new SendInputException();
         if (access.Audience is not (SendAudience.Anyone or SendAudience.Password or SendAudience.Email)
+            || draft.Type == 2 && (draft.Audience != SendAudience.Email || access.Audience != SendAudience.Email)
             || access.Audience != SendAudience.Password && !string.IsNullOrEmpty(access.NewPassword)
             || access.Audience != SendAudience.Email && !string.IsNullOrEmpty(access.Recipients)
             || access.Audience == SendAudience.Password && draft.Audience != SendAudience.Password
@@ -155,8 +165,12 @@ public sealed partial class VaultSession
             }
             if (draft.Type == 0)
                 payload["text"] = new JsonObject { ["text"] = EncryptSendText(draft.Text, contentKey), ["hidden"] = draft.HideText };
+            if (draft.Type == 2)
+                payload["data"] = JsonNode.Parse(RequireItemSendData(current).GetRawText());
             var updated = await RequestSendAsync(HttpMethod.Put, path, epoch, cancellation, payload).ConfigureAwait(false);
             VerifySendIdentity(current, updated);
+            if (draft.Type == 2 && !JsonElement.DeepEquals(current.Object("data"), RequireItemSendData(updated)))
+                throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
             if (access.Audience == SendAudience.Anyone && draft.Audience == SendAudience.Password
                 && ReadSendAudience(updated) == SendAudience.Password)
             {
@@ -182,8 +196,20 @@ public sealed partial class VaultSession
         }
     }
 
-    public async Task RemoveSendPasswordAsync(Guid id, CancellationToken cancellation) =>
-        _ = await RequestSendAsync(HttpMethod.Put, $"sends/{id}/remove-password", BeginSend(), cancellation).ConfigureAwait(false);
+    public async Task RemoveSendPasswordAsync(Guid id, CancellationToken cancellation)
+    {
+        var epoch = BeginSend();
+        var path = $"sends/{id}";
+        var current = await RequestSendAsync(HttpMethod.Get, path, epoch, cancellation).ConfigureAwait(false);
+        if (!Guid.TryParse(current.Text("id"), out var currentId) || currentId != id || current.Number("type") is not (0 or 1)
+            || ReadSendAudience(current) != SendAudience.Password)
+            throw new SendInputException();
+        var updated = await RequestSendAsync(HttpMethod.Put, path + "/remove-password", epoch, cancellation).ConfigureAwait(false);
+        VerifySendIdentity(current, updated);
+        if (ReadSendAudience(updated) != SendAudience.Anyone)
+            throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
+        EnsureSendAccess(epoch);
+    }
 
     public async Task<SendEntry> CreateSendAsync(SendDraft draft, CancellationToken cancellation)
     {
@@ -323,6 +349,9 @@ public sealed partial class VaultSession
     private static SendEntry? ReadSend(JsonElement item, byte[] key)
     {
         if (!Guid.TryParse(item.Text("id"), out var id) || item.Text("key") is not { Length: > 0 } wrapped) return null;
+        var type = item.Number("type");
+        if (type is not (0 or 1 or 2)) return null;
+        Guid? sharedItem = type == 2 ? Guid.Parse(RequireItemSendData(item).Object("metadata").Text("itemId")!) : null;
         var secret = DecryptSendSecret(wrapped, key);
         byte[]? contentKey = null;
         try
@@ -335,10 +364,10 @@ public sealed partial class VaultSession
             var count = item.Number("accessCount");
             var max = item.Number("maxAccessCount");
             var now = DateTimeOffset.UtcNow;
-            return new(id, name, item.Number("type"), count, deletes, item.Field("disabled").ValueKind == JsonValueKind.True
+            return new(id, name, type, count, deletes, item.Field("disabled").ValueKind == JsonValueKind.True
                 || deletes <= now || expires <= now || (max > 0 && count >= max),
                 BitwardenCrypto.DecryptText(item.Text("notes"), contentKey), expires,
-                item.Field("disabled").ValueKind == JsonValueKind.True);
+                item.Field("disabled").ValueKind == JsonValueKind.True, sharedItem, sharedItem is null ? null : item.Text("emails"));
         }
         finally
         {
@@ -397,6 +426,18 @@ public sealed partial class VaultSession
         if (updated.Text("id") != previous.Text("id") || updated.Text("accessId") != previous.Text("accessId")
             || updated.Number("type") != previous.Number("type") || updated.Text("key") != previous.Text("key"))
             throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
+    }
+
+    private static JsonElement RequireItemSendData(JsonElement send)
+    {
+        var data = send.Object("data");
+        if (data.Number("encryptionVersion") != 1 || data.Text("data") is not { Length: > 0 and <= 500000 }
+            || !Guid.TryParse(data.Object("metadata").Text("itemId"), out var id) || id == Guid.Empty
+            || send.Field("authType").ValueKind != JsonValueKind.Number || send.Number("authType") != (int)SendAudience.Email
+            || string.IsNullOrWhiteSpace(send.Text("emails"))
+            || !string.IsNullOrEmpty(send.Text("password")))
+            throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
+        return data;
     }
 
     private static bool SameSendRecipients(string? returned, string requested) =>

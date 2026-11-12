@@ -17,7 +17,7 @@ internal sealed partial class VaultWindow
     private const double VaultRowEndMargin = 2;
 
     private sealed record VaultRowProps(VaultProps Vault, VaultItem Item, bool Selected, bool Editing, bool Checked,
-        Action View, Action Edit, Action CloneItem, Action Delete, Action Attachments, Action ChangeOwnership, Action<bool> Check,
+        Action View, Action Edit, Action CloneItem, Action Delete, Action Attachments, Action ChangeOwnership, Action Share, Action<bool> Check,
         Action<VaultMutation> Mutate, Action CopyPassword, Action CopyTotp, Action<string> CopyField, Action<string> CopyItemField);
 
     private sealed class VaultRow : Component<VaultRowProps>
@@ -48,6 +48,8 @@ internal sealed partial class VaultWindow
             {
                 new(t.Choose($"查看{ItemKind(t, item.Type)}", $"View {ItemKind(t, item.Type).ToLowerInvariant()}"), "\uE946", p.View),
             };
+            if (item.CanShare && !vault.Busy)
+                actions.Add(new(t.Choose("通过链接分享", "Share via link"), "\uE72D", p.Share));
             if (item.CanModify && !vault.Busy)
             {
                 if (item.IsDeleted)

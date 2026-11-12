@@ -10,7 +10,7 @@ public sealed record VaultItem(Guid Id, string Name, int Type, string? UserName,
     DateTimeOffset? Modified = null, DateTimeOffset? Created = null, bool CanRead = false, bool HasPasswordHistory = false,
     bool RequiresMasterPassword = false, Guid? OrganizationId = null, string? OrganizationName = null,
     IReadOnlyList<Guid>? CollectionIds = null, VaultItemPermissions? Permissions = null, IReadOnlyList<string>? CopyFields = null,
-    bool CanLoadWebsiteIcon = true)
+    bool CanLoadWebsiteIcon = true, bool CanShare = false)
 {
     public bool CanFavorite => Permissions?.Favorite ?? CanModify;
     public bool CanArchive => Permissions?.Archive ?? CanModify;
@@ -292,6 +292,7 @@ public sealed partial class VaultSession : IDisposable
     {
         EnsureOrganizationKeys(vaultKey);
         var items = new List<VaultItem>();
+        var canShareItems = (vaultKey.Length == 64 || _v2Keys is not null) && ItemShareRules().Allowed;
         var unavailable = 0;
 
         foreach (var cipher in _snapshot.Body.Array("ciphers"))
@@ -335,7 +336,7 @@ public sealed partial class VaultSession : IDisposable
                         canWrite && canDelete, canWrite && canRestore, canWrite && canViewSecrets && canWriteContent && SupportsAttachmentWrites(cipher), canViewSecrets),
                     IsSupportedItemType(type) ? QuickCopyFields[type - 1].Where(field => canRead && (canViewSecrets || !IsSensitiveField(field))
                         && content.Text(field == "notes" ? content.Properties : content.TypeData(type), field) is { Length: > 0 }).ToArray() : [],
-                    CanLoadWebsiteIcon: canLoadIcon));
+                    CanLoadWebsiteIcon: canLoadIcon, CanShare: canShareItems && CanShareCipher(cipher)));
             }
             catch (Exception error) when (error is CryptographicException or FormatException or BitwardenException or VaultInputException)
             {
@@ -362,15 +363,15 @@ public sealed partial class VaultSession : IDisposable
         }
     }
 
-    private IReadOnlyList<VaultFolder> ReadFolders(byte[] vaultKey)
+    private IReadOnlyList<VaultFolder> ReadFolders(byte[] vaultKey, Guid? only = null)
     {
         var folders = new List<VaultFolder>();
         foreach (var folder in _snapshot.Body.Array("folders"))
         {
             try
             {
-                if (Guid.TryParse(folder.Text("id"), out var id) &&
-                    BitwardenCrypto.DecryptText(folder.Text("name"), vaultKey) is { Length: > 0 } name)
+                if (Guid.TryParse(folder.Text("id"), out var id) && (only is null || only == id)
+                    && BitwardenCrypto.DecryptText(folder.Text("name"), vaultKey) is { Length: > 0 } name)
                     folders.Add(new VaultFolder(id, name));
             }
             catch (Exception error) when (error is CryptographicException or FormatException or BitwardenException) { }

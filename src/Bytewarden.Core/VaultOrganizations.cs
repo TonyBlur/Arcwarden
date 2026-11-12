@@ -128,10 +128,11 @@ public sealed partial class VaultSession
         finally { CryptographicOperations.ZeroMemory(organizationKey); }
     }
 
-    private IReadOnlyList<VaultCollection> ReadCollections()
+    private IReadOnlyList<VaultCollection> ReadCollections(IReadOnlySet<Guid>? only = null)
     {
         var collections = new List<VaultCollection>();
-        foreach (var group in _snapshot.Body.Array("collections").Where(c => Guid.TryParse(c.Text("id"), out _))
+        foreach (var group in _snapshot.Body.Array("collections").Where(c => Guid.TryParse(c.Text("id"), out var id)
+            && (only is null || only.Contains(id)))
             .GroupBy(c => Guid.Parse(c.Text("id")!)).Where(group => group.Count() == 1))
         {
             var collection = group.Single();

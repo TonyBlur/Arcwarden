@@ -7,7 +7,8 @@ namespace Bytewarden.Core;
 
 public sealed partial class VaultSession
 {
-    private static JsonObject MigrateLegacyContent(JsonElement cipher, byte[] key, int type)
+    private static JsonObject MigrateLegacyContent(JsonElement cipher, byte[] key, int type,
+        bool includeHistoryAndPasskeys = true, bool requireUriChecksum = true)
     {
         var legacy = new CipherContent(cipher, key, null, null);
         var blob = DecodeLegacyStrings(cipher, key, ["name", "notes"]);
@@ -27,15 +28,16 @@ public sealed partial class VaultSession
                             ? value.GetBoolean() : throw new VaultInputException();
 
                 data["uris"] = new JsonArray(ReadLegacyRecords(source, "uris")
-                    .Select(entry => (Address: legacy.ReadUri(entry, requireChecksum: true), Match: OptionalNumber(entry, "match")))
+                    .Select(entry => (Address: legacy.ReadUri(entry, requireUriChecksum), Match: OptionalNumber(entry, "match")))
                     .Where(entry => entry.Address is not null)
                     .Select(entry => (JsonNode)new JsonObject
                     {
                         ["uri"] = entry.Address,
                         ["match"] = entry.Match is null or <= 5 ? entry.Match : throw new VaultInputException(),
                     }).ToArray());
-                data["fido2Credentials"] = new JsonArray(ReadLegacyRecords(source, "fido2Credentials")
-                    .Select(entry => (JsonNode)MigrateLegacyPasskey(entry, key)).ToArray());
+                if (includeHistoryAndPasskeys)
+                    data["fido2Credentials"] = new JsonArray(ReadLegacyRecords(source, "fido2Credentials")
+                        .Select(entry => (JsonNode)MigrateLegacyPasskey(entry, key)).ToArray());
                 break;
             case 2:
                 if (source.Field("type").ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
@@ -86,11 +88,12 @@ public sealed partial class VaultSession
                     ? entry.Number("linkedId") : throw new VaultInputException();
             return (JsonNode)field;
         }).ToArray());
-        blob["passwordHistory"] = new JsonArray(ReadLegacyRecords(cipher, "passwordHistory").Select(entry => (JsonNode)new JsonObject
-        {
-            ["password"] = RequiredLegacyString(entry, "password", key),
-            ["lastUsedDate"] = LegacyTimestamp(entry, "lastUsedDate") ?? throw new VaultInputException(),
-        }).ToArray());
+        if (includeHistoryAndPasskeys)
+            blob["passwordHistory"] = new JsonArray(ReadLegacyRecords(cipher, "passwordHistory").Select(entry => (JsonNode)new JsonObject
+            {
+                ["password"] = RequiredLegacyString(entry, "password", key),
+                ["lastUsedDate"] = LegacyTimestamp(entry, "lastUsedDate") ?? throw new VaultInputException(),
+            }).ToArray());
         return blob;
     }
 

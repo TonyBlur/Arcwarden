@@ -142,6 +142,7 @@ await VaultCoseChecks.RunAsync();
 V2AccountStateChecks.Run();
 await VaultBlobChecks.RunAsync();
 await V2SignInChecks.RunAsync();
+await V2SignInChecks.VerifyLegacyItemSendsAsync();
 
 static void Assert(bool condition, string message)
 {
