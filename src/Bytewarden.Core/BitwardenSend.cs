@@ -18,6 +18,8 @@ public sealed record SendDraft(string Name, string Text, string? FilePath, TimeS
 
 public enum SendAudience { Email, Password, Anyone }
 
+public sealed record SendAccessUpdate(SendAudience Audience, string? Recipients = null, string? NewPassword = null);
+
 public sealed record SendEditDraft(Guid Id, int Type, string? Revision, string Name, string Text, string? FileName,
     DateTimeOffset DeletesAt, DateTimeOffset? ExpiresAt, int? MaxViews, bool HideText, bool HideEmail,
     bool Disabled, SendAudience Audience, string? Recipients, string? PrivateNote);
@@ -105,16 +107,24 @@ public sealed partial class VaultSession
         }
     }
 
-    public async Task<SendEntry> UpdateSendAsync(SendEditDraft draft, CancellationToken cancellation)
+    public Task<SendEntry> UpdateSendAsync(SendEditDraft draft, CancellationToken cancellation) =>
+        UpdateSendAsync(draft, new SendAccessUpdate(draft.Audience, draft.Recipients), cancellation);
+
+    public async Task<SendEntry> UpdateSendAsync(SendEditDraft draft, SendAccessUpdate access, CancellationToken cancellation)
     {
         ValidateSendDates(draft.DeletesAt, draft.ExpiresAt);
         if (draft.Id == Guid.Empty || draft.Type is not (0 or 1) || string.IsNullOrWhiteSpace(draft.Name)
             || draft.Name.Length > 200 || draft.MaxViews is <= 0 || (draft.Type == 0 && string.IsNullOrEmpty(draft.Text)))
             throw new SendInputException();
+        if (access.Audience is not (SendAudience.Anyone or SendAudience.Password or SendAudience.Email)
+            || access.Audience != SendAudience.Password && !string.IsNullOrEmpty(access.NewPassword)
+            || access.Audience != SendAudience.Email && !string.IsNullOrEmpty(access.Recipients)
+            || access.Audience == SendAudience.Password && draft.Audience != SendAudience.Password
+                && string.IsNullOrEmpty(access.NewPassword)) throw new SendInputException();
+        var recipients = access.Audience == SendAudience.Email ? ParseRecipients(access.Recipients ?? "") : null;
+        var path = $"sends/{draft.Id}";
         var epoch = BeginSend();
-        var current = await RequestSendAsync(HttpMethod.Get, $"sends/{draft.Id}", epoch, cancellation).ConfigureAwait(false);
-        // Keep existing access protection and the link's encryption key. Never send a
-        // server password hash back as a new password, which would hash it again.
+        var current = await RequestSendAsync(HttpMethod.Get, path, epoch, cancellation).ConfigureAwait(false);
         if (current.Text("id") != draft.Id.ToString() || current.Number("type") != draft.Type
             || current.Text("revisionDate") != draft.Revision || ReadSendAudience(current) != draft.Audience
             || current.Text("key") is not { Length: > 0 } wrapped) throw new SendInputException();
@@ -132,12 +142,34 @@ public sealed partial class VaultSession
                 ["notes"] = string.IsNullOrEmpty(draft.PrivateNote) ? null : EncryptSendText(draft.PrivateNote, contentKey),
                 ["deletionDate"] = draft.DeletesAt.ToUniversalTime(), ["expirationDate"] = draft.ExpiresAt?.ToUniversalTime(),
                 ["maxAccessCount"] = draft.MaxViews, ["disabled"] = draft.Disabled, ["hideEmail"] = draft.HideEmail,
-                ["authType"] = (int)draft.Audience,
+                ["authType"] = (int)access.Audience,
             };
-            if (draft.Audience == SendAudience.Email) payload["emails"] = ParseRecipients(draft.Recipients ?? "");
+            if (recipients is not null) payload["emails"] = recipients;
+            var replacesPassword = access.NewPassword is { Length: > 0 };
+            if (access.NewPassword is { Length: > 0 } password)
+            {
+                // Bitwarden treats an explicit Password-to-Password update as a request
+                // to retain the stored hash. Its compatibility path accepts a new hash.
+                if (draft.Audience == SendAudience.Password) payload.Remove("authType");
+                payload["password"] = await HashSendPasswordAsync(password, secret, cancellation).ConfigureAwait(false);
+            }
             if (draft.Type == 0)
                 payload["text"] = new JsonObject { ["text"] = EncryptSendText(draft.Text, contentKey), ["hidden"] = draft.HideText };
-            var updated = await RequestSendAsync(HttpMethod.Put, $"sends/{draft.Id}", epoch, cancellation, payload).ConfigureAwait(false);
+            var updated = await RequestSendAsync(HttpMethod.Put, path, epoch, cancellation, payload).ConfigureAwait(false);
+            VerifySendIdentity(current, updated);
+            if (access.Audience == SendAudience.Anyone && draft.Audience == SendAudience.Password
+                && ReadSendAudience(updated) == SendAudience.Password)
+            {
+                // Older servers retain the password on an ordinary update.
+                updated = await RequestSendAsync(HttpMethod.Put, path + "/remove-password", epoch, cancellation).ConfigureAwait(false);
+                VerifySendIdentity(current, updated);
+            }
+            if (ReadSendAudience(updated) != access.Audience
+                || recipients is not null && !SameSendRecipients(updated.Text("emails"), recipients))
+                throw new BitwardenException(access.Audience == SendAudience.Email
+                    ? BitwardenProblem.UnsupportedSignIn : BitwardenProblem.InvalidServerResponse);
+            if (replacesPassword && (updated.Text("password") is not { Length: > 0 } updatedHash || updatedHash == current.Text("password")))
+                throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
             var entry = ReadSend(updated, key) ?? throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
             EnsureSendAccess(epoch);
             return entry;
@@ -187,21 +219,7 @@ public sealed partial class VaultSession
             if (!string.IsNullOrWhiteSpace(draft.PrivateNote))
                 payload["notes"] = EncryptSendText(draft.PrivateNote, contentKey);
             if (draft.Password.Length > 0)
-            {
-                var password = Encoding.UTF8.GetBytes(draft.Password);
-                byte[]? hash = null;
-                try
-                {
-                    hash = await Task.Run(() => Rfc2898DeriveBytes.Pbkdf2(password, secret, 100000,
-                        HashAlgorithmName.SHA256, 32), cancellation).ConfigureAwait(false);
-                    payload["password"] = Convert.ToBase64String(hash);
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(password);
-                    if (hash is not null) CryptographicOperations.ZeroMemory(hash);
-                }
-            }
+                payload["password"] = await HashSendPasswordAsync(draft.Password, secret, cancellation).ConfigureAwait(false);
             CryptographicOperations.ZeroMemory(userKey);
 
             JsonElement response;
@@ -372,6 +390,34 @@ public sealed partial class VaultSession
             return encrypted;
         }
         finally { CryptographicOperations.ZeroMemory(clear); }
+    }
+
+    private static void VerifySendIdentity(JsonElement previous, JsonElement updated)
+    {
+        if (updated.Text("id") != previous.Text("id") || updated.Text("accessId") != previous.Text("accessId")
+            || updated.Number("type") != previous.Number("type") || updated.Text("key") != previous.Text("key"))
+            throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
+    }
+
+    private static bool SameSendRecipients(string? returned, string requested) =>
+        returned is not null && returned.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(requested.Split(','));
+
+    private static async Task<string> HashSendPasswordAsync(string value, byte[] secret, CancellationToken cancellation)
+    {
+        var password = Encoding.UTF8.GetBytes(value);
+        byte[]? hash = null;
+        try
+        {
+            hash = await Task.Run(() => Rfc2898DeriveBytes.Pbkdf2(password, secret, 100000,
+                HashAlgorithmName.SHA256, 32), cancellation).ConfigureAwait(false);
+            return Convert.ToBase64String(hash);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(password);
+            if (hash is not null) CryptographicOperations.ZeroMemory(hash);
+        }
     }
 
     private static string? ParseRecipients(string? input)

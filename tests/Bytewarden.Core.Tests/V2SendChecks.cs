@@ -58,6 +58,15 @@ internal static partial class V2SignInChecks
         var recipientDraft = await session.ReadSendDraftAsync(recipients.Id, cancellation);
         Assert(recipientDraft.Audience == SendAudience.Email && recipientDraft.Recipients == "one@example.invalid,two@example.invalid",
             "V2 designated recipients use the normal email-verification access mode");
+        var recipientLink = await session.SendLinkAsync(recipients.Id, cancellation);
+        await session.UpdateSendAsync(recipientDraft, new SendAccessUpdate(SendAudience.Password, NewPassword: "set after email"), cancellation);
+        var v2Password = await session.ReadSendDraftAsync(recipients.Id, cancellation);
+        await session.UpdateSendAsync(v2Password, new SendAccessUpdate(SendAudience.Password, NewPassword: "replace V2 password"), cancellation);
+        var v2Replacement = await session.ReadSendDraftAsync(recipients.Id, cancellation);
+        await session.UpdateSendAsync(v2Replacement, new SendAccessUpdate(SendAudience.Anyone), cancellation);
+        Assert((await session.ReadSendDraftAsync(recipients.Id, cancellation)).Audience == SendAudience.Anyone
+            && await session.SendLinkAsync(recipients.Id, cancellation) == recipientLink,
+            "Changing V2 access modes and replacing the password preserves the recipient link");
 
         var key = session.ExportUnlockKey()!;
         try
@@ -218,7 +227,9 @@ internal static partial class V2SignInChecks
             if (path.Length == 3 && method == HttpMethod.Put)
             {
                 LastWrite = await ReadObjectAsync(request, cancellation);
-                foreach (var field in LastWrite) current[field.Key] = field.Value?.DeepClone();
+                foreach (var field in LastWrite)
+                    if (field.Key is not ("authType" or "password" or "emails")) current[field.Key] = field.Value?.DeepClone();
+                SendServerAuth.Apply(current, LastWrite, legacy: false, _revision);
                 Revise(current);
                 return Reply(current);
             }
