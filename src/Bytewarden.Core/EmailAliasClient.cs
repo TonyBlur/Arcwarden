@@ -68,22 +68,8 @@ public sealed class EmailAliasClient
             || bytes[0] == 192 && bytes[1] == 168 || bytes[0] == 100 && bytes[1] is >= 64 and <= 127;
     }
 
-    public static string NormalizeDomain(string? value)
-    {
-        var domain = value?.Trim() ?? "";
-        if (domain.Length is < 3 or > 253 || domain.EndsWith('.') || !domain.Contains('.')
-            || Uri.CheckHostName(domain) != UriHostNameType.Dns)
-            throw new EmailAliasException(AliasProblem.InvalidDomain);
-        try
-        {
-            var ascii = new System.Globalization.IdnMapping().GetAscii(domain).ToLowerInvariant();
-            if (ascii.Split('.').Any(label => label.Length == 0 || label.StartsWith('-') || label.EndsWith('-')
-                || label.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '-')))
-                throw new EmailAliasException(AliasProblem.InvalidDomain);
-            return ascii;
-        }
-        catch (ArgumentException) { throw new EmailAliasException(AliasProblem.InvalidDomain); }
-    }
+    public static string NormalizeDomain(string? value) =>
+        EmailAddressGenerator.NormalizeDomain(value) ?? throw new EmailAliasException(AliasProblem.InvalidDomain);
 
     internal static bool IsKeyValid(string value) => value.Length is > 0 and <= 2048
         && value.All(character => character is >= '!' and <= '~');

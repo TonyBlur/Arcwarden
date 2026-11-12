@@ -4,6 +4,7 @@ using Bytewarden.Core;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hooks;
+using Microsoft.UI.Reactor.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -29,6 +30,7 @@ internal sealed partial class VaultWindow
         private static readonly EmailAliasClient Aliases = new();
         private static readonly string[] AliasProviderNames = ["SimpleLogin", "Addy.io", "Firefox Relay", "Fastmail", "Forward Email", "DuckDuckGo"];
         private sealed record AliasSettingsSummary(AliasProvider Provider, string Endpoint, bool Trusted);
+        private readonly record struct AddressRecipe(bool PlusAddress, string Target, string? Website);
 
         public override Element Render()
         {
@@ -51,8 +53,16 @@ internal sealed partial class VaultWindow
             var (userCaps, setUserCaps) = UseState(false);
             var (userNumber, setUserNumber) = UseState(false);
             var (usernameMode, setUsernameMode) = UseState(0);
-            var (email, setEmail) = UseState("");
-            var (domain, setDomain) = UseState("");
+            var accountEmail = Props.Session?.CacheAccount.Email ?? "";
+            var accountDomain = accountEmail[(accountEmail.LastIndexOf('@') + 1)..];
+            var (email, setEmail) = UseState(accountEmail);
+            var (domain, setDomain) = UseState(accountDomain);
+            var (plusSource, setPlusSource) = UseState(0);
+            var (catchAllSource, setCatchAllSource) = UseState(0);
+            var emailInput = this.UseElementRef<TextBox>();
+            var domainInput = this.UseElementRef<TextBox>();
+            var generatedFor = UseRef<AddressRecipe?>(null);
+            var pendingAddress = UseRef<CancellationTokenSource?>(null);
             var (provider, setProvider) = UseState(AliasProvider.SimpleLogin);
             var (aliasDomain, setAliasDomain) = UseState("");
             var (aliasServer, setAliasServer) = UseState("");
@@ -104,17 +114,69 @@ internal sealed partial class VaultWindow
                 }
             }, usingAlias, provider, Props.Session);
 
+            var localAddress = mode == 2 && usernameMode is 1 or 2;
+            var websiteLabel = usernamePicker ? EmailAddressGenerator.WebsiteLabel(Props.Website) : null;
+            var address = new AddressRecipe(usernameMode == 1, usernameMode == 1 ? email : domain,
+                (usernameMode == 1 ? plusSource : catchAllSource) == 1 ? websiteLabel : null);
             object recipe = mode switch
             {
                 0 => (mode, length, upper, lower, numbers, symbols, minNumbers, minSymbols, avoidSimilar),
                 1 => (mode, wordCount, separator, phraseCaps, phraseNumber),
+                2 when localAddress => (mode, address),
                 _ => (mode, usernameMode, userCaps, userNumber, provider),
             };
             UseEffect(() =>
             {
-                if (mode == 2 && usernameMode != 0) setValue("");
-                else Generate();
+                if (!localAddress)
+                {
+                    generatedFor.Current = null;
+                    if (usingAlias) setValue("");
+                    else Generate();
+                    return () => { };
+                }
+                if (generatedFor.Current == address) return () => { };
+                var source = new CancellationTokenSource();
+                pendingAddress.Current = source;
+                _ = PreviewAddressAsync(source.Token);
+                return () =>
+                {
+                    source.Cancel();
+                    source.Dispose();
+                    if (ReferenceEquals(pendingAddress.Current, source)) pendingAddress.Current = null;
+                };
             }, recipe);
+
+            async Task PreviewAddressAsync(CancellationToken cancellation)
+            {
+                try
+                {
+                    await Task.Delay(180, cancellation);
+                    if (!cancellation.IsCancellationRequested) GenerateAddress(address, reportErrors: false);
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+            }
+
+            void GenerateAddress(AddressRecipe draft, bool reportErrors)
+            {
+                var generated = draft.PlusAddress ? EmailAddressGenerator.PlusAddress(draft.Target, draft.Website)
+                    : EmailAddressGenerator.CatchAll(draft.Target, draft.Website);
+                generatedFor.Current = draft;
+                if (generated is not null) Store(generated);
+                else
+                {
+                    setValue("");
+                    if (reportErrors)
+                        Props.Notify(t.Choose("无法生成有效地址，请检查邮箱、域名和地址长度。",
+                            "Could not generate a valid address. Check the email, domain, and address length."), InfoBarSeverity.Error);
+                }
+            }
+
+            AddressRecipe CurrentAddress() => address with
+            {
+                Target = (address.PlusAddress ? emailInput.Current : domainInput.Current)?.Text ?? address.Target,
+            };
+            var shownValue = localAddress && generatedFor.Current != address ? "" : value;
+            string ValueForUse() => localAddress && generatedFor.Current != CurrentAddress() ? "" : shownValue;
 
             void Store(string generated)
             {
@@ -141,17 +203,12 @@ internal sealed partial class VaultWindow
                             var word = FormatWord(RandomWord(), userCaps);
                             Store(userNumber ? word + RandomNumberGenerator.GetInt32(10000).ToString("D4") : word);
                             break;
-                        case 2 when usernameMode == 1:
-                            var address = email.Trim();
-                            if (!AccountProfile.IsEmailValid(address)) throw new VaultInputException();
-                            var at = address.LastIndexOf('@');
-                            Store(address[..at].Split('+', 2)[0] + "+" + RandomTag() + address[at..]);
-                            break;
-                        case 2 when usernameMode == 2:
-                            var host = domain.Trim();
-                            if (Uri.CheckHostName(host) != UriHostNameType.Dns || !host.Contains('.') ||
-                                !AccountProfile.IsEmailValid("test@" + host)) throw new VaultInputException();
-                            Store(RandomTag() + "@" + host);
+                        case 2 when localAddress:
+                            pendingAddress.Current?.Cancel();
+                            var draft = CurrentAddress();
+                            if (draft.PlusAddress) setEmail(draft.Target);
+                            else setDomain(draft.Target);
+                            GenerateAddress(draft, reportErrors: true);
                             break;
                         default:
                             _ = CreateAlias();
@@ -292,7 +349,7 @@ internal sealed partial class VaultWindow
                         .HAlign(HorizontalAlignment.Stretch).IsEnabled(!busy).Grid(row: 0, column: index).WithKey(index.ToString());
                 }).ToArray()) with { ColumnSpacing = 4 };
             var result = Surface(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto, GridSize.Auto],
-                TextBox(value).Set(control =>
+                TextBox(shownValue).Set(control =>
                 {
                     control.IsReadOnly = true;
                     control.TextWrapping = TextWrapping.Wrap;
@@ -300,10 +357,24 @@ internal sealed partial class VaultWindow
                 }).CornerRadius(Radius).AutomationName(t.Choose("生成结果", "Generated value")).Grid(row: 0, column: 0),
                 HStack(8, busy || loadingAlias ? BusyRing() : ActionGlyph(usingAlias
                         ? t.Choose("生成别名", "Generate alias") : t.Choose("重新生成", "Regenerate"), "\uE895", Generate),
-                        ActionGlyph(t.Choose("复制", "Copy"), "\uE8C8", () => Props.Copy(value)).IsEnabled(value.Length > 0))
+                        ActionGlyph(t.Choose("复制", "Copy"), "\uE8C8", () =>
+                        {
+                            if (ValueForUse() is { Length: > 0 } generated) Props.Copy(generated);
+                        }).IsEnabled(shownValue.Length > 0))
                     .Margin(12, 0, 0, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
-                value.Length == 0 ? null : Caption(t.Choose($"长度 · {value.Length}", $"Length · {value.Length}"))
+                shownValue.Length == 0 ? null : Caption(t.Choose($"长度 · {shownValue.Length}", $"Length · {shownValue.Length}"))
                     .Margin(0, 5, 0, 0).Grid(row: 1, column: 0)));
+
+            Element? AddressSource(int selected, Action<int> change) => websiteLabel is null ? null
+                : ComboBox([t.Choose("随机", "Random"), t.Choose("网站名称", "Website name")], selected,
+                    next => { if (next is 0 or 1) change(next); }).Header(t.Choose("地址标识", "Address identifier"))
+                    .CornerRadius(Radius);
+
+            Element AddressTarget(string label, string target, Action<string> change, ElementRef<TextBox> input, string key) =>
+                TextBox(default, change, header: label).Ref(input).CornerRadius(Radius)
+                    .Set(control => { control.MaxLength = 254; EnterToSubmit.Bind(control, Generate); })
+                    .OnMountAdd(element => ((TextBox)element).Text = target)
+                    .WithKey(key);
 
             Element options = mode switch
             {
@@ -336,10 +407,10 @@ internal sealed partial class VaultWindow
                     {
                         0 => VStack(10, CheckBox(userCaps, setUserCaps, t.Choose("首字母大写", "Capitalize word")),
                             CheckBox(userNumber, setUserNumber, t.Choose("包含数字", "Include number"))),
-                        1 => TextBox(email, setEmail, header: t.Choose("电子邮箱", "Email address"))
-                            .CornerRadius(Radius).Set(control => EnterToSubmit.Bind(control, Generate)),
-                        2 => TextBox(domain, setDomain, header: t.Choose("域名", "Domain"))
-                            .CornerRadius(Radius).Set(control => EnterToSubmit.Bind(control, Generate)),
+                        1 => VStack(10, AddressSource(plusSource, setPlusSource),
+                            AddressTarget(t.Choose("电子邮箱", "Email address"), email, setEmail, emailInput, "plus-address-target")),
+                        2 => VStack(10, AddressSource(catchAllSource, setCatchAllSource),
+                            AddressTarget(t.Choose("域名", "Domain"), domain, setDomain, domainInput, "catch-all-target")),
                         _ => VStack(10,
                             ComboBox(AliasProviderNames, (int)provider, next =>
                             {
@@ -396,16 +467,18 @@ internal sealed partial class VaultWindow
             {
                 var content = ScrollView(VStack(14, usernamePicker ? null : tabs, result, Subtitle(t.Choose("选项", "Options")), Surface(options)))
                     .MaxHeight(420);
+                var useLabel = !usernamePicker ? t.Choose("使用此密码", "Use this password")
+                    : usernameMode == 0 ? t.Choose("使用此用户名", "Use this username") : t.Choose("使用此邮箱", "Use this email");
                 return (ContentDialog(usernamePicker ? t.Choose("用户名生成器", "Username generator") : t.Choose("密码生成器", "Password generator"),
-                    content, usernamePicker ? t.Choose("使用此用户名", "Use this username") : t.Choose("使用此密码", "Use this password")).Closed(result =>
+                    content, useLabel).Closed(result =>
                     {
-                        if (result == ContentDialogResult.Primary && value.Length > 0)
-                            (Props.UseUsername ?? Props.UsePassword)?.Invoke(value);
+                        if (result == ContentDialogResult.Primary && ValueForUse() is { Length: > 0 } generated)
+                            (Props.UseUsername ?? Props.UsePassword)?.Invoke(generated);
                         Props.Close?.Invoke();
                     }) with
                     {
                         IsOpen = true,
-                        IsPrimaryButtonEnabled = value.Length > 0 && !busy,
+                        IsPrimaryButtonEnabled = shownValue.Length > 0 && !busy,
                         CloseButtonText = t.Choose("取消", "Cancel"),
                         DefaultButton = ContentDialogButton.None,
                     }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) =>
@@ -438,7 +511,6 @@ internal sealed partial class VaultWindow
                 .AutomationName(label);
 
         private static string FormatWord(string word, bool uppercase) => uppercase ? char.ToUpperInvariant(word[0]) + word[1..] : word;
-        private static string RandomTag() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
         private static string RandomWord()
         {
             var words = Words.Value;

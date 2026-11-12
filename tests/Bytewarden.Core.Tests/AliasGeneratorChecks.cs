@@ -71,8 +71,50 @@ internal static class AliasGeneratorChecks
             throw new InvalidOperationException("A cancelled response cannot provide an alias");
         }
         catch (OperationCanceledException) { }
+        VerifyLocalAddresses();
         await VerifyStorageAsync();
         Console.WriteLine("PASS: six email alias providers, exact authentication and destinations, minimal website data, trust gating, cancellation, and encrypted account/provider settings.");
+    }
+
+    private static void VerifyLocalAddresses()
+    {
+        var site = EmailAddressGenerator.WebsiteLabel(new Uri("https://LOGIN.example.co.uk:8443/signin?q=private#fragment"));
+        Assert(site == "login.example.co.uk", "Website labels use the full hostname without a port, path or query");
+        Assert(EmailAddressGenerator.PlusAddress("alice@example.net", site) == "alice+login.example.co.uk@example.net"
+            && EmailAddressGenerator.PlusAddress("alice+work@example.net", site) == "alice+worklogin.example.co.uk@example.net",
+            "Website plus addresses preserve the mailbox and extend an existing subaddress");
+        Assert(EmailAddressGenerator.PlusAddress("\"a b\"@example.net", site) == "\"a b+login.example.co.uk\"@example.net",
+            "Quoted local parts remain quoted");
+        Assert(EmailAddressGenerator.CatchAll(" @EXAMPLE.NET ", site) == "login.example.co.uk@example.net",
+            "A catch-all website address uses the selected delivery domain");
+
+        var idn = EmailAddressGenerator.WebsiteLabel(new Uri("https://MÜNCHEN.example./signin"));
+        Assert(idn == "xn--mnchen-3ya.example"
+            && EmailAddressGenerator.CatchAll("münchen.example", idn) == "xn--mnchen-3ya.example@xn--mnchen-3ya.example",
+            "Internationalized names are represented as valid ASCII labels");
+        Assert(EmailAddressGenerator.WebsiteLabel(new Uri("http://localhost:8080")) == "localhost"
+            && EmailAddressGenerator.WebsiteLabel(new Uri("http://127.0.0.1:8080")) == "127.0.0.1",
+            "Localhost and IPv4 labels are valid in email local parts");
+
+        foreach (var invalid in new[] { "file:///tmp/account", "https://user@example.com", "http://[::1]:8080",
+            "https://" + new string('a', 60) + ".example.com" })
+            Assert(EmailAddressGenerator.WebsiteLabel(new Uri(invalid)) is null, "Unusable website labels are rejected");
+        foreach (var invalid in new[] { "", "example", "@", "example..net", "example.net/path", "https://example.net" })
+            Assert(EmailAddressGenerator.CatchAll(invalid, site) is null, "Malformed catch-all destinations are rejected");
+        Assert(EmailAddressGenerator.PlusAddress("invalid", site) is null
+            && EmailAddressGenerator.PlusAddress(new string('a', 58) + "@example.net", site) is null
+            && EmailAddressGenerator.PlusAddress(new string('你', 20) + "@example.net", site) is null,
+            "Plus-address generation enforces valid mailboxes and byte-length limits");
+
+        var random = Enumerable.Range(0, 24).Select(_ => EmailAddressGenerator.CatchAll("example.net", null)!).ToArray();
+        Assert(random.Distinct().Count() > 1 && random.All(value => value.Length == 20
+            && value.EndsWith("@example.net", StringComparison.Ordinal)
+            && value[..8].All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character))),
+            "Random mode uses eight lowercase alphanumeric characters");
+        var plus = EmailAddressGenerator.PlusAddress("alice+work@example.net", null);
+        Assert(plus is { Length: 30 } && plus.StartsWith("alice+work", StringComparison.Ordinal)
+            && plus.EndsWith("@example.net", StringComparison.Ordinal), "Random plus addresses keep the existing tag");
+        Console.WriteLine("PASS: local email generation with exact website hostnames, preserved tags, IDN, and email bounds.");
     }
 
     private static async Task VerifyStorageAsync()
