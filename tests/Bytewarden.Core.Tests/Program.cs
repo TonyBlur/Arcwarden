@@ -54,8 +54,64 @@ foreach (var legacy in new[] { false, true })
     var latest = await session.ReadSendDraftAsync(created.Id, token);
     await Reject(() => session.UpdateSendAsync(latest with { Audience = SendAudience.Anyone }, token));
     Assert(server.Writes == writes, "Ordinary editing must not silently remove access protection");
+    await Reject(() => session.UpdateSendAsync(latest, new SendAccessUpdate(SendAudience.Email), token));
+    Assert(server.Writes == writes, "An email change without recipients is rejected before writing");
+    var oldHash = server.Current["password"]!.ToString();
+    var secret = System.Buffers.Text.Base64Url.DecodeFromChars(link.AsSpan(link.LastIndexOf('/') + 1));
+    try
+    {
+        const string replacement = "fixture replacement password";
+        await session.UpdateSendAsync(latest, new SendAccessUpdate(SendAudience.Password, NewPassword: replacement), token);
+        var expectedHash = Rfc2898DeriveBytes.Pbkdf2(replacement, secret, 100000, HashAlgorithmName.SHA256, 32);
+        Assert(!server.LastWrite!.ContainsKey("authType") && server.LastWrite["password"]!.ToString() == Convert.ToBase64String(expectedHash)
+            && server.Current["password"]!.ToString() != oldHash && await session.SendLinkAsync(created.Id, token) == link,
+            "Password replacement uses the compatible update, derives a fresh wire value, and preserves the link");
+    }
+    finally { CryptographicOperations.ZeroMemory(secret); }
+
     await session.RemoveSendPasswordAsync(created.Id, token);
-    Assert((await session.ReadSendDraftAsync(created.Id, token)).Audience == SendAudience.Anyone, "Explicit remove-password operation must work");
+    var open = await session.ReadSendDraftAsync(created.Id, token);
+    Assert(open.Audience == SendAudience.Anyone, "Explicit remove-password operation must work");
+    await Reject(() => session.UpdateSendAsync(open, new SendAccessUpdate(SendAudience.Password), token));
+    await session.UpdateSendAsync(open, new SendAccessUpdate(SendAudience.Password, NewPassword: "protect this link"), token);
+    var passwordProtected = await session.ReadSendDraftAsync(created.Id, token);
+    Assert(passwordProtected.Audience == SendAudience.Password, "An existing public Send can gain a password");
+    var beforePublish = server.Writes;
+    await session.UpdateSendAsync(passwordProtected, new SendAccessUpdate(SendAudience.Anyone), token);
+    Assert(server.Writes == beforePublish + (legacy ? 2 : 1)
+        && (await session.ReadSendDraftAsync(created.Id, token)).Audience == SendAudience.Anyone,
+        "Publishing removes the old password using the correct server-specific flow");
+
+    var published = await session.ReadSendDraftAsync(created.Id, token);
+    var emailAccess = new SendAccessUpdate(SendAudience.Email, "one@example.invalid; two@example.invalid; ONE@example.invalid");
+    if (legacy)
+    {
+        var beforeUnsupported = server.Writes;
+        try
+        {
+            await session.UpdateSendAsync(published, emailAccess, token);
+            throw new InvalidOperationException("The legacy server must reject email protection");
+        }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.BadRequest) { }
+        Assert(server.Writes == beforeUnsupported, "An unsupported email change cannot write to the legacy server");
+    }
+    else
+    {
+        await session.UpdateSendAsync(published, new SendAccessUpdate(SendAudience.Password, NewPassword: "password before email"), token);
+        var beforeEmail = await session.ReadSendDraftAsync(created.Id, token);
+        await session.UpdateSendAsync(beforeEmail, emailAccess, token);
+        var email = await session.ReadSendDraftAsync(created.Id, token);
+        Assert(email.Audience == SendAudience.Email && email.Recipients == "one@example.invalid,two@example.invalid"
+            && server.Current["password"] is null, "Switching to email clears the password and deduplicates recipients");
+        await session.UpdateSendAsync(email, new SendAccessUpdate(SendAudience.Email, "replacement@example.invalid"), token);
+        var editedEmail = await session.ReadSendDraftAsync(created.Id, token);
+        Assert(editedEmail.Recipients == "replacement@example.invalid", "Editing the list replaces the authorized recipients");
+        await session.UpdateSendAsync(editedEmail, new SendAccessUpdate(SendAudience.Password, NewPassword: "password after email"), token);
+        var afterEmail = await session.ReadSendDraftAsync(created.Id, token);
+        Assert(afterEmail.Audience == SendAudience.Password && afterEmail.Recipients is null,
+            "Switching to password clears previous recipients");
+    }
+    Assert(await session.SendLinkAsync(created.Id, token) == link, "Every access change keeps the same URL");
     passed++;
 
     server.SeedFile();
@@ -150,15 +206,14 @@ sealed class SendServer(bool legacy) : HttpMessageHandler
             var raw = await request.Content!.ReadAsStringAsync(cancellation);
             LastWrite = JsonNode.Parse(raw)!.AsObject();
             if (!LastWrite.ContainsKey("disabled")) throw new Exception("Missing required disabled field");
-            if (request.Method == HttpMethod.Post)
-            {
-                Current = LastWrite.DeepClone().AsObject();
-                if (Current.ContainsKey("password")) Current["password"] = "fixture-server-password-hash";
-            }
+            if (legacy && LastWrite["emails"] is not null) return new(HttpStatusCode.BadRequest);
+            if (request.Method == HttpMethod.Post) Current = LastWrite.DeepClone().AsObject();
             else
             {
-                foreach (var pair in LastWrite) Current[pair.Key] = pair.Value?.DeepClone();
+                foreach (var pair in LastWrite)
+                    if (pair.Key is not ("authType" or "password" or "emails")) Current[pair.Key] = pair.Value?.DeepClone();
             }
+            SendServerAuth.Apply(Current, LastWrite, legacy, _revision);
             Writes++;
             Enrich();
             return Reply(Current);

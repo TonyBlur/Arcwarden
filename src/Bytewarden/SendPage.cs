@@ -29,7 +29,7 @@ internal sealed partial class VaultWindow
             var (busy, setBusy) = UseState(false);
             var (creating, setCreating) = UseState(false);
             var (editing, setEditing) = UseState<SendEditDraft?>(null);
-            var (removePassword, confirmRemovePassword) = UseState(false);
+            var (confirmingPublicAccess, setConfirmingPublicAccess) = UseState(false);
             var (deleting, confirmDelete) = UseState<Guid?>(null);
             var (name, setName) = UseState("");
             var (text, setText) = UseState("");
@@ -157,7 +157,9 @@ internal sealed partial class VaultWindow
                     setFile(result.Path);
             }
 
-            async Task Save(CancellationToken cancellation)
+            Task Save(CancellationToken cancellation) => SaveCore(cancellation, publicAccessConfirmed: false);
+
+            async Task SaveCore(CancellationToken cancellation, bool publicAccessConfirmed)
             {
                 var sendName = nameInput.Current?.Text ?? name;
                 var sendText = textInput.Current?.Text ?? text;
@@ -174,14 +176,22 @@ internal sealed partial class VaultWindow
                 var deletion = duration == Lifetimes.Length ? CombineDate(deleteDate, deleteTime) : now + Lifetimes[duration];
                 DateTimeOffset? expires = expiration == 0 ? null : expiration == Lifetimes.Length + 1
                     ? CombineDate(expireDate, expireTime) : now + Lifetimes[expiration - 1];
+                var chosenAudience = audience switch { 1 => SendAudience.Email, 2 => SendAudience.Password, _ => SendAudience.Anyone };
+                var accessPassword = chosenAudience == SendAudience.Password ? password.Current?.Password ?? "" : "";
                 if (editing is { } original)
                 {
+                    if (chosenAudience == SendAudience.Anyone && original.Audience != SendAudience.Anyone && !publicAccessConfirmed)
+                    {
+                        setConfirmingPublicAccess(true);
+                        return;
+                    }
                     var updated = await props.Session.UpdateSendAsync(original with
                     {
                         Name = sendName, Text = sendText, DeletesAt = deletion, ExpiresAt = expires, MaxViews = max,
                         HideText = hideText, HideEmail = hideEmail, Disabled = disabled,
-                        Recipients = original.Audience == SendAudience.Email ? sendRecipients : null, PrivateNote = sendNote,
-                    }, cancellation);
+                        PrivateNote = sendNote,
+                    }, new SendAccessUpdate(chosenAudience, chosenAudience == SendAudience.Email ? sendRecipients : null,
+                        accessPassword), cancellation);
                     if (cancellation.IsCancellationRequested) return;
                     setEntries((entries ?? []).Select(entry => entry.Id == updated.Id ? updated : entry).ToArray());
                     CloseEditor();
@@ -189,7 +199,6 @@ internal sealed partial class VaultWindow
                     return;
                 }
                 if (type == 1 && file is null) throw new SendInputException();
-                var accessPassword = audience == 2 ? password.Current?.Password ?? "" : "";
                 if (audience == 2 && accessPassword.Length == 0) throw new SendInputException();
                 var draft = new SendDraft(sendName, sendText, type == 1 ? file : null, deletion - now, accessPassword,
                     max, hideText, hideEmail, audience == 1 ? sendRecipients : null, sendNote, deletion, expires, disabled);
@@ -198,16 +207,6 @@ internal sealed partial class VaultWindow
                 setEntries([created, .. (entries ?? [])]);
                 CloseEditor();
                 props.Notify(t.Choose("已创建 Send。", "Send created."), InfoBarSeverity.Success);
-            }
-
-            async Task RemovePassword(CancellationToken cancellation)
-            {
-                if (editing is not { } current) return;
-                await props.Session.RemoveSendPasswordAsync(current.Id, cancellation);
-                var latest = await props.Session.ReadSendDraftAsync(current.Id, cancellation);
-                if (cancellation.IsCancellationRequested) return;
-                setEditing(latest); setAudience(0);
-                props.Notify(t.Choose("访问密码已移除。", "Access password removed."), InfoBarSeverity.Success);
             }
 
             async Task Copy(Guid id, CancellationToken cancellation)
@@ -258,13 +257,16 @@ internal sealed partial class VaultWindow
                 ComboBox([t.Choose("拥有链接的任何人", "Anyone with the link"), t.Choose("指定的人员", "Specific people"),
                         t.Choose("拥有访问密码的任何人", "Anyone with a password")], audience,
                     next => { if (next is >= 0 and <= 2) setAudience(next); })
-                    .Header(t.Choose("谁可以查看", "Who can view")).CornerRadius(Radius).IsEnabled(!busy && editing is null),
+                    .Header(t.Choose("谁可以查看", "Who can view")).CornerRadius(Radius).IsEnabled(!busy),
                 audience == 1 ? TextBox(recipients, setRecipients, header: t.Choose("接收者邮箱（逗号分隔）", "Recipient emails (comma separated)")).Ref(recipientsInput)
                     .Set(control => { control.MaxLength = 2500; EnterToSubmit.Bind(control, () => _ = Run(Save)); }).CornerRadius(Radius).IsEnabled(!busy) : null,
-                audience == 2 ? editing is null ? PasswordBox().Header(t.Choose("访问密码", "Access password")).Ref(password)
-                    .MaxLength(256).CornerRadius(Radius).Set(control => EnterToSubmit.Bind(control, () => _ = Run(Save))).IsEnabled(!busy)
-                    : VStack(8, Description(t.Choose("已设置访问密码。保存编辑会保留原密码。", "An access password is set. Saving keeps the existing password.")),
-                        IconButton(t.Choose("移除访问密码", "Remove access password"), "\uE785", () => confirmRemovePassword(true)).IsEnabled(!busy)) : null,
+                audience == 2 ? VStack(6,
+                    PasswordBox().Header(editing?.Audience == SendAudience.Password
+                        ? t.Choose("新访问密码", "New access password") : t.Choose("访问密码", "Access password"))
+                        .Ref(password).MaxLength(256).CornerRadius(Radius)
+                        .Set(control => EnterToSubmit.Bind(control, () => _ = Run(Save))).IsEnabled(!busy),
+                    editing?.Audience == SendAudience.Password
+                        ? Description(t.Choose("留空以保留当前密码。", "Leave blank to keep the current password.")) : null) : null,
                 TextBox(views, setViews, header: t.Choose("访问次数上限（可选）", "Maximum views (optional)")).Ref(viewsInput)
                     .Set(control => { control.MaxLength = 9; EnterToSubmit.Bind(control, () => _ = Run(Save)); }).CornerRadius(Radius).IsEnabled(!busy),
                 CheckBox(hideEmail, setHideEmail, t.Choose("对接收者隐藏我的邮箱", "Hide my email from recipients")).IsEnabled(!busy),
@@ -324,13 +326,12 @@ internal sealed partial class VaultWindow
                 entries is { Length: 0 } && !busy && !creating ? Description(t.Choose("还没有 Send。", "No Sends yet.")) : null,
                 VStack(10, rows)).MaxWidth(720).HAlign(HorizontalAlignment.Stretch).Padding(24));
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()], page,
-                !removePassword ? null : (ContentDialog(t.Choose("移除访问密码", "Remove access password"),
-                    Description(t.Choose("移除后，任何知道链接的人均可访问此 Send。继续移除？",
-                        "Anyone with the link will be able to access this Send after its password is removed. Continue?")),
-                    t.Choose("移除访问密码", "Remove access password")).Closed(result =>
+                !confirmingPublicAccess ? null : (ContentDialog(t.Choose("允许通过链接访问", "Allow access by link"),
+                    Description(t.Choose("保存后，任何拥有链接的人都可以查看此 Send。", "After saving, anyone with the link can view this Send.")),
+                    t.Choose("保存并允许访问", "Save and allow access")).Closed(result =>
                     {
-                        confirmRemovePassword(false);
-                        if (result == ContentDialogResult.Primary) _ = Run(RemovePassword);
+                        setConfirmingPublicAccess(false);
+                        if (result == ContentDialogResult.Primary) _ = Run(token => SaveCore(token, publicAccessConfirmed: true));
                     }) with
                     {
                         IsOpen = true, DefaultButton = ContentDialogButton.Close,
