@@ -35,6 +35,7 @@ internal sealed partial class VaultWindow : Component
     private readonly WindowsClipboard _clipboard = new();
     private readonly BitwardenClient _client = new();
     private readonly VaultCacheStore _cache = new(Path.Combine(Preferences.StorageDirectory, "vaults"));
+    private readonly AliasSettingsStore _aliasSettings = new(Path.Combine(Preferences.StorageDirectory, "aliases"));
     private readonly Dictionary<Guid, VaultSession> _sessions = [];
     private readonly Dictionary<Guid, SessionUnlockKey> _unlockKeys = [];
     private readonly Dictionary<Guid, int> _failedPins = [];
@@ -245,11 +246,16 @@ internal sealed partial class VaultWindow : Component
 
         async Task<bool> ClearCache(AccountProfile profile)
         {
-            try { await _cache.DeleteAsync(profile, CancellationToken.None); return true; }
+            try
+            {
+                await _cache.DeleteAsync(profile, CancellationToken.None);
+                await _aliasSettings.DeleteAsync(profile, null, CancellationToken.None);
+                return true;
+            }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                Notify(t.Choose("无法清理此账户的本地密码库，请检查文件权限后重试注销。",
-                    "Could not remove this account's local vault. Check file permissions and retry signing out."), InfoBarSeverity.Error);
+                Notify(t.Choose("无法清理此账户的本地数据，请检查文件权限后重试注销。",
+                    "Could not remove this account's local data. Check file permissions and retry signing out."), InfoBarSeverity.Error);
                 return false;
             }
         }
@@ -999,7 +1005,10 @@ internal sealed partial class VaultWindow : Component
                 SignIn, () => Navigate(Accounts), Notify))
                 .WithKey(loginAccount?.Id.ToString() ?? "new-account"),
             Accounts => AccountsPage(t, preferences, () => OpenLogin(null), SelectAccount, RemoveAccount, EditProfile, Notify),
-            Generator => new ComponentElement(typeof(GeneratorPage), new GeneratorProps(t, CopyValue, Notify, _generatorHistory, preferences.Theme)),
+            Generator => new ComponentElement(typeof(GeneratorPage),
+                new GeneratorProps(t, CopyValue, Notify, _generatorHistory, preferences.Theme,
+                    Session: unlocked ? session : null, AliasSettings: _aliasSettings))
+                .WithKey(unlocked ? session!.AccountId.ToString("N") : "generator-locked"),
             Send or Import when unlocked && session!.IsOffline => CenteredPage(Surface(VStack(16,
                 Tile("\uE753", 40), Title(t.Choose("离线模式", "Offline mode")),
                 Description(t.Choose("此操作需要连接服务器。密码库中的项目仍可查看和复制。", "This operation needs a server connection. Vault items remain available to view and copy.")),
@@ -1033,7 +1042,8 @@ internal sealed partial class VaultWindow : Component
                         change.Item.OrganizationId is null ? t.Choose("已转移到组织。", "Moved to organization.")
                             : t.Choose("集合已更新。", "Collections updated."), completed, settled, synchronize: false),
                     Notify, openItem, sort, setSort,
-                    new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme), preferences.VaultPaneWidth,
+                    new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, Session: session, AliasSettings: _aliasSettings),
+                    preferences.VaultPaneWidth,
                     width => SavePreferences(_preferences with { VaultPaneWidth = width })))
                 .WithKey($"{session!.AccountId:N}:{visiblePage}"),
             _ when account is not null && _cache.Exists(account) => new ComponentElement(typeof(CacheUnlockPage),

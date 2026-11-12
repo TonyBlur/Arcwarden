@@ -89,7 +89,7 @@ internal sealed partial class VaultWindow
             var availableCollections = Props.Vault.Collections.Where(collection => collection.OrganizationId == organization && collection.CanAddItems).ToArray();
             var validDestination = !creating || (organization is null ? Props.AllowPersonalOwnership
                 : collections.Count > 0 && collections.All(id => availableCollections.Any(collection => collection.Id == id)));
-            var (showGenerator, setShowGenerator) = UseState(false);
+            var (generatorField, setGeneratorField) = UseState<string?>(null);
             var initialWebsites = UseMemo(() => Rows(Props.Draft.Websites), []);
             var initialFields = UseMemo(() => Rows(Props.Draft.CustomFields), []);
             var (websites, setWebsites) = UseState(initialWebsites);
@@ -264,14 +264,17 @@ internal sealed partial class VaultWindow
                 {
                     var secret = SecretBox(t, value, label, Change, Save, inputBusy, multiline: name == "privateKey",
                         maxLength: Props.Draft.Type >= 6 ? 1000 : 0);
-                    return name == "password" ? VStack(6, secret.WithKey(showGenerator ? "picker-open" : "picker-closed"),
+                    return name == "password" ? VStack(6, secret.WithKey(generatorField == name ? "picker-open" : "picker-closed"),
                         IconButton(t.Choose("生成密码", "Generate password"), "\uE72C",
-                            () => setShowGenerator(true))
+                            () => setGeneratorField(name))
                             .IsEnabled(!inputBusy)) : secret;
                 }
-                return EditBox(value, label, Change, Save, inputBusy,
+                var field = EditBox(value, label, Change, Save, inputBusy,
                     multiline: name is "notes" or "publicKey", maxLength: name == "name" ? 200
                         : Props.Draft.Type >= 6 && name != "notes" ? 1000 : 10000);
+                return Props.Draft.Type == 1 && name == "username" ? VStack(6, field,
+                    IconButton(t.Choose("生成用户名", "Generate username"), "\uE72C",
+                        () => setGeneratorField(name)).IsEnabled(!inputBusy)) : field;
             }
 
             var links = LinkedFields(Props.Draft.Type);
@@ -431,11 +434,14 @@ internal sealed partial class VaultWindow
                         && VaultSession.AreItemFieldsValid(Props.Draft.Type, values) && !string.IsNullOrWhiteSpace(values.GetValueOrDefault("name")))))
                     .HAlign(HorizontalAlignment.Right));
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()], pane,
-                !showGenerator ? null : new ComponentElement(typeof(GeneratorPage), Props.Generator with
+                generatorField is null ? null : new ComponentElement(typeof(GeneratorPage), Props.Generator with
                 {
-                    UsePassword = password => SetValue("password", password),
-                    Close = () => setShowGenerator(false),
-                }),
+                    UsePassword = generatorField == "password" ? password => SetValue("password", password) : null,
+                    UseUsername = generatorField == "username" ? username => SetValue("username", username) : null,
+                    Website = generatorField == "username"
+                        ? websites.Select(row => WebsiteUri(row.Value.Address)).FirstOrDefault(uri => uri is not null) : null,
+                    Close = () => setGeneratorField(null),
+                }).WithKey(generatorField),
                 authorization is null ? null : new ComponentElement(typeof(ItemAuthorizationDialog),
                     new ItemAuthorizationProps(t, Props.Session, authorization, Props.Generator.Theme, () =>
                     {

@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Bytewarden.Core;
 using Microsoft.UI.Reactor;
@@ -15,7 +14,8 @@ namespace Bytewarden;
 internal sealed partial class VaultWindow
 {
     private sealed record GeneratorProps(UiText Text, Action<string> Copy, Action<string, InfoBarSeverity> Notify,
-        GeneratorHistory History, ElementTheme Theme, Action<string>? UsePassword = null, Action? Close = null);
+        GeneratorHistory History, ElementTheme Theme, Action<string>? UsePassword = null, Action? Close = null,
+        VaultSession? Session = null, AliasSettingsStore? AliasSettings = null, Action<string>? UseUsername = null, Uri? Website = null);
 
     private sealed class GeneratorPage : Component<GeneratorProps>
     {
@@ -26,16 +26,16 @@ internal sealed partial class VaultWindow
         private const string Similar = "Il1O0o|";
         private static readonly Lazy<string[]> Words = new(() => File.ReadLines(Program.AssetPath("EffWords.txt"))
             .Where(line => line.Length > 0 && !line.StartsWith('#')).ToArray());
-        private static readonly HttpClient Aliases = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
-        {
-            Timeout = TimeSpan.FromSeconds(20),
-        };
+        private static readonly EmailAliasClient Aliases = new();
+        private static readonly string[] AliasProviderNames = ["SimpleLogin", "Addy.io", "Firefox Relay", "Fastmail", "Forward Email", "DuckDuckGo"];
+        private sealed record AliasSettingsSummary(AliasProvider Provider, string Endpoint, bool Trusted);
 
         public override Element Render()
         {
             var t = Props.Text;
-            var picker = Props.UsePassword is not null;
-            var (mode, setMode) = UseState(0);
+            var usernamePicker = Props.UseUsername is not null;
+            var picker = Props.UsePassword is not null || usernamePicker;
+            var (mode, setMode) = UseState(usernamePicker ? 2 : 0);
             var (length, setLength) = UseState(20);
             var (wordCount, setWordCount) = UseState(6);
             var (separator, setSeparator) = UseState("-");
@@ -53,17 +53,62 @@ internal sealed partial class VaultWindow
             var (usernameMode, setUsernameMode) = UseState(0);
             var (email, setEmail) = UseState("");
             var (domain, setDomain) = UseState("");
+            var (provider, setProvider) = UseState(AliasProvider.SimpleLogin);
+            var (aliasDomain, setAliasDomain) = UseState("");
+            var (aliasServer, setAliasServer) = UseState("");
+            var (savedAlias, setSavedAlias) = UseState<AliasSettingsSummary?>(null);
+            var (loadedProvider, setLoadedProvider) = UseState<AliasProvider?>(null);
+            var (trustEndpoint, confirmTrust) = UseState<string?>(null);
+            var aliasServerInput = this.UseElementRef<TextBox>();
+            var aliasDomainInput = this.UseElementRef<TextBox>();
             var (value, setValue) = UseState("");
             var (history, showHistory) = UseState(false);
             var (busy, setBusy) = UseState(false);
             var token = this.UseElementRef<PasswordBox>();
             var request = UseRef<CancellationTokenSource?>(null);
             UseEffect(() => () => request.Current?.Cancel(), []);
+            var usingAlias = mode == 2 && usernameMode == 3;
+            var loadingAlias = usingAlias && loadedProvider != provider;
+            UseEffect(() =>
+            {
+                if (!usingAlias) return () => { };
+                var source = new CancellationTokenSource();
+                var cancellation = source.Token;
+                _ = LoadAliasSettings();
+                return () => { source.Cancel(); source.Dispose(); };
+
+                async Task LoadAliasSettings()
+                {
+                    setSavedAlias(null);
+                    setAliasServer("");
+                    setAliasDomain(provider == AliasProvider.ForwardEmail ? "hideaddress.net" : "");
+                    if (token.Current is { } input) input.Password = "";
+                    try
+                    {
+                        if (Props.Session is { IsUnlocked: true } session && Props.AliasSettings is { } settings
+                            && await settings.LoadAsync(session, provider, cancellation) is { } stored
+                            && !cancellation.IsCancellationRequested)
+                        {
+                            setSavedAlias(new(provider, stored.Server, stored.Trusted));
+                            setAliasDomain(stored.Domain);
+                            setAliasServer(stored.Server == EmailAliasClient.NormalizeServer(provider, null) ? "" : stored.Server);
+                        }
+                    }
+                    catch (Exception error) when (error is CryptographicException or JsonException or FormatException
+                        or IOException or UnauthorizedAccessException or BitwardenException or OperationCanceledException)
+                    {
+                        if (!cancellation.IsCancellationRequested && Props.Session?.IsUnlocked == true)
+                            Props.Notify(t.Choose("无法读取已保存的别名设置。", "Could not read saved alias settings."), InfoBarSeverity.Error);
+                    }
+                    finally { if (!cancellation.IsCancellationRequested) setLoadedProvider(provider); }
+                }
+            }, usingAlias, provider, Props.Session);
+
             object recipe = mode switch
             {
                 0 => (mode, length, upper, lower, numbers, symbols, minNumbers, minSymbols, avoidSimilar),
                 1 => (mode, wordCount, separator, phraseCaps, phraseNumber),
-                _ => (mode, usernameMode, userCaps, userNumber),
+                _ => (mode, usernameMode, userCaps, userNumber, provider),
             };
             UseEffect(() =>
             {
@@ -79,7 +124,7 @@ internal sealed partial class VaultWindow
 
             void Generate()
             {
-                if (request.Current is not null) return;
+                if (request.Current is not null || loadingAlias) return;
                 try
                 {
                     switch (mode)
@@ -120,41 +165,118 @@ internal sealed partial class VaultWindow
                 }
             }
 
-            async Task CreateAlias()
+            async Task CreateAlias(string? approvedServer = null)
             {
-                var apiKey = token.Current?.Password.Trim();
-                if (string.IsNullOrEmpty(apiKey))
+                if (request.Current is not null || loadingAlias) return;
+                using var source = new CancellationTokenSource();
+                request.Current = source;
+                var cancellation = source.Token;
+                var session = Props.Session;
+                try
                 {
-                    Props.Notify(t.Choose("请输入 SimpleLogin API 密钥。", "Enter a SimpleLogin API key."), InfoBarSeverity.Error);
-                    return;
+                    var customServer = aliasServerInput.Current?.Text ?? aliasServer;
+                    var enteredDomain = aliasDomainInput.Current?.Text ?? aliasDomain;
+                    setAliasServer(customServer);
+                    setAliasDomain(enteredDomain);
+                    var endpoint = EmailAliasClient.NormalizeServer(provider, customServer);
+                    var targetDomain = EmailAliasClient.RequiresDomain(provider) ? EmailAliasClient.NormalizeDomain(enteredDomain) : "";
+                    var apiKey = token.Current?.Password.Trim();
+                    var matchesSaved = savedAlias is { } saved && saved.Provider == provider && saved.Endpoint == endpoint;
+                    if (string.IsNullOrEmpty(apiKey) && !matchesSaved)
+                        throw new EmailAliasException(AliasProblem.InvalidKey);
+                    var trusted = approvedServer == endpoint || (matchesSaved && savedAlias!.Trusted);
+                    if (EmailAliasClient.RequiresTrust(endpoint) && !trusted)
+                    {
+                        confirmTrust(endpoint);
+                        return;
+                    }
+
+                    setBusy(true);
+                    var settings = Props.AliasSettings;
+                    var remembered = matchesSaved && session?.IsUnlocked == true && settings is not null
+                        ? await settings.LoadAsync(session, provider, cancellation) : null;
+                    if (string.IsNullOrEmpty(apiKey))
+                    {
+                        if (remembered is null || remembered.Server != endpoint) throw new EmailAliasException(AliasProblem.InvalidKey);
+                        apiKey = remembered.ApiKey;
+                    }
+
+                    var created = await Aliases.CreateAsync(provider, apiKey, targetDomain, customServer, trusted ? endpoint : null,
+                        cancellation, Props.Website);
+                    if (cancellation.IsCancellationRequested || session?.IsUnlocked == false) return;
+                    Store(created);
+                    if (session is not { IsUnlocked: true } || settings is null) return;
+                    if (remembered is null || remembered.Domain != targetDomain || remembered.ApiKey != apiKey || remembered.Trusted != trusted)
+                    {
+                        try { await settings.SaveAsync(session, provider, new(endpoint, targetDomain, apiKey, trusted), cancellation); }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException or BitwardenException)
+                        {
+                            if (!cancellation.IsCancellationRequested && session.IsUnlocked)
+                                Props.Notify(t.Choose("已生成别名，但无法保存提供商设置。", "Alias created. Provider settings could not be saved."), InfoBarSeverity.Warning);
+                            return;
+                        }
+                    }
+                    if (cancellation.IsCancellationRequested || !session.IsUnlocked) return;
+                    setSavedAlias(new(provider, endpoint, trusted));
+                    if (token.Current is { } box) box.Password = "";
                 }
+                catch (EmailAliasException error)
+                {
+                    if (!cancellation.IsCancellationRequested) Props.Notify(AliasError(error.Problem), InfoBarSeverity.Error);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException or JsonException
+                    or FormatException or BitwardenException or OperationCanceledException)
+                {
+                    if (!cancellation.IsCancellationRequested && session?.IsUnlocked != false)
+                        Props.Notify(t.Choose("无法使用已保存的别名设置。", "Could not use the saved alias settings."), InfoBarSeverity.Error);
+                }
+                finally
+                {
+                    request.Current = null;
+                    if (!cancellation.IsCancellationRequested) setBusy(false);
+                }
+            }
+
+            async Task ForgetAlias()
+            {
+                if (request.Current is not null || Props.Session is not { IsUnlocked: true } session || Props.AliasSettings is not { } settings) return;
                 using var source = new CancellationTokenSource();
                 request.Current = source;
                 setBusy(true);
                 try
                 {
-                    using var message = new HttpRequestMessage(HttpMethod.Post, "https://app.simplelogin.io/api/alias/random/new")
-                    {
-                        Content = new StringContent("{}", Encoding.UTF8, "application/json"),
-                    };
-                    if (!message.Headers.TryAddWithoutValidation("Authentication", apiKey)) throw new HttpRequestException();
-                    using var response = await Aliases.SendAsync(message, source.Token);
-                    response.EnsureSuccessStatusCode();
-                    using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(source.Token));
-                    if (document.RootElement.TryGetProperty("alias", out var alias) && alias.GetString() is { } created &&
-                        AccountProfile.IsEmailValid(created)) Store(created);
-                    else throw new FormatException();
+                    await settings.DeleteAsync(session, provider, source.Token);
+                    if (source.IsCancellationRequested) return;
+                    setSavedAlias(null);
+                    if (token.Current is { } box) box.Password = "";
                 }
-                catch (Exception error) when (error is HttpRequestException or JsonException or FormatException or OperationCanceledException)
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or OperationCanceledException)
                 {
                     if (!source.IsCancellationRequested)
-                        Props.Notify(t.Choose("无法创建 SimpleLogin 别名。", "Could not create a SimpleLogin alias."), InfoBarSeverity.Error);
+                        Props.Notify(t.Choose("无法移除已保存的别名设置。", "Could not remove saved alias settings."), InfoBarSeverity.Error);
                 }
                 finally
                 {
                     request.Current = null;
                     if (!source.IsCancellationRequested) setBusy(false);
                 }
+            }
+
+            string AliasError(AliasProblem problem) => problem switch
+            {
+                AliasProblem.InvalidKey => t.Choose("请输入有效的 API 密钥。", "Enter a valid API key."),
+                AliasProblem.InvalidDomain => t.Choose("请输入有效的邮箱域名。", "Enter a valid email domain."),
+                AliasProblem.InvalidServer => t.Choose("请输入有效的自托管服务器 URL。", "Enter a valid self-hosted server URL."),
+                AliasProblem.Denied => t.Choose("提供商拒绝创建别名，请检查 API 权限或订阅。", "The provider denied the request. Check API permissions or your subscription."),
+                AliasProblem.RateLimited => t.Choose("请求过多，请稍后重试。", "Too many requests. Try again later."),
+                AliasProblem.InvalidResponse => t.Choose("提供商未返回有效的邮箱别名。", "The provider did not return a valid email alias."),
+                _ => t.Choose("无法联系别名提供商，请检查连接。", "Could not reach the alias provider. Check your connection."),
+            };
+
+            bool SavedAliasMatchesServer()
+            {
+                try { return savedAlias?.Endpoint == EmailAliasClient.NormalizeServer(provider, aliasServer); }
+                catch (EmailAliasException) { return false; }
             }
 
             var types = new[] { t.Choose("密码", "Password"), t.Choose("密码短语", "Passphrase"), t.Choose("用户名", "Username") };
@@ -176,7 +298,8 @@ internal sealed partial class VaultWindow
                     control.TextWrapping = TextWrapping.Wrap;
                     control.FontFamily = new FontFamily("Cascadia Mono, Consolas");
                 }).CornerRadius(Radius).AutomationName(t.Choose("生成结果", "Generated value")).Grid(row: 0, column: 0),
-                HStack(8, busy ? BusyRing() : ActionGlyph(t.Choose("重新生成", "Regenerate"), "\uE895", Generate),
+                HStack(8, busy || loadingAlias ? BusyRing() : ActionGlyph(usingAlias
+                        ? t.Choose("生成别名", "Generate alias") : t.Choose("重新生成", "Regenerate"), "\uE895", Generate),
                         ActionGlyph(t.Choose("复制", "Copy"), "\uE8C8", () => Props.Copy(value)).IsEnabled(value.Length > 0))
                     .Margin(12, 0, 0, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
                 value.Length == 0 ? null : Caption(t.Choose($"长度 · {value.Length}", $"Length · {value.Length}"))
@@ -201,7 +324,13 @@ internal sealed partial class VaultWindow
                 _ => VStack(12,
                     ComboBox([t.Choose("随机单词", "Random word"), t.Choose("附加地址电子邮箱", "Plus addressed email"),
                             t.Choose("Catch-all 电子邮箱", "Catch-all email"), t.Choose("转发电子邮件别名", "Forwarded email alias")],
-                        usernameMode, next => { if (next is >= 0 and <= 3) setUsernameMode(next); })
+                        usernameMode, next =>
+                        {
+                            if (next is < 0 or > 3 || next == usernameMode) return;
+                            setLoadedProvider(null);
+                            confirmTrust(null);
+                            setUsernameMode(next);
+                        })
                         .Header(t.Choose("用户名类型", "Username type")).CornerRadius(Radius).IsEnabled(!busy),
                     usernameMode switch
                     {
@@ -211,9 +340,45 @@ internal sealed partial class VaultWindow
                             .CornerRadius(Radius).Set(control => EnterToSubmit.Bind(control, Generate)),
                         2 => TextBox(domain, setDomain, header: t.Choose("域名", "Domain"))
                             .CornerRadius(Radius).Set(control => EnterToSubmit.Bind(control, Generate)),
-                        _ => VStack(10, Description(t.Choose("使用 SimpleLogin 创建转发别名。", "Create a forwarded alias through SimpleLogin.")),
-                            PasswordBox().Header("SimpleLogin API key").Ref(token).CornerRadius(Radius).IsEnabled(!busy)
-                                .Set(control => EnterToSubmit.Bind(control, Generate))),
+                        _ => VStack(10,
+                            ComboBox(AliasProviderNames, (int)provider, next =>
+                            {
+                                if (next < 0 || next >= AliasProviderNames.Length || next == (int)provider) return;
+                                if (token.Current is { } box) box.Password = "";
+                                setLoadedProvider(null);
+                                confirmTrust(null);
+                                setProvider((AliasProvider)next);
+                            }).Header(t.Choose("服务提供商", "Provider")).CornerRadius(Radius).IsEnabled(!busy),
+                            EmailAliasClient.RequiresDomain(provider) ? TextBox(aliasDomain, setAliasDomain,
+                                    header: t.Choose("邮箱域名", "Email domain")).Ref(aliasDomainInput).CornerRadius(Radius)
+                                .IsEnabled(!busy && !loadingAlias)
+                                .Set(control => { control.MaxLength = 253; EnterToSubmit.Bind(control, Generate); }) : null,
+                            EmailAliasClient.SupportsCustomServer(provider) ? TextBox(aliasServer, setAliasServer,
+                                    header: t.Choose("自托管服务器 URL（可选）", "Self-hosted server URL (optional)"))
+                                .Ref(aliasServerInput).CornerRadius(Radius).IsEnabled(!busy && !loadingAlias)
+                                .Set(control => { control.MaxLength = 1024; EnterToSubmit.Bind(control, Generate); }) : null,
+                            PasswordBox().Header(t.Choose("API 密钥", "API key")).Ref(token).MaxLength(2048)
+                                .CornerRadius(Radius).IsEnabled(!busy && !loadingAlias).WithKey(provider.ToString())
+                                .Set(control => EnterToSubmit.Bind(control, Generate)),
+                            savedAlias?.Provider == provider ? HStack(8,
+                                Description(SavedAliasMatchesServer()
+                                    ? t.Choose("已保存密钥，留空可继续使用。", "A key is saved. Leave blank to reuse it.")
+                                    : t.Choose("已保存的密钥仅用于原服务器。", "The saved key applies to the original server.")),
+                                Button(t.Choose("移除", "Remove"), () => _ = ForgetAlias())
+                                    .AutomationName(t.Choose("移除保存的密钥", "Remove saved key"))
+                                    .CornerRadius(Radius).IsEnabled(!busy && !loadingAlias)) : null,
+                            trustEndpoint is null ? null : Surface(VStack(8,
+                                BodyStrong(t.Choose("信任自托管服务器", "Trust self-hosted server")),
+                                Body(trustEndpoint).TextWrapping(),
+                                Description(t.Choose("此地址使用 HTTP 或指向本地网络。确认后将向此地址发送 API 密钥。",
+                                    "This address uses HTTP or points to a local network. Confirm to send the API key to this address.")),
+                                HStack(8, Button(t.Choose("信任并生成", "Trust and generate"), () =>
+                                    {
+                                        confirmTrust(null);
+                                        _ = CreateAlias(trustEndpoint);
+                                    }).AutomationName(t.Choose("信任并生成", "Trust and generate")).AccentButton().CornerRadius(Radius),
+                                    Button(t.Choose("取消", "Cancel"), () => confirmTrust(null))
+                                        .AutomationName(t.Choose("取消信任此服务器", "Cancel server trust")).CornerRadius(Radius))))),
                     }),
             };
 
@@ -229,12 +394,13 @@ internal sealed partial class VaultWindow
                         .WithKey(item.Id.ToString())).ToArray())).MaxHeight(340));
             if (picker)
             {
-                var content = ScrollView(VStack(14, tabs, result, Subtitle(t.Choose("选项", "Options")), Surface(options)))
+                var content = ScrollView(VStack(14, usernamePicker ? null : tabs, result, Subtitle(t.Choose("选项", "Options")), Surface(options)))
                     .MaxHeight(420);
-                return (ContentDialog(t.Choose("密码生成器", "Password generator"), content,
-                    t.Choose("使用此密码", "Use this password")).Closed(result =>
+                return (ContentDialog(usernamePicker ? t.Choose("用户名生成器", "Username generator") : t.Choose("密码生成器", "Password generator"),
+                    content, usernamePicker ? t.Choose("使用此用户名", "Use this username") : t.Choose("使用此密码", "Use this password")).Closed(result =>
                     {
-                        if (result == ContentDialogResult.Primary && value.Length > 0) Props.UsePassword?.Invoke(value);
+                        if (result == ContentDialogResult.Primary && value.Length > 0)
+                            (Props.UseUsername ?? Props.UsePassword)?.Invoke(value);
                         Props.Close?.Invoke();
                     }) with
                     {
@@ -260,7 +426,7 @@ internal sealed partial class VaultWindow
                     .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(HorizontalAlignment.Stretch)
                     .Background(Theme.Ref("CardBackgroundFillColorDefaultBrush"))
                     .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush")),
-                history ? (ContentDialog(historyTitle, historyContent, "").Closed(_ => showHistory(false)) with
+                 history ? (ContentDialog(historyTitle, historyContent, "").Closed(_ => showHistory(false)) with
                     { IsOpen = true, CloseButtonText = t.Choose("关闭", "Close") })
                     .Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Theme) : null)
                 .MaxWidth(660).HAlign(HorizontalAlignment.Stretch).Padding(24));
