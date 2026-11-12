@@ -114,7 +114,7 @@ internal sealed class BrowserSdkProtocol(
                         break;
                     case "UnlockBiometrics" when hasUser:
                         writer.WriteStartObject("Ok");
-                        if (key is { Length: 32 or 64 }) writer.WriteBase64String("user_key", key);
+                        if (BrowserUnlockProtocol.IsSupportedUserKey(key)) writer.WriteBase64String("user_key", key);
                         else writer.WriteNull("user_key");
                         writer.WriteEndObject();
                         break;

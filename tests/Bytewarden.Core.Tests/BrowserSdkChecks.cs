@@ -13,10 +13,24 @@ internal static class BrowserSdkChecks
 
     public static async Task RunAsync()
     {
+        var keys = new[] { RandomNumberGenerator.GetBytes(32), RandomNumberGenerator.GetBytes(64), BrowserUnlockChecks.V2FixtureKey() };
+        try
+        {
+            foreach (var key in keys) await CheckAsync(key, acceptsKey: true);
+            await CheckAsync(new byte[keys[^1].Length], acceptsKey: false);
+        }
+        finally
+        {
+            foreach (var key in keys) CryptographicOperations.ZeroMemory(key);
+        }
+        Console.WriteLine("PASS: SDK browser Noise handshake, legacy and V2 keys, malformed keys, account isolation, cancellation, invalid tags, replay and re-handshake.");
+    }
+
+    private static async Task CheckAsync(byte[] key, bool acceptsKey)
+    {
         var user = Guid.NewGuid();
         var other = Guid.NewGuid();
         var calls = 0;
-        var key = RandomNumberGenerator.GetBytes(64);
         var denied = true;
         byte[]? issued = null;
         using var cancelled = new CancellationTokenSource();
@@ -61,8 +75,9 @@ internal static class BrowserSdkChecks
         Assert((await Call("UnlockBiometrics", new { user_id = user })).GetProperty("user_key").ValueKind == JsonValueKind.Null
             && calls == 1, "Declined approval returns no key");
         denied = false;
-        Assert((await Call("UnlockBiometrics", new { user_id = user })).GetProperty("user_key").GetBytesFromBase64().SequenceEqual(key)
-            && calls == 2 && issued!.All(value => value == 0), "Only the encrypted response contains the approved key");
+        var responseKey = (await Call("UnlockBiometrics", new { user_id = user })).GetProperty("user_key");
+        Assert((acceptsKey ? responseKey.GetBytesFromBase64().SequenceEqual(key) : responseKey.ValueKind == JsonValueKind.Null)
+            && calls == 2 && issued!.All(value => value == 0), "Only an approved, supported key can be returned in the encrypted response");
 
         var id = Guid.NewGuid().ToString("D");
         var request = client.Request("UnlockBiometrics", id, new { user_id = user });
@@ -88,7 +103,6 @@ internal static class BrowserSdkChecks
         {
             Assert(calls == 4 && issued!.All(value => value == 0), "Cancellation clears an issued key without replying");
         }
-        Console.WriteLine("PASS: SDK browser P-256 Noise handshake, discovery and Hello RPC, account isolation, cancellation, invalid tags, replay and re-handshake.");
     }
 
     private static byte[] Envelope(byte[] frame, string? topic = null, string destination = Renderer) =>

@@ -10,7 +10,30 @@ internal static class BrowserUnlockChecks
     private const string AuthenticateCommand = "authenticateWithBiometrics";
     private const string UnlockCommand = "unlockWithBiometricsForUser";
 
+    internal static byte[] V2FixtureKey()
+    {
+        using var stream = typeof(BrowserUnlockChecks).Assembly.GetManifestResourceStream(
+            "Bytewarden.Core.Tests.Fixtures.v2-account-state.json")!;
+        using var document = JsonDocument.Parse(stream);
+        return document.RootElement.GetProperty("userKey").GetBytesFromBase64();
+    }
+
     public static async Task RunAsync()
+    {
+        var keys = new[] { RandomNumberGenerator.GetBytes(32), RandomNumberGenerator.GetBytes(64), V2FixtureKey() };
+        try
+        {
+            foreach (var key in keys) await CheckAsync(key, acceptsKey: true);
+            await CheckAsync(new byte[keys[^1].Length], acceptsKey: false);
+        }
+        finally
+        {
+            foreach (var key in keys) CryptographicOperations.ZeroMemory(key);
+        }
+        Console.WriteLine("PASS: legacy browser transport for 32-byte, 64-byte and V2 keys, malformed keys, account binding, denial, replay and cancellation.");
+    }
+
+    private static async Task CheckAsync(byte[] expectedKey, bool acceptsKey)
     {
         var user = Guid.NewGuid();
         var other = Guid.NewGuid();
@@ -18,7 +41,6 @@ internal static class BrowserUnlockChecks
         var authenticationCalls = 0;
         var unlockCalls = 0;
         var allow = false;
-        var expectedKey = RandomNumberGenerator.GetBytes(64);
         byte[]? issuedKey = null;
         using var cancellation = new CancellationTokenSource();
         using var protocol = new BrowserUnlockProtocol(
@@ -137,8 +159,9 @@ internal static class BrowserUnlockChecks
         Assert((bool)authenticated["response"]! && authenticated["userKeyB64"] is null && authenticationCalls == 1,
             "Authentication alone returns no key");
         var unlocked = await Command(UnlockCommand, user);
-        Assert((bool)unlocked["response"]! && Convert.FromBase64String((string)unlocked["userKeyB64"]!).SequenceEqual(expectedKey)
-            && issuedKey!.All(value => value == 0), "Approved unlock returns the key only inside the authenticated response");
+        Assert((bool)unlocked["response"]! == acceptsKey
+            && (acceptsKey ? Convert.FromBase64String((string)unlocked["userKeyB64"]!).SequenceEqual(expectedKey) : unlocked["userKeyB64"] is null)
+            && issuedKey!.All(value => value == 0), "Only an approved, supported key can be returned in the authenticated response");
 
         async Task Reject(JsonObject request)
         {
@@ -186,7 +209,6 @@ internal static class BrowserUnlockChecks
             Assert(issuedKey!.All(value => value == 0), "Cancellation clears the issued key");
         }
 
-        Console.WriteLine("PASS: official legacy browser EncString interoperability, RSA handshake, authenticated key transport, account binding, denial, replay, tampering, downgrade and cancellation.");
     }
 
     private static void Assert(bool condition, string description)
