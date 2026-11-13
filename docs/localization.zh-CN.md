@@ -14,7 +14,7 @@ Bytewarden 将 Windows 界面文案集中在[英文](../src/Bytewarden/Strings/e
 
 ## Crowdin 同步
 
-维护者可以创建文件型 Crowdin 项目，选择英语为源语言、简体中文为目标语言。把数字项目 ID 存到 GitHub Actions 仓库变量 `CROWDIN_PROJECT_ID`，把限定到此项目的令牌存到仓库密钥 `CROWDIN_PERSONAL_TOKEN`。令牌需有该项目的源文件和翻译权限。
+维护者可以创建文件型 Crowdin 项目，选择英语为源语言、简体中文为目标语言。把限定到此项目的令牌存到 GitHub Actions 仓库密钥 `CROWDIN_PERSONAL_TOKEN`。令牌需要 **Projects (Settings)** 只读权限，以及 **Source files & strings** 和 **Translations** 读写权限。工作流默认按短名 `bytewarden` 查找项目。如果项目地址不同，可以在仓库变量 `CROWDIN_PROJECT_ID` 中指定数字 ID。
 
 在 `main` 上手动运行 **Crowdin** 工作流。首次运行勾选 **Import the reviewed zh-CN catalog on first setup**，上传英文源文案并导入已审核的简体中文。此后取消勾选，工作流会更新英文源文案，并将 Crowdin 上已批准的译文提交审查。需要支持更多语言时，在 Crowdin 中添加目标语言即可。
 
