@@ -24,7 +24,8 @@ internal static class ItemAuthorizationChecks
         Reject(() => session.ReadAttachments(server.Protected));
         Reject(() => session.AcquireItemAccess(ids));
         await RejectAsync(() => session.ModifyItemAsync(server.Protected, VaultMutation.Favorite, token));
-        Check(server.Writes == 0, "Denied edits must not reach the server");
+        await RejectAsync(() => session.MoveItemsToFolderAsync([server.Protected, server.Unprotected], null, token));
+        Check(server.Writes == 0, "Denied edits and folder moves must not reach the server");
 
         Check(await session.AuthorizeItemsAsync(ids, "wrong fixture password", token) is null,
             "Wrong password must not authorize an item");

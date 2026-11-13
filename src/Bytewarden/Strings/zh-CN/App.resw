@@ -1604,6 +1604,12 @@
   <data name="Vault.CollectionsUpdated" xml:space="preserve">
     <value>集合已更新。</value>
   </data>
+  <data name="Vault.ConfirmArchiveItem" xml:space="preserve">
+    <value>归档「{0}」？归档后可在「归档」中查看此项目。</value>
+  </data>
+  <data name="Vault.ConfirmArchiveItems" xml:space="preserve">
+    <value>归档 {0} 个项目？归档后可在「归档」中查看这些项目。</value>
+  </data>
   <data name="Vault.ConfirmDeleteFolder" xml:space="preserve">
     <value>删除「{0}」？其中的项目会保留在密码库。</value>
   </data>
@@ -1721,6 +1727,9 @@
   <data name="Vault.IncorrectPasswordOrCacheInvalid" xml:space="preserve">
     <value>主密码不正确，或本地密码库无法读取。请重试或重新登录。</value>
   </data>
+  <data name="Vault.ItemMovedToFolder" xml:space="preserve">
+    <value>项目已移动。</value>
+  </data>
   <data name="Vault.ItemNoLongerEditable" xml:space="preserve">
     <value>此项目已无法编辑，请同步后重试。</value>
   </data>
@@ -1732,6 +1741,9 @@
   </data>
   <data name="Vault.ItemUpdated" xml:space="preserve">
     <value>已更新项目。</value>
+  </data>
+  <data name="Vault.ItemsMovedToFolder" xml:space="preserve">
+    <value>选中的项目已移动。</value>
   </data>
   <data name="Vault.LastSynced" xml:space="preserve">
     <value>上次同步：{0}</value>
@@ -1756,6 +1768,12 @@
   </data>
   <data name="Vault.MoreActions" xml:space="preserve">
     <value>更多操作</value>
+  </data>
+  <data name="Vault.MoveItems" xml:space="preserve">
+    <value>移动</value>
+  </data>
+  <data name="Vault.MoveToFolder" xml:space="preserve">
+    <value>移动到文件夹</value>
   </data>
   <data name="Vault.MovedToOrganization" xml:space="preserve">
     <value>已转移到组织。</value>

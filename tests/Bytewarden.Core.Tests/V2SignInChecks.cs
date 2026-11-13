@@ -209,6 +209,17 @@ internal static partial class V2SignInChecks
         Assert(session.ReadItems().Folders.Single(item => item.Id == folder.Id).Name == "Renamed V2 folder",
             "V2 folders can be renamed");
 
+        await ExpectInput(() => session.MoveItemsToFolderAsync([login, Guid.NewGuid()], folder.Id, token));
+        await ExpectInput(() => session.MoveItemsToFolderAsync([login], Guid.NewGuid(), token));
+        await session.MoveItemsToFolderAsync([login, login], folder.Id, token);
+        await session.SyncAsync(token);
+        Assert(Read(login).FolderId == folder.Id && Read(login).Favorite
+            && server.Cipher(login)["data"]!.GetValue<string>() == data,
+            "Moving a V2 item changes only personal folder metadata");
+        await session.MoveItemsToFolderAsync([login], null, token);
+        await session.SyncAsync(token);
+        Assert(Read(login).FolderId is null, "Moving to No folder removes the existing association");
+
         var directory = Path.Combine(Path.GetTempPath(), "bytewarden-v2-attachment-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "synthetic-upload.txt");
@@ -429,6 +440,7 @@ internal static partial class V2SignInChecks
                 && Guid.TryParse(path.Split('/').Last(), out var item))
             {
                 Payloads[item] = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellation))!.AsObject();
+                if (Payloads[item].ContainsKey("folderId") && _metadata.TryGetValue(item, out var metadata)) metadata.Remove("folderId");
                 return new(HttpStatusCode.NoContent);
             }
 
@@ -480,8 +492,22 @@ internal static partial class V2SignInChecks
             if (parts is ["api", "ciphers", var batchAction] && method == HttpMethod.Put)
             {
                 if (Guid.TryParse(batchAction, out _)) return null;
-                foreach (var node in (await Body())["ids"]!.AsArray())
-                    ApplyMetadata(Guid.Parse(node!.GetValue<string>()), batchAction);
+                var body = await Body();
+                var ids = body["ids"]!.AsArray().Select(node => Guid.Parse(node!.GetValue<string>())).ToArray();
+                if (batchAction == "move")
+                {
+                    Assert(body.Count == 2 && body.ContainsKey("folderId") && ids.Distinct().Count() == ids.Length
+                        && ids.All(id => Cipher(id)["deletedDate"] is null),
+                        "The move request contains only a destination and unique active item IDs");
+                    foreach (var id in ids)
+                    {
+                        Metadata(id)["folderId"] = body["folderId"]?.DeepClone();
+                        if (Payloads.TryGetValue(id, out var existing))
+                            existing["folderId"] = body["folderId"]?.DeepClone();
+                    }
+                }
+                else
+                    foreach (var id in ids) ApplyMetadata(id, batchAction);
                 return new(HttpStatusCode.NoContent);
             }
             if (parts is ["api", "ciphers", var deletedId] && method == HttpMethod.Delete)

@@ -60,6 +60,15 @@ internal static class OrganizationChecks
             "Read-only items may be favorited but cannot be edited or receive attachments");
         await RejectAsync(() => session.UpdateItemAsync(session.ReadEditDraft(server.Legacy)! with { Id = server.ReadOnly }, token));
 
+        var folder = session.ReadFolders().Single();
+        var sharedKey = server.Cipher(server.ReadOnly)["key"]?.GetValue<string>();
+        await session.MoveItemsToFolderAsync([server.ReadOnly, server.Hidden], folder.Id, token);
+        await session.SyncAsync(token);
+        var moved = session.ReadItems().Items.Where(i => i.Id == server.ReadOnly || i.Id == server.Hidden).ToArray();
+        Check(moved.Length == 2 && moved.All(i => i.FolderId == folder.Id && i.OrganizationId == server.Organization && !i.Editable)
+            && server.Cipher(server.ReadOnly)["key"]?.GetValue<string>() == sharedKey,
+            "A personal folder move must preserve organization ownership, encryption and read-only permissions");
+
         var hidden = vault.Items.Single(i => i.Id == server.Hidden);
         Check(hidden.CanRead && !hidden.CanReadSensitive && !hidden.CanCopyPassword && !hidden.HasTotp && !hidden.Editable,
             "Hidden-password permissions must not expose secret actions");
@@ -199,6 +208,7 @@ internal static class OrganizationChecks
         internal readonly byte[] OrganizationKey = RandomNumberGenerator.GetBytes(64);
         private readonly byte[] _otherKey = RandomNumberGenerator.GetBytes(64);
         internal readonly Guid Organization = Guid.NewGuid(), Collection = Guid.NewGuid(), ReadOnlyCollection = Guid.NewGuid();
+        private readonly Guid _folder = Guid.NewGuid();
         internal readonly Guid Editable = Guid.NewGuid(), Legacy = Guid.NewGuid(), ReadOnly = Guid.NewGuid(), Hidden = Guid.NewGuid(), Limited = Guid.NewGuid();
         private readonly Guid _user = Guid.NewGuid(), _second = Guid.NewGuid();
         private readonly AccountProfile _account = new(Guid.NewGuid(), "org@example.invalid", AccountServer.SelfHosted, "https://organization.invalid");
@@ -313,7 +323,10 @@ internal static class OrganizationChecks
             else profile["privateKey"] = _wrappedPrivate;
             using var document = JsonDocument.Parse(new JsonObject
             {
-                ["profile"] = profile, ["ciphers"] = _ciphers.DeepClone(), ["collections"] = _collections.DeepClone(), ["folders"] = new JsonArray(),
+                ["profile"] = profile, ["ciphers"] = _ciphers.DeepClone(), ["collections"] = _collections.DeepClone(), ["folders"] = new JsonArray(new JsonObject
+                {
+                    ["id"] = _folder, ["name"] = BitwardenCrypto.EncryptText("Personal fixture folder"u8, UserKey),
+                }),
                 ["policies"] = new JsonArray((JsonNode)new JsonObject { ["type"] = 5, ["enabled"] = _ownershipPolicy, ["organizationId"] = Organization.ToString() }),
             }.ToJsonString());
             return document.RootElement.Clone();
@@ -360,7 +373,14 @@ internal static class OrganizationChecks
                 throw new Exception("Unexpected organization test request");
             Writes++;
             LastWrite = request.Content is null ? null : JsonNode.Parse(await request.Content.ReadAsStringAsync(cancellation))!.AsObject();
-            if (Guid.TryParse(path.Split('/').Last(), out var id))
+            if (segments is ["api", "ciphers", "move"])
+            {
+                Check(LastWrite is { Count: 2 } && LastWrite["folderId"]?.GetValue<string>() == _folder.ToString(),
+                    "A legacy bulk move sends only the selected IDs and the personal folder ID");
+                foreach (var itemId in LastWrite!["ids"]!.AsArray())
+                    Cipher(Guid.Parse(itemId!.GetValue<string>()))["folderId"] = _folder.ToString();
+            }
+            else if (Guid.TryParse(path.Split('/').Last(), out var id))
             {
                 var original = _ciphers.Single(c => c!["id"]!.GetValue<string>() == id.ToString())!.AsObject();
                 foreach (var field in LastWrite!) if (field.Key != "lastKnownRevisionDate") original[field.Key] = field.Value?.DeepClone();

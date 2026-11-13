@@ -287,6 +287,39 @@ public sealed partial class VaultSession
             .ConfigureAwait(false);
     }
 
+    public async Task MoveItemsToFolderAsync(IReadOnlyCollection<Guid> ids, Guid? folderId, CancellationToken cancellation)
+    {
+        if (ids.Count is < 1 or > 500 || folderId == Guid.Empty) throw new VaultInputException();
+        var selection = ids.Distinct().ToArray();
+        long epoch;
+        lock (_state) epoch = _itemAccessEpoch;
+
+        await WithAccessAsync(token =>
+        {
+            lock (_state)
+            {
+                if (folderId is { } folder && !_snapshot.Body.Array("folders")
+                    .Any(entry => Guid.TryParse(entry.Text("id"), out var id) && id == folder))
+                    throw new VaultInputException();
+
+                foreach (var id in selection)
+                {
+                    var cipher = FindCipher(id);
+                    if (!SupportsItemManagement(cipher) || !CanReadItem(cipher) || cipher.Text("deletedDate") is not null)
+                        throw new VaultInputException();
+                }
+            }
+
+            var payload = new JsonObject
+            {
+                ["ids"] = new JsonArray(selection.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()),
+                ["folderId"] = folderId,
+            };
+            cancellation.ThrowIfCancellationRequested();
+            return _client.SendAsync(_account, token, HttpMethod.Put, "ciphers/move", payload, cancellation, expectJson: false);
+        }, cancellation, allowV2: true, accessEpoch: epoch).ConfigureAwait(false);
+    }
+
     public VaultEditDraft? ReadEditDraft(Guid id) => ReadDraft(id, editing: true);
 
     public VaultItemDetails? ReadItemDetails(Guid id) =>
