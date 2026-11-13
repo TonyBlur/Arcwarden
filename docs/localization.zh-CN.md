@@ -1,6 +1,10 @@
 # 本地化
 
+要在线贡献翻译，请登录 [Bytewarden 的 Crowdin 项目](https://crowdin.com/project/bytewarden)，选择目标语言，打开应用资源文件并提交译文。编辑器的用法见 [Crowdin 译者指南](https://support.crowdin.com/for-translators/)。
+
 Bytewarden 将 Windows 界面文案集中在[英文](../src/Bytewarden/Strings/en-US/App.resw)和[简体中文](../src/Bytewarden/Strings/zh-CN/App.resw)资源中。英文是源文案，也是缺少翻译时的回退语言。语言资源随应用打包。
+
+## 通过 GitHub 编辑语言文件
 
 1. 翻译目标语言文件中的 `<value>`，保留 `<data name="…">` 的资源键。英文源文件中的注释说明了占位符含义。
 2. 新增语言时，建立 `src/Bytewarden/Strings/<locale>/App.resw`，目录名使用标准 Windows 语言标签，例如 `ja-JP`。可以先翻译一部分。重新构建后，该语言会以其本名出现在「设置 → 显示语言」。
