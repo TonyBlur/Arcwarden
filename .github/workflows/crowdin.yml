@@ -91,6 +91,7 @@ jobs:
           auto_approve_imported: ${{ inputs.import_existing_chinese }}
           import_eq_suggestions: ${{ inputs.import_existing_chinese }}
           download_translations: ${{ !inputs.import_existing_chinese }}
+          download_translations_args: --exclude-language en --exclude-language en-US
           export_only_approved: true
           skip_untranslated_strings: true
           push_translations: false
@@ -120,11 +121,18 @@ jobs:
               exit 1
             fi
           done
-          pwsh -NoProfile -File scripts/Test-Localization.ps1 -RequireCompleteLocale zh-CN
+          pwsh -NoProfile -File scripts/Test-Localization.ps1 -RequireCompleteLocale zh-CN -RemoveEmptyNewCatalogs
           for path in "${changes[@]}"; do
+            if [[ ! -f "$path" ]]; then
+              continue
+            fi
             install -D -- "$path" "$RUNNER_TEMP/crowdin-translations/$path"
           done
-          echo "changed=true" >> "$GITHUB_OUTPUT"
+          if [[ -d "$RUNNER_TEMP/crowdin-translations" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Hand validated translations to the publication job
         if: steps.validate.outputs.changed == 'true'

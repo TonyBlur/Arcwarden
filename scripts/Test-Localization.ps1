@@ -2,7 +2,8 @@
 param(
     [string]$SourceDirectory,
     [switch]$RequireComplete,
-    [string[]]$RequireCompleteLocale = @()
+    [string[]]$RequireCompleteLocale = @(),
+    [switch]$RemoveEmptyNewCatalogs
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,16 +19,6 @@ function Get-Placeholders([string]$Value) {
 
 foreach ($file in Get-ChildItem -LiteralPath $strings -Filter App.resw -File -Recurse) {
     $tag = $file.Directory.Name
-    try { $culture = [Globalization.CultureInfo]::GetCultureInfo($tag) }
-    catch [Globalization.CultureNotFoundException] {
-        $problems.Add("Unknown culture directory '$tag'.")
-        continue
-    }
-    if ($tag -cne $culture.Name -or $file.Directory.Parent.FullName -ne (Resolve-Path -LiteralPath $strings).Path) {
-        $problems.Add("Use a canonical locale directly under Strings for '$tag'.")
-        continue
-    }
-
     $xml = [Xml.XmlDocument]::new()
     $xml.PreserveWhitespace = $true
     $reader = [Xml.XmlReader]::Create($file.FullName)
@@ -35,6 +26,24 @@ foreach ($file in Get-ChildItem -LiteralPath $strings -Filter App.resw -File -Re
     finally { $reader.Dispose() }
     if ($xml.DocumentElement.Name -ne 'root') {
         $problems.Add("Expected a root element for '$tag'.")
+        continue
+    }
+    if ($RemoveEmptyNewCatalogs -and $xml.SelectNodes('/root/data').Count -eq 0) {
+        $tracked = git ls-files -- $file.FullName
+        if ($LASTEXITCODE -ne 0) { throw "Could not check whether '$($file.FullName)' is tracked." }
+        if (-not $tracked) {
+            Write-Output "Skipping empty Crowdin export for '$tag'."
+            Remove-Item -LiteralPath $file.FullName
+            continue
+        }
+    }
+    try { $culture = [Globalization.CultureInfo]::GetCultureInfo($tag) }
+    catch [Globalization.CultureNotFoundException] {
+        $problems.Add("Unknown culture directory '$tag'.")
+        continue
+    }
+    if ($tag -cne $culture.Name -or $file.Directory.Parent.FullName -ne (Resolve-Path -LiteralPath $strings).Path) {
+        $problems.Add("Use a canonical locale directly under Strings for '$tag'.")
         continue
     }
     $entries = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
