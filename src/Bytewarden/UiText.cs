@@ -23,9 +23,16 @@ internal static class AppLanguages
             tag => new Lazy<FrozenDictionary<string, string>>(() => ReadCatalog(tag)), StringComparer.OrdinalIgnoreCase));
 
     private static readonly Lazy<CultureInfo[]> SortedChoices = new(() => Installed.Value.Values
-        .OrderBy(culture => culture.NativeName, StringComparer.Ordinal).ToArray());
+        .OrderBy(DisplayName, StringComparer.Ordinal).ToArray());
 
     internal static IReadOnlyList<CultureInfo> Choices => SortedChoices.Value;
+
+    internal static string DisplayName(CultureInfo culture) => culture.Name switch
+    {
+        Default => "English",
+        "zh-CN" => "中文 (简体)",
+        _ => culture.NativeName,
+    };
 
     internal static CultureInfo Resolve(string? selection, CultureInfo systemCulture)
     {

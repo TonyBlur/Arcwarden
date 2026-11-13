@@ -7,7 +7,10 @@ using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Windows.Foundation;
+using Windows.UI.ViewManagement;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Bytewarden;
@@ -165,7 +168,8 @@ internal sealed partial class VaultWindow
             var paneRef = this.UseElementRef<Border>();
             var batchBarRef = this.UseElementRef<Border>();
             var lastBatchCount = UseRef(0);
-            var (showBatchLabels, setShowBatchLabels) = UseState(false);
+            var batchLayout = UseMemo(() => new BatchActionLayout(), []);
+            UseEffect(() => batchLayout.Stop, batchLayout);
             var motion = UseRef<Microsoft.UI.Xaml.Media.Animation.Storyboard?>(null);
             var isClosing = UseRef(false);
             var vault = Props.Vault;
@@ -456,37 +460,32 @@ internal sealed partial class VaultWindow
                         () => CopySecret(item, false), () => CopySecret(item, true), value => CopyField(item, value), field => CopyItemField(item, field)))))
                         .Grid(row: 0, column: 0),
                     Border(null).Set(ScrollEdgeFade.AttachList).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0));
-            var labeledButtonWidth = filter == Trash ? BatchTrashButtonWidth : BatchButtonWidth;
-            ButtonElement BatchAction(string label, Element glyph, Action action, bool enabled, bool destructive = false)
+            ButtonElement BatchAction(string label, string icon, Action action, bool enabled, bool destructive = false)
             {
-                var caption = Caption(label).TextTrimming(TextTrimming.CharacterEllipsis)
-                    .MaxWidth(labeledButtonWidth - 2 * BatchButtonPadding - 30)
-                    .VAlign(VerticalAlignment.Center);
-                if (destructive) caption = caption.Foreground(Theme.Ref("SystemFillColorCriticalBrush"));
-                var content = showBatchLabels ? HStack(6, glyph.VAlign(VerticalAlignment.Center), caption) : glyph;
-                var button = Button(content, action).AutomationName(label).ToolTip(label)
-                    .HorizontalContentAlignment(HorizontalAlignment.Center)
-                    .Width(showBatchLabels ? labeledButtonWidth : BatchIconButtonWidth).MinWidth(0)
-                    .Height(BatchButtonHeight).Padding(BatchButtonPadding, 0).CornerRadius(Radius).IsEnabled(enabled);
-                return destructive ? button.Foreground(Theme.Ref("SystemFillColorCriticalBrush")) : button;
+                var caption = Caption(label).TextTrimming(TextTrimming.Clip)
+                    .AccessibilityHidden().VAlign(VerticalAlignment.Center);
+                var button = Button(HStack(BatchLabelGap, Glyph(icon, BatchIconSize), caption), action)
+                    .AutomationName(label).ToolTip(label).HorizontalContentAlignment(HorizontalAlignment.Center)
+                    .Height(BatchButtonHeight).Padding(BatchButtonPadding, 0).CornerRadius(Radius)
+                    .MinWidth(BatchIconButtonWidth).IsEnabled(enabled);
+                return destructive ? button.Set(ApplyBatchDeleteStyle).Foreground(Theme.Ref("SystemFillColorCriticalBrush")) : button;
             }
 
             var archiveAction = filter == Archive ? VaultMutation.Unarchive : VaultMutation.Archive;
             var actions = new List<ButtonElement>
             {
-                BatchAction(t.Get("Vault.SelectAll"), Glyph("\uE73A"), SelectAll,
+                BatchAction(t.Get("Vault.SelectAll"), "\uE73A", SelectAll,
                     canSelect && allSelected != true && selectableIds.Length > 0),
-                BatchAction(t.Get("Vault.InvertSelection"), HStack(2, Glyph("\uE73A", 9), Glyph("\uE739", 9)),
+                BatchAction(t.Get("Vault.InvertSelection"), "\uE8AB",
                     () => mark(selectableIds.Where(id => !marked.Contains(id)).ToHashSet()), batchEnabled),
-                BatchAction(t.Get("Vault.ClearSelection"), Glyph("\uE8E6"), () => mark([]), hasSelection),
                 filter == Trash
-                    ? BatchAction(t.Get("Vault.Restore"), Glyph("\uE777"), () => RequestMutation(checkedItems, VaultMutation.Restore),
+                    ? BatchAction(t.Get("Vault.Restore"), "\uE777", () => RequestMutation(checkedItems, VaultMutation.Restore),
                         batchEnabled && checkedItems.All(item => item.CanRestore))
-                    : BatchAction(filter == Archive ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), Glyph("\uE7B8"),
+                    : BatchAction(filter == Archive ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
                         () => RequestMutation(checkedItems, archiveAction), batchEnabled && checkedItems.All(item => item.CanArchive)),
             };
             if (filter != Trash)
-                actions.Add(BatchAction(t.Get("Vault.MoveToFolder"), Glyph("\uE8B7"), () =>
+                actions.Add(BatchAction(t.Get("Vault.MoveToFolder"), "\uE8B7", () =>
                 {
                     if (checkedItems.Length > 500)
                     {
@@ -497,14 +496,13 @@ internal sealed partial class VaultWindow
                     setNewDestinationName("");
                     setFolderSelection(checkedItems);
                 }, batchEnabled));
-            actions.Add(BatchAction(DeleteLabel(t, filter == Trash), Glyph("\uE74D"), () => Delete(checkedItems),
+            actions.Add(BatchAction(DeleteLabel(t, filter == Trash), "\uE74D", () => Delete(checkedItems),
                 batchEnabled && checkedItems.All(item => item.CanDelete), destructive: true));
+            actions.Add(BatchAction(t.Get("Common.Cancel"), "\uE711", () => mark([]), hasSelection));
             var batchActions = HStack(BatchButtonGap,
                 actions.Select((action, index) => (Element)action.WithKey($"batch-action:{index}")).ToArray())
                 .HAlign(HorizontalAlignment.Right);
             var selectionLabel = t.Format("Vault.SelectedCount", lastBatchCount.Current);
-            var labelBreakpoint = actions.Count * labeledButtonWidth + (actions.Count - 1) * BatchButtonGap
-                + 2 * (BatchBarHorizontalPadding + BatchBarBorderWidth) + 72;
             var batchBar = Border(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                 Caption(selectionLabel).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(selectionLabel)
                     .Margin(0, 0, 8, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
@@ -516,11 +514,8 @@ internal sealed partial class VaultWindow
                 .BorderBrush(Theme.Ref("SurfaceStrokeColorFlyoutBrush")).BorderThickness(BatchBarBorderWidth)
                 .CornerRadius(Radius).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Bottom)
                 .Margin(8, 0, 8, BatchBarBottomInset).IsHitTestVisible(hasSelection)
-                .OnSizeChanged((_, args) =>
-                {
-                    var showLabels = args.NewSize.Width >= labelBreakpoint;
-                    if (showLabels != showBatchLabels) setShowBatchLabels(showLabels);
-                }).WithKey("batch-actions");
+                .OnSizeChanged((bar, args) => batchLayout.Update((Border)bar, args.NewSize.Width))
+                .WithKey("batch-actions");
             var content = Grid(columns: pane is null ? [GridSize.Star()] : [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()],
                 rows: [GridSize.Star()],
                 Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
@@ -927,22 +922,131 @@ internal sealed partial class VaultWindow
             VStack(4, Caption(label).Foreground(Theme.SecondaryText), Body(value).TextWrapping()).Grid(row: 0, column: 0),
             actions?.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1));
 
-    private const double BatchButtonWidth = 120;
-    private const double BatchTrashButtonWidth = 140;
+    private const double BatchIconSize = 16;
     private const double BatchIconButtonWidth = 36;
     private const double BatchButtonHeight = 40;
     private const double BatchButtonPadding = 6;
     private const double BatchButtonGap = 4;
+    private const double BatchLabelGap = 5;
     private const double BatchBarHorizontalPadding = 8;
-    private const double BatchBarVerticalPadding = 5;
+    private const double BatchBarVerticalPadding = 7;
     private const double BatchBarBorderWidth = 1;
     private const double BatchBarHeight = BatchButtonHeight + 2 * (BatchBarVerticalPadding + BatchBarBorderWidth);
     private const double BatchBarBottomInset = 8;
     private const double ActionGlyphSize = 32;
 
+    private sealed class BatchActionLayout
+    {
+        private const double SelectionLabelWidth = 64;
+        private const double ButtonBorderAllowance = 2;
+        private static readonly TimeSpan TransitionDuration = TimeSpan.FromMilliseconds(150);
+        private double _availableWidth = -1;
+        private Storyboard? _transition;
+
+        public void Stop()
+        {
+            _transition?.Stop();
+            _transition = null;
+        }
+
+        public void Update(Border bar, double availableWidth)
+        {
+            if (availableWidth <= 0 || _availableWidth == availableWidth
+                || bar.Child is not Grid surface || surface.Children[1] is not StackPanel actions) return;
+
+            var buttons = actions.Children.Cast<Button>().Select(button =>
+            {
+                var content = (StackPanel)button.Content;
+                var label = (TextBlock)content.Children[1];
+                var measure = new TextBlock
+                {
+                    Text = label.Text, FontFamily = label.FontFamily, FontSize = label.FontSize,
+                    FontWeight = label.FontWeight, IsTextScaleFactorEnabled = label.IsTextScaleFactorEnabled,
+                };
+                measure.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                var labelWidth = Math.Ceiling(measure.DesiredSize.Width);
+                var fullWidth = Math.Max(BatchIconButtonWidth, BatchIconSize + labelWidth + BatchLabelGap
+                    + 2 * BatchButtonPadding + ButtonBorderAllowance);
+                return (Button: button, Content: content, Label: label, LabelWidth: labelWidth, FullWidth: fullWidth);
+            }).ToArray();
+            var requiredWidth = buttons.Sum(item => item.FullWidth) + (buttons.Length - 1) * BatchButtonGap
+                + 2 * (BatchBarHorizontalPadding + BatchBarBorderWidth) + SelectionLabelWidth;
+            var show = availableWidth >= requiredWidth;
+            var wasMeasured = _availableWidth > 0;
+            _availableWidth = availableWidth;
+            if (buttons.All(item => item.Button.GetAnimationBaseValue(FrameworkElement.WidthProperty) is double width
+                && width == (show ? item.FullWidth : BatchIconButtonWidth))) return;
+
+            // The same native controls stay mounted through the resize so focus and hover remain intact.
+            var initial = buttons.Select(item => (item.Button.Width, item.Label.Width, item.Label.Opacity, item.Content.Spacing)).ToArray();
+            Stop();
+            var transition = wasMeasured && new UISettings().AnimationsEnabled
+                ? new Storyboard { FillBehavior = FillBehavior.Stop } : null;
+            for (var index = 0; index < buttons.Length; index++)
+            {
+                var (button, content, label, fullLabelWidth, fullWidth) = buttons[index];
+                var (width, labelWidth, opacity, spacing) = initial[index];
+                var targetWidth = show ? fullWidth : BatchIconButtonWidth;
+                var targetLabelWidth = show ? fullLabelWidth : 0;
+                var targetOpacity = show ? 1 : 0;
+                var targetSpacing = show ? BatchLabelGap : 0;
+                button.Width = targetWidth;
+                label.Width = targetLabelWidth;
+                label.Opacity = targetOpacity;
+                content.Spacing = targetSpacing;
+                if (transition is null) continue;
+                Add(button, nameof(FrameworkElement.Width), width, targetWidth, dependent: true);
+                Add(label, nameof(FrameworkElement.Width), labelWidth, targetLabelWidth, dependent: true);
+                Add(label, nameof(UIElement.Opacity), opacity, targetOpacity, dependent: false);
+                Add(content, nameof(StackPanel.Spacing), spacing, targetSpacing, dependent: true);
+            }
+            _transition = transition;
+            transition?.Begin();
+
+            void Add(DependencyObject target, string property, double from, double to, bool dependent)
+            {
+                if (!double.IsFinite(from) || Math.Abs(from - to) < 0.1) return;
+                var motion = new DoubleAnimation
+                {
+                    From = from, To = to, Duration = new Duration(TransitionDuration), EnableDependentAnimation = dependent,
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                };
+                Storyboard.SetTarget(motion, target);
+                Storyboard.SetTargetProperty(motion, property);
+                transition!.Children.Add(motion);
+            }
+        }
+    }
+
     private static ButtonElement ActionGlyph(string label, string glyph, Action? action = null) =>
         Button(Glyph(glyph), action).Width(ActionGlyphSize).Height(ActionGlyphSize).Padding(4).SubtleButton()
             .CornerRadius(Radius).AutomationName(label).ToolTip(label);
+
+    private static void ApplyBatchDeleteStyle(Button button)
+    {
+        if (button.Resources.ThemeDictionaries.Count != 0) return;
+        button.Resources.ThemeDictionaries.Add("Default", BatchDeleteResources(dark: true));
+        button.Resources.ThemeDictionaries.Add("Light", BatchDeleteResources(dark: false));
+        button.Resources.ThemeDictionaries.Add("HighContrast", new ResourceDictionary());
+    }
+
+    private static ResourceDictionary BatchDeleteResources(bool dark)
+    {
+        var hover = new SolidColorBrush(dark
+            ? Windows.UI.Color.FromArgb(255, 255, 153, 164) : Windows.UI.Color.FromArgb(255, 196, 43, 28));
+        var pressed = new SolidColorBrush(dark
+            ? Windows.UI.Color.FromArgb(255, 231, 123, 137) : Windows.UI.Color.FromArgb(255, 163, 32, 23));
+        var onRed = new SolidColorBrush(dark ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.White);
+        return new ResourceDictionary
+        {
+            ["ButtonBackgroundPointerOver"] = hover,
+            ["ButtonBorderBrushPointerOver"] = hover,
+            ["ButtonForegroundPointerOver"] = onRed,
+            ["ButtonBackgroundPressed"] = pressed,
+            ["ButtonBorderBrushPressed"] = pressed,
+            ["ButtonForegroundPressed"] = onRed,
+        };
+    }
 
     private static readonly Lazy<Style> CriticalActionStyle = new(() => (Style)XamlReader.Load("""
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button"
