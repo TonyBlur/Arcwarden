@@ -50,13 +50,13 @@ internal sealed partial class TrayContextMenu : IDisposable
             TabFocusNavigation = KeyboardNavigationMode.Cycle,
             KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden,
         };
-        AutomationProperties.SetName(menu, t.Choose("托盘菜单", "Tray menu"));
+        AutomationProperties.SetName(menu, t.Get("Tray.TrayMenu"));
         menu.AddHandler(UIElement.PointerWheelChangedEvent,
             new PointerEventHandler((_, args) => args.Handled = true), handledEventsToo: true);
-        menu.Children.Add(Item(t.Choose("打开 Bytewarden", "Open Bytewarden"), "\uE8A7", open));
-        menu.Children.Add(Item(unlocked ? t.Choose("锁定密码库", "Lock vault") : t.Choose("解锁密码库", "Unlock vault"),
+        menu.Children.Add(Item(t.Get("Tray.OpenBytewarden"), "\uE8A7", open));
+        menu.Children.Add(Item(unlocked ? t.Get("Settings.LockVault") : t.Get("Unlock.UnlockVault"),
             unlocked ? "\uE72E" : "\uE785", vaultAction));
-        menu.Children.Add(Item(t.Choose("退出 Bytewarden", "Exit Bytewarden"), "\uF3B1", exit));
+        menu.Children.Add(Item(t.Get("Tray.ExitBytewarden"), "\uF3B1", exit));
         menu.KeyDown += (_, args) =>
         {
             var count = menu.Children.Count;
@@ -95,7 +95,7 @@ internal sealed partial class TrayContextMenu : IDisposable
             SetSolidBackground(menu);
         }
 
-        window.Title = t.Choose("Bytewarden 托盘菜单", "Bytewarden tray menu");
+        window.Title = t.Get("Tray.BytewardenTrayMenu");
         window.Content = menu;
         PositionAtCursor(window, new PointInt32(point.X, point.Y));
         _showing = true;

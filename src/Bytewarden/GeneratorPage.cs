@@ -67,7 +67,7 @@ internal sealed partial class VaultWindow
                         or FormatException or JsonException or BitwardenException or OperationCanceledException)
                     {
                         if (!cancellation.IsCancellationRequested && session.IsUnlocked)
-                            Props.Notify(t.Choose("无法读取已保存的生成器选项。", "Could not read saved generator options."), InfoBarSeverity.Warning);
+                            Props.Notify(t.Get("Generator.CouldNotReadSavedGeneratorOptions"), InfoBarSeverity.Warning);
                     }
                     finally { if (!cancellation.IsCancellationRequested) setOptionsReady(true); }
                 }
@@ -88,7 +88,7 @@ internal sealed partial class VaultWindow
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException or BitwardenException)
                 {
                     if (alive.Current && session!.IsUnlocked && latestOptions.Current == next)
-                        Props.Notify(t.Choose("无法保存生成器选项。", "Could not save generator options."), InfoBarSeverity.Warning);
+                        Props.Notify(t.Get("Generator.CouldNotSaveGeneratorOptions"), InfoBarSeverity.Warning);
                 }
             }
 
@@ -156,7 +156,7 @@ internal sealed partial class VaultWindow
                         or IOException or UnauthorizedAccessException or BitwardenException or OperationCanceledException)
                     {
                         if (!cancellation.IsCancellationRequested && Props.Session?.IsUnlocked == true)
-                            Props.Notify(t.Choose("无法读取已保存的别名设置。", "Could not read saved alias settings."), InfoBarSeverity.Error);
+                            Props.Notify(t.Get("Generator.CouldNotReadSavedAliasSettings"), InfoBarSeverity.Error);
                     }
                     finally { if (!cancellation.IsCancellationRequested) setLoadedProvider(provider); }
                 }
@@ -216,8 +216,7 @@ internal sealed partial class VaultWindow
                 {
                     setValue("");
                     if (reportErrors)
-                        Props.Notify(t.Choose("无法生成有效地址，请检查邮箱、域名和地址长度。",
-                            "Could not generate a valid address. Check the email, domain, and address length."), InfoBarSeverity.Error);
+                        Props.Notify(t.Get("Generator.InvalidGeneratedAddress"), InfoBarSeverity.Error);
                 }
             }
 
@@ -269,7 +268,7 @@ internal sealed partial class VaultWindow
                 catch (Exception error) when (error is VaultInputException or IOException or UnauthorizedAccessException)
                 {
                     setValue("");
-                    Props.Notify(t.Choose("请检查生成选项和填写的地址。", "Check the generator options and address."), InfoBarSeverity.Error);
+                    Props.Notify(t.Get("Generator.CheckTheGeneratorOptionsAndAddress"), InfoBarSeverity.Error);
                 }
             }
 
@@ -319,7 +318,7 @@ internal sealed partial class VaultWindow
                         catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException or BitwardenException)
                         {
                             if (!cancellation.IsCancellationRequested && session.IsUnlocked)
-                                Props.Notify(t.Choose("已生成别名，但无法保存提供商设置。", "Alias created. Provider settings could not be saved."), InfoBarSeverity.Warning);
+                                Props.Notify(t.Get("Generator.AliasProviderSettingsSaveFailed"), InfoBarSeverity.Warning);
                             return;
                         }
                     }
@@ -335,7 +334,7 @@ internal sealed partial class VaultWindow
                     or FormatException or BitwardenException or OperationCanceledException)
                 {
                     if (!cancellation.IsCancellationRequested && session?.IsUnlocked != false)
-                        Props.Notify(t.Choose("无法使用已保存的别名设置。", "Could not use the saved alias settings."), InfoBarSeverity.Error);
+                        Props.Notify(t.Get("Generator.CouldNotUseTheSavedAliasSettings"), InfoBarSeverity.Error);
                 }
                 finally
                 {
@@ -360,7 +359,7 @@ internal sealed partial class VaultWindow
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or OperationCanceledException)
                 {
                     if (!source.IsCancellationRequested)
-                        Props.Notify(t.Choose("无法移除已保存的别名设置。", "Could not remove saved alias settings."), InfoBarSeverity.Error);
+                        Props.Notify(t.Get("Generator.CouldNotRemoveSavedAliasSettings"), InfoBarSeverity.Error);
                 }
                 finally
                 {
@@ -371,13 +370,13 @@ internal sealed partial class VaultWindow
 
             string AliasError(AliasProblem problem) => problem switch
             {
-                AliasProblem.InvalidKey => t.Choose("请输入有效的 API 密钥。", "Enter a valid API key."),
-                AliasProblem.InvalidDomain => t.Choose("请输入有效的邮箱域名。", "Enter a valid email domain."),
-                AliasProblem.InvalidServer => t.Choose("请输入有效的自托管服务器 URL。", "Enter a valid self-hosted server URL."),
-                AliasProblem.Denied => t.Choose("提供商拒绝创建别名，请检查 API 权限或订阅。", "The provider denied the request. Check API permissions or your subscription."),
-                AliasProblem.RateLimited => t.Choose("请求过多，请稍后重试。", "Too many requests. Try again later."),
-                AliasProblem.InvalidResponse => t.Choose("提供商未返回有效的邮箱别名。", "The provider did not return a valid email alias."),
-                _ => t.Choose("无法联系别名提供商，请检查连接。", "Could not reach the alias provider. Check your connection."),
+                AliasProblem.InvalidKey => t.Get("Generator.EnterAValidAPIKey"),
+                AliasProblem.InvalidDomain => t.Get("Generator.EnterAValidEmailDomain"),
+                AliasProblem.InvalidServer => t.Get("Generator.EnterAValidSelfHostedServerURL"),
+                AliasProblem.Denied => t.Get("Generator.AliasProviderDenied"),
+                AliasProblem.RateLimited => t.Get("Generator.TooManyRequestsTryAgainLater"),
+                AliasProblem.InvalidResponse => t.Get("Generator.InvalidProviderAlias"),
+                _ => t.Get("Generator.AliasProviderUnreachable"),
             };
 
             bool SavedAliasMatchesServer()
@@ -388,7 +387,7 @@ internal sealed partial class VaultWindow
 
             if (!optionsReady) return picker ? Border(null) : CenteredPage(BusyRing());
 
-            var types = new[] { t.Choose("密码", "Password"), t.Choose("密码短语", "Passphrase"), t.Choose("用户名", "Username") };
+            var types = new[] { t.Get("Common.Password"), t.Get("Generator.Passphrase"), t.Get("Generator.Username") };
             if (picker) types = types[..2];
             GridSize[] columns = picker ? [GridSize.Star(), GridSize.Star()] : [GridSize.Star(), GridSize.Star(), GridSize.Star()];
             var tabs = Grid(columns: columns, rows: [GridSize.Auto],
@@ -406,20 +405,20 @@ internal sealed partial class VaultWindow
                     control.IsReadOnly = true;
                     control.TextWrapping = TextWrapping.Wrap;
                     control.FontFamily = new FontFamily("Cascadia Mono, Consolas");
-                }).CornerRadius(Radius).AutomationName(t.Choose("生成结果", "Generated value")).Grid(row: 0, column: 0),
+                }).CornerRadius(Radius).AutomationName(t.Get("Generator.GeneratedValue")).Grid(row: 0, column: 0),
                 HStack(8, busy || loadingAlias ? BusyRing() : ActionGlyph(usingAlias
-                        ? t.Choose("生成别名", "Generate alias") : t.Choose("重新生成", "Regenerate"), "\uE895", Generate),
-                        ActionGlyph(t.Choose("复制", "Copy"), "\uE8C8", () =>
+                        ? t.Get("Generator.GenerateAlias") : t.Get("Generator.Regenerate"), "\uE895", Generate),
+                        ActionGlyph(t.Get("Common.Copy"), "\uE8C8", () =>
                         {
                             if (ValueForUse() is { Length: > 0 } generated) Props.Copy(generated);
                         }).IsEnabled(shownValue.Length > 0))
                     .Margin(12, 0, 0, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
-                shownValue.Length == 0 ? null : Caption(t.Choose($"长度 · {shownValue.Length}", $"Length · {shownValue.Length}"))
+                shownValue.Length == 0 ? null : Caption(t.Format("Generator.ResultLength", shownValue.Length))
                     .Margin(0, 5, 0, 0).Grid(row: 1, column: 0)));
 
             Element? AddressSource(int selected, Action<int> change) => websiteLabel is null ? null
-                : ComboBox([t.Choose("随机", "Random"), t.Choose("网站名称", "Website name")], selected,
-                    next => { if (next is 0 or 1) change(next); }).Header(t.Choose("地址标识", "Address identifier"))
+                : ComboBox([t.Get("Generator.Random"), t.Get("Generator.WebsiteName")], selected,
+                    next => { if (next is 0 or 1) change(next); }).Header(t.Get("Generator.AddressIdentifier"))
                     .CornerRadius(Radius);
 
             Element GeneratorTextField(string label, string target, Action<string> change, ElementRef<TextBox> input, string key,
@@ -431,30 +430,30 @@ internal sealed partial class VaultWindow
 
             Element controls = mode switch
             {
-                0 => VStack(12, Number(t.Choose("长度", "Length"), options.PasswordLength, 5, 128,
+                0 => VStack(12, Number(t.Get("Generator.Length"), options.PasswordLength, 5, 128,
                         next => UpdateOptions(current => current with { PasswordLength = next })),
-                    Description(t.Choose("使用至少 14 个字符可生成更强的密码。", "Use at least 14 characters for a stronger password.")),
-                    CheckBox(options.Uppercase, next => UpdateOptions(current => current with { Uppercase = next }), t.Choose("大写字母 A–Z", "Uppercase A–Z")),
-                    CheckBox(options.Lowercase, next => UpdateOptions(current => current with { Lowercase = next }), t.Choose("小写字母 a–z", "Lowercase a–z")),
-                    CheckBox(options.Digits, next => UpdateOptions(current => current with { Digits = next }), t.Choose("数字 0–9", "Numbers 0–9")),
-                    CheckBox(options.Symbols, next => UpdateOptions(current => current with { Symbols = next }), t.Choose("符号 !@#$…", "Symbols !@#$…")),
-                    HStack(10, Number(t.Choose("最少数字", "Minimum digits"), options.MinimumDigits, 0, options.PasswordLength,
+                    Description(t.Get("Generator.RecommendedPasswordLength")),
+                    CheckBox(options.Uppercase, next => UpdateOptions(current => current with { Uppercase = next }), t.Get("Generator.UppercaseAZ")),
+                    CheckBox(options.Lowercase, next => UpdateOptions(current => current with { Lowercase = next }), t.Get("Generator.LowercaseAZ")),
+                    CheckBox(options.Digits, next => UpdateOptions(current => current with { Digits = next }), t.Get("Generator.Numbers09")),
+                    CheckBox(options.Symbols, next => UpdateOptions(current => current with { Symbols = next }), t.Get("Generator.Symbols")),
+                    HStack(10, Number(t.Get("Generator.MinimumDigits"), options.MinimumDigits, 0, options.PasswordLength,
                             next => UpdateOptions(current => current with { MinimumDigits = next })).IsEnabled(options.Digits),
-                        Number(t.Choose("最少符号", "Minimum symbols"), options.MinimumSymbols, 0, options.PasswordLength,
+                        Number(t.Get("Generator.MinimumSymbols"), options.MinimumSymbols, 0, options.PasswordLength,
                             next => UpdateOptions(current => current with { MinimumSymbols = next })).IsEnabled(options.Symbols)),
                     CheckBox(options.AvoidSimilar, next => UpdateOptions(current => current with { AvoidSimilar = next }),
-                        t.Choose("避免易混淆的字符", "Avoid ambiguous characters"))),
-                1 => VStack(12, Number(t.Choose("单词个数", "Number of words"), options.WordCount, 3, 20,
+                        t.Get("Generator.AvoidAmbiguousCharacters"))),
+                1 => VStack(12, Number(t.Get("Generator.NumberOfWords"), options.WordCount, 3, 20,
                         next => UpdateOptions(current => current with { WordCount = next })),
-                    GeneratorTextField(t.Choose("单词分隔符", "Word separator"), options.Separator,
+                    GeneratorTextField(t.Get("Generator.WordSeparator"), options.Separator,
                         next => UpdateOptions(current => current with { Separator = next }), separatorInput, "phrase-separator", 4),
                     CheckBox(options.CapitalizeWords, next => UpdateOptions(current => current with { CapitalizeWords = next }),
-                        t.Choose("首字母大写", "Capitalize words")),
+                        t.Get("Generator.CapitalizeWords")),
                     CheckBox(options.IncludePhraseNumber, next => UpdateOptions(current => current with { IncludePhraseNumber = next }),
-                        t.Choose("包含数字", "Include number"))),
+                        t.Get("Generator.IncludeNumber"))),
                 _ => VStack(12,
-                    ComboBox([t.Choose("随机单词", "Random word"), t.Choose("附加地址电子邮箱", "Plus addressed email"),
-                            t.Choose("Catch-all 电子邮箱", "Catch-all email"), t.Choose("转发电子邮件别名", "Forwarded email alias")],
+                    ComboBox([t.Get("Generator.RandomWord"), t.Get("Generator.PlusAddressedEmail"),
+                            t.Get("Generator.CatchAllEmail"), t.Get("Generator.ForwardedEmailAlias")],
                         usernameMode, next =>
                         {
                             if (next is < 0 or > 3 || next == usernameMode) return;
@@ -462,19 +461,19 @@ internal sealed partial class VaultWindow
                             confirmTrust(null);
                             UpdateOptions(current => current with { UsernameType = next });
                         })
-                        .Header(t.Choose("用户名类型", "Username type")).CornerRadius(Radius).IsEnabled(!busy),
+                        .Header(t.Get("Generator.UsernameType")).CornerRadius(Radius).IsEnabled(!busy),
                     usernameMode switch
                     {
                         0 => VStack(10, CheckBox(options.CapitalizeUsername,
-                                next => UpdateOptions(current => current with { CapitalizeUsername = next }), t.Choose("首字母大写", "Capitalize word")),
+                                next => UpdateOptions(current => current with { CapitalizeUsername = next }), t.Get("Generator.CapitalizeWord")),
                             CheckBox(options.IncludeUsernameNumber,
-                                next => UpdateOptions(current => current with { IncludeUsernameNumber = next }), t.Choose("包含数字", "Include number"))),
+                                next => UpdateOptions(current => current with { IncludeUsernameNumber = next }), t.Get("Generator.IncludeNumber"))),
                         1 => VStack(10, AddressSource(options.PlusWebsite ? 1 : 0,
                                 next => UpdateOptions(current => current with { PlusWebsite = next == 1 })),
-                            GeneratorTextField(t.Choose("电子邮箱", "Email address"), email, SetEmail, emailInput, "plus-address-target")),
+                            GeneratorTextField(t.Get("Generator.PlusAddressMailbox"), email, SetEmail, emailInput, "plus-address-target")),
                         2 => VStack(10, AddressSource(options.CatchAllWebsite ? 1 : 0,
                                 next => UpdateOptions(current => current with { CatchAllWebsite = next == 1 })),
-                            GeneratorTextField(t.Choose("域名", "Domain"), domain, SetDomain, domainInput, "catch-all-target")),
+                            GeneratorTextField(t.Get("Generator.Domain"), domain, SetDomain, domainInput, "catch-all-target")),
                         _ => VStack(10,
                             ComboBox(AliasProviderNames, (int)provider, next =>
                             {
@@ -483,58 +482,57 @@ internal sealed partial class VaultWindow
                                 setLoadedProvider(null);
                                 confirmTrust(null);
                                 UpdateOptions(current => current with { AliasProvider = (AliasProvider)next });
-                            }).Header(t.Choose("服务提供商", "Provider")).CornerRadius(Radius).IsEnabled(!busy),
+                            }).Header(t.Get("Generator.Provider")).CornerRadius(Radius).IsEnabled(!busy),
                             EmailAliasClient.RequiresDomain(provider) ? TextBox(aliasDomain, setAliasDomain,
-                                    header: t.Choose("邮箱域名", "Email domain")).Ref(aliasDomainInput).CornerRadius(Radius)
+                                    header: t.Get("Generator.EmailDomain")).Ref(aliasDomainInput).CornerRadius(Radius)
                                 .IsEnabled(!busy && !loadingAlias)
                                 .Set(control => { control.MaxLength = 253; EnterToSubmit.Bind(control, Generate); }) : null,
                             EmailAliasClient.SupportsCustomServer(provider) ? TextBox(aliasServer, setAliasServer,
-                                    header: t.Choose("自托管服务器 URL（可选）", "Self-hosted server URL (optional)"))
+                                    header: t.Get("Generator.SelfHostedServerURLOptional"))
                                 .Ref(aliasServerInput).CornerRadius(Radius).IsEnabled(!busy && !loadingAlias)
                                 .Set(control => { control.MaxLength = 1024; EnterToSubmit.Bind(control, Generate); }) : null,
-                            PasswordBox().Header(t.Choose("API 密钥", "API key")).Ref(token).MaxLength(2048)
+                            PasswordBox().Header(t.Get("Generator.APIKey")).Ref(token).MaxLength(2048)
                                 .CornerRadius(Radius).IsEnabled(!busy && !loadingAlias).WithKey(provider.ToString())
                                 .Set(control => EnterToSubmit.Bind(control, Generate)),
                             savedAlias?.Provider == provider ? HStack(8,
                                 Description(SavedAliasMatchesServer()
-                                    ? t.Choose("已保存密钥，留空可继续使用。", "A key is saved. Leave blank to reuse it.")
-                                    : t.Choose("已保存的密钥仅用于原服务器。", "The saved key applies to the original server.")),
-                                Button(t.Choose("移除", "Remove"), () => _ = ForgetAlias())
-                                    .AutomationName(t.Choose("移除保存的密钥", "Remove saved key"))
+                                    ? t.Get("Generator.AKeyIsSavedLeaveBlankToReuseIt")
+                                    : t.Get("Generator.TheSavedKeyAppliesToTheOriginalServer")),
+                                Button(t.Get("Common.Remove"), () => _ = ForgetAlias())
+                                    .AutomationName(t.Get("Generator.RemoveSavedKey"))
                                     .CornerRadius(Radius).IsEnabled(!busy && !loadingAlias)) : null,
                             trustEndpoint is null ? null : Surface(VStack(8,
-                                BodyStrong(t.Choose("信任自托管服务器", "Trust self-hosted server")),
+                                BodyStrong(t.Get("Generator.TrustSelfHostedServer")),
                                 Body(trustEndpoint).TextWrapping(),
-                                Description(t.Choose("此地址使用 HTTP 或指向本地网络。确认后将向此地址发送 API 密钥。",
-                                    "This address uses HTTP or points to a local network. Confirm to send the API key to this address.")),
-                                HStack(8, Button(t.Choose("信任并生成", "Trust and generate"), () =>
+                                Description(t.Get("Generator.ConfirmLocalAliasProvider")),
+                                HStack(8, Button(t.Get("Generator.TrustAndGenerate"), () =>
                                     {
                                         confirmTrust(null);
                                         _ = CreateAlias(trustEndpoint);
-                                    }).AutomationName(t.Choose("信任并生成", "Trust and generate")).AccentButton().CornerRadius(Radius),
-                                    Button(t.Choose("取消", "Cancel"), () => confirmTrust(null))
-                                        .AutomationName(t.Choose("取消信任此服务器", "Cancel server trust")).CornerRadius(Radius))))),
+                                    }).AutomationName(t.Get("Generator.TrustAndGenerate")).AccentButton().CornerRadius(Radius),
+                                    Button(t.Get("Common.Cancel"), () => confirmTrust(null))
+                                        .AutomationName(t.Get("Generator.CancelServerTrust")).CornerRadius(Radius))))),
                     }),
             };
 
             var optionsCard = Surface(controls).WithKey("generator-options:" + mode);
             var historyRows = history ? Props.History.Read() : [];
-            var historyTitle = t.Choose("生成器历史记录", "Generator history");
+            var historyTitle = t.Get("Generator.GeneratorHistory");
             var historyContent = VStack(8,
-                Description(t.Choose("历史记录在锁定密码库或退出应用时清除。", "History clears when the vault locks or the app exits.")),
-                historyRows.Length == 0 ? Body(t.Choose("暂无记录。", "No history yet.")) :
+                Description(t.Get("Generator.HistoryLifetimeHint")),
+                historyRows.Length == 0 ? Body(t.Get("Generator.NoHistoryYet")) :
                 ScrollView(VStack(6, historyRows.Select(item =>
                     Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         VStack(2, Body(item.Value).TextWrapping(), Caption(item.When.ToString("g"))).Grid(row: 0, column: 0),
-                        ActionGlyph(t.Choose("复制", "Copy"), "\uE8C8", () => Props.Copy(item.Value)).Grid(row: 0, column: 1))
+                        ActionGlyph(t.Get("Common.Copy"), "\uE8C8", () => Props.Copy(item.Value)).Grid(row: 0, column: 1))
                         .WithKey(item.Id.ToString())).ToArray())).MaxHeight(340));
             if (picker)
             {
-                var content = ScrollView(VStack(14, usernamePicker ? null : tabs, result, Subtitle(t.Choose("选项", "Options")), optionsCard))
+                var content = ScrollView(VStack(14, usernamePicker ? null : tabs, result, Subtitle(t.Get("Common.Options")), optionsCard))
                     .MaxHeight(420);
-                var useLabel = !usernamePicker ? t.Choose("使用此密码", "Use this password")
-                    : usernameMode == 0 ? t.Choose("使用此用户名", "Use this username") : t.Choose("使用此邮箱", "Use this email");
-                return (ContentDialog(usernamePicker ? t.Choose("用户名生成器", "Username generator") : t.Choose("密码生成器", "Password generator"),
+                var useLabel = !usernamePicker ? t.Get("Generator.UseThisPassword")
+                    : usernameMode == 0 ? t.Get("Generator.UseThisUsername") : t.Get("Generator.UseThisEmail");
+                return (ContentDialog(usernamePicker ? t.Get("Generator.UsernameGenerator") : t.Get("Generator.PasswordGenerator"),
                     content, useLabel).Closed(result =>
                     {
                         if (result == ContentDialogResult.Primary && ValueForUse() is { Length: > 0 } generated)
@@ -544,7 +542,7 @@ internal sealed partial class VaultWindow
                     {
                         IsOpen = true,
                         IsPrimaryButtonEnabled = shownValue.Length > 0 && !busy,
-                        CloseButtonText = t.Choose("取消", "Cancel"),
+                        CloseButtonText = t.Get("Common.Cancel"),
                         DefaultButton = ContentDialogButton.None,
                     }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) =>
                     {
@@ -555,8 +553,8 @@ internal sealed partial class VaultWindow
                     });
             }
 
-            return ScrollView(VStack(16, Title(t.Choose("生成器", "Generator")), tabs, result,
-                Subtitle(t.Choose("选项", "Options")), optionsCard,
+            return ScrollView(VStack(16, Title(t.Get("Generator.Generator")), tabs, result,
+                Subtitle(t.Get("Common.Options")), optionsCard,
                 Button(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         HStack(7, Glyph("\uE81C"), ActionLabel(historyTitle)).Grid(row: 0, column: 0),
                         Glyph("\uE76C", 12).Grid(row: 0, column: 1)), () => showHistory(true))
@@ -565,7 +563,7 @@ internal sealed partial class VaultWindow
                     .Background(Theme.Ref("CardBackgroundFillColorDefaultBrush"))
                     .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush")),
                  history ? (ContentDialog(historyTitle, historyContent, "").Closed(_ => showHistory(false)) with
-                    { IsOpen = true, CloseButtonText = t.Choose("关闭", "Close") })
+                    { IsOpen = true, CloseButtonText = t.Get("Common.Close") })
                     .Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Theme) : null)
                 .MaxWidth(660).HAlign(HorizontalAlignment.Stretch).Padding(24));
         }

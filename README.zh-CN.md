@@ -89,7 +89,7 @@ dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path artifacts/chec
 
 - **反馈问题或建议功能：** 在 [Issues](https://github.com/TonyBlur/Bytewarden/issues) 中提供复现步骤、应用与 Windows 版本、服务器类型和预期行为。截图与日志应先脱敏，不要提交密码、验证码、会话令牌或真实密码库导出文件。发现疑似安全漏洞时，请先私下联系维护者，再决定如何披露技术细节。
 - **提交改进：** 先查看[功能覆盖清单](docs/feature-coverage.md)，较大改动先通过 Issue 讨论，每个 PR 聚焦一个问题。使用系统 .NET SDK 构建，运行相关[回归验证](#回归验证)，并说明行为变化及验证方式。自动化测试使用合成账户和数据。
-- **参与本地化：** 应用目前支持 English、简体中文和跟随 Windows 语言。界面通过 [Preferences.cs](src/Bytewarden/Preferences.cs) 中的 `UiText.Choose(chinese, english)` 选择语言，具体文案位于各视图调用处。修改翻译时需保留占位符和快捷键提示，统一术语，并检查弹窗、菜单和窄窗口下的显示。增加新语言前，请先与维护者讨论语言选项和文本资源的扩展；目前尚未接入外部翻译平台。
+- **参与本地化。** 可以在 [Strings](src/Bytewarden/Strings) 修改或新增语言的 RESW 文件。缺少翻译时回退到英文，新增语言在重新构建后自动显示。资源检查和翻译拉取请求说明见[本地化指南](docs/localization.zh-CN.md)。
 - **同步维护文档：** 修改共用说明或功能描述时，请同步更新[英文 README](README.md) 与本文件，默认 README 保持英文。贡献适用项目的 [MIT 许可证](LICENSE)，并须保留第三方许可证和署名。
 
 ## 许可证与致谢

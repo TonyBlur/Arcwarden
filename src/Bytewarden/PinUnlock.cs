@@ -50,12 +50,12 @@ internal static class PinUnlock
     public static async Task<string?> PromptAsync(Window window, UiText t, bool enroll, Action activity)
     {
         if (window.Content is not FrameworkElement root || root.XamlRoot is null) return null;
-        var pin = new PasswordBox { Header = t.Choose("PIN", "PIN"), MaxLength = 12 };
-        var confirm = new PasswordBox { Header = t.Choose("再次输入 PIN", "Confirm PIN"), MaxLength = 12 };
+        var pin = new PasswordBox { Header = t.Get("Pin.PIN"), MaxLength = 12 };
+        var confirm = new PasswordBox { Header = t.Get("Pin.ConfirmPIN"), MaxLength = 12 };
         var panel = new StackPanel { Spacing = 10 };
         if (enroll) panel.Children.Add(new TextBlock
         {
-            Text = t.Choose("使用 6–12 位数字。每次重启后仍需要主密码。", "Use 6–12 digits. The master password is required after restarting."),
+            Text = t.Get("Pin.EnrollmentHint"),
             TextWrapping = TextWrapping.Wrap,
         });
         panel.Children.Add(pin);
@@ -64,10 +64,10 @@ internal static class PinUnlock
         {
             XamlRoot = root.XamlRoot,
             RequestedTheme = root.RequestedTheme,
-            Title = enroll ? t.Choose("设置解锁 PIN", "Set an unlock PIN") : t.Choose("使用 PIN 解锁", "Unlock with PIN"),
+            Title = enroll ? t.Get("Pin.SetAnUnlockPIN") : t.Get("Accounts.UnlockWithPIN"),
             Content = panel,
-            PrimaryButtonText = enroll ? t.Choose("保存 PIN", "Save PIN") : t.Choose("解锁", "Unlock"),
-            CloseButtonText = t.Choose("取消", "Cancel"),
+            PrimaryButtonText = enroll ? t.Get("Pin.SavePIN") : t.Get("Common.Unlock"),
+            CloseButtonText = t.Get("Common.Cancel"),
             DefaultButton = ContentDialogButton.Primary,
             IsPrimaryButtonEnabled = false,
         };

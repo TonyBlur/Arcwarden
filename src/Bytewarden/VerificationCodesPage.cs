@@ -16,8 +16,8 @@ internal sealed partial class VaultWindow
         var items = vault.Items.Where(item => item.HasTotp && !item.IsDeleted).ToArray();
         return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
             VStack(6,
-                Title(t.Choose("动态验证码", "Verification codes")),
-                Description(t.Choose("查看和复制密码库里的动态验证码。", "View and copy verification codes from your vault.")))
+                Title(t.Get("Settings.VerificationCodes")),
+                Description(t.Get("VerificationCodes.VerificationCodesHint")))
                 .Grid(row: 0, column: 0),
             LazyVStack(items, item => item.Id.ToString("N"),
                 (item, _) => VerificationCodeCard(t, session, item, copy, account, () => open(item.Id)))
@@ -78,7 +78,7 @@ internal sealed partial class VaultWindow
             }
 
             var icon = props.Account is { } account ? IconFor(account, props.Item, 32) : Tile("\uE916", 32);
-            var label = props.Account is null ? t.Choose("验证码", "Code") : props.Item.Name;
+            var label = props.Account is null ? t.Get("VerificationCodes.Code") : props.Item.Name;
             var tooltip = props.Account is not null && props.Item.UserName is { Length: > 0 } user
                 ? $"{label}\n{user}" : label;
             var name = BodyStrong(label).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(tooltip);
@@ -90,15 +90,15 @@ internal sealed partial class VaultWindow
                 icon.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 VStack(2, title, active is null
                     ? Description(props.Item.RequiresMasterPassword
-                        ? t.Choose("验证主密码后查看验证码。", "Verify your master password to view this code.")
-                        : t.Choose("无法读取验证码。", "Verification code is unavailable.")) : null)
+                        ? t.Get("VerificationCodes.RePromptForCode")
+                        : t.Get("Vault.VerificationCodeIsUnavailable")) : null)
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
                 active is { } countdown ? CountdownRing(t, (int)(countdown.Expires - seconds), countdown.Code.Period)
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2) : null,
                 active is { } value ? BodyStrong(value.Code.Value).FontSize(18).Set(control =>
                         control.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 3) : null,
-                active is null ? null : ActionGlyph(t.Choose("复制验证码", "Copy verification code"), "\uE8C8", () =>
+                active is null ? null : ActionGlyph(t.Get("Vault.CopyVerificationCode"), "\uE8C8", () =>
                 {
                     if (Read(DateTimeOffset.UtcNow) is { } code) props.Copy(code.Value);
                 }).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 4)) with { ColumnSpacing = 8 };
@@ -112,7 +112,7 @@ internal sealed partial class VaultWindow
     private static Element CountdownRing(UiText t, int remaining, int period)
     {
         const double size = 32;
-        var label = t.Choose($"剩余 {remaining} 秒", $"{remaining} seconds remaining");
+        var label = t.Format("VerificationCodes.SecondsRemaining", remaining);
         return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
             Border(null).Width(size - 2).Height(size - 2).CornerRadius(size / 2)
                 .WithBorder(Theme.Ref("ControlStrokeColorDefaultBrush"), 2)

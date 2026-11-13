@@ -34,19 +34,19 @@ internal sealed partial class VaultWindow
             }
             return CenteredPage(Surface(VStack(16,
                 Tile("\uE72E", 44).HAlign(HorizontalAlignment.Left),
-                Title(t.Choose("解锁密码库", "Unlock vault")),
+                Title(t.Get("Unlock.UnlockVault")),
                 VStack(4, BodyStrong(ProfileName(Props.Account)).TextWrapping(), Description(ServerLabel(t, Props.Account))),
-                PasswordBox().Header(t.Choose("主密码", "Master password")).AutomationName(t.Choose("主密码", "Master password"))
+                PasswordBox().Header(t.Get("Common.MasterPassword")).AutomationName(t.Get("Common.MasterPassword"))
                     .MaxLength(1024).CornerRadius(Radius).Ref(password).Set(control => EnterToSubmit.Bind(control, Unlock)).IsEnabled(!Props.Busy),
-                Description(t.Choose("在此设备解锁已同步的加密副本，无需网络连接。", "Unlock the synced encrypted copy on this device. A network connection is not required.")),
-                Button(HStack(8, Props.Busy ? BusyRing() : null, Body(t.Choose("解锁", "Unlock"))), Unlock)
-                    .AutomationName(t.Choose("解锁", "Unlock")).AccentButton().CornerRadius(Radius).Height(42)
+                Description(t.Get("Unlock.CachedVaultUnlockHint")),
+                Button(HStack(8, Props.Busy ? BusyRing() : null, Body(t.Get("Common.Unlock"))), Unlock)
+                    .AutomationName(t.Get("Common.Unlock")).AccentButton().CornerRadius(Radius).Height(42)
                     .HorizontalContentAlignment(HorizontalAlignment.Center).HAlign(HorizontalAlignment.Stretch).IsEnabled(!Props.Busy),
-                Props.Hello is null ? null : UnlockOption(t.Choose("使用 Windows Hello 解锁", "Unlock with Windows Hello"),
+                Props.Hello is null ? null : UnlockOption(t.Get("Accounts.UnlockWithWindowsHello"),
                     HelloGlyph, Props.Hello, Props.Busy),
-                Props.Pin is null ? null : UnlockOption(t.Choose("使用 PIN 解锁", "Unlock with PIN"),
+                Props.Pin is null ? null : UnlockOption(t.Get("Accounts.UnlockWithPIN"),
                     PinGlyph, Props.Pin, Props.Busy),
-                Button(t.Choose("重新登录", "Sign in again"), Props.SignIn).AutomationName(t.Choose("重新登录", "Sign in again"))
+                Button(t.Get("Unlock.SignInAgain"), Props.SignIn).AutomationName(t.Get("Unlock.SignInAgain"))
                     .SubtleButton().CornerRadius(Radius).IsEnabled(!Props.Busy)), 24).Width(440));
         }
     }

@@ -57,9 +57,8 @@ internal sealed partial class VaultWindow
                 {
                     if (!cancellation.IsCancellationRequested)
                         vault.Notify(error is SendInputException
-                            ? t.Choose("请检查接收者邮箱和链接有效期。", "Check the recipient emails and link expiration.")
-                            : t.Choose("无法完成分享操作。请检查项目权限、账户策略和服务器版本。",
-                                "The sharing operation failed. Check item permissions, account policy, and server version."), InfoBarSeverity.Error);
+                            ? t.Get("Sharing.InvalidShareInput")
+                            : t.Get("Sharing.SharingFailed"), InfoBarSeverity.Error);
                 }
                 finally
                 {
@@ -99,52 +98,51 @@ internal sealed partial class VaultWindow
                 if (cancellation.IsCancellationRequested) return;
                 setLinks(links?.Where(link => link.Id != id).ToArray());
                 setRevoke(null);
-                vault.Notify(t.Choose("已撤销分享链接。", "Share link revoked."), InfoBarSeverity.Success);
+                vault.Notify(t.Get("Sharing.ShareLinkRevoked"), InfoBarSeverity.Success);
             }
 
             string FormatHours(int hours) => hours >= 24 && hours % 24 == 0
-                ? t.Choose($"{hours / 24} 天", hours == 24 ? "1 day" : $"{hours / 24} days")
-                : t.Choose($"{hours} 小时", hours == 1 ? "1 hour" : $"{hours} hours");
+                ? (hours / 24 == 1 ? t.Get("Sharing.LifetimeDaysOne") : t.Format("Sharing.LifetimeDays", hours / 24))
+                : (hours == 1 ? t.Get("Sharing.LifetimeHoursOne") : t.Format("Sharing.LifetimeHours", hours));
 
             var policyHours = vault.Session.ItemSharePolicyHours;
             var activeLinks = (links ?? []).Select(link =>
             {
                 var end = (link.ExpiresAt ?? link.DeletesAt)?.ToLocalTime().ToString("g");
                 return Surface(VStack(6, BodyStrong(link.Recipients ?? link.Name).TextWrapping(),
-                    end is null ? null : Description(t.Choose($"到期时间 {end}", $"Expires {end}")),
+                    end is null ? null : Description(t.Format("Sharing.Expiration", end)),
                     revoke == link.Id
-                        ? HStack(8, Button(t.Choose("确认撤销", "Confirm revoke"), () => _ = Run(token => Revoke(link.Id, token)))
-                                .AutomationName(t.Choose("确认撤销", "Confirm revoke")).CornerRadius(Radius).IsEnabled(!busy),
-                            Button(t.Choose("取消", "Cancel"), () => setRevoke(null))
-                                .AutomationName(t.Choose("取消", "Cancel")).CornerRadius(Radius).IsEnabled(!busy))
-                        : HStack(8, IconButton(t.Choose("复制链接", "Copy link"), "\uE8C8", () => _ = Run(token => CopyLink(link.Id, token)))
+                        ? HStack(8, Button(t.Get("Sharing.ConfirmRevoke"), () => _ = Run(token => Revoke(link.Id, token)))
+                                .AutomationName(t.Get("Sharing.ConfirmRevoke")).CornerRadius(Radius).IsEnabled(!busy),
+                            Button(t.Get("Common.Cancel"), () => setRevoke(null))
+                                .AutomationName(t.Get("Common.Cancel")).CornerRadius(Radius).IsEnabled(!busy))
+                        : HStack(8, IconButton(t.Get("Sharing.CopyLink"), "\uE8C8", () => _ = Run(token => CopyLink(link.Id, token)))
                                 .IsEnabled(!busy),
-                            IconButton(t.Choose("撤销", "Revoke"), "\uE74D", () => setRevoke(link.Id)).IsEnabled(!busy))))
+                            IconButton(t.Get("Sharing.Revoke"), "\uE74D", () => setRevoke(link.Id)).IsEnabled(!busy))))
                     .WithKey(link.Id.ToString("N"));
             }).ToArray();
             var content = ScrollView(VStack(12,
                 BodyStrong(p.Item.Name).TextWrapping(),
-                Description(t.Choose("接收者需验证邮箱才能查看项目副本。副本不包含附件、通行密钥或密码历史。",
-                    "Recipients verify their email to view a copy of this item. Attachments, passkeys, and password history are excluded.")),
-                TextBox(recipients, setRecipients, header: t.Choose("接收者邮箱（逗号分隔）", "Recipient emails (comma separated)"))
+                Description(t.Get("Sharing.VerifiedRecipientsHint")),
+                TextBox(recipients, setRecipients, header: t.Get("Sharing.RecipientEmailsCommaSeparated"))
                     .Ref(recipientsInput).CornerRadius(Radius).IsEnabled(!busy)
                     .Set(control => { control.MaxLength = 2500; EnterToSubmit.Bind(control, () => _ = Run(Create)); }),
                 policyHours is { } hours
-                    ? Description(t.Choose($"组织规定链接有效期为 {FormatHours(hours)}。", $"Your organization sets the link lifetime to {FormatHours(hours)}."))
+                    ? Description(t.Format("Sharing.OrganizationLifetime", FormatHours(hours)))
                     : ComboBox(ExpiryHours.Select(FormatHours).ToArray(), expiry, value =>
                         { if (value >= 0 && value < ExpiryHours.Length) setExpiry(value); })
-                        .Header(t.Choose("链接有效期", "Link expires after")).CornerRadius(Radius).IsEnabled(!busy),
-                CheckBox(oneTime, setOneTime, t.Choose("仅可访问一次", "One-time share")).IsEnabled(!busy),
-                HStack(8, IconButton(t.Choose("复制分享链接", "Copy share link"), "\uE8C8", () => _ = Run(Create))
+                        .Header(t.Get("Sharing.LinkExpiresAfter")).CornerRadius(Radius).IsEnabled(!busy),
+                CheckBox(oneTime, setOneTime, t.Get("Sharing.OneTimeShare")).IsEnabled(!busy),
+                HStack(8, IconButton(t.Get("Sharing.CopyShareLink"), "\uE8C8", () => _ = Run(Create))
                         .AccentButton().IsEnabled(!busy && !string.IsNullOrWhiteSpace(recipients)), busy ? BusyRing() : null),
-                HStack(8, Subtitle(t.Choose("有效链接", "Active links")).VAlign(VerticalAlignment.Center),
-                    ActionGlyph(t.Choose("刷新链接", "Refresh links"), "\uE72C", () => _ = Run(Refresh)).IsEnabled(!busy)),
-                links is { Length: 0 } ? Description(t.Choose("此项目没有有效链接。", "This item has no active links.")) : null,
+                HStack(8, Subtitle(t.Get("Sharing.ActiveLinks")).VAlign(VerticalAlignment.Center),
+                    ActionGlyph(t.Get("Sharing.RefreshLinks"), "\uE72C", () => _ = Run(Refresh)).IsEnabled(!busy)),
+                links is { Length: 0 } ? Description(t.Get("Sharing.ThisItemHasNoActiveLinks")) : null,
                 VStack(8, activeLinks))).MaxHeight(480);
-            return (ContentDialog(t.Choose("通过链接分享", "Share via link"), content, "").Closed(_ => p.Close()) with
+            return (ContentDialog(t.Get("Sharing.ShareViaLink"), content, "").Closed(_ => p.Close()) with
             {
                 IsOpen = true,
-                CloseButtonText = t.Choose("完成", "Done"),
+                CloseButtonText = t.Get("Common.Done"),
                 DefaultButton = ContentDialogButton.None,
             }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = vault.Generator.Theme);
         }
