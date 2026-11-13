@@ -466,7 +466,7 @@ internal sealed partial class VaultWindow
                     .AccessibilityHidden().VAlign(VerticalAlignment.Center);
                 var button = Button(HStack(BatchLabelGap, Glyph(icon, BatchIconSize), caption), action)
                     .AutomationName(label).ToolTip(label).HorizontalContentAlignment(HorizontalAlignment.Center)
-                    .Height(BatchButtonHeight).Padding(BatchButtonPadding, 0).CornerRadius(Radius)
+                    .Height(BatchButtonHeight).Padding(BatchIconButtonPadding, 0).CornerRadius(Radius)
                     .MinWidth(BatchIconButtonWidth).IsEnabled(enabled);
                 return destructive ? button.Set(ApplyBatchDeleteStyle).Foreground(Theme.Ref("SystemFillColorCriticalBrush")) : button;
             }
@@ -519,7 +519,7 @@ internal sealed partial class VaultWindow
             var content = Grid(columns: pane is null ? [GridSize.Star()] : [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()],
                 rows: [GridSize.Star()],
                 Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
-                    Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Px(3 * ActionGlyphSize + 2 * VaultRowActionGap)], rows: [GridSize.Auto],
+                    Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Px(VaultRowActionsWidth)], rows: [GridSize.Auto],
                         VaultSelectionBox(ThreeStateCheckBox(allSelected, next =>
                         {
                             if (next == allSelected) return;
@@ -529,8 +529,10 @@ internal sealed partial class VaultWindow
                             .ToolTip(allSelected == true ? t.Get("Vault.ClearSelection") : t.Get("Vault.SelectAll"))
                             .Grid(row: 0, column: 0),
                         Caption(t.Get("Common.Name")).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center)
-                            .Margin(8, 0, 0, 0).Grid(row: 0, column: 1),
-                        Caption(t.Get("Vault.Actions")).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2))
+                            .Margin(VaultRowNameBorder + VaultRowNamePadding + VaultRowIconSize + VaultRowIconGap, 0, 0, 0)
+                            .Grid(row: 0, column: 1),
+                        Caption(t.Get("Vault.Actions")).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center)
+                            .Margin((ActionGlyphSize - ActionGlyphIconSize) / 2, 0, 0, 0).Grid(row: 0, column: 2))
                         .Padding(VaultRowPadding, 0, VaultRowPadding + VaultRowEndMargin, 4).Grid(row: 0, column: 0),
                     itemList.Grid(row: 1, column: 0),
                     batchBar.Grid(row: 1, column: 0)).Grid(row: 0, column: 0),
@@ -925,7 +927,8 @@ internal sealed partial class VaultWindow
     private const double BatchIconSize = 16;
     private const double BatchIconButtonWidth = 36;
     private const double BatchButtonHeight = 40;
-    private const double BatchButtonPadding = 9;
+    private const double BatchLabelButtonPadding = 12;
+    private const double BatchIconButtonPadding = 9;
     private const double BatchButtonGap = 6;
     private const double BatchLabelGap = 5;
     private const double BatchBarHorizontalPadding = 8;
@@ -934,6 +937,7 @@ internal sealed partial class VaultWindow
     private const double BatchBarHeight = BatchButtonHeight + 2 * (BatchBarVerticalPadding + BatchBarBorderWidth);
     private const double BatchBarBottomInset = 8;
     private const double ActionGlyphSize = 32;
+    private const double ActionGlyphIconSize = 16;
 
     private sealed class BatchActionLayout
     {
@@ -966,7 +970,7 @@ internal sealed partial class VaultWindow
                 measure.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 var labelWidth = Math.Ceiling(measure.DesiredSize.Width);
                 var fullWidth = Math.Max(BatchIconButtonWidth, BatchIconSize + labelWidth + BatchLabelGap
-                    + 2 * BatchButtonPadding + ButtonBorderAllowance);
+                    + 2 * BatchLabelButtonPadding + ButtonBorderAllowance);
                 return (Button: button, Content: content, Label: label, LabelWidth: labelWidth, FullWidth: fullWidth);
             }).ToArray();
             var horizontalInsets = 2 * (BatchBarHorizontalPadding + BatchBarBorderWidth);
@@ -1025,7 +1029,7 @@ internal sealed partial class VaultWindow
     }
 
     private static ButtonElement ActionGlyph(string label, string glyph, Action? action = null) =>
-        Button(Glyph(glyph), action).Width(ActionGlyphSize).Height(ActionGlyphSize).Padding(4).SubtleButton()
+        Button(Glyph(glyph, ActionGlyphIconSize), action).Width(ActionGlyphSize).Height(ActionGlyphSize).Padding(4).SubtleButton()
             .CornerRadius(Radius).AutomationName(label).ToolTip(label);
 
     private static void ApplyBatchDeleteStyle(Button button)
