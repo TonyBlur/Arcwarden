@@ -34,15 +34,33 @@ jobs:
             /src/Bytewarden/Strings/
           sparse-checkout-cone-mode: false
 
-      - name: Check Crowdin configuration
+      - name: Resolve the Crowdin project
+        id: crowdin
         env:
           CROWDIN_PROJECT_ID: ${{ vars.CROWDIN_PROJECT_ID }}
           CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
         run: |
-          if [[ ! "$CROWDIN_PROJECT_ID" =~ ^[1-9][0-9]*$ || -z "$CROWDIN_PERSONAL_TOKEN" ]]; then
-            echo "::error::Set the CROWDIN_PROJECT_ID repository variable and CROWDIN_PERSONAL_TOKEN repository secret."
+          if [[ -z "$CROWDIN_PERSONAL_TOKEN" ]]; then
+            echo "::error::Set the CROWDIN_PERSONAL_TOKEN repository secret."
             exit 1
           fi
+          if [[ -z "$CROWDIN_PROJECT_ID" ]]; then
+            projects=$(curl --fail --silent --show-error --max-time 30 \
+              --header "Authorization: Bearer $CROWDIN_PERSONAL_TOKEN" \
+              'https://api.crowdin.com/api/v2/projects?filter=Bytewarden&hasManagerAccess=1&limit=100')
+            if ! CROWDIN_PROJECT_ID=$(jq -er '
+              [.data[].data | select(.identifier == "bytewarden") | .id]
+              | if length == 1 then .[0] else empty end
+            ' <<< "$projects"); then
+              echo "::error::Could not find the bytewarden Crowdin project. Check the token's Projects (Settings) read permission and project access."
+              exit 1
+            fi
+          fi
+          if [[ ! "$CROWDIN_PROJECT_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Crowdin project ID must be numeric."
+            exit 1
+          fi
+          echo "project_id=$CROWDIN_PROJECT_ID" >> "$GITHUB_OUTPUT"
 
       - name: Validate current interface resources
         env:
@@ -70,7 +88,7 @@ jobs:
           push_translations: false
           create_pull_request: false
         env:
-          CROWDIN_PROJECT_ID: ${{ vars.CROWDIN_PROJECT_ID }}
+          CROWDIN_PROJECT_ID: ${{ steps.crowdin.outputs.project_id }}
           CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
 
       - name: Validate and collect changed translations
