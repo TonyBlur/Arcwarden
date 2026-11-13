@@ -68,8 +68,6 @@ jobs:
             echo "::error::Set the Crowdin project source language to English or English, United States."
             exit 1
           fi
-          english_targets=$(jq -r '[.data.targetLanguageIds[] | select(. == "en" or . == "en-US")] | map("--exclude-language " + .) | join(" ")' <<< "$project")
-          echo "english_targets=$english_targets" >> "$GITHUB_OUTPUT"
           echo "project_id=$CROWDIN_PROJECT_ID" >> "$GITHUB_OUTPUT"
 
       - name: Validate current interface resources
@@ -93,7 +91,6 @@ jobs:
           auto_approve_imported: ${{ inputs.import_existing_chinese }}
           import_eq_suggestions: ${{ inputs.import_existing_chinese }}
           download_translations: ${{ !inputs.import_existing_chinese }}
-          download_translations_args: ${{ steps.crowdin.outputs.english_targets }}
           export_only_approved: true
           skip_untranslated_strings: true
           push_translations: false
