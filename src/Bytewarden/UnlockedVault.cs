@@ -478,11 +478,6 @@ internal sealed partial class VaultWindow
                     canSelect && allSelected != true && selectableIds.Length > 0),
                 BatchAction(t.Get("Vault.InvertSelection"), "\uE8AB",
                     () => mark(selectableIds.Where(id => !marked.Contains(id)).ToHashSet()), batchEnabled),
-                filter == Trash
-                    ? BatchAction(t.Get("Vault.Restore"), "\uE777", () => RequestMutation(checkedItems, VaultMutation.Restore),
-                        batchEnabled && checkedItems.All(item => item.CanRestore))
-                    : BatchAction(filter == Archive ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
-                        () => RequestMutation(checkedItems, archiveAction), batchEnabled && checkedItems.All(item => item.CanArchive)),
             };
             if (filter != Trash)
                 actions.Add(BatchAction(t.Get("Vault.MoveToFolder"), "\uE8B7", () =>
@@ -496,6 +491,11 @@ internal sealed partial class VaultWindow
                     setNewDestinationName("");
                     setFolderSelection(checkedItems);
                 }, batchEnabled));
+            actions.Add(filter == Trash
+                ? BatchAction(t.Get("Vault.Restore"), "\uE777", () => RequestMutation(checkedItems, VaultMutation.Restore),
+                    batchEnabled && checkedItems.All(item => item.CanRestore))
+                : BatchAction(filter == Archive ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
+                    () => RequestMutation(checkedItems, archiveAction), batchEnabled && checkedItems.All(item => item.CanArchive)));
             actions.Add(BatchAction(DeleteLabel(t, filter == Trash), "\uE74D", () => Delete(checkedItems),
                 batchEnabled && checkedItems.All(item => item.CanDelete), destructive: true));
             actions.Add(BatchAction(t.Get("Common.Cancel"), "\uE711", () => mark([]), hasSelection));
@@ -925,8 +925,8 @@ internal sealed partial class VaultWindow
     private const double BatchIconSize = 16;
     private const double BatchIconButtonWidth = 36;
     private const double BatchButtonHeight = 40;
-    private const double BatchButtonPadding = 6;
-    private const double BatchButtonGap = 4;
+    private const double BatchButtonPadding = 9;
+    private const double BatchButtonGap = 6;
     private const double BatchLabelGap = 5;
     private const double BatchBarHorizontalPadding = 8;
     private const double BatchBarVerticalPadding = 7;
@@ -969,15 +969,20 @@ internal sealed partial class VaultWindow
                     + 2 * BatchButtonPadding + ButtonBorderAllowance);
                 return (Button: button, Content: content, Label: label, LabelWidth: labelWidth, FullWidth: fullWidth);
             }).ToArray();
-            var requiredWidth = buttons.Sum(item => item.FullWidth) + (buttons.Length - 1) * BatchButtonGap
-                + 2 * (BatchBarHorizontalPadding + BatchBarBorderWidth) + SelectionLabelWidth;
+            var horizontalInsets = 2 * (BatchBarHorizontalPadding + BatchBarBorderWidth);
+            var actionGaps = (buttons.Length - 1) * BatchButtonGap;
+            var requiredWidth = buttons.Sum(item => item.FullWidth) + actionGaps + horizontalInsets + SelectionLabelWidth;
             var show = availableWidth >= requiredWidth;
             var wasMeasured = _availableWidth > 0;
             _availableWidth = availableWidth;
             if (buttons.All(item => item.Button.GetAnimationBaseValue(FrameworkElement.WidthProperty) is double width
                 && width == (show ? item.FullWidth : BatchIconButtonWidth))) return;
 
-            // The same native controls stay mounted through the resize so focus and hover remain intact.
+            // Compress a width jump into the visible area before animating, keeping the leftmost action reachable.
+            var compactWidth = buttons.Length * BatchIconButtonWidth;
+            var shownWidth = buttons.Sum(item => double.IsFinite(item.Button.Width) ? item.Button.Width : BatchIconButtonWidth);
+            var actionWidth = Math.Max(compactWidth, availableWidth - horizontalInsets - actionGaps - SelectionLabelWidth);
+            var fraction = shownWidth <= actionWidth ? 1 : (actionWidth - compactWidth) / (shownWidth - compactWidth);
             var initial = buttons.Select(item => (item.Button.Width, item.Label.Width, item.Label.Opacity, item.Content.Spacing)).ToArray();
             Stop();
             var transition = wasMeasured && new UISettings().AnimationsEnabled
@@ -995,10 +1000,11 @@ internal sealed partial class VaultWindow
                 label.Opacity = targetOpacity;
                 content.Spacing = targetSpacing;
                 if (transition is null) continue;
-                Add(button, nameof(FrameworkElement.Width), width, targetWidth, dependent: true);
-                Add(label, nameof(FrameworkElement.Width), labelWidth, targetLabelWidth, dependent: true);
+                Add(button, nameof(FrameworkElement.Width), BatchIconButtonWidth + (width - BatchIconButtonWidth) * fraction,
+                    targetWidth, dependent: true);
+                Add(label, nameof(FrameworkElement.Width), labelWidth * fraction, targetLabelWidth, dependent: true);
                 Add(label, nameof(UIElement.Opacity), opacity, targetOpacity, dependent: false);
-                Add(content, nameof(StackPanel.Spacing), spacing, targetSpacing, dependent: true);
+                Add(content, nameof(StackPanel.Spacing), spacing * fraction, targetSpacing, dependent: true);
             }
             _transition = transition;
             transition?.Begin();
