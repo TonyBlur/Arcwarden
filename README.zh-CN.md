@@ -92,7 +92,7 @@ dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path artifacts/chec
 
 ## 参与贡献与本地化
 
-欢迎参与代码、Windows 原生界面、无障碍、文档和翻译改进。仓库目前保持私有，参与前需要获得仓库访问权限。
+欢迎参与代码、Windows 原生界面、无障碍、文档和翻译改进。
 
 - **反馈问题或建议功能：** 在 [Issues](https://github.com/TonyBlur/Bytewarden/issues) 中提供复现步骤、应用与 Windows 版本、服务器类型和预期行为。截图与日志应先脱敏，不要提交密码、验证码、会话令牌或真实密码库导出文件。发现疑似安全漏洞时，请先私下联系维护者，再决定如何披露技术细节。
 - **提交改进：** 先查看[功能覆盖清单](docs/feature-coverage.md)，较大改动先通过 Issue 讨论，每个 PR 聚焦一个问题。使用系统 .NET SDK 构建，运行相关[回归验证](#回归验证)，并说明行为变化及验证方式。自动化测试使用合成账户和数据。
