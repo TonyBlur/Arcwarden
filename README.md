@@ -94,7 +94,7 @@ Offline-cache checks cover PBKDF2 and Argon2id, both supported user-key lengths,
 
 ## Contributing and localization
 
-Contributions to code, native Windows design, accessibility, documentation, and translations are welcome. The repository is currently private; participation requires repository access.
+Contributions to code, native Windows design, accessibility, documentation, and translations are welcome.
 
 - **Report a problem or suggest a feature:** open an [issue](https://github.com/TonyBlur/Bytewarden/issues) with reproduction steps, the app and Windows versions, server type, and expected behavior. Redact screenshots and logs; never include passwords, verification codes, session tokens, or real vault exports. For a suspected vulnerability, contact a maintainer privately before sharing technical details in an issue.
 - **Contribute a change:** check the [feature coverage checklist](docs/feature-coverage.md), discuss larger changes in an issue, and keep each pull request focused. Build with the system .NET SDK, run the relevant [regression checks](#regression-checks), and describe the behavior changed and how it was verified. Use synthetic accounts and records for automated tests.
