@@ -1629,6 +1629,14 @@
   <data name="Vault.CollectionsUpdated" xml:space="preserve">
     <value>Collections updated.</value>
   </data>
+  <data name="Vault.ConfirmArchiveItem" xml:space="preserve">
+    <value>Archive “{0}”? Archived items are available from Archive.</value>
+    <comment>{0} is the item name.</comment>
+  </data>
+  <data name="Vault.ConfirmArchiveItems" xml:space="preserve">
+    <value>Archive {0} items? Archived items are available from Archive.</value>
+    <comment>{0} is the number of selected items.</comment>
+  </data>
   <data name="Vault.ConfirmDeleteFolder" xml:space="preserve">
     <value>Delete “{0}”? Its items will stay in your vault.</value>
     <comment>{0} = folderDelete.Name.</comment>
@@ -1752,6 +1760,9 @@
   <data name="Vault.IncorrectPasswordOrCacheInvalid" xml:space="preserve">
     <value>The master password is incorrect or the local vault cannot be read. Try again or sign in again.</value>
   </data>
+  <data name="Vault.ItemMovedToFolder" xml:space="preserve">
+    <value>Item moved.</value>
+  </data>
   <data name="Vault.ItemNoLongerEditable" xml:space="preserve">
     <value>This item can no longer be edited. Sync and try again.</value>
   </data>
@@ -1763,6 +1774,9 @@
   </data>
   <data name="Vault.ItemUpdated" xml:space="preserve">
     <value>Item updated.</value>
+  </data>
+  <data name="Vault.ItemsMovedToFolder" xml:space="preserve">
+    <value>Selected items moved.</value>
   </data>
   <data name="Vault.LastSynced" xml:space="preserve">
     <value>Last synced: {0}</value>
@@ -1788,6 +1802,12 @@
   </data>
   <data name="Vault.MoreActions" xml:space="preserve">
     <value>More actions</value>
+  </data>
+  <data name="Vault.MoveItems" xml:space="preserve">
+    <value>Move</value>
+  </data>
+  <data name="Vault.MoveToFolder" xml:space="preserve">
+    <value>Move to folder</value>
   </data>
   <data name="Vault.MovedToOrganization" xml:space="preserve">
     <value>Moved to organization.</value>

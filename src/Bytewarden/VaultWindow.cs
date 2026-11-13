@@ -1030,6 +1030,10 @@ internal sealed partial class VaultWindow : Component
                     (ids, change, settled) => WriteVault(value => value.ModifyItemsAsync(ids, change, CancellationToken.None),
                         change == VaultMutation.PermanentDelete ? t.Get("Vault.SelectedItemsPermanentlyDeleted")
                             : t.Get("Vault.SelectedItemsUpdated"), settled: settled),
+                    (ids, folder, completed, settled) => WriteVault(
+                        value => value.MoveItemsToFolderAsync(ids, folder, CancellationToken.None),
+                        ids.Length == 1 ? t.Get("Vault.ItemMovedToFolder") : t.Get("Vault.ItemsMovedToFolder"),
+                        completed, settled),
                     RunEditorSave,
                     (id, name) => WriteVault(value => value.SaveFolderAsync(id, name, CancellationToken.None),
                         t.Get("Vault.FolderSaved")),

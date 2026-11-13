@@ -114,6 +114,7 @@ internal sealed partial class VaultWindow
     private sealed record VaultProps(UiText Text, VaultSession Session, VaultItems Vault, AccountProfile Account, string Filter,
         bool Busy, bool Syncing, Action Lock, Action Sync, Action<Guid> CopyPassword, Action<string> Copy,
         Action<Guid, VaultMutation, Action?> Mutate, Action<Guid[], VaultMutation, Action?> MutateMany,
+        Action<Guid[], Guid?, Action, Action> MoveToFolder,
         Func<Func<Task>, CancellationToken, Task> RunEditorSave,
         Action<Guid, string> SaveFolder, Action<Guid> DeleteFolder, Action<OwnershipChange, Action, Action> ChangeOwnership,
         Action<string, InfoBarSeverity> Notify, Guid? OpenItem, VaultSort Sort, Action<VaultSort> SetSort, GeneratorProps Generator,
@@ -152,6 +153,9 @@ internal sealed partial class VaultWindow
                 shareAccess.Current?.Dispose();
             }, []);
             var (confirmDelete, setConfirmDelete) = UseState<VaultItem[]?>(null);
+            var (confirmArchive, setConfirmArchive) = UseState<VaultItem[]?>(null);
+            var (folderSelection, setFolderSelection) = UseState<VaultItem[]?>(null);
+            var (destinationFolder, setDestinationFolder) = UseState<Guid?>(null);
             var (history, showHistory) = UseState<IReadOnlyList<VaultPasswordHistoryEntry>?>(null);
             var (folderEdit, setFolderEdit) = UseState<VaultFolder?>(null);
             var (folderName, setFolderName) = UseState("");
@@ -233,6 +237,18 @@ internal sealed partial class VaultWindow
                     if (ids.Length == 1) Props.Mutate(ids[0], change, access.Dispose);
                     else Props.MutateMany(ids, change, access.Dispose);
                 });
+
+            void RequestMutation(VaultItem[] items, VaultMutation change)
+            {
+                if (Props.Busy || items.Length == 0) return;
+                if (items.Length > 500)
+                {
+                    Props.Notify(t.Get("Vault.SelectUpTo500ItemsAtATime"), InfoBarSeverity.Error);
+                    return;
+                }
+                if (change == VaultMutation.Archive) setConfirmArchive(items);
+                else Mutate(items.Select(item => item.Id).ToArray(), change);
+            }
 
             void CopySecret(VaultItem item, bool totp) => WithAccess([item.Id], item.Name, access =>
             {
@@ -361,7 +377,7 @@ internal sealed partial class VaultWindow
                 : selected is null ? null : Details(t, selected, vault,
                     () => ClosePane(() => { select(null); ReleasePane(); }),
                     () => OpenEditor(selected), () => Delete([selected]), () => OpenHistory(selected.Id),
-                    () => View(selected), () => Share(selected), change => Mutate([selected.Id], change));
+                    () => View(selected), () => Share(selected), change => RequestMutation([selected], change));
 
             var syncLabel = Props.Syncing ? t.Get("Vault.Syncing") : t.Get("Common.Sync");
             var lastSync = Props.Session.LastSynced.ToLocalTime().ToString("HH:mm");
@@ -406,7 +422,7 @@ internal sealed partial class VaultWindow
                         item.Id == selectedId, draft is not null, marked.Contains(item.Id), () => View(item),
                         () => OpenEditor(item), () => OpenEditor(item, clone: true), () => Delete([item]),
                         () => Attachments(item), () => ChangeOwnership(item), () => Share(item),
-                        check => ToggleCheck(item.Id, check), change => Mutate([item.Id], change),
+                        check => ToggleCheck(item.Id, check), change => RequestMutation([item], change),
                         () => CopySecret(item, false), () => CopySecret(item, true), value => CopyField(item, value), field => CopyItemField(item, field)))))
                         .Grid(row: 0, column: 0),
                     Border(null).Set(ScrollEdgeFade.AttachList).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0));
@@ -439,17 +455,29 @@ internal sealed partial class VaultWindow
                     checkedItems.Length == 0 ? null : HStack(8,
                         Caption(t.Format("Vault.SelectedCount", checkedItems.Length)).VAlign(VerticalAlignment.Center),
                         IconButton(t.Get("Vault.ClearSelection"), "\uE711", () => mark([])).SubtleButton(),
-                        filter == Trash ? IconButton(t.Get("Vault.Restore"), "\uE777", () => Bulk(VaultMutation.Restore))
+                        filter == Trash ? IconButton(t.Get("Vault.Restore"), "\uE777", () => RequestMutation(checkedItems, VaultMutation.Restore))
                             .IsEnabled(!Props.Busy && draft is null && checkedItems.All(item => item.CanRestore)) : IconButton(
                                 filter == Archive ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
-                                () => Bulk(filter == Archive ? VaultMutation.Unarchive : VaultMutation.Archive))
+                                () => RequestMutation(checkedItems, filter == Archive ? VaultMutation.Unarchive : VaultMutation.Archive))
                             .IsEnabled(!Props.Busy && draft is null && checkedItems.All(item => item.CanArchive)),
+                        filter == Trash ? null : IconButton(t.Get("Vault.MoveToFolder"), "\uE8B7", () =>
+                        {
+                            if (checkedItems.Length > 500)
+                            {
+                                Props.Notify(t.Get("Vault.SelectUpTo500ItemsAtATime"), InfoBarSeverity.Error);
+                                return;
+                            }
+                            setDestinationFolder(null);
+                            setFolderSelection(checkedItems);
+                        }).IsEnabled(!Props.Busy && draft is null),
                         DeleteButton(t, () => Delete(checkedItems), !Props.Busy && draft is null && checkedItems.All(item => item.CanDelete), permanent: filter == Trash)),
                     vault.Unavailable > 0
                         ? Description(t.Format("Vault.UnavailableCount", vault.Unavailable))
                         : null).Grid(row: 0, column: 0),
                 content.Margin(0, 12, 0, 0).Grid(row: 1, column: 0),
                 confirmDelete is not { Length: > 0 } pending ? null : ConfirmDeletion(pending),
+                confirmArchive is not { Length: > 0 } archive ? null : ConfirmArchive(archive),
+                folderSelection is not { Length: > 0 } moving ? null : MoveToFolderDialog(moving),
                 ownership is null ? null : new ComponentElement(typeof(VaultOwnershipDialog), new OwnershipProps(Props, ownership,
                     CloseOwnership, () => { select(null); ReleasePane(); CloseOwnership(); })).WithKey("ownership:" + ownership.Id),
                 attachments is null ? null : new ComponentElement(typeof(AttachmentDialog),
@@ -564,14 +592,56 @@ internal sealed partial class VaultWindow
                 }
             });
 
-            void Bulk(VaultMutation mutation)
+            Element ConfirmArchive(VaultItem[] items)
             {
-                if (checkedItems.Length > 500)
+                var label = t.Get("Settings.Archive");
+                var prompt = items.Length == 1
+                    ? t.Format("Vault.ConfirmArchiveItem", items[0].Name)
+                    : t.Format("Vault.ConfirmArchiveItems", items.Length);
+                return (ContentDialog(label, Description(prompt), label).Closed(result =>
                 {
-                    Props.Notify(t.Get("Vault.SelectUpTo500ItemsAtATime"), InfoBarSeverity.Error);
-                    return;
-                }
-                Mutate(checkedItems.Select(item => item.Id).ToArray(), mutation);
+                    setConfirmArchive(null);
+                    if (result == ContentDialogResult.Primary)
+                        Mutate(items.Select(item => item.Id).ToArray(), VaultMutation.Archive);
+                }) with
+                {
+                    IsOpen = true,
+                    CloseButtonText = t.Get("Common.Cancel"),
+                    DefaultButton = ContentDialogButton.Close,
+                }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Generator.Theme)
+                    .WithKey("item-archive");
+            }
+
+            Element MoveToFolderDialog(VaultItem[] items)
+            {
+                Guid?[] folders = [null, .. vault.Folders.Select(folder => (Guid?)folder.Id)];
+                string[] labels = [t.Get("Common.NoFolder"), .. vault.Folders.Select(folder => folder.Name)];
+                var selectedFolder = Array.IndexOf(folders, destinationFolder);
+                var label = t.Get("Vault.MoveToFolder");
+                var canMove = !Props.Busy && !Props.Session.IsOffline && selectedFolder >= 0
+                    && items.Any(item => item.FolderId != destinationFolder);
+                return (ContentDialog(label, VStack(10,
+                    Description(items.Length == 1 ? items[0].Name : t.Format("Vault.SelectedItems", items.Length)),
+                    ComboBox(labels, selectedFolder, index =>
+                    {
+                        if (index >= 0 && index < folders.Length) setDestinationFolder(folders[index]);
+                    }).Header(t.Get("Vault.Folder")).AutomationName(t.Get("Vault.Folder"))
+                        .CornerRadius(Radius).HAlign(HorizontalAlignment.Stretch)),
+                    t.Get("Vault.MoveItems")).Closed(result =>
+                {
+                    setFolderSelection(null);
+                    if (result != ContentDialogResult.Primary || !canMove) return;
+                    var ids = items.Select(item => item.Id).ToArray();
+                    WithAccess(ids, items.Length == 1 ? items[0].Name : t.Format("Vault.SelectedItems", items.Length),
+                        access => Props.MoveToFolder(ids, destinationFolder, () => mark([]), access.Dispose));
+                }) with
+                {
+                    IsOpen = true,
+                    IsPrimaryButtonEnabled = canMove,
+                    CloseButtonText = t.Get("Common.Cancel"),
+                    DefaultButton = ContentDialogButton.Close,
+                }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Generator.Theme)
+                    .WithKey("move-to-folder");
             }
 
             void OpenEditor(VaultItem item, bool clone = false)
