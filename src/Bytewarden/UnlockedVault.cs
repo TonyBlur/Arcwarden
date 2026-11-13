@@ -1,11 +1,14 @@
 using Bytewarden.Core;
 using System.Security.Cryptography;
+using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hooks;
+using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -118,7 +121,7 @@ internal sealed partial class VaultWindow
         Func<Func<Task>, CancellationToken, Task> RunEditorSave,
         Action<Guid, string> SaveFolder, Action<Guid> DeleteFolder, Action<OwnershipChange, Action, Action> ChangeOwnership,
         Action<string, InfoBarSeverity> Notify, Guid? OpenItem, VaultSort Sort, Action<VaultSort> SetSort, GeneratorProps Generator,
-        double? PaneWidth, Action<double> SavePaneWidth);
+        Material Material, double? PaneWidth, Action<double> SavePaneWidth);
 
     private sealed class UnlockedVault : Component<VaultProps>
     {
@@ -507,14 +510,25 @@ internal sealed partial class VaultWindow
                 actions.Select((action, index) => action.WithKey($"batch-action:{index}").Grid(row: 0, column: index)).ToArray())
                 with { ColumnSpacing = 2 };
             var selectionLabel = t.Format("Vault.SelectedCount", lastBatchCount.Current);
-            var batchBar = Border(Grid(columns: [GridSize.Star(0.8), GridSize.Star(6)], rows: [GridSize.Auto],
+            var batchControls = Grid(columns: [GridSize.Star(0.8), GridSize.Star(6)], rows: [GridSize.Auto],
                 Caption(selectionLabel).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(selectionLabel)
                     .Margin(4, 0, 8, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
-                batchActions.Grid(row: 0, column: 1)))
+                batchActions.Grid(row: 0, column: 1)).Padding(6, 2);
+            var micaBackdrop = Props.Material == Material.Mica
+                ? new XamlHostElement(static () => new SystemBackdropElement
+                {
+                    SystemBackdrop = new MicaBackdrop { Kind = MicaKind.BaseAlt },
+                    CornerRadius = new CornerRadius(Radius - 1),
+                    IsHitTestVisible = false,
+                }).AccessibilityHidden().Grid(row: 0, column: 0)
+                : null;
+            var batchBar = Border(Grid(columns: [GridSize.Star()], rows: [GridSize.Auto],
+                    micaBackdrop, batchControls.Grid(row: 0, column: 0)))
                 .Ref(batchBarRef).OnMountAdd(bar => bar.Visibility = Visibility.Collapsed)
-                .Background(Theme.Ref("SolidBackgroundFillColorSecondaryBrush"))
+                .Background(Theme.Ref(Props.Material == Material.Acrylic
+                    ? "AcrylicInAppFillColorDefaultBrush" : "SolidBackgroundFillColorBaseBrush"))
                 .BorderBrush(Theme.Ref("SurfaceStrokeColorFlyoutBrush")).BorderThickness(1)
-                .Padding(6, 2).CornerRadius(Radius).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Bottom)
+                .CornerRadius(Radius).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Bottom)
                 .Margin(8, 0, 8, BatchBarBottomInset).IsHitTestVisible(hasSelection)
                 .OnSizeChanged((_, args) =>
                 {
@@ -533,7 +547,7 @@ internal sealed partial class VaultWindow
                         .Padding(VaultRowPadding, 0, VaultRowPadding + VaultRowEndMargin, 4).Grid(row: 0, column: 0),
                     itemList.Grid(row: 1, column: 0),
                     batchBar.Grid(row: 1, column: 0)).Grid(row: 0, column: 0),
-                pane is null ? null : new Microsoft.UI.Reactor.Hosting.XamlHostElement(
+                pane is null ? null : new XamlHostElement(
                     static () => new VaultPaneSplitter(), control => ((VaultPaneSplitter)control).Configure(
                         Props.PaneWidth, Props.SavePaneWidth, t.Get("Vault.ResizePane")))
                     .WithKey("vault-splitter").Grid(row: 0, column: 1),

@@ -1051,7 +1051,7 @@ internal sealed partial class VaultWindow : Component
                     Notify, openItem, sort, setSort,
                     new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, Session: session,
                         AliasSettings: _aliasSettings, OptionsStore: _generatorOptions),
-                    preferences.VaultPaneWidth,
+                    preferences.Material, preferences.VaultPaneWidth,
                     width => SavePreferences(_preferences with { VaultPaneWidth = width })))
                 .WithKey($"{session!.AccountId:N}:{visiblePage}"),
             _ when account is not null && _cache.Exists(account) => new ComponentElement(typeof(CacheUnlockPage),
