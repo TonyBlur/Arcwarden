@@ -7,11 +7,16 @@
 <p align="center">面向 Bitwarden 和 Vaultwarden 的 Windows 11 原生密码管理器。</p>
 
 <p align="center">
+  <a href="#从源码构建"><img src="https://img.shields.io/badge/Windows-11%20x64-0078D4" alt="Windows 11 x64" height="20"></a>
+  <a href="#从源码构建"><img src="https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet" alt=".NET 11" height="20"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT 许可证" height="20"></a>
+  <a href="https://crowdin.com"><img src="https://badges.crowdin.net/bytewarden/localized.svg" alt="Crowdin 翻译进度" height="20"></a>
+</p>
+
+<p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong><br>
   <a href="#界面截图">界面截图</a> · <a href="#从源码构建">从源码构建</a> · <a href="#兼容范围">兼容范围</a> · <a href="#参与贡献与本地化">参与贡献与本地化</a> · <a href="LICENSE">MIT 许可证</a>
 </p>
-
-[![Crowdin](https://badges.crowdin.net/bytewarden/localized.svg)](https://crowdin.com)
 
 Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客户端。Windows 应用直接连接配置的服务器。Bitwarden 和 Vaultwarden 是独立项目。
 
