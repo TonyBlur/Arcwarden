@@ -1739,8 +1739,14 @@
   <data name="Vault.Folder" xml:space="preserve">
     <value>Folder</value>
   </data>
+  <data name="Vault.FolderCreationUnconfirmed" xml:space="preserve">
+    <value>Could not confirm folder creation. Sync the vault before retrying.</value>
+  </data>
   <data name="Vault.FolderDeleted" xml:space="preserve">
     <value>Folder deleted.</value>
+  </data>
+  <data name="Vault.FolderMoveIncomplete" xml:space="preserve">
+    <value>The folder was created. Sync the vault to check which items moved.</value>
   </data>
   <data name="Vault.FolderName" xml:space="preserve">
     <value>Folder name</value>
@@ -1759,6 +1765,9 @@
   </data>
   <data name="Vault.IncorrectPasswordOrCacheInvalid" xml:space="preserve">
     <value>The master password is incorrect or the local vault cannot be read. Try again or sign in again.</value>
+  </data>
+  <data name="Vault.InvertSelection" xml:space="preserve">
+    <value>Invert selection</value>
   </data>
   <data name="Vault.ItemMovedToFolder" xml:space="preserve">
     <value>Item moved.</value>
@@ -1807,7 +1816,7 @@
     <value>Move</value>
   </data>
   <data name="Vault.MoveToFolder" xml:space="preserve">
-    <value>Move to folder</value>
+    <value>Move to…</value>
   </data>
   <data name="Vault.MovedToOrganization" xml:space="preserve">
     <value>Moved to organization.</value>
@@ -1907,6 +1916,9 @@
   </data>
   <data name="Vault.SecureNotes" xml:space="preserve">
     <value>Secure notes</value>
+  </data>
+  <data name="Vault.SelectAll" xml:space="preserve">
+    <value>Select all</value>
   </data>
   <data name="Vault.SelectItem" xml:space="preserve">
     <value>Select {0}</value>

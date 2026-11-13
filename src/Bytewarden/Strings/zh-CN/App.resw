@@ -1706,8 +1706,14 @@
   <data name="Vault.Folder" xml:space="preserve">
     <value>文件夹</value>
   </data>
+  <data name="Vault.FolderCreationUnconfirmed" xml:space="preserve">
+    <value>无法确认文件夹是否已创建。请先同步密码库，再重试。</value>
+  </data>
   <data name="Vault.FolderDeleted" xml:space="preserve">
     <value>文件夹已删除。</value>
+  </data>
+  <data name="Vault.FolderMoveIncomplete" xml:space="preserve">
+    <value>文件夹已创建。请同步密码库，检查哪些项目已移动。</value>
   </data>
   <data name="Vault.FolderName" xml:space="preserve">
     <value>文件夹名称</value>
@@ -1726,6 +1732,9 @@
   </data>
   <data name="Vault.IncorrectPasswordOrCacheInvalid" xml:space="preserve">
     <value>主密码不正确，或本地密码库无法读取。请重试或重新登录。</value>
+  </data>
+  <data name="Vault.InvertSelection" xml:space="preserve">
+    <value>反选</value>
   </data>
   <data name="Vault.ItemMovedToFolder" xml:space="preserve">
     <value>项目已移动。</value>
@@ -1773,7 +1782,7 @@
     <value>移动</value>
   </data>
   <data name="Vault.MoveToFolder" xml:space="preserve">
-    <value>移动到文件夹</value>
+    <value>移动到…</value>
   </data>
   <data name="Vault.MovedToOrganization" xml:space="preserve">
     <value>已转移到组织。</value>
@@ -1873,6 +1882,9 @@
   </data>
   <data name="Vault.SecureNotes" xml:space="preserve">
     <value>安全笔记</value>
+  </data>
+  <data name="Vault.SelectAll" xml:space="preserve">
+    <value>全选</value>
   </data>
   <data name="Vault.SelectItem" xml:space="preserve">
     <value>选择 {0}</value>
