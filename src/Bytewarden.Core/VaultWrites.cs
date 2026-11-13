@@ -24,6 +24,9 @@ public sealed record VaultEditDraft(Guid Id, int Type, string? Revision, IReadOn
     Guid? OrganizationId = null, IReadOnlyList<Guid>? CollectionIds = null);
 
 public sealed class VaultInputException : Exception;
+public sealed class VaultFolderMoveIncompleteException(Exception inner)
+    : Exception("The folder was created, but the move could not be confirmed.", inner);
+
 public sealed class VaultCreationUnconfirmedException(Exception? inner = null)
     : Exception("The server may have created the item. Sync and check the vault before creating it again.", inner);
 
@@ -97,22 +100,27 @@ public sealed partial class VaultSession
 
     public Task SaveFolderAsync(Guid id, string name, CancellationToken cancellation)
     {
-        var trimmed = name.Trim();
-        if (trimmed.Length == 0 || Encoding.UTF8.GetByteCount(trimmed) > MaxFolderNameLength)
-            throw new VaultInputException();
         JsonObject payload;
         long epoch;
         lock (_state)
         {
             if (id != Guid.Empty) RequireExistingFolder(id);
             epoch = _itemAccessEpoch;
-            var key = RequireVaultKey();
-            try { payload = new JsonObject { ["name"] = EncryptVaultText(trimmed, key) }; }
-            finally { CryptographicOperations.ZeroMemory(key); }
+            payload = EncryptFolderName(name);
         }
         return id == Guid.Empty
             ? WriteVaultRequestAsync(HttpMethod.Post, "folders", payload, cancellation, allowV2: WritesPersonalBlobs, accessEpoch: epoch)
             : WriteVaultRequestAsync(HttpMethod.Put, $"folders/{id}", payload, cancellation, allowV2: WritesPersonalBlobs, accessEpoch: epoch);
+    }
+
+    private JsonObject EncryptFolderName(string name)
+    {
+        var trimmed = name.Trim();
+        if (trimmed.Length == 0 || Encoding.UTF8.GetByteCount(trimmed) > MaxFolderNameLength)
+            throw new VaultInputException();
+        var key = RequireVaultKey();
+        try { return new JsonObject { ["name"] = EncryptVaultText(trimmed, key) }; }
+        finally { CryptographicOperations.ZeroMemory(key); }
     }
 
     public Task DeleteFolderAsync(Guid id, CancellationToken cancellation)
@@ -287,38 +295,81 @@ public sealed partial class VaultSession
             .ConfigureAwait(false);
     }
 
-    public async Task MoveItemsToFolderAsync(IReadOnlyCollection<Guid> ids, Guid? folderId, CancellationToken cancellation)
+    public Task MoveItemsToFolderAsync(IReadOnlyCollection<Guid> ids, Guid? folderId, CancellationToken cancellation) =>
+        MoveItemsToFolderAsync(ids, folderId, null, cancellation);
+
+    public async Task MoveItemsToFolderAsync(IReadOnlyCollection<Guid> ids, Guid? folderId, string? newFolderName,
+        CancellationToken cancellation)
     {
-        if (ids.Count is < 1 or > 500 || folderId == Guid.Empty) throw new VaultInputException();
+        if (ids.Count is < 1 or > 500 || folderId == Guid.Empty || folderId.HasValue && newFolderName is not null)
+            throw new VaultInputException();
         var selection = ids.Distinct().ToArray();
         long epoch;
         lock (_state) epoch = _itemAccessEpoch;
 
-        await WithAccessAsync(token =>
+        // A token refresh can retry the move. Reuse the folder already created by the first attempt.
+        Guid? createdFolder = null;
+        try
         {
-            lock (_state)
+            await WithAccessAsync(async token =>
             {
-                if (folderId is { } folder && !_snapshot.Body.Array("folders")
-                    .Any(entry => Guid.TryParse(entry.Text("id"), out var id) && id == folder))
-                    throw new VaultInputException();
-
-                foreach (var id in selection)
+                JsonObject? folderPayload = null;
+                lock (_state)
                 {
-                    var cipher = FindCipher(id);
-                    if (!SupportsItemManagement(cipher) || !CanReadItem(cipher) || cipher.Text("deletedDate") is not null)
-                        throw new VaultInputException();
+                    ValidateItems();
+                    if (folderId is { } folder) RequireExistingFolder(folder);
+                    if (newFolderName is not null && createdFolder is null) folderPayload = EncryptFolderName(newFolderName);
                 }
-            }
 
-            var payload = new JsonObject
+                if (folderPayload is not null)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    JsonElement response;
+                    try
+                    {
+                        response = await _client.SendAsync(_account, token, HttpMethod.Post, "folders",
+                            folderPayload, cancellation).ConfigureAwait(false);
+                    }
+                    catch (Exception error) when (error is OperationCanceledException
+                        or BitwardenException { Problem: BitwardenProblem.InvalidServerResponse }
+                        || error is HttpRequestException network && (network.StatusCode is null || (int)network.StatusCode >= 500))
+                    {
+                        throw new VaultCreationUnconfirmedException(error);
+                    }
+                    if (!Guid.TryParse(response.Text("id"), out var id) || id == Guid.Empty)
+                        throw new VaultCreationUnconfirmedException();
+                    createdFolder = id;
+                }
+
+                var payload = new JsonObject
+                {
+                    ["ids"] = new JsonArray(selection.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()),
+                    ["folderId"] = createdFolder ?? folderId,
+                };
+                lock (_state) ValidateItems();
+                cancellation.ThrowIfCancellationRequested();
+                return await _client.SendAsync(_account, token, HttpMethod.Put, "ciphers/move", payload,
+                    cancellation, expectJson: false).ConfigureAwait(false);
+            }, cancellation, allowV2: true, accessEpoch: epoch).ConfigureAwait(false);
+        }
+        catch (Exception error) when (createdFolder.HasValue && error is (VaultInputException or BitwardenException
+            or HttpRequestException or OperationCanceledException))
+        {
+            throw new VaultFolderMoveIncompleteException(error);
+        }
+
+        void ValidateItems()
+        {
+            if (_key is null || epoch != _itemAccessEpoch) throw new VaultInputException();
+            foreach (var id in selection)
             {
-                ["ids"] = new JsonArray(selection.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()),
-                ["folderId"] = folderId,
-            };
-            cancellation.ThrowIfCancellationRequested();
-            return _client.SendAsync(_account, token, HttpMethod.Put, "ciphers/move", payload, cancellation, expectJson: false);
-        }, cancellation, allowV2: true, accessEpoch: epoch).ConfigureAwait(false);
+                var cipher = FindCipher(id);
+                if (!SupportsItemManagement(cipher) || !CanReadItem(cipher) || cipher.Text("deletedDate") is not null)
+                    throw new VaultInputException();
+            }
+        }
     }
+
 
     public VaultEditDraft? ReadEditDraft(Guid id) => ReadDraft(id, editing: true);
 

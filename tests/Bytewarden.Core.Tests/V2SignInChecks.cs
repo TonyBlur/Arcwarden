@@ -220,6 +220,30 @@ internal static partial class V2SignInChecks
         await session.SyncAsync(token);
         Assert(Read(login).FolderId is null, "Moving to No folder removes the existing association");
 
+        await ExpectInput(() => session.MoveItemsToFolderAsync([login, Guid.NewGuid()], null, "Rejected destination", token));
+        Assert(server.Folders.Count == 1, "An invalid batch must not create a folder");
+        await session.MoveItemsToFolderAsync([login], null, "Synthetic destination", token);
+        await session.SyncAsync(token);
+        var createdDestination = session.ReadItems().Folders.Single(item => item.Name == "Synthetic destination");
+        Assert(Read(login).FolderId == createdDestination.Id && server.Folders[createdDestination.Id]["name"]?.GetValue<string>()
+            .StartsWith("7.", StringComparison.Ordinal) == true && server.Cipher(login)["data"]!.GetValue<string>() == data,
+            "A new destination is encrypted and the move uses the returned ID without rewriting the item");
+
+        server.FailNextFolderMove = true;
+        try
+        {
+            await session.MoveItemsToFolderAsync([login], null, "Partially completed move", token);
+            throw new InvalidOperationException("Expected a partial move.");
+        }
+        catch (VaultFolderMoveIncompleteException) { }
+        await session.SyncAsync(token);
+        var retained = session.ReadItems().Folders.Single(item => item.Name == "Partially completed move");
+        Assert(Read(login).FolderId == createdDestination.Id, "A failed move must retain the new folder and the previous association");
+        await session.MoveItemsToFolderAsync([login], null, token);
+        await session.DeleteFolderAsync(createdDestination.Id, token);
+        await session.DeleteFolderAsync(retained.Id, token);
+        await session.SyncAsync(token);
+
         var directory = Path.Combine(Path.GetTempPath(), "bytewarden-v2-attachment-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "synthetic-upload.txt");
@@ -344,6 +368,7 @@ internal static partial class V2SignInChecks
         public JsonArray OrganizationFixtures { get; } = [];
         public bool OmitPlaceholderAttachment { get; set; }
         public string? AttachmentName { get; private set; }
+        public bool FailNextFolderMove { get; set; }
         public bool FailNextAttachmentUpload { get; set; }
         public Action? BeforeAttachmentDownload { get; set; }
         public Dictionary<Guid, JsonObject> Folders { get; } = [];
@@ -496,6 +521,11 @@ internal static partial class V2SignInChecks
                 var ids = body["ids"]!.AsArray().Select(node => Guid.Parse(node!.GetValue<string>())).ToArray();
                 if (batchAction == "move")
                 {
+                    if (FailNextFolderMove)
+                    {
+                        FailNextFolderMove = false;
+                        return new(HttpStatusCode.BadRequest);
+                    }
                     Assert(body.Count == 2 && body.ContainsKey("folderId") && ids.Distinct().Count() == ids.Length
                         && ids.All(id => Cipher(id)["deletedDate"] is null),
                         "The move request contains only a destination and unique active item IDs");

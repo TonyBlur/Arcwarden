@@ -484,17 +484,21 @@ internal sealed partial class VaultWindow : Component
             }
             catch (Exception error) when (error is VaultInputException or BitwardenException or HttpRequestException
                 or CryptographicException or FormatException or InvalidOperationException or OperationCanceledException
-                or IOException or UnauthorizedAccessException or VaultOperationCommittedException)
+                or IOException or UnauthorizedAccessException or VaultOperationCommittedException
+                or VaultCreationUnconfirmedException or VaultFolderMoveIncompleteException)
             {
                 if (epoch != _securityEpoch) return;
-                if (error is BitwardenException { Problem: BitwardenProblem.SessionExpired })
+                if (error is BitwardenException { Problem: BitwardenProblem.SessionExpired }
+                    or VaultFolderMoveIncompleteException { InnerException: BitwardenException { Problem: BitwardenProblem.SessionExpired } })
                 {
                     session.Dispose();
                     _sessions.Remove(session.AccountId);
                     DropUnlockKey(session.AccountId);
                     await ClearCache(session.CacheAccount);
                 }
-                Notify(saved || error is VaultOperationCommittedException ? t.Get("Vault.TheServerSavedTheChangeSyncAgain")
+                Notify(error is VaultFolderMoveIncompleteException ? t.Get("Vault.FolderMoveIncomplete")
+                    : error is VaultCreationUnconfirmedException ? t.Get("Vault.FolderCreationUnconfirmed")
+                    : saved || error is VaultOperationCommittedException ? t.Get("Vault.TheServerSavedTheChangeSyncAgain")
                     : error is VaultInputException ? t.Get("Vault.CheckTheInputOrSyncAndTryAgain")
                     : t.Get("Vault.VaultOperationFailed"),
                     InfoBarSeverity.Error);
@@ -1030,8 +1034,8 @@ internal sealed partial class VaultWindow : Component
                     (ids, change, settled) => WriteVault(value => value.ModifyItemsAsync(ids, change, CancellationToken.None),
                         change == VaultMutation.PermanentDelete ? t.Get("Vault.SelectedItemsPermanentlyDeleted")
                             : t.Get("Vault.SelectedItemsUpdated"), settled: settled),
-                    (ids, folder, completed, settled) => WriteVault(
-                        value => value.MoveItemsToFolderAsync(ids, folder, CancellationToken.None),
+                    (ids, folder, name, completed, settled) => WriteVault(
+                        value => value.MoveItemsToFolderAsync(ids, folder, name, CancellationToken.None),
                         ids.Length == 1 ? t.Get("Vault.ItemMovedToFolder") : t.Get("Vault.ItemsMovedToFolder"),
                         completed, settled),
                     RunEditorSave,
