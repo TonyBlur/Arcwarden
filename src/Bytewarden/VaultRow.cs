@@ -16,6 +16,10 @@ internal sealed partial class VaultWindow
     private const double VaultRowPadding = 10;
     private const double VaultRowEndMargin = 2;
 
+    private static CheckBoxElement VaultSelectionBox(CheckBoxElement box, string label, bool enabled) =>
+        box.MinWidth(30).Width(30).VAlign(VerticalAlignment.Center).Margin(0, 0, 4, 0)
+            .AutomationName(label).IsEnabled(enabled);
+
     private sealed record VaultRowProps(VaultProps Vault, VaultItem Item, bool Selected, bool Editing, bool Checked,
         Action View, Action Edit, Action CloneItem, Action Delete, Action Attachments, Action ChangeOwnership, Action Share, Action<bool> Check,
         Action<VaultMutation> Mutate, Action CopyPassword, Action CopyTotp, Action<string> CopyField, Action<string> CopyItemField);
@@ -93,10 +97,8 @@ internal sealed partial class VaultWindow
             }
 
             var row = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                CheckBox(p.Checked, p.Check).MinWidth(30).Width(30).VAlign(VerticalAlignment.Center)
-                    .Margin(0, 0, 4, 0)
-                    .AutomationName(t.Format("Vault.SelectItem", item.Name))
-                    .IsEnabled(!p.Editing && !vault.Busy && item.CanModify).Grid(row: 0, column: 0),
+                VaultSelectionBox(CheckBox(p.Checked, p.Check), t.Format("Vault.SelectItem", item.Name),
+                    !p.Editing && !vault.Busy && item.CanModify).Grid(row: 0, column: 0),
                 name.Grid(row: 0, column: 1),
                 HStack(VaultRowActionGap,
                     ActionGlyph(t.Get("Vault.OpenWebsite"), "\uE8A7", () => OpenWebsite(website))
