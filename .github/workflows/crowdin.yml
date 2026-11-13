@@ -17,7 +17,7 @@ concurrency:
 jobs:
   synchronize:
     if: github.repository == 'TonyBlur/Bytewarden' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -125,6 +125,15 @@ jobs:
             if [[ ! -f "$path" ]]; then
               continue
             fi
+            if git ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
+              # Crowdin copies source comments into exported RESW files.
+              if git diff --exit-code --ignore-cr-at-eol \
+                -I '^[[:blank:]]*<comment>[^<]*</comment>[[:blank:]]*$' -- "$path" >/dev/null; then
+                continue
+              elif [[ $? -ne 1 ]]; then
+                exit 1
+              fi
+            fi
             install -D -- "$path" "$RUNNER_TEMP/crowdin-translations/$path"
           done
           if [[ -d "$RUNNER_TEMP/crowdin-translations" ]]; then
@@ -145,7 +154,7 @@ jobs:
   propose-translations:
     needs: synchronize
     if: needs.synchronize.outputs.changed == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
@@ -185,9 +194,16 @@ jobs:
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -m 'Update Crowdin translations'
           git push origin "HEAD:refs/heads/$branch"
-          if ! gh pr create --base main --head "$branch" --title 'Update Crowdin translations' \
-            --body 'Approved translations exported from Crowdin. Please review the resource changes before merging.'; then
-            echo "::warning::Could not open a pull request automatically. The validated translations are on $branch."
+          if result=$(gh pr create --base main --head "$branch" --title 'Update Crowdin translations' \
+            --body 'Approved translations exported from Crowdin. Please review the resource changes before merging.' 2>&1); then
+            printf '[Review the translation pull request](%s)\n' "$result" >> "$GITHUB_STEP_SUMMARY"
+          else
             printf '[Open a translation pull request](%s/%s/compare/main...%s?expand=1)\n' \
               "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$branch" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$result" == *'GitHub Actions is not permitted to create or approve pull requests'* ]]; then
+              echo 'Repository policy requires a maintainer to open the translation pull request.' >> "$GITHUB_STEP_SUMMARY"
+            else
+              printf '%s\n' "$result" >&2
+              exit 1
+            fi
           fi
