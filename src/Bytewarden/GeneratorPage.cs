@@ -16,7 +16,8 @@ internal sealed partial class VaultWindow
 {
     private sealed record GeneratorProps(UiText Text, Action<string> Copy, Action<string, InfoBarSeverity> Notify,
         GeneratorHistory History, ElementTheme Theme, Action<string>? UsePassword = null, Action? Close = null,
-        VaultSession? Session = null, AliasSettingsStore? AliasSettings = null, Action<string>? UseUsername = null, Uri? Website = null);
+        VaultSession? Session = null, AliasSettingsStore? AliasSettings = null, Action<string>? UseUsername = null, Uri? Website = null,
+        GeneratorOptionsStore? OptionsStore = null);
 
     private sealed class GeneratorPage : Component<GeneratorProps>
     {
@@ -37,33 +38,80 @@ internal sealed partial class VaultWindow
             var t = Props.Text;
             var usernamePicker = Props.UseUsername is not null;
             var picker = Props.UsePassword is not null || usernamePicker;
-            var (mode, setMode) = UseState(usernamePicker ? 2 : 0);
-            var (length, setLength) = UseState(20);
-            var (wordCount, setWordCount) = UseState(6);
-            var (separator, setSeparator) = UseState("-");
-            var (upper, setUpper) = UseState(true);
-            var (lower, setLower) = UseState(true);
-            var (numbers, setNumbers) = UseState(true);
-            var (symbols, setSymbols) = UseState(true);
-            var (minNumbers, setMinNumbers) = UseState(1);
-            var (minSymbols, setMinSymbols) = UseState(1);
-            var (avoidSimilar, setAvoidSimilar) = UseState(true);
-            var (phraseCaps, setPhraseCaps) = UseState(false);
-            var (phraseNumber, setPhraseNumber) = UseState(false);
-            var (userCaps, setUserCaps) = UseState(false);
-            var (userNumber, setUserNumber) = UseState(false);
-            var (usernameMode, setUsernameMode) = UseState(0);
-            var accountEmail = Props.Session?.CacheAccount.Email ?? "";
+            var session = Props.Session;
+            var optionsStore = Props.OptionsStore;
+            var (options, setOptions) = UseState(GeneratorOptions.Default);
+            var latestOptions = UseRef(options);
+            var (optionsReady, setOptionsReady) = UseState(session is null || optionsStore is null);
+            var alive = UseRef(true);
+            UseEffect(() => () => { alive.Current = false; }, []);
+            UseEffect(() =>
+            {
+                if (session is not { IsUnlocked: true } || optionsStore is null) return () => { };
+                var source = new CancellationTokenSource();
+                var cancellation = source.Token;
+                _ = LoadOptionsAsync();
+                return () => { source.Cancel(); source.Dispose(); };
+
+                async Task LoadOptionsAsync()
+                {
+                    try
+                    {
+                        if (await optionsStore.LoadAsync(session, cancellation) is { } saved && !cancellation.IsCancellationRequested)
+                        {
+                            latestOptions.Current = saved;
+                            setOptions(saved);
+                        }
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException
+                        or FormatException or JsonException or BitwardenException or OperationCanceledException)
+                    {
+                        if (!cancellation.IsCancellationRequested && session.IsUnlocked)
+                            Props.Notify(t.Choose("无法读取已保存的生成器选项。", "Could not read saved generator options."), InfoBarSeverity.Warning);
+                    }
+                    finally { if (!cancellation.IsCancellationRequested) setOptionsReady(true); }
+                }
+            }, session, optionsStore);
+
+            void UpdateOptions(Func<GeneratorOptions, GeneratorOptions> change)
+            {
+                var next = change(latestOptions.Current).Normalize();
+                if (next == latestOptions.Current) return;
+                latestOptions.Current = next;
+                setOptions(next);
+                if (session is { IsUnlocked: true } && optionsStore is not null) _ = SaveOptionsAsync(next);
+            }
+
+            async Task SaveOptionsAsync(GeneratorOptions next)
+            {
+                try { await optionsStore!.SaveAsync(session!, next); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException or BitwardenException)
+                {
+                    if (alive.Current && session!.IsUnlocked && latestOptions.Current == next)
+                        Props.Notify(t.Choose("无法保存生成器选项。", "Could not save generator options."), InfoBarSeverity.Warning);
+                }
+            }
+
+            var mode = usernamePicker ? 2 : picker ? options.PasswordTab : options.StandaloneTab;
+            var usernameMode = options.UsernameType;
+            var provider = options.AliasProvider;
+            var accountEmail = session?.CacheAccount.Email ?? "";
             var accountDomain = accountEmail[(accountEmail.LastIndexOf('@') + 1)..];
-            var (email, setEmail) = UseState(accountEmail);
-            var (domain, setDomain) = UseState(accountDomain);
-            var (plusSource, setPlusSource) = UseState(0);
-            var (catchAllSource, setCatchAllSource) = UseState(0);
+            var email = options.PlusEmail ?? accountEmail;
+            var domain = options.CatchAllDomain ?? accountDomain;
+
+            void SelectTab(int index) => UpdateOptions(current => index == 2
+                ? current with { StandaloneTab = index }
+                : current with { PasswordTab = index, StandaloneTab = picker && current.StandaloneTab == 2 ? 2 : index });
+            void SetEmail(string value) => UpdateOptions(current => value == (current.PlusEmail ?? accountEmail)
+                ? current : current with { PlusEmail = value });
+            void SetDomain(string value) => UpdateOptions(current => value == (current.CatchAllDomain ?? accountDomain)
+                ? current : current with { CatchAllDomain = value });
+            var separatorInput = this.UseElementRef<TextBox>();
             var emailInput = this.UseElementRef<TextBox>();
             var domainInput = this.UseElementRef<TextBox>();
             var generatedFor = UseRef<AddressRecipe?>(null);
             var pendingAddress = UseRef<CancellationTokenSource?>(null);
-            var (provider, setProvider) = UseState(AliasProvider.SimpleLogin);
             var (aliasDomain, setAliasDomain) = UseState("");
             var (aliasServer, setAliasServer) = UseState("");
             var (savedAlias, setSavedAlias) = UseState<AliasSettingsSummary?>(null);
@@ -77,7 +125,7 @@ internal sealed partial class VaultWindow
             var token = this.UseElementRef<PasswordBox>();
             var request = UseRef<CancellationTokenSource?>(null);
             UseEffect(() => () => request.Current?.Cancel(), []);
-            var usingAlias = mode == 2 && usernameMode == 3;
+            var usingAlias = optionsReady && mode == 2 && usernameMode == 3;
             var loadingAlias = usingAlias && loadedProvider != provider;
             UseEffect(() =>
             {
@@ -117,16 +165,18 @@ internal sealed partial class VaultWindow
             var localAddress = mode == 2 && usernameMode is 1 or 2;
             var websiteLabel = usernamePicker ? EmailAddressGenerator.WebsiteLabel(Props.Website) : null;
             var address = new AddressRecipe(usernameMode == 1, usernameMode == 1 ? email : domain,
-                (usernameMode == 1 ? plusSource : catchAllSource) == 1 ? websiteLabel : null);
+                (usernameMode == 1 ? options.PlusWebsite : options.CatchAllWebsite) ? websiteLabel : null);
             object recipe = mode switch
             {
-                0 => (mode, length, upper, lower, numbers, symbols, minNumbers, minSymbols, avoidSimilar),
-                1 => (mode, wordCount, separator, phraseCaps, phraseNumber),
+                0 => (mode, options.PasswordLength, options.Uppercase, options.Lowercase, options.Digits, options.Symbols,
+                    options.MinimumDigits, options.MinimumSymbols, options.AvoidSimilar),
+                1 => (mode, options.WordCount, options.Separator, options.CapitalizeWords, options.IncludePhraseNumber),
                 2 when localAddress => (mode, address),
-                _ => (mode, usernameMode, userCaps, userNumber, provider),
+                _ => (mode, usernameMode, options.CapitalizeUsername, options.IncludeUsernameNumber, provider),
             };
             UseEffect(() =>
             {
+                if (!optionsReady) return () => { };
                 if (!localAddress)
                 {
                     generatedFor.Current = null;
@@ -144,7 +194,7 @@ internal sealed partial class VaultWindow
                     source.Dispose();
                     if (ReferenceEquals(pendingAddress.Current, source)) pendingAddress.Current = null;
                 };
-            }, recipe);
+            }, recipe, optionsReady);
 
             async Task PreviewAddressAsync(CancellationToken cancellation)
             {
@@ -192,22 +242,23 @@ internal sealed partial class VaultWindow
                     switch (mode)
                     {
                         case 0:
-                            Store(RandomPassword(length, upper, lower, numbers, symbols, minNumbers, minSymbols, avoidSimilar));
+                            Store(RandomPassword(options.PasswordLength, options.Uppercase, options.Lowercase, options.Digits,
+                                options.Symbols, options.MinimumDigits, options.MinimumSymbols, options.AvoidSimilar));
                             break;
                         case 1:
-                            var words = Enumerable.Range(0, wordCount).Select(_ => FormatWord(RandomWord(), phraseCaps)).ToArray();
-                            if (phraseNumber) words[RandomNumberGenerator.GetInt32(words.Length)] += RandomNumberGenerator.GetInt32(10);
-                            Store(string.Join(separator, words));
+                            var words = Enumerable.Range(0, options.WordCount).Select(_ => FormatWord(RandomWord(), options.CapitalizeWords)).ToArray();
+                            if (options.IncludePhraseNumber) words[RandomNumberGenerator.GetInt32(words.Length)] += RandomNumberGenerator.GetInt32(10);
+                            Store(string.Join(separatorInput.Current?.Text ?? options.Separator, words));
                             break;
                         case 2 when usernameMode == 0:
-                            var word = FormatWord(RandomWord(), userCaps);
-                            Store(userNumber ? word + RandomNumberGenerator.GetInt32(10000).ToString("D4") : word);
+                            var word = FormatWord(RandomWord(), options.CapitalizeUsername);
+                            Store(options.IncludeUsernameNumber ? word + RandomNumberGenerator.GetInt32(10000).ToString("D4") : word);
                             break;
                         case 2 when localAddress:
                             pendingAddress.Current?.Cancel();
                             var draft = CurrentAddress();
-                            if (draft.PlusAddress) setEmail(draft.Target);
-                            else setDomain(draft.Target);
+                            if (draft.PlusAddress) SetEmail(draft.Target);
+                            else SetDomain(draft.Target);
                             GenerateAddress(draft, reportErrors: true);
                             break;
                         default:
@@ -228,7 +279,6 @@ internal sealed partial class VaultWindow
                 using var source = new CancellationTokenSource();
                 request.Current = source;
                 var cancellation = source.Token;
-                var session = Props.Session;
                 try
                 {
                     var customServer = aliasServerInput.Current?.Text ?? aliasServer;
@@ -336,6 +386,8 @@ internal sealed partial class VaultWindow
                 catch (EmailAliasException) { return false; }
             }
 
+            if (!optionsReady) return picker ? Border(null) : CenteredPage(BusyRing());
+
             var types = new[] { t.Choose("密码", "Password"), t.Choose("密码短语", "Passphrase"), t.Choose("用户名", "Username") };
             if (picker) types = types[..2];
             GridSize[] columns = picker ? [GridSize.Star(), GridSize.Star()] : [GridSize.Star(), GridSize.Star(), GridSize.Star()];
@@ -343,7 +395,7 @@ internal sealed partial class VaultWindow
                 types.Select((name, index) =>
                 {
                     var active = mode == index;
-                    return Button(name, () => setMode(index)).AutomationName(name).CornerRadius(Radius).SubtleButton()
+                    return Button(name, () => SelectTab(index)).AutomationName(name).CornerRadius(Radius).SubtleButton()
                         .Background(Theme.Ref(active ? "SubtleFillColorSecondaryBrush" : "SubtleFillColorTransparentBrush"))
                         .WithBorder(Theme.Ref(active ? "AccentFillColorDefaultBrush" : "CardStrokeColorDefaultBrush"))
                         .HAlign(HorizontalAlignment.Stretch).IsEnabled(!busy).Grid(row: 0, column: index).WithKey(index.ToString());
@@ -370,28 +422,36 @@ internal sealed partial class VaultWindow
                     next => { if (next is 0 or 1) change(next); }).Header(t.Choose("地址标识", "Address identifier"))
                     .CornerRadius(Radius);
 
-            Element AddressTarget(string label, string target, Action<string> change, ElementRef<TextBox> input, string key) =>
+            Element GeneratorTextField(string label, string target, Action<string> change, ElementRef<TextBox> input, string key,
+                int maxLength = 254) =>
                 TextBox(default, change, header: label).Ref(input).CornerRadius(Radius)
-                    .Set(control => { control.MaxLength = 254; EnterToSubmit.Bind(control, Generate); })
+                    .Set(control => { control.MaxLength = maxLength; EnterToSubmit.Bind(control, Generate); })
                     .OnMountAdd(element => ((TextBox)element).Text = target)
                     .WithKey(key);
 
-            Element options = mode switch
+            Element controls = mode switch
             {
-                0 => VStack(12, Number(t.Choose("长度", "Length"), length, 5, 128, setLength),
+                0 => VStack(12, Number(t.Choose("长度", "Length"), options.PasswordLength, 5, 128,
+                        next => UpdateOptions(current => current with { PasswordLength = next })),
                     Description(t.Choose("使用至少 14 个字符可生成更强的密码。", "Use at least 14 characters for a stronger password.")),
-                    CheckBox(upper, setUpper, t.Choose("大写字母 A–Z", "Uppercase A–Z")),
-                    CheckBox(lower, setLower, t.Choose("小写字母 a–z", "Lowercase a–z")),
-                    CheckBox(numbers, setNumbers, t.Choose("数字 0–9", "Numbers 0–9")),
-                    CheckBox(symbols, setSymbols, t.Choose("符号 !@#$…", "Symbols !@#$…")),
-                    HStack(10, Number(t.Choose("最少数字", "Minimum digits"), minNumbers, 0, length, setMinNumbers).IsEnabled(numbers),
-                        Number(t.Choose("最少符号", "Minimum symbols"), minSymbols, 0, length, setMinSymbols).IsEnabled(symbols)),
-                    CheckBox(avoidSimilar, setAvoidSimilar, t.Choose("避免易混淆的字符", "Avoid ambiguous characters"))),
-                1 => VStack(12, Number(t.Choose("单词个数", "Number of words"), wordCount, 3, 20, setWordCount),
-                    TextBox(separator, setSeparator, header: t.Choose("单词分隔符", "Word separator")).CornerRadius(Radius)
-                        .Set(control => { control.MaxLength = 4; EnterToSubmit.Bind(control, Generate); }),
-                    CheckBox(phraseCaps, setPhraseCaps, t.Choose("首字母大写", "Capitalize words")),
-                    CheckBox(phraseNumber, setPhraseNumber, t.Choose("包含数字", "Include number"))),
+                    CheckBox(options.Uppercase, next => UpdateOptions(current => current with { Uppercase = next }), t.Choose("大写字母 A–Z", "Uppercase A–Z")),
+                    CheckBox(options.Lowercase, next => UpdateOptions(current => current with { Lowercase = next }), t.Choose("小写字母 a–z", "Lowercase a–z")),
+                    CheckBox(options.Digits, next => UpdateOptions(current => current with { Digits = next }), t.Choose("数字 0–9", "Numbers 0–9")),
+                    CheckBox(options.Symbols, next => UpdateOptions(current => current with { Symbols = next }), t.Choose("符号 !@#$…", "Symbols !@#$…")),
+                    HStack(10, Number(t.Choose("最少数字", "Minimum digits"), options.MinimumDigits, 0, options.PasswordLength,
+                            next => UpdateOptions(current => current with { MinimumDigits = next })).IsEnabled(options.Digits),
+                        Number(t.Choose("最少符号", "Minimum symbols"), options.MinimumSymbols, 0, options.PasswordLength,
+                            next => UpdateOptions(current => current with { MinimumSymbols = next })).IsEnabled(options.Symbols)),
+                    CheckBox(options.AvoidSimilar, next => UpdateOptions(current => current with { AvoidSimilar = next }),
+                        t.Choose("避免易混淆的字符", "Avoid ambiguous characters"))),
+                1 => VStack(12, Number(t.Choose("单词个数", "Number of words"), options.WordCount, 3, 20,
+                        next => UpdateOptions(current => current with { WordCount = next })),
+                    GeneratorTextField(t.Choose("单词分隔符", "Word separator"), options.Separator,
+                        next => UpdateOptions(current => current with { Separator = next }), separatorInput, "phrase-separator", 4),
+                    CheckBox(options.CapitalizeWords, next => UpdateOptions(current => current with { CapitalizeWords = next }),
+                        t.Choose("首字母大写", "Capitalize words")),
+                    CheckBox(options.IncludePhraseNumber, next => UpdateOptions(current => current with { IncludePhraseNumber = next }),
+                        t.Choose("包含数字", "Include number"))),
                 _ => VStack(12,
                     ComboBox([t.Choose("随机单词", "Random word"), t.Choose("附加地址电子邮箱", "Plus addressed email"),
                             t.Choose("Catch-all 电子邮箱", "Catch-all email"), t.Choose("转发电子邮件别名", "Forwarded email alias")],
@@ -400,17 +460,21 @@ internal sealed partial class VaultWindow
                             if (next is < 0 or > 3 || next == usernameMode) return;
                             setLoadedProvider(null);
                             confirmTrust(null);
-                            setUsernameMode(next);
+                            UpdateOptions(current => current with { UsernameType = next });
                         })
                         .Header(t.Choose("用户名类型", "Username type")).CornerRadius(Radius).IsEnabled(!busy),
                     usernameMode switch
                     {
-                        0 => VStack(10, CheckBox(userCaps, setUserCaps, t.Choose("首字母大写", "Capitalize word")),
-                            CheckBox(userNumber, setUserNumber, t.Choose("包含数字", "Include number"))),
-                        1 => VStack(10, AddressSource(plusSource, setPlusSource),
-                            AddressTarget(t.Choose("电子邮箱", "Email address"), email, setEmail, emailInput, "plus-address-target")),
-                        2 => VStack(10, AddressSource(catchAllSource, setCatchAllSource),
-                            AddressTarget(t.Choose("域名", "Domain"), domain, setDomain, domainInput, "catch-all-target")),
+                        0 => VStack(10, CheckBox(options.CapitalizeUsername,
+                                next => UpdateOptions(current => current with { CapitalizeUsername = next }), t.Choose("首字母大写", "Capitalize word")),
+                            CheckBox(options.IncludeUsernameNumber,
+                                next => UpdateOptions(current => current with { IncludeUsernameNumber = next }), t.Choose("包含数字", "Include number"))),
+                        1 => VStack(10, AddressSource(options.PlusWebsite ? 1 : 0,
+                                next => UpdateOptions(current => current with { PlusWebsite = next == 1 })),
+                            GeneratorTextField(t.Choose("电子邮箱", "Email address"), email, SetEmail, emailInput, "plus-address-target")),
+                        2 => VStack(10, AddressSource(options.CatchAllWebsite ? 1 : 0,
+                                next => UpdateOptions(current => current with { CatchAllWebsite = next == 1 })),
+                            GeneratorTextField(t.Choose("域名", "Domain"), domain, SetDomain, domainInput, "catch-all-target")),
                         _ => VStack(10,
                             ComboBox(AliasProviderNames, (int)provider, next =>
                             {
@@ -418,7 +482,7 @@ internal sealed partial class VaultWindow
                                 if (token.Current is { } box) box.Password = "";
                                 setLoadedProvider(null);
                                 confirmTrust(null);
-                                setProvider((AliasProvider)next);
+                                UpdateOptions(current => current with { AliasProvider = (AliasProvider)next });
                             }).Header(t.Choose("服务提供商", "Provider")).CornerRadius(Radius).IsEnabled(!busy),
                             EmailAliasClient.RequiresDomain(provider) ? TextBox(aliasDomain, setAliasDomain,
                                     header: t.Choose("邮箱域名", "Email domain")).Ref(aliasDomainInput).CornerRadius(Radius)
@@ -453,6 +517,7 @@ internal sealed partial class VaultWindow
                     }),
             };
 
+            var optionsCard = Surface(controls).WithKey("generator-options:" + mode);
             var historyRows = history ? Props.History.Read() : [];
             var historyTitle = t.Choose("生成器历史记录", "Generator history");
             var historyContent = VStack(8,
@@ -465,7 +530,7 @@ internal sealed partial class VaultWindow
                         .WithKey(item.Id.ToString())).ToArray())).MaxHeight(340));
             if (picker)
             {
-                var content = ScrollView(VStack(14, usernamePicker ? null : tabs, result, Subtitle(t.Choose("选项", "Options")), Surface(options)))
+                var content = ScrollView(VStack(14, usernamePicker ? null : tabs, result, Subtitle(t.Choose("选项", "Options")), optionsCard))
                     .MaxHeight(420);
                 var useLabel = !usernamePicker ? t.Choose("使用此密码", "Use this password")
                     : usernameMode == 0 ? t.Choose("使用此用户名", "Use this username") : t.Choose("使用此邮箱", "Use this email");
@@ -491,7 +556,7 @@ internal sealed partial class VaultWindow
             }
 
             return ScrollView(VStack(16, Title(t.Choose("生成器", "Generator")), tabs, result,
-                Subtitle(t.Choose("选项", "Options")), Surface(options),
+                Subtitle(t.Choose("选项", "Options")), optionsCard,
                 Button(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         HStack(7, Glyph("\uE81C"), ActionLabel(historyTitle)).Grid(row: 0, column: 0),
                         Glyph("\uE76C", 12).Grid(row: 0, column: 1)), () => showHistory(true))
