@@ -1,0 +1,157 @@
+name: Crowdin
+
+on:
+  workflow_dispatch:
+    inputs:
+      import_existing_chinese:
+        description: Import the reviewed zh-CN catalog on first setup
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: crowdin-localization
+  cancel-in-progress: false
+
+jobs:
+  synchronize:
+    if: github.repository == 'TonyBlur/Bytewarden' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.validate.outputs.changed }}
+    steps:
+      - name: Check out localization inputs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /crowdin.yml
+            /scripts/Test-Localization.ps1
+            /src/Bytewarden/Strings/
+          sparse-checkout-cone-mode: false
+
+      - name: Check Crowdin configuration
+        env:
+          CROWDIN_PROJECT_ID: ${{ vars.CROWDIN_PROJECT_ID }}
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+        run: |
+          if [[ ! "$CROWDIN_PROJECT_ID" =~ ^[1-9][0-9]*$ || -z "$CROWDIN_PERSONAL_TOKEN" ]]; then
+            echo "::error::Set the CROWDIN_PROJECT_ID repository variable and CROWDIN_PERSONAL_TOKEN repository secret."
+            exit 1
+          fi
+
+      - name: Validate current interface resources
+        env:
+          IMPORT_EXISTING_CHINESE: ${{ inputs.import_existing_chinese }}
+        run: |
+          options=()
+          if [[ "$IMPORT_EXISTING_CHINESE" == true ]]; then
+            options+=(-RequireCompleteLocale zh-CN)
+          fi
+          pwsh -NoProfile -File scripts/Test-Localization.ps1 "${options[@]}"
+
+      - name: Synchronize interface resources
+        uses: crowdin/github-action@d651c77756acbe11a31d77a6fb79d8a239e1e05a # v3.6.0
+        with:
+          config: crowdin.yml
+          user: auto
+          upload_sources: true
+          upload_translations: ${{ inputs.import_existing_chinese }}
+          upload_language: zh-CN
+          auto_approve_imported: ${{ inputs.import_existing_chinese }}
+          import_eq_suggestions: ${{ inputs.import_existing_chinese }}
+          download_translations: ${{ !inputs.import_existing_chinese }}
+          export_only_approved: true
+          skip_untranslated_strings: true
+          push_translations: false
+          create_pull_request: false
+        env:
+          CROWDIN_PROJECT_ID: ${{ vars.CROWDIN_PROJECT_ID }}
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+
+      - name: Validate and collect changed translations
+        if: ${{ !inputs.import_existing_chinese }}
+        id: validate
+        run: |
+          git add -A
+          mapfile -d '' -t changes < <(git diff --cached --name-only -z)
+          if (( ${#changes[@]} == 0 )); then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for path in "${changes[@]}"; do
+            if [[ ! "$path" =~ ^src/Bytewarden/Strings/[A-Za-z0-9-]+/App\.resw$ ||
+                  "$path" == src/Bytewarden/Strings/en-US/App.resw ||
+                  ! -f "$path" || -L "$path" ]]; then
+              echo "::error::Unexpected file in Crowdin output."
+              exit 1
+            fi
+          done
+          pwsh -NoProfile -File scripts/Test-Localization.ps1 -RequireCompleteLocale zh-CN
+          for path in "${changes[@]}"; do
+            install -D -- "$path" "$RUNNER_TEMP/crowdin-translations/$path"
+          done
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Hand validated translations to the publication job
+        if: steps.validate.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crowdin-translations
+          path: ${{ runner.temp }}/crowdin-translations/
+          retention-days: 1
+          if-no-files-found: error
+
+  propose-translations:
+    needs: synchronize
+    if: needs.synchronize.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out source for the translation proposal
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download validated translations
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: crowdin-translations
+          path: ${{ runner.temp }}/crowdin-translations
+
+      - name: Publish translation branch for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          translations="$RUNNER_TEMP/crowdin-translations"
+          find "$translations" -type f -print0 > "$RUNNER_TEMP/crowdin-files"
+          while IFS= read -r -d '' file; do
+            path="${file#"$translations/"}"
+            if [[ ! "$path" =~ ^src/Bytewarden/Strings/[A-Za-z0-9-]+/App\.resw$ ||
+                  "$path" == src/Bytewarden/Strings/en-US/App.resw ]]; then
+              echo "::error::Unexpected file in the translation artifact."
+              exit 1
+            fi
+            install -D -- "$file" "$path"
+          done < "$RUNNER_TEMP/crowdin-files"
+          pwsh -NoProfile -File scripts/Test-Localization.ps1 -RequireCompleteLocale zh-CN
+          git add -- src/Bytewarden/Strings
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git diff --cached --check
+          branch="l10n/crowdin-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'Update Crowdin translations'
+          git push origin "HEAD:refs/heads/$branch"
+          if ! gh pr create --base main --head "$branch" --title 'Update Crowdin translations' \
+            --body 'Approved translations exported from Crowdin. Please review the resource changes before merging.'; then
+            echo "::warning::Could not open a pull request automatically. The validated translations are on $branch."
+            printf '[Open a translation pull request](%s/%s/compare/main...%s?expand=1)\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$branch" >> "$GITHUB_STEP_SUMMARY"
+          fi

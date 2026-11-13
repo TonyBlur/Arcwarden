@@ -10,3 +10,12 @@ Bytewarden stores Windows interface text in [English](../src/Bytewarden/Strings/
 Developers can use `t.Get("Area.Key")` for labels and `t.Format("Area.Key", value)` for formatted text. Add new keys to the English catalog. Use a short name that describes the meaning and context. When wording changes with item type or count, use a complete resource string or separate singular and plural keys.
 
 The per-language RESW layout follows [Tonarink](https://github.com/kusutori/Tonarink/tree/main/src/Tonarink.App/Strings).
+
+
+## Crowdin synchronization
+
+Maintainers can create a file-based Crowdin project with English as the source and Chinese Simplified as a target. Set the GitHub Actions repository variable `CROWDIN_PROJECT_ID` to its numeric ID and store a Crowdin token limited to that project in the `CROWDIN_PERSONAL_TOKEN` repository secret. The token needs project access for source files and translations.
+
+Run the **Crowdin** workflow on `main`. For the first run, select **Import the reviewed zh-CN catalog on first setup**. This uploads the English source and imports the existing approved Simplified Chinese translations. Run again with the option off to upload any English source updates and propose approved translations for review. Add additional target languages in Crowdin as needed.
+
+GitHub can block the workflow token from opening a pull request. In that case the workflow summary links to the validated translation branch so a maintainer can open the pull request.

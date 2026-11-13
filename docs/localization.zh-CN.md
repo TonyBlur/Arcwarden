@@ -10,3 +10,12 @@ Bytewarden 将 Windows 界面文案集中在[英文](../src/Bytewarden/Strings/e
 开发时，普通文案使用 `t.Get("Area.Key")`，含占位符的文案使用 `t.Format("Area.Key", value)`。新增资源键先写入英文源文件，键名应简洁并反映语境。文案随项目类型或数量变化时，请提供完整句子，或为单数和复数分别建立资源键。
 
 应用的语言目录参考 [Tonarink](https://github.com/kusutori/Tonarink/tree/main/src/Tonarink.App/Strings)。
+
+
+## Crowdin 同步
+
+维护者可以创建文件型 Crowdin 项目，选择英语为源语言、简体中文为目标语言。把数字项目 ID 存到 GitHub Actions 仓库变量 `CROWDIN_PROJECT_ID`，把限定到此项目的令牌存到仓库密钥 `CROWDIN_PERSONAL_TOKEN`。令牌需有该项目的源文件和翻译权限。
+
+在 `main` 上手动运行 **Crowdin** 工作流。首次运行勾选 **Import the reviewed zh-CN catalog on first setup**，上传英文源文案并导入已审核的简体中文。此后取消勾选，工作流会更新英文源文案，并将 Crowdin 上已批准的译文提交审查。需要支持更多语言时，在 Crowdin 中添加目标语言即可。
+
+如果 GitHub 禁止工作流令牌创建拉取请求，工作流摘要会提供已验证的翻译分支链接，维护者可以从那里创建拉取请求。
