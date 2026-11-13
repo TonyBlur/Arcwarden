@@ -1,0 +1,12 @@
+# Localization
+
+Bytewarden stores Windows interface text in [English](../src/Bytewarden/Strings/en-US/App.resw) and [Simplified Chinese](../src/Bytewarden/Strings/zh-CN/App.resw) resource files. English is the source and fallback for untranslated strings. Each language is packaged with the application.
+
+1. Edit the `<value>` elements in the target language's `App.resw` and keep the `<data name="…">` keys stable. The English source contains comments where placeholders need context.
+2. For a new language, add `src/Bytewarden/Strings/<locale>/App.resw` using a canonical Windows culture tag such as `fr-FR`. A file can start with a subset of the English keys. The language appears under **Settings → Display language** by its native name after rebuilding.
+3. Keep the same numbered placeholders and format specifiers. For example, a translation may move `{0:N0}` within a sentence. Encode XML characters such as `&` as `&amp;` and preserve meaningful spacing and line breaks.
+4. Run `powershell -NoProfile -File scripts/Test-Localization.ps1` from the repository root. Build the app and check the changed screens and menus at a narrow window width before opening a GitHub pull request.
+
+Developers can use `t.Get("Area.Key")` for labels and `t.Format("Area.Key", value)` for formatted text. Add new keys to the English catalog. Use a short name that describes the meaning and context. When wording changes with item type or count, use a complete resource string or separate singular and plural keys.
+
+The per-language RESW layout follows [Tonarink](https://github.com/kusutori/Tonarink/tree/main/src/Tonarink.App/Strings).

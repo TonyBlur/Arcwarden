@@ -44,7 +44,7 @@ internal sealed partial class VaultWindow
                     if (cancellation.IsCancellationRequested) return;
                     if (grant is null)
                     {
-                        setError(t.Choose("主密码不正确，请重试。", "The master password is incorrect. Try again."));
+                        setError(t.Get("ItemAuthorization.IncorrectMasterPassword"));
                         return;
                     }
                     Props.Close();
@@ -55,7 +55,7 @@ internal sealed partial class VaultWindow
                     or FormatException or OperationCanceledException)
                 {
                     if (!cancellation.IsCancellationRequested)
-                        setError(t.Choose("无法验证此项目，请同步后重试。", "Could not authorize this item. Sync and try again."));
+                        setError(t.Get("ItemAuthorization.AuthorizationFailed"));
                 }
                 finally
                 {
@@ -75,19 +75,19 @@ internal sealed partial class VaultWindow
             var content = VStack(12,
                 Body(Props.Request.Label).TextWrapping(),
                 Description(Props.Request.Ids.Length > 1
-                    ? t.Choose("选中的项目需要再次验证主密码。", "The selected items require your master password again.")
-                    : t.Choose("此项目需要再次验证主密码。", "This item requires your master password again.")),
-                PasswordBox().Header(t.Choose("主密码", "Master password")).Ref(password)
+                    ? t.Get("ItemAuthorization.RePromptForSelectedItems")
+                    : t.Get("ItemAuthorization.RePromptForItem")),
+                PasswordBox().Header(t.Get("Common.MasterPassword")).Ref(password)
                     .MaxLength(1024).CornerRadius(Radius).IsEnabled(!busy)
                     .Set(control => EnterToSubmit.Bind(control, Verify)),
                 error is null ? null : Body(error).TextWrapping().Foreground(Theme.Ref("SystemFillColorCriticalBrush")),
-                Button(HStack(8, busy ? BusyRing() : null, Body(t.Choose("验证", "Verify"))), Verify)
-                    .AutomationName(t.Choose("验证主密码", "Verify master password")).AccentButton().CornerRadius(Radius)
+                Button(HStack(8, busy ? BusyRing() : null, Body(t.Get("ItemAuthorization.Verify"))), Verify)
+                    .AutomationName(t.Get("ItemAuthorization.VerifyMasterPassword")).AccentButton().CornerRadius(Radius)
                     .IsEnabled(!busy).HAlign(HorizontalAlignment.Right));
-            return (ContentDialog(t.Choose("验证主密码", "Verify master password"), content, "")
+            return (ContentDialog(t.Get("ItemAuthorization.VerifyMasterPassword"), content, "")
                 .Closed(_ => Props.Close()) with
                 {
-                    IsOpen = true, CloseButtonText = t.Choose("取消", "Cancel"),
+                    IsOpen = true, CloseButtonText = t.Get("Common.Cancel"),
                     DefaultButton = ContentDialogButton.None,
                 }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Theme);
         }

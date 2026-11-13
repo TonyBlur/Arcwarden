@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Globalization;
 using Bytewarden.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
@@ -9,18 +8,7 @@ namespace Bytewarden;
 
 internal enum Appearance { System, Light, Dark }
 internal enum Material { Mica, Acrylic, Solid }
-internal enum Language { Chinese, English, System }
 internal enum TimeoutAction { Lock, SignOut }
-
-internal readonly record struct UiText(Language Language)
-{
-    public string Choose(string chinese, string english) => Language switch
-    {
-        Language.Chinese => chinese,
-        Language.System when CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" => chinese,
-        _ => english,
-    };
-}
 
 internal sealed record Preferences
 {
@@ -38,7 +26,8 @@ internal sealed record Preferences
 
     public Appearance Appearance { get; init; }
     public Material Material { get; init; }
-    public Language Language { get; init; } = Language.System;
+    [JsonConverter(typeof(LanguagePreferenceConverter))]
+    public string Language { get; init; } = AppLanguages.System;
     public bool CloseToTray { get; init; } = true;
     public bool HideTrayIcon { get; init; }
     public bool PaneOpen { get; init; } = true;
@@ -83,7 +72,7 @@ internal sealed record Preferences
                 {
                     Appearance = Enum.IsDefined(saved.Appearance) ? saved.Appearance : Appearance.System,
                     Material = Enum.IsDefined(saved.Material) ? saved.Material : Material.Mica,
-                    Language = Enum.IsDefined(saved.Language) ? saved.Language : Language.System,
+                    Language = AppLanguages.Normalize(saved.Language),
                     HiddenSidebarItems = NormalizeSidebarKeys(saved.HiddenSidebarItems),
                     CollapsedSidebarGroups = NormalizeSidebarKeys(saved.CollapsedSidebarGroups),
                     VaultPaneWidth = saved.VaultPaneWidth is > 0 and <= 8192 ? saved.VaultPaneWidth : null,

@@ -47,7 +47,7 @@ internal sealed partial class VaultWindow
                 && (moving ? selected.Count > 0 && selected.All(id => collections.Any(collection => collection.Id == id && Editable(collection)))
                     : !selected.SetEquals(original));
             var busy = p.Busy || submitting;
-            var submit = moving ? t.Choose("转移", "Move") : t.Choose("保存", "Save");
+            var submit = moving ? t.Get("Ownership.Move") : t.Get("Common.Save");
             void Save()
             {
                 if (!valid || busy || pending.Current || currentItem is null || owner is null) return;
@@ -66,16 +66,15 @@ internal sealed partial class VaultWindow
 
             var content = VStack(14,
                 BodyStrong(Props.Item.Name).TextWrapping(),
-                moving ? Description(t.Choose("转移后，项目将归组织所有，无法移回个人密码库。附件会一同转移。",
-                    "The organization will own this item. It cannot be moved back to your personal vault. Attachments move with it.")) : null,
+                moving ? Description(t.Get("Ownership.OrganizationOwnershipWarning")) : null,
                 moving ? ComboBox(owners.Select(value => value.Name).ToArray(), Array.FindIndex(owners, value => value.Id == owner), index =>
                 {
                     if (index < 0 || index >= owners.Length) return;
                     setOwner(owners[index].Id); setSelected([]);
-                }).Set(control => control.Header = t.Choose("组织", "Organization")).CornerRadius(Radius)
-                    .AutomationName(t.Choose("组织", "Organization")).HAlign(HorizontalAlignment.Stretch).IsEnabled(!busy)
-                    : Description(Props.Item.OrganizationName ?? t.Choose("组织密码库", "Organization vault")),
-                BodyStrong(t.Choose("集合", "Collections")),
+                }).Set(control => control.Header = t.Get("Ownership.Organization")).CornerRadius(Radius)
+                    .AutomationName(t.Get("Ownership.Organization")).HAlign(HorizontalAlignment.Stretch).IsEnabled(!busy)
+                    : Description(Props.Item.OrganizationName ?? t.Get("Vault.OrganizationVault")),
+                BodyStrong(t.Get("Editor.Collections")),
                 ScrollView(VStack(8, collections.Select(collection => (Element)CheckBox(selected.Contains(collection.Id), value =>
                 {
                     if (!Editable(collection)) return;
@@ -84,19 +83,18 @@ internal sealed partial class VaultWindow
                     setSelected(next);
                 }, collection.Name).IsEnabled(!busy && Editable(collection))).Concat(
                     original.Where(id => !collections.Any(collection => collection.Id == id)).Select(id => (Element)
-                        CheckBox(true, _ => { }, t.Choose("不可更改的集合", "Unavailable collection") + " · " + id)
+                        CheckBox(true, _ => { }, t.Get("Ownership.UnavailableCollection") + " · " + id)
                             .IsEnabled(false))).ToArray())).MaxHeight(250),
-                collections.Length == 0 ? Description(t.Choose("没有可用的集合。请检查权限并同步。", "No collections are available. Check permissions and sync.")) : null,
-                moving || selected.Count > 0 ? null : Description(t.Choose("移除最后一个集合后，你可能无法再访问此项目。",
-                    "Removing the final collection may remove your access to this item.")),
-                currentItem is null ? Description(t.Choose("此项目已不可用。请关闭后同步。", "This item is unavailable. Close this dialog and sync.")) : null,
-                submitting ? HStack(10, BusyRing(), Description(moving ? t.Choose("正在转移并同步…", "Moving and syncing…")
-                    : t.Choose("正在保存并同步…", "Saving and syncing…"))) : null);
-            return (ContentDialog(moving ? t.Choose("转移到组织", "Move to organization") : t.Choose("编辑集合", "Edit collections"), content, "")
+                collections.Length == 0 ? Description(t.Get("Ownership.NoAvailableCollections")) : null,
+                moving || selected.Count > 0 ? null : Description(t.Get("Ownership.LastCollectionWarning")),
+                currentItem is null ? Description(t.Get("Ownership.ItemUnavailable")) : null,
+                submitting ? HStack(10, BusyRing(), Description(moving ? t.Get("Ownership.MovingAndSyncing")
+                    : t.Get("Ownership.SavingAndSyncing"))) : null);
+            return (ContentDialog(moving ? t.Get("Ownership.MoveToOrganization") : t.Get("Ownership.EditCollections"), content, "")
                 .Closed(_ => Props.Close()) with
                 {
                     IsOpen = true, PrimaryButtonText = submit, IsPrimaryButtonEnabled = valid && !busy,
-                    CloseButtonText = t.Choose("取消", "Cancel"), DefaultButton = ContentDialogButton.Primary,
+                    CloseButtonText = t.Get("Common.Cancel"), DefaultButton = ContentDialogButton.Primary,
                 }).Set((Microsoft.UI.Xaml.Controls.ContentDialog control) =>
                 {
                     control.RequestedTheme = p.Generator.Theme;

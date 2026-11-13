@@ -40,11 +40,11 @@ internal sealed partial class VaultWindow
             var canExport = Props.IsExport && Props.Session.CanExportPersonalVault;
             var canImport = !Props.IsExport && Props.Session.CanImportPersonalVault;
             string[] importLabels = ["Bitwarden (.json)", "Bitwarden (.csv)",
-                t.Choose("浏览器 (.csv)", "Browsers (.csv)"), "LastPass (.csv)", "1Password (.csv)", "KeePass 2 (.xml)"];
+                t.Get("Transfer.BrowsersCsv"), "LastPass (.csv)", "1Password (.csv)", "KeePass 2 (.xml)"];
             string[] exportLabels = [
-                t.Choose("密码保护的 JSON", "Password-protected JSON"), t.Choose("账户限制的 JSON", "Account-restricted JSON"),
-                t.Choose("明文 JSON", "Unencrypted JSON"), t.Choose("明文 CSV", "Unencrypted CSV"),
-                t.Choose("ZIP（含附件，明文）", "ZIP with attachments (unencrypted)")];
+                t.Get("Transfer.PasswordProtectedJSON"), t.Get("Transfer.AccountRestrictedJSON"),
+                t.Get("Transfer.UnencryptedJSON"), t.Get("Transfer.UnencryptedCSV"),
+                t.Get("Transfer.ZIPWithAttachmentsUnencrypted")];
 
             async Task Run(Func<CancellationToken, Task> task)
             {
@@ -56,8 +56,7 @@ internal sealed partial class VaultWindow
                 catch (VaultImportUnconfirmedException)
                 {
                     if (!request.IsCancellationRequested)
-                        Props.Notify(t.Choose("未能确认导入结果。请先同步并检查密码库，避免重复导入。",
-                            "The import could not be confirmed. Sync and check the vault before importing again."), InfoBarSeverity.Error);
+                        Props.Notify(t.Get("Transfer.ImportResultUnconfirmed"), InfoBarSeverity.Error);
                 }
                 catch (Exception error) when (error is VaultInputException or BitwardenException or CryptographicException
                     or IOException or UnauthorizedAccessException or HttpRequestException or InvalidOperationException
@@ -65,7 +64,7 @@ internal sealed partial class VaultWindow
                     or System.Runtime.InteropServices.COMException)
                 {
                     if (!request.IsCancellationRequested)
-                        Props.Notify(t.Choose("操作未完成。请检查文件格式、密码、磁盘空间或服务器。", "The operation failed. Check the file format, password, disk space, or server."),
+                        Props.Notify(t.Get("Transfer.TransferFailed"),
                             InfoBarSeverity.Error);
                 }
                 finally
@@ -117,14 +116,14 @@ internal sealed partial class VaultWindow
                     catch (Exception error) when (error is BitwardenException or HttpRequestException)
                     {
                         if (!cancellation.IsCancellationRequested)
-                            Props.Notify(t.Choose($"已导入 {count} 项，请手动同步。", $"Imported {count} items. Sync the vault to see them."),
+                            Props.Notify(t.Format("Transfer.ImportedNeedsSync", count),
                                 InfoBarSeverity.Informational);
                         return;
                     }
                     if (!cancellation.IsCancellationRequested)
                     {
                         Props.Changed();
-                        Props.Notify(t.Choose($"已导入 {count} 项。", $"Imported {count} items."), InfoBarSeverity.Success);
+                        Props.Notify(t.Format("Transfer.Imported", count), InfoBarSeverity.Success);
                     }
                 }
                 finally { if (input is not null) CryptographicOperations.ZeroMemory(input); }
@@ -139,14 +138,14 @@ internal sealed partial class VaultWindow
                 if (master.Length == 0 || (protectedByPassword && (password.Length < 12 || password != confirmPassword.Current?.Password)))
                 {
                     Props.Notify(protectedByPassword
-                            ? t.Choose("请填写主密码并确认至少 12 个字符的备份密码。", "Enter the master password and confirm a backup password of at least 12 characters.")
-                            : t.Choose("请输入主密码。", "Enter the master password."),
+                            ? t.Get("Transfer.BackupPasswordRequired")
+                            : t.Get("Transfer.EnterTheMasterPassword"),
                         InfoBarSeverity.Error);
                     return;
                 }
                 if (!await Props.Session.VerifyMasterPasswordAsync(master, cancellation))
                 {
-                    Props.Notify(t.Choose("主密码验证失败。", "The master password could not be verified."), InfoBarSeverity.Error);
+                    Props.Notify(t.Get("Transfer.TheMasterPasswordCouldNotBeVerified"), InfoBarSeverity.Error);
                     return;
                 }
                 if (masterPassword.Current is { } masterBox) masterBox.Password = "";
@@ -172,27 +171,26 @@ internal sealed partial class VaultWindow
                 }
                 if (backupPassword.Current is { } backup) backup.Password = "";
                 if (confirmPassword.Current is { } confirm) confirm.Password = "";
-                Props.Notify(t.Choose("已导出密码库。", "Vault exported."), InfoBarSeverity.Success);
+                Props.Notify(t.Get("Transfer.VaultExported"), InfoBarSeverity.Success);
             }
 
-            var title = Props.IsExport ? t.Choose("导出密码库", "Export vault") : t.Choose("导入密码库", "Import vault");
+            var title = Props.IsExport ? t.Get("Transfer.ExportVault") : t.Get("Transfer.ImportVault");
             var passwordExport = exportFormat == VaultExportFormat.PasswordProtectedJson;
             return ScrollView(VStack(16, HStack(12, Title(title), busy ? BusyRing() : null),
                 !Props.IsExport ? Surface(VStack(10,
-                    Subtitle(t.Choose("导入个人密码库", "Import personal vault")),
-                    canImport ? null : Description(t.Choose("组织策略禁止导入个人密码库。", "Your organization has disabled imports to the personal vault.")),
-                    Description(t.Choose("导入会创建新项目。重复导入同一份数据会产生重复项目。",
-                        "Import creates new items. Importing the same data again creates duplicates.")),
-                    Choice(t.Choose("文件格式", "File format"), importLabels, (int)importFormat, i =>
+                    Subtitle(t.Get("Transfer.ImportPersonalVault")),
+                    canImport ? null : Description(t.Get("Transfer.PersonalImportDisabled")),
+                    Description(t.Get("Transfer.DuplicateImportWarning")),
+                    Choice(t.Get("Transfer.FileFormat"), importLabels, (int)importFormat, i =>
                     {
                         setImportFormat((VaultImportFormat)i);
                         setImportFile(null);
-                    }).Header(t.Choose("文件格式", "File format")).IsEnabled(!busy),
-                    Choice(t.Choose("数据来源", "Data source"), [t.Choose("本地文件", "Local file"), t.Choose("粘贴内容", "Paste data")],
+                    }).Header(t.Get("Transfer.FileFormat")).IsEnabled(!busy),
+                    Choice(t.Get("Transfer.DataSource"), [t.Get("Transfer.LocalFile"), t.Get("Transfer.PasteData")],
                         pasteMode ? 1 : 0, i => { setPasteMode(i == 1); setHasPaste(false); setImportFile(null); })
-                        .Header(t.Choose("数据来源", "Data source")).IsEnabled(!busy),
+                        .Header(t.Get("Transfer.DataSource")).IsEnabled(!busy),
                     pasteMode ? TextBox(onChanged: text => setHasPaste(!string.IsNullOrWhiteSpace(text)),
-                        header: t.Choose("文件内容", "File contents")).Ref(pastedData).CornerRadius(Radius).MinHeight(110).IsEnabled(!busy)
+                        header: t.Get("Transfer.FileContents")).Ref(pastedData).CornerRadius(Radius).MinHeight(110).IsEnabled(!busy)
                         .Set(box =>
                         {
                             box.AcceptsReturn = true;
@@ -201,34 +199,34 @@ internal sealed partial class VaultWindow
                             box.IsTextPredictionEnabled = false;
                             EnterToSubmit.Bind(box, () => _ = Run(Import));
                         }) :
-                    HStack(8, IconButton(t.Choose("选择文件", "Choose file"), "\uE8B7", () => _ = Run(PickImport)).IsEnabled(!busy),
+                    HStack(8, IconButton(t.Get("Send.ChooseFile"), "\uE8B7", () => _ = Run(PickImport)).IsEnabled(!busy),
                         importFile is null ? null : Caption(Path.GetFileName(importFile)).VAlign(VerticalAlignment.Center)),
                     importFormat != VaultImportFormat.BitwardenJson ? null :
-                    PasswordBox().Header(t.Choose("备份密码（仅密码保护的文件）", "Backup password (password-protected files only)"))
+                    PasswordBox().Header(t.Get("Transfer.BackupPasswordHint"))
                         .Ref(importPassword).CornerRadius(Radius).IsEnabled(!busy)
                         .Set(box => EnterToSubmit.Bind(box, () => _ = Run(Import))),
-                    IconButton(t.Choose("导入", "Import"), "\uE898", () => _ = Run(Import)).AccentButton()
+                    IconButton(t.Get("Settings.Import"), "\uE898", () => _ = Run(Import)).AccentButton()
                         .IsEnabled(canImport && (pasteMode ? hasPaste : importFile is not null) && !busy).HAlign(HorizontalAlignment.Left))) :
                 Surface(VStack(10,
-                    Subtitle(t.Choose("导出个人密码库", "Export personal vault")),
-                    canExport ? null : Description(t.Choose("组织策略已禁用密码库导出。", "Your organization has disabled vault export.")),
-                    Choice(t.Choose("文件格式", "File format"), exportLabels, (int)exportFormat, i => setExportFormat((VaultExportFormat)i))
-                        .Header(t.Choose("文件格式", "File format")).Width(270).IsEnabled(canExport && !busy),
+                    Subtitle(t.Get("Transfer.ExportPersonalVault")),
+                    canExport ? null : Description(t.Get("Transfer.YourOrganizationHasDisabledVaultExport")),
+                    Choice(t.Get("Transfer.FileFormat"), exportLabels, (int)exportFormat, i => setExportFormat((VaultExportFormat)i))
+                        .Header(t.Get("Transfer.FileFormat")).Width(270).IsEnabled(canExport && !busy),
                     Description(exportFormat switch
                     {
-                        VaultExportFormat.PasswordProtectedJson => t.Choose("使用备份密码可将文件导入其他账户。", "Use the backup password to import this file into another account."),
-                        VaultExportFormat.AccountRestrictedJson => t.Choose("只能使用当前账户及其现有加密密钥导入。", "Only this account with its current encryption key can import this file."),
-                        VaultExportFormat.Csv => t.Choose("明文 CSV 仅包含登录和安全笔记。能访问文件的人可以读取其中的密码。", "Unencrypted CSV includes only logins and secure notes. Anyone with the file can read its passwords."),
-                        VaultExportFormat.Zip => t.Choose("ZIP 内含明文密码库及附件。能访问文件的人可以读取其中的内容。", "The ZIP contains an unencrypted vault and its attachments. Anyone with the file can read its contents."),
-                        _ => t.Choose("能访问此明文文件的人可以读取其中的密码。", "Anyone with this unencrypted file can read its passwords."),
+                        VaultExportFormat.PasswordProtectedJson => t.Get("Transfer.PasswordProtectedExportHint"),
+                        VaultExportFormat.AccountRestrictedJson => t.Get("Transfer.AccountRestrictedExportHint"),
+                        VaultExportFormat.Csv => t.Get("Transfer.PlaintextCsvWarning"),
+                        VaultExportFormat.Zip => t.Get("Transfer.PlaintextZipWarning"),
+                        _ => t.Get("Transfer.PlaintextExportWarning"),
                     }),
-                    PasswordBox().Header(t.Choose("主密码", "Master password")).Ref(masterPassword).MaxLength(1024)
+                    PasswordBox().Header(t.Get("Common.MasterPassword")).Ref(masterPassword).MaxLength(1024)
                         .CornerRadius(Radius).IsEnabled(canExport && !busy).Set(box => EnterToSubmit.Bind(box, () => _ = Run(Export))),
-                    !passwordExport ? null : PasswordBox().Header(t.Choose("备份密码", "Backup password")).Ref(backupPassword).MaxLength(1024)
+                    !passwordExport ? null : PasswordBox().Header(t.Get("Transfer.BackupPassword")).Ref(backupPassword).MaxLength(1024)
                         .CornerRadius(Radius).IsEnabled(canExport && !busy).Set(box => EnterToSubmit.Bind(box, () => _ = Run(Export))),
-                    !passwordExport ? null : PasswordBox().Header(t.Choose("确认备份密码", "Confirm backup password")).Ref(confirmPassword).MaxLength(1024)
+                    !passwordExport ? null : PasswordBox().Header(t.Get("Transfer.ConfirmBackupPassword")).Ref(confirmPassword).MaxLength(1024)
                         .CornerRadius(Radius).IsEnabled(canExport && !busy).Set(box => EnterToSubmit.Bind(box, () => _ = Run(Export))),
-                    IconButton(t.Choose("导出", "Export"), "\uE896", () => _ = Run(Export)).AccentButton()
+                    IconButton(t.Get("Settings.Export"), "\uE896", () => _ = Run(Export)).AccentButton()
                         .IsEnabled(canExport && !busy).HAlign(HorizontalAlignment.Left))))
                 .MaxWidth(720).Padding(24));
         }

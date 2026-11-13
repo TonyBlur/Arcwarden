@@ -100,19 +100,19 @@ internal sealed partial class WindowSignals : IDisposable
         {
             IsReadOnly = true,
             Text = current?.Label ?? "",
-            PlaceholderText = text.Choose("按下组合键", "Press a key combination"),
-            Header = text.Choose("按住 Ctrl、Alt 或 Shift，再按字母、数字或功能键。", "Hold Ctrl, Alt, or Shift and press a letter, number, or function key."),
+            PlaceholderText = text.Get("Shortcuts.PressAKeyCombination"),
+            Header = text.Get("Shortcuts.ShortcutInputHint"),
         };
         var result = current;
         var dialog = new ContentDialog
         {
             XamlRoot = root.XamlRoot,
             RequestedTheme = root.RequestedTheme,
-            Title = text.Choose("快速锁定密码库", "Quick lock vault"),
+            Title = text.Get("Settings.QuickLockVault"),
             Content = value,
-            PrimaryButtonText = text.Choose("保存", "Save"),
-            SecondaryButtonText = text.Choose("移除快捷键", "Remove shortcut"),
-            CloseButtonText = text.Choose("取消", "Cancel"),
+            PrimaryButtonText = text.Get("Common.Save"),
+            SecondaryButtonText = text.Get("Shortcuts.RemoveShortcut"),
+            CloseButtonText = text.Get("Common.Cancel"),
             IsPrimaryButtonEnabled = current is not null,
         };
         void Capture(object sender, KeyRoutedEventArgs args)

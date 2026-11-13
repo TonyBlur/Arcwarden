@@ -38,7 +38,7 @@ internal sealed partial class VaultWindow
             window.Activate();
             var t = new UiText(_preferences.Language);
             var result = await WindowsHelloUnlock.VerifyAsync(window.NativeWindow, t,
-                t.Choose("验证身份以连接 Bitwarden 浏览器扩展", "Verify your identity to connect the Bitwarden browser extension"));
+                t.Get("Browser.VerifyExtensionConnection"));
             return result.Verified && epoch == _securityEpoch && !cancellation.IsCancellationRequested
                 && ReferenceEquals(session, BrowserSession(family, user)) && BrowserHelloKey(session.AccountId) is not null;
         }
@@ -63,17 +63,17 @@ internal sealed partial class VaultWindow
             {
                 XamlRoot = root.XamlRoot,
                 RequestedTheme = _preferences.Theme,
-                Title = t.Choose("解锁 Bitwarden 浏览器扩展", "Unlock the Bitwarden browser extension"),
-                Content = t.Choose($"允许浏览器扩展解锁 {account.Email} 的密码库？", $"Allow the browser extension to unlock the vault for {account.Email}?"),
-                PrimaryButtonText = t.Choose("继续使用 Windows Hello", "Continue with Windows Hello"),
-                CloseButtonText = t.Choose("取消", "Cancel"),
+                Title = t.Get("Browser.UnlockTheBitwardenBrowserExtension"),
+                Content = t.Format("Browser.ConfirmUnlock", account.Email),
+                PrimaryButtonText = t.Get("Browser.ContinueWithWindowsHello"),
+                CloseButtonText = t.Get("Common.Cancel"),
             };
             using var dismissed = cancellation.Register(() => root.DispatcherQueue.TryEnqueue(() => dialog.Hide()));
 #pragma warning disable REACTOR_DIALOG_001 // The native messaging request owns this cancellable dialog.
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || !Current()) return null;
 #pragma warning restore REACTOR_DIALOG_001
             var key = await sealedKey.OpenWithHelloAsync(window.NativeWindow, t,
-                t.Choose("验证身份以解锁 Bitwarden 浏览器扩展", "Verify your identity to unlock the Bitwarden browser extension"));
+                t.Get("Browser.VerifyExtensionUnlock"));
             if (Current()) return key;
             if (key is not null) CryptographicOperations.ZeroMemory(key);
             return null;

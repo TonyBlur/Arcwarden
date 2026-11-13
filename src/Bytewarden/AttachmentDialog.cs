@@ -46,7 +46,7 @@ internal sealed partial class VaultWindow
                     or InvalidOperationException or OperationCanceledException or System.Runtime.InteropServices.COMException)
                 {
                     if (!request.IsCancellationRequested)
-                        Props.Notify(t.Choose("附件操作失败。请检查权限、磁盘空间和连接。", "Attachment operation failed. Check permissions, free disk space, and connection."),
+                        Props.Notify(t.Get("Attachments.AttachmentOperationFailed"),
                             InfoBarSeverity.Error);
                 }
                 finally
@@ -63,12 +63,12 @@ internal sealed partial class VaultWindow
                 if (await picker.PickSingleFileAsync() is not { } file || cancellation.IsCancellationRequested) return;
                 if (Props.Session.ReadAttachments(Props.Item.Id).Any(attachment => attachment.Name == Path.GetFileName(file.Path)))
                 {
-                    Props.Notify(t.Choose("已存在同名附件，请重命名后重试。", "An attachment with this name already exists. Rename the file and try again."), InfoBarSeverity.Error);
+                    Props.Notify(t.Get("Attachments.DuplicateAttachmentName"), InfoBarSeverity.Error);
                     return;
                 }
                 await Props.Session.AddAttachmentAsync(Props.Item.Id, file.Path, cancellation);
                 await Props.Session.SyncAsync(cancellation);
-                Props.Notify(t.Choose("附件已上传。", "Attachment uploaded."), InfoBarSeverity.Success);
+                Props.Notify(t.Get("Attachments.AttachmentUploaded"), InfoBarSeverity.Success);
             }
 
             async Task Download(VaultAttachment attachment, CancellationToken cancellation)
@@ -81,7 +81,7 @@ internal sealed partial class VaultWindow
                 {
                     SuggestedFileName = string.IsNullOrWhiteSpace(name) ? "attachment" : Path.GetFileNameWithoutExtension(name),
                 };
-                picker.FileTypeChoices.Add(t.Choose("附件", "Attachment"), [ext]);
+                picker.FileTypeChoices.Add(t.Get("Attachments.Attachment"), [ext]);
                 if (await picker.PickSaveFileAsync() is not { } target || cancellation.IsCancellationRequested) return;
                 var temp = $"{target.Path}.{Guid.NewGuid():N}.tmp";
                 try
@@ -91,7 +91,7 @@ internal sealed partial class VaultWindow
                         await Props.Session.DownloadAttachmentAsync(Props.Item.Id, attachment.Id, output, cancellation);
                     cancellation.ThrowIfCancellationRequested();
                     File.Move(temp, target.Path, overwrite: true);
-                    Props.Notify(t.Choose("附件已保存。", "Attachment saved."), InfoBarSeverity.Success);
+                    Props.Notify(t.Get("Attachments.AttachmentSaved"), InfoBarSeverity.Success);
                 }
                 finally
                 {
@@ -105,32 +105,32 @@ internal sealed partial class VaultWindow
                 setConfirm(null);
                 await Props.Session.RemoveAttachmentAsync(Props.Item.Id, attachment.Id, cancellation);
                 await Props.Session.SyncAsync(cancellation);
-                Props.Notify(t.Choose("附件已删除。", "Attachment deleted."), InfoBarSeverity.Success);
+                Props.Notify(t.Get("Attachments.AttachmentDeleted"), InfoBarSeverity.Success);
             }
 
             var content = VStack(12, Description(Props.Item.Name),
-                !Props.Session.IsOffline ? null : Description(t.Choose("附件传输需要连接服务器。", "Attachment transfers need a server connection.")),
-                !busy ? null : HStack(8, BusyRing(), Description(t.Choose("正在处理附件…", "Working on attachment…"))),
+                !Props.Session.IsOffline ? null : Description(t.Get("Attachments.TransferNeedsConnection")),
+                !busy ? null : HStack(8, BusyRing(), Description(t.Get("Attachments.WorkingOnAttachment"))),
                 Props.Item.CanEditAttachments && list is not null
-                    ? IconButton(t.Choose("添加附件", "Add attachment"), "\uE710", () => Run(Upload)).IsEnabled(!busy) : null,
-                list is null ? Description(t.Choose("无法读取附件。", "Attachments could not be read.")) :
-                list.Count == 0 ? Description(t.Choose("暂无附件。", "No attachments.")) :
+                    ? IconButton(t.Get("Attachments.AddAttachment"), "\uE710", () => Run(Upload)).IsEnabled(!busy) : null,
+                list is null ? Description(t.Get("Attachments.AttachmentsCouldNotBeRead")) :
+                list.Count == 0 ? Description(t.Get("Attachments.NoAttachments")) :
                 ScrollView(VStack(8, list.Select(attachment => (Element)Grid(
                     columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                     VStack(2, Body(attachment.Name).TextWrapping(), Description(attachment.Size ?? "")).Grid(row: 0, column: 0),
                     HStack(4,
-                        ActionGlyph(t.Choose("下载附件", "Download attachment"), "\uE896", () => Run(ct => Download(attachment, ct)))
+                        ActionGlyph(t.Get("Attachments.DownloadAttachment"), "\uE896", () => Run(ct => Download(attachment, ct)))
                             .IsEnabled(!busy && !Props.Session.IsOffline),
                         Props.Item.CanDeleteAttachments ? DeleteButton(t, () => setConfirm(attachment), !busy, iconOnly: true) : null)
                         .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1))).ToArray())).MaxHeight(300),
                 confirm is null ? null : Surface(VStack(8,
-                    Body(t.Choose($"永久删除附件「{confirm.Name}」？", $"Permanently delete “{confirm.Name}”?")).TextWrapping(),
-                    HStack(8, Button(t.Choose("取消", "Cancel"), () => setConfirm(null)).AutomationName(t.Choose("取消", "Cancel")),
+                    Body(t.Format("Attachments.ConfirmPermanentDeletion", confirm.Name)).TextWrapping(),
+                    HStack(8, Button(t.Get("Common.Cancel"), () => setConfirm(null)).AutomationName(t.Get("Common.Cancel")),
                         DeleteButton(t, () => Run(ct => Remove(confirm, ct)), !busy)))));
-            return (ContentDialog(t.Choose("附件", "Attachments"), content, "").Closed(_ => Props.Close()) with
+            return (ContentDialog(t.Get("Common.Attachments"), content, "").Closed(_ => Props.Close()) with
             {
                 IsOpen = true,
-                CloseButtonText = t.Choose("关闭", "Close"),
+                CloseButtonText = t.Get("Common.Close"),
             }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Theme);
         }
     }

@@ -1,0 +1,2000 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <data name="Accounts.APIURL" xml:space="preserve">
+    <value>API 地址</value>
+  </data>
+  <data name="Accounts.AccountName" xml:space="preserve">
+    <value>账户名称</value>
+  </data>
+  <data name="Accounts.AccountStorageHint" xml:space="preserve">
+    <value>账户配置保存在此设备。你可以在这里管理配置，或使用窗口右上角的菜单切换账户。</value>
+  </data>
+  <data name="Accounts.Accounts" xml:space="preserve">
+    <value>账户</value>
+  </data>
+  <data name="Accounts.AddAccount" xml:space="preserve">
+    <value>添加账户</value>
+  </data>
+  <data name="Accounts.AddAccountHint" xml:space="preserve">
+    <value>添加一个 Bitwarden 或自托管账户以设置密码库连接。</value>
+  </data>
+  <data name="Accounts.AuthenticatorCode" xml:space="preserve">
+    <value>身份验证器验证码</value>
+  </data>
+  <data name="Accounts.AvatarReadFailed" xml:space="preserve">
+    <value>无法读取该图片，请选择有效的 PNG 或 JPEG。</value>
+  </data>
+  <data name="Accounts.Back" xml:space="preserve">
+    <value>返回</value>
+  </data>
+  <data name="Accounts.ChooseAvatar" xml:space="preserve">
+    <value>选择头像</value>
+  </data>
+  <data name="Accounts.CouldNotVerifyOrDecryptTheVaultKey" xml:space="preserve">
+    <value>无法验证或解密密码库密钥。</value>
+  </data>
+  <data name="Accounts.CurrentAccount" xml:space="preserve">
+    <value>当前账户</value>
+  </data>
+  <data name="Accounts.CustomEnvironment" xml:space="preserve">
+    <value>自定义环境</value>
+  </data>
+  <data name="Accounts.DefaultEndpointHint" xml:space="preserve">
+    <value>留空时使用服务器地址对应的默认服务。</value>
+  </data>
+  <data name="Accounts.DeviceVerificationRequired" xml:space="preserve">
+    <value>这是新设备。请检查邮件，并输入主密码和验证码。</value>
+  </data>
+  <data name="Accounts.EditAccountAppearance" xml:space="preserve">
+    <value>编辑账户外观</value>
+  </data>
+  <data name="Accounts.EmailVerificationCode" xml:space="preserve">
+    <value>邮件验证码</value>
+  </data>
+  <data name="Accounts.EnterAValidEmailAddress" xml:space="preserve">
+    <value>请输入有效的电子邮箱地址。</value>
+  </data>
+  <data name="Accounts.EnterAValidHTTPSServerAddress" xml:space="preserve">
+    <value>请输入有效的 HTTPS 服务器地址。</value>
+  </data>
+  <data name="Accounts.EnterMasterPassword" xml:space="preserve">
+    <value>输入主密码</value>
+  </data>
+  <data name="Accounts.IconsURL" xml:space="preserve">
+    <value>图标服务地址</value>
+  </data>
+  <data name="Accounts.IdentityURL" xml:space="preserve">
+    <value>身份验证地址</value>
+  </data>
+  <data name="Accounts.InvalidCustomServiceUrls" xml:space="preserve">
+    <value>自定义服务地址必须是有效的 HTTPS 地址。</value>
+  </data>
+  <data name="Accounts.ManageAction" xml:space="preserve">
+    <value>管理账户</value>
+  </data>
+  <data name="Accounts.NoAccountsAdded" xml:space="preserve">
+    <value>尚未添加账户。</value>
+  </data>
+  <data name="Accounts.OfflineOperationUnavailable" xml:space="preserve">
+    <value>离线模式下无法执行此操作，请连接服务器后同步。</value>
+  </data>
+  <data name="Accounts.RememberEmail" xml:space="preserve">
+    <value>记住电子邮箱</value>
+  </data>
+  <data name="Accounts.RemoveAvatar" xml:space="preserve">
+    <value>移除头像</value>
+  </data>
+  <data name="Accounts.SaveName" xml:space="preserve">
+    <value>保存名称</value>
+  </data>
+  <data name="Accounts.SelfHosted" xml:space="preserve">
+    <value>自托管</value>
+  </data>
+  <data name="Accounts.ServerAddress" xml:space="preserve">
+    <value>服务器地址</value>
+  </data>
+  <data name="Accounts.ServerUnreachable" xml:space="preserve">
+    <value>无法连接服务器。请检查服务器地址和网络。</value>
+  </data>
+  <data name="Accounts.SessionExpired" xml:space="preserve">
+    <value>会话已过期或密码库密钥已更新，请重新登录。</value>
+  </data>
+  <data name="Accounts.SignInCredentialsHint" xml:space="preserve">
+    <value>请填写主密码及所需的验证码。</value>
+  </data>
+  <data name="Accounts.SignInRejected" xml:space="preserve">
+    <value>服务器拒绝了登录。请检查账户、主密码或验证码。</value>
+  </data>
+  <data name="Accounts.SignOut" xml:space="preserve">
+    <value>注销</value>
+  </data>
+  <data name="Accounts.SignOutOf" xml:space="preserve">
+    <value>注销 {0}</value>
+  </data>
+  <data name="Accounts.SigningIn" xml:space="preserve">
+    <value>正在登录…</value>
+  </data>
+  <data name="Accounts.SigningInOn" xml:space="preserve">
+    <value>正在访问</value>
+  </data>
+  <data name="Accounts.Switch" xml:space="preserve">
+    <value>切换</value>
+  </data>
+  <data name="Accounts.SwitchTo" xml:space="preserve">
+    <value>切换到 {0}</value>
+  </data>
+  <data name="Accounts.TwoStepVerificationRequired" xml:space="preserve">
+    <value>需要两步验证。请再次输入主密码和验证码。</value>
+  </data>
+  <data name="Accounts.UnexpectedServerResponse" xml:space="preserve">
+    <value>服务器响应与 Bitwarden 协议不符。</value>
+  </data>
+  <data name="Accounts.UnlockWithPIN" xml:space="preserve">
+    <value>使用 PIN 解锁</value>
+  </data>
+  <data name="Accounts.UnlockWithWindowsHello" xml:space="preserve">
+    <value>使用 Windows Hello 解锁</value>
+  </data>
+  <data name="Accounts.UnsupportedKeyDerivation" xml:space="preserve">
+    <value>此账户的密钥派生设置超出当前支持范围。</value>
+  </data>
+  <data name="Accounts.UnsupportedSignIn" xml:space="preserve">
+    <value>此账户要求的登录方式或操作目前不受支持。</value>
+  </data>
+  <data name="Accounts.UnsupportedVaultEncryption" xml:space="preserve">
+    <value>此账户使用了此版本尚未支持的密码库加密格式。</value>
+  </data>
+  <data name="Accounts.UseMasterPassword" xml:space="preserve">
+    <value>使用主密码</value>
+  </data>
+  <data name="Accounts.VaultLocked" xml:space="preserve">
+    <value>密码库已锁定</value>
+  </data>
+  <data name="Accounts.WebVaultURL" xml:space="preserve">
+    <value>网页密码库地址</value>
+  </data>
+  <data name="Attachments.AddAttachment" xml:space="preserve">
+    <value>添加附件</value>
+  </data>
+  <data name="Attachments.Attachment" xml:space="preserve">
+    <value>附件</value>
+  </data>
+  <data name="Attachments.AttachmentDeleted" xml:space="preserve">
+    <value>附件已删除。</value>
+  </data>
+  <data name="Attachments.AttachmentOperationFailed" xml:space="preserve">
+    <value>附件操作失败。请检查权限、磁盘空间和连接。</value>
+  </data>
+  <data name="Attachments.AttachmentSaved" xml:space="preserve">
+    <value>附件已保存。</value>
+  </data>
+  <data name="Attachments.AttachmentUploaded" xml:space="preserve">
+    <value>附件已上传。</value>
+  </data>
+  <data name="Attachments.AttachmentsCouldNotBeRead" xml:space="preserve">
+    <value>无法读取附件。</value>
+  </data>
+  <data name="Attachments.ConfirmPermanentDeletion" xml:space="preserve">
+    <value>永久删除附件「{0}」？</value>
+  </data>
+  <data name="Attachments.DownloadAttachment" xml:space="preserve">
+    <value>下载附件</value>
+  </data>
+  <data name="Attachments.DuplicateAttachmentName" xml:space="preserve">
+    <value>已存在同名附件，请重命名后重试。</value>
+  </data>
+  <data name="Attachments.NoAttachments" xml:space="preserve">
+    <value>暂无附件。</value>
+  </data>
+  <data name="Attachments.TransferNeedsConnection" xml:space="preserve">
+    <value>附件传输需要连接服务器。</value>
+  </data>
+  <data name="Attachments.WorkingOnAttachment" xml:space="preserve">
+    <value>正在处理附件…</value>
+  </data>
+  <data name="Browser.ConfirmUnlock" xml:space="preserve">
+    <value>允许浏览器扩展解锁 {0} 的密码库？</value>
+  </data>
+  <data name="Browser.ContinueWithWindowsHello" xml:space="preserve">
+    <value>继续使用 Windows Hello</value>
+  </data>
+  <data name="Browser.UnlockTheBitwardenBrowserExtension" xml:space="preserve">
+    <value>解锁 Bitwarden 浏览器扩展</value>
+  </data>
+  <data name="Browser.VerifyExtensionConnection" xml:space="preserve">
+    <value>验证身份以连接 Bitwarden 浏览器扩展</value>
+  </data>
+  <data name="Browser.VerifyExtensionUnlock" xml:space="preserve">
+    <value>验证身份以解锁 Bitwarden 浏览器扩展</value>
+  </data>
+  <data name="Common.Attachments" xml:space="preserve">
+    <value>附件</value>
+  </data>
+  <data name="Common.Cancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="Common.Close" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="Common.Continue" xml:space="preserve">
+    <value>继续</value>
+  </data>
+  <data name="Common.Copy" xml:space="preserve">
+    <value>复制</value>
+  </data>
+  <data name="Common.Delete" xml:space="preserve">
+    <value>删除</value>
+  </data>
+  <data name="Common.Done" xml:space="preserve">
+    <value>完成</value>
+  </data>
+  <data name="Common.Edit" xml:space="preserve">
+    <value>编辑</value>
+  </data>
+  <data name="Common.EmailAddress" xml:space="preserve">
+    <value>电子邮箱地址</value>
+  </data>
+  <data name="Common.FollowSystem" xml:space="preserve">
+    <value>跟随系统</value>
+  </data>
+  <data name="Common.Hide" xml:space="preserve">
+    <value>隐藏</value>
+  </data>
+  <data name="Common.Item" xml:space="preserve">
+    <value>项目</value>
+  </data>
+  <data name="Common.ManageAccounts" xml:space="preserve">
+    <value>账户管理</value>
+  </data>
+  <data name="Common.MasterPassword" xml:space="preserve">
+    <value>主密码</value>
+  </data>
+  <data name="Common.Name" xml:space="preserve">
+    <value>名称</value>
+  </data>
+  <data name="Common.No" xml:space="preserve">
+    <value>否</value>
+  </data>
+  <data name="Common.NoFolder" xml:space="preserve">
+    <value>无文件夹</value>
+  </data>
+  <data name="Common.Notes" xml:space="preserve">
+    <value>备注</value>
+  </data>
+  <data name="Common.OneHour" xml:space="preserve">
+    <value>1 小时</value>
+  </data>
+  <data name="Common.Options" xml:space="preserve">
+    <value>选项</value>
+  </data>
+  <data name="Common.Other" xml:space="preserve">
+    <value>其他</value>
+  </data>
+  <data name="Common.Password" xml:space="preserve">
+    <value>密码</value>
+  </data>
+  <data name="Common.Refresh" xml:space="preserve">
+    <value>刷新</value>
+  </data>
+  <data name="Common.Remove" xml:space="preserve">
+    <value>移除</value>
+  </data>
+  <data name="Common.Save" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="Common.SearchVault" xml:space="preserve">
+    <value>搜索密码库</value>
+  </data>
+  <data name="Common.Send" xml:space="preserve">
+    <value>Send</value>
+  </data>
+  <data name="Common.Settings" xml:space="preserve">
+    <value>设置</value>
+  </data>
+  <data name="Common.Show" xml:space="preserve">
+    <value>显示</value>
+  </data>
+  <data name="Common.SignIn" xml:space="preserve">
+    <value>登录</value>
+  </data>
+  <data name="Common.Sync" xml:space="preserve">
+    <value>同步</value>
+  </data>
+  <data name="Common.Type" xml:space="preserve">
+    <value>类型</value>
+  </data>
+  <data name="Common.Unlock" xml:space="preserve">
+    <value>解锁</value>
+  </data>
+  <data name="Common.Vault" xml:space="preserve">
+    <value>密码库</value>
+  </data>
+  <data name="Common.Yes" xml:space="preserve">
+    <value>是</value>
+  </data>
+  <data name="Dates.Day" xml:space="preserve">
+    <value>日</value>
+  </data>
+  <data name="Dates.EnterACompleteValidDate" xml:space="preserve">
+    <value>请输入完整、有效的日期。</value>
+  </data>
+  <data name="Dates.Month" xml:space="preserve">
+    <value>月</value>
+  </data>
+  <data name="Dates.SelectMonth" xml:space="preserve">
+    <value>选择月份</value>
+  </data>
+  <data name="Dates.Year" xml:space="preserve">
+    <value>年</value>
+  </data>
+  <data name="Editor.AddField" xml:space="preserve">
+    <value>添加字段</value>
+  </data>
+  <data name="Editor.AddWebsite" xml:space="preserve">
+    <value>添加网址</value>
+  </data>
+  <data name="Editor.BaseDomain" xml:space="preserve">
+    <value>基础域名</value>
+  </data>
+  <data name="Editor.CertificateOfDeposit" xml:space="preserve">
+    <value>定期存款</value>
+  </data>
+  <data name="Editor.Checkbox" xml:space="preserve">
+    <value>复选框</value>
+  </data>
+  <data name="Editor.Checking" xml:space="preserve">
+    <value>支票账户</value>
+  </data>
+  <data name="Editor.Collections" xml:space="preserve">
+    <value>集合</value>
+  </data>
+  <data name="Editor.CreateResultUnconfirmed" xml:space="preserve">
+    <value>创建结果未能确认。请同步并检查密码库，避免重复创建项目。</value>
+  </data>
+  <data name="Editor.CurrentFolder" xml:space="preserve">
+    <value>当前文件夹</value>
+  </data>
+  <data name="Editor.Default" xml:space="preserve">
+    <value>默认</value>
+  </data>
+  <data name="Editor.DuplicateStagedAttachment" xml:space="preserve">
+    <value>已选择同名附件，请移除或重命名后重试。</value>
+  </data>
+  <data name="Editor.EditItem" xml:space="preserve">
+    <value>编辑{0}</value>
+  </data>
+  <data name="Editor.Exact" xml:space="preserve">
+    <value>完全匹配</value>
+  </data>
+  <data name="Editor.ExistingFieldValueIsPreserved" xml:space="preserve">
+    <value>保留已有字段值</value>
+  </data>
+  <data name="Editor.Favorite" xml:space="preserve">
+    <value>收藏</value>
+  </data>
+  <data name="Editor.FieldName" xml:space="preserve">
+    <value>字段名</value>
+  </data>
+  <data name="Editor.FieldType" xml:space="preserve">
+    <value>字段类型</value>
+  </data>
+  <data name="Editor.Finish" xml:space="preserve">
+    <value>完成</value>
+  </data>
+  <data name="Editor.GeneratePassword" xml:space="preserve">
+    <value>生成密码</value>
+  </data>
+  <data name="Editor.GenerateUsername" xml:space="preserve">
+    <value>生成用户名</value>
+  </data>
+  <data name="Editor.Hidden" xml:space="preserve">
+    <value>隐藏</value>
+  </data>
+  <data name="Editor.Host" xml:space="preserve">
+    <value>主机</value>
+  </data>
+  <data name="Editor.InvalidAttachmentFile" xml:space="preserve">
+    <value>无法选择此附件。请选择可读取、非空且不超过 500 MB 的文件。</value>
+  </data>
+  <data name="Editor.InvestmentBrokerage" xml:space="preserve">
+    <value>投资与证券账户</value>
+  </data>
+  <data name="Editor.LineOfCredit" xml:space="preserve">
+    <value>信用额度</value>
+  </data>
+  <data name="Editor.LinkTo" xml:space="preserve">
+    <value>关联到</value>
+  </data>
+  <data name="Editor.Linked" xml:space="preserve">
+    <value>关联</value>
+  </data>
+  <data name="Editor.MakePrimaryWebsite" xml:space="preserve">
+    <value>设为主网址</value>
+  </data>
+  <data name="Editor.MasterPasswordRePrompt" xml:space="preserve">
+    <value>再次验证主密码</value>
+  </data>
+  <data name="Editor.MatchDetection" xml:space="preserve">
+    <value>匹配规则</value>
+  </data>
+  <data name="Editor.MoneyMarket" xml:space="preserve">
+    <value>货币市场账户</value>
+  </data>
+  <data name="Editor.NewItem" xml:space="preserve">
+    <value>新增{0}</value>
+  </data>
+  <data name="Editor.NoWritableCollections" xml:space="preserve">
+    <value>此组织没有允许新增项目的集合。</value>
+  </data>
+  <data name="Editor.NoWritableVault" xml:space="preserve">
+    <value>没有可保存项目的密码库。请确认组织和集合权限。</value>
+  </data>
+  <data name="Editor.NotSpecified" xml:space="preserve">
+    <value>未指定</value>
+  </data>
+  <data name="Editor.OfflineEditsHint" xml:space="preserve">
+    <value>离线期间保留未保存的编辑内容，重新连接后可保存。</value>
+  </data>
+  <data name="Editor.Organization" xml:space="preserve">
+    <value>组织方式</value>
+  </data>
+  <data name="Editor.Owner" xml:space="preserve">
+    <value>所有者</value>
+  </data>
+  <data name="Editor.PendingAttachmentSize" xml:space="preserve">
+    <value>{0:N0} 字节 · 待上传</value>
+  </data>
+  <data name="Editor.PendingAttachmentsHint" xml:space="preserve">
+    <value>项目已保存。可继续上传剩余附件或重试同步；关闭只会放弃尚未上传的文件。</value>
+  </data>
+  <data name="Editor.PrimaryWebsite" xml:space="preserve">
+    <value>主网址</value>
+  </data>
+  <data name="Editor.Reconnect" xml:space="preserve">
+    <value>重新连接</value>
+  </data>
+  <data name="Editor.RegularExpression" xml:space="preserve">
+    <value>正则表达式</value>
+  </data>
+  <data name="Editor.RemoveAttachment" xml:space="preserve">
+    <value>移除附件 {0}</value>
+  </data>
+  <data name="Editor.RemovePasskey" xml:space="preserve">
+    <value>删除通行密钥 {0}</value>
+  </data>
+  <data name="Editor.RetryUpload" xml:space="preserve">
+    <value>重试上传</value>
+  </data>
+  <data name="Editor.SaveFailed" xml:space="preserve">
+    <value>无法保存，请检查填写内容、所选文件、权限和连接。</value>
+  </data>
+  <data name="Editor.Saved" xml:space="preserve">
+    <value>已保存。</value>
+  </data>
+  <data name="Editor.SavedWithIncompleteAttachments" xml:space="preserve">
+    <value>项目已保存，但附件上传或后续同步未完成。请重试，或关闭后到编辑页继续。</value>
+  </data>
+  <data name="Editor.Savings" xml:space="preserve">
+    <value>储蓄账户</value>
+  </data>
+  <data name="Editor.SelectedPasskeysWillBeRemovedWhenYouSave" xml:space="preserve">
+    <value>选中的通行密钥将在保存时删除。</value>
+  </data>
+  <data name="Editor.StagedAttachmentsHint" xml:space="preserve">
+    <value>保存项目后加密上传，单个文件不超过 500 MB。服务器和账户限制仍然适用。</value>
+  </data>
+  <data name="Editor.StartsWith" xml:space="preserve">
+    <value>开头为</value>
+  </data>
+  <data name="Editor.UnconfirmedCreateHint" xml:space="preserve">
+    <value>创建结果未确认，请关闭此面板后同步并检查密码库。再次保存已停用，以避免重复创建。</value>
+  </data>
+  <data name="Editor.Value" xml:space="preserve">
+    <value>值</value>
+  </data>
+  <data name="Editor.WebsiteURI" xml:space="preserve">
+    <value>网址</value>
+  </data>
+  <data name="Editor.WebsitesAndApps" xml:space="preserve">
+    <value>网站和应用</value>
+  </data>
+  <data name="Fields.accountNumber" xml:space="preserve">
+    <value>账号</value>
+  </data>
+  <data name="Fields.accountType" xml:space="preserve">
+    <value>账户类型</value>
+  </data>
+  <data name="Fields.address1" xml:space="preserve">
+    <value>地址 1</value>
+  </data>
+  <data name="Fields.address2" xml:space="preserve">
+    <value>地址 2</value>
+  </data>
+  <data name="Fields.address3" xml:space="preserve">
+    <value>地址 3</value>
+  </data>
+  <data name="Fields.bankContactPhone" xml:space="preserve">
+    <value>银行联系电话</value>
+  </data>
+  <data name="Fields.bankName" xml:space="preserve">
+    <value>银行名称</value>
+  </data>
+  <data name="Fields.birthPlace" xml:space="preserve">
+    <value>出生地点</value>
+  </data>
+  <data name="Fields.branchNumber" xml:space="preserve">
+    <value>分行号码</value>
+  </data>
+  <data name="Fields.brand" xml:space="preserve">
+    <value>发卡品牌</value>
+  </data>
+  <data name="Fields.cardholderName" xml:space="preserve">
+    <value>持卡人姓名</value>
+  </data>
+  <data name="Fields.city" xml:space="preserve">
+    <value>城市</value>
+  </data>
+  <data name="Fields.code" xml:space="preserve">
+    <value>安全码</value>
+  </data>
+  <data name="Fields.company" xml:space="preserve">
+    <value>公司</value>
+  </data>
+  <data name="Fields.country" xml:space="preserve">
+    <value>国家或地区</value>
+  </data>
+  <data name="Fields.dateOfBirth" xml:space="preserve">
+    <value>出生日期</value>
+  </data>
+  <data name="Fields.email" xml:space="preserve">
+    <value>电子邮件</value>
+  </data>
+  <data name="Fields.expMonth" xml:space="preserve">
+    <value>到期月</value>
+  </data>
+  <data name="Fields.expYear" xml:space="preserve">
+    <value>到期年</value>
+  </data>
+  <data name="Fields.expirationDate" xml:space="preserve">
+    <value>到期日期</value>
+  </data>
+  <data name="Fields.firstName" xml:space="preserve">
+    <value>名</value>
+  </data>
+  <data name="Fields.fullName" xml:space="preserve">
+    <value>全名</value>
+  </data>
+  <data name="Fields.givenName" xml:space="preserve">
+    <value>名</value>
+  </data>
+  <data name="Fields.iban" xml:space="preserve">
+    <value>IBAN</value>
+  </data>
+  <data name="Fields.issueDate" xml:space="preserve">
+    <value>签发日期</value>
+  </data>
+  <data name="Fields.issuingAuthority" xml:space="preserve">
+    <value>签发机关</value>
+  </data>
+  <data name="Fields.issuingCountry" xml:space="preserve">
+    <value>签发国家或地区</value>
+  </data>
+  <data name="Fields.issuingState" xml:space="preserve">
+    <value>签发州或省</value>
+  </data>
+  <data name="Fields.keyFingerprint" xml:space="preserve">
+    <value>密钥指纹</value>
+  </data>
+  <data name="Fields.lastName" xml:space="preserve">
+    <value>姓</value>
+  </data>
+  <data name="Fields.licenseClass" xml:space="preserve">
+    <value>准驾车型</value>
+  </data>
+  <data name="Fields.licenseNumber" xml:space="preserve">
+    <value>驾照号码</value>
+  </data>
+  <data name="Fields.middleName" xml:space="preserve">
+    <value>中间名</value>
+  </data>
+  <data name="Fields.name" xml:space="preserve">
+    <value>名称</value>
+  </data>
+  <data name="Fields.nameOnAccount" xml:space="preserve">
+    <value>账户持有人</value>
+  </data>
+  <data name="Fields.nationalIdentificationNumber" xml:space="preserve">
+    <value>国家身份号码</value>
+  </data>
+  <data name="Fields.nationality" xml:space="preserve">
+    <value>国籍</value>
+  </data>
+  <data name="Fields.notes" xml:space="preserve">
+    <value>备注</value>
+  </data>
+  <data name="Fields.number" xml:space="preserve">
+    <value>卡号</value>
+  </data>
+  <data name="Fields.passportNumber" xml:space="preserve">
+    <value>护照号码</value>
+  </data>
+  <data name="Fields.passportType" xml:space="preserve">
+    <value>护照类型</value>
+  </data>
+  <data name="Fields.password" xml:space="preserve">
+    <value>密码</value>
+  </data>
+  <data name="Fields.phone" xml:space="preserve">
+    <value>电话</value>
+  </data>
+  <data name="Fields.pin" xml:space="preserve">
+    <value>PIN 码</value>
+  </data>
+  <data name="Fields.postalCode" xml:space="preserve">
+    <value>邮编</value>
+  </data>
+  <data name="Fields.privateKey" xml:space="preserve">
+    <value>私钥</value>
+  </data>
+  <data name="Fields.publicKey" xml:space="preserve">
+    <value>公钥</value>
+  </data>
+  <data name="Fields.routingNumber" xml:space="preserve">
+    <value>路由号码</value>
+  </data>
+  <data name="Fields.sex" xml:space="preserve">
+    <value>性别</value>
+  </data>
+  <data name="Fields.ssn" xml:space="preserve">
+    <value>社会保障号码</value>
+  </data>
+  <data name="Fields.state" xml:space="preserve">
+    <value>州或省</value>
+  </data>
+  <data name="Fields.surname" xml:space="preserve">
+    <value>姓</value>
+  </data>
+  <data name="Fields.swiftCode" xml:space="preserve">
+    <value>SWIFT 代码</value>
+  </data>
+  <data name="Fields.title" xml:space="preserve">
+    <value>称谓</value>
+  </data>
+  <data name="Fields.totp" xml:space="preserve">
+    <value>验证器密钥（TOTP）</value>
+  </data>
+  <data name="Fields.uri" xml:space="preserve">
+    <value>主网址</value>
+  </data>
+  <data name="Fields.username" xml:space="preserve">
+    <value>用户名</value>
+  </data>
+  <data name="Generator.AKeyIsSavedLeaveBlankToReuseIt" xml:space="preserve">
+    <value>已保存密钥，留空可继续使用。</value>
+  </data>
+  <data name="Generator.APIKey" xml:space="preserve">
+    <value>API 密钥</value>
+  </data>
+  <data name="Generator.AddressIdentifier" xml:space="preserve">
+    <value>地址标识</value>
+  </data>
+  <data name="Generator.AliasProviderDenied" xml:space="preserve">
+    <value>提供商拒绝创建别名，请检查 API 权限或订阅。</value>
+  </data>
+  <data name="Generator.AliasProviderSettingsSaveFailed" xml:space="preserve">
+    <value>已生成别名，但无法保存提供商设置。</value>
+  </data>
+  <data name="Generator.AliasProviderUnreachable" xml:space="preserve">
+    <value>无法联系别名提供商，请检查连接。</value>
+  </data>
+  <data name="Generator.AvoidAmbiguousCharacters" xml:space="preserve">
+    <value>避免易混淆的字符</value>
+  </data>
+  <data name="Generator.CancelServerTrust" xml:space="preserve">
+    <value>取消信任此服务器</value>
+  </data>
+  <data name="Generator.CapitalizeWord" xml:space="preserve">
+    <value>首字母大写</value>
+  </data>
+  <data name="Generator.CapitalizeWords" xml:space="preserve">
+    <value>首字母大写</value>
+  </data>
+  <data name="Generator.CatchAllEmail" xml:space="preserve">
+    <value>Catch-all 电子邮箱</value>
+  </data>
+  <data name="Generator.CheckTheGeneratorOptionsAndAddress" xml:space="preserve">
+    <value>请检查生成选项和填写的地址。</value>
+  </data>
+  <data name="Generator.ConfirmLocalAliasProvider" xml:space="preserve">
+    <value>此地址使用 HTTP 或指向本地网络。确认后将向此地址发送 API 密钥。</value>
+  </data>
+  <data name="Generator.CouldNotReadSavedAliasSettings" xml:space="preserve">
+    <value>无法读取已保存的别名设置。</value>
+  </data>
+  <data name="Generator.CouldNotReadSavedGeneratorOptions" xml:space="preserve">
+    <value>无法读取已保存的生成器选项。</value>
+  </data>
+  <data name="Generator.CouldNotRemoveSavedAliasSettings" xml:space="preserve">
+    <value>无法移除已保存的别名设置。</value>
+  </data>
+  <data name="Generator.CouldNotSaveGeneratorOptions" xml:space="preserve">
+    <value>无法保存生成器选项。</value>
+  </data>
+  <data name="Generator.CouldNotUseTheSavedAliasSettings" xml:space="preserve">
+    <value>无法使用已保存的别名设置。</value>
+  </data>
+  <data name="Generator.Domain" xml:space="preserve">
+    <value>域名</value>
+  </data>
+  <data name="Generator.EmailDomain" xml:space="preserve">
+    <value>邮箱域名</value>
+  </data>
+  <data name="Generator.EnterAValidAPIKey" xml:space="preserve">
+    <value>请输入有效的 API 密钥。</value>
+  </data>
+  <data name="Generator.EnterAValidEmailDomain" xml:space="preserve">
+    <value>请输入有效的邮箱域名。</value>
+  </data>
+  <data name="Generator.EnterAValidSelfHostedServerURL" xml:space="preserve">
+    <value>请输入有效的自托管服务器 URL。</value>
+  </data>
+  <data name="Generator.ForwardedEmailAlias" xml:space="preserve">
+    <value>转发电子邮件别名</value>
+  </data>
+  <data name="Generator.GenerateAlias" xml:space="preserve">
+    <value>生成别名</value>
+  </data>
+  <data name="Generator.GeneratedValue" xml:space="preserve">
+    <value>生成结果</value>
+  </data>
+  <data name="Generator.Generator" xml:space="preserve">
+    <value>生成器</value>
+  </data>
+  <data name="Generator.GeneratorHistory" xml:space="preserve">
+    <value>生成器历史记录</value>
+  </data>
+  <data name="Generator.HistoryLifetimeHint" xml:space="preserve">
+    <value>历史记录在锁定密码库或退出应用时清除。</value>
+  </data>
+  <data name="Generator.IncludeNumber" xml:space="preserve">
+    <value>包含数字</value>
+  </data>
+  <data name="Generator.InvalidGeneratedAddress" xml:space="preserve">
+    <value>无法生成有效地址，请检查邮箱、域名和地址长度。</value>
+  </data>
+  <data name="Generator.InvalidProviderAlias" xml:space="preserve">
+    <value>提供商未返回有效的邮箱别名。</value>
+  </data>
+  <data name="Generator.Length" xml:space="preserve">
+    <value>长度</value>
+  </data>
+  <data name="Generator.LowercaseAZ" xml:space="preserve">
+    <value>小写字母 a–z</value>
+  </data>
+  <data name="Generator.MinimumDigits" xml:space="preserve">
+    <value>最少数字</value>
+  </data>
+  <data name="Generator.MinimumSymbols" xml:space="preserve">
+    <value>最少符号</value>
+  </data>
+  <data name="Generator.NoHistoryYet" xml:space="preserve">
+    <value>暂无记录。</value>
+  </data>
+  <data name="Generator.NumberOfWords" xml:space="preserve">
+    <value>单词个数</value>
+  </data>
+  <data name="Generator.Numbers09" xml:space="preserve">
+    <value>数字 0–9</value>
+  </data>
+  <data name="Generator.Passphrase" xml:space="preserve">
+    <value>密码短语</value>
+  </data>
+  <data name="Generator.PasswordGenerator" xml:space="preserve">
+    <value>密码生成器</value>
+  </data>
+  <data name="Generator.PlusAddressMailbox" xml:space="preserve">
+    <value>电子邮箱</value>
+  </data>
+  <data name="Generator.PlusAddressedEmail" xml:space="preserve">
+    <value>附加地址电子邮箱</value>
+  </data>
+  <data name="Generator.Provider" xml:space="preserve">
+    <value>服务提供商</value>
+  </data>
+  <data name="Generator.Random" xml:space="preserve">
+    <value>随机</value>
+  </data>
+  <data name="Generator.RandomWord" xml:space="preserve">
+    <value>随机单词</value>
+  </data>
+  <data name="Generator.RecommendedPasswordLength" xml:space="preserve">
+    <value>使用至少 14 个字符可生成更强的密码。</value>
+  </data>
+  <data name="Generator.Regenerate" xml:space="preserve">
+    <value>重新生成</value>
+  </data>
+  <data name="Generator.RemoveSavedKey" xml:space="preserve">
+    <value>移除保存的密钥</value>
+  </data>
+  <data name="Generator.ResultLength" xml:space="preserve">
+    <value>长度 · {0}</value>
+  </data>
+  <data name="Generator.SelfHostedServerURLOptional" xml:space="preserve">
+    <value>自托管服务器 URL（可选）</value>
+  </data>
+  <data name="Generator.Symbols" xml:space="preserve">
+    <value>符号 !@#$…</value>
+  </data>
+  <data name="Generator.TheSavedKeyAppliesToTheOriginalServer" xml:space="preserve">
+    <value>已保存的密钥仅用于原服务器。</value>
+  </data>
+  <data name="Generator.TooManyRequestsTryAgainLater" xml:space="preserve">
+    <value>请求过多，请稍后重试。</value>
+  </data>
+  <data name="Generator.TrustAndGenerate" xml:space="preserve">
+    <value>信任并生成</value>
+  </data>
+  <data name="Generator.TrustSelfHostedServer" xml:space="preserve">
+    <value>信任自托管服务器</value>
+  </data>
+  <data name="Generator.UppercaseAZ" xml:space="preserve">
+    <value>大写字母 A–Z</value>
+  </data>
+  <data name="Generator.UseThisEmail" xml:space="preserve">
+    <value>使用此邮箱</value>
+  </data>
+  <data name="Generator.UseThisPassword" xml:space="preserve">
+    <value>使用此密码</value>
+  </data>
+  <data name="Generator.UseThisUsername" xml:space="preserve">
+    <value>使用此用户名</value>
+  </data>
+  <data name="Generator.Username" xml:space="preserve">
+    <value>用户名</value>
+  </data>
+  <data name="Generator.UsernameGenerator" xml:space="preserve">
+    <value>用户名生成器</value>
+  </data>
+  <data name="Generator.UsernameType" xml:space="preserve">
+    <value>用户名类型</value>
+  </data>
+  <data name="Generator.WebsiteName" xml:space="preserve">
+    <value>网站名称</value>
+  </data>
+  <data name="Generator.WordSeparator" xml:space="preserve">
+    <value>单词分隔符</value>
+  </data>
+  <data name="ItemAuthorization.AuthorizationFailed" xml:space="preserve">
+    <value>无法验证此项目，请同步后重试。</value>
+  </data>
+  <data name="ItemAuthorization.IncorrectMasterPassword" xml:space="preserve">
+    <value>主密码不正确，请重试。</value>
+  </data>
+  <data name="ItemAuthorization.RePromptForItem" xml:space="preserve">
+    <value>此项目需要再次验证主密码。</value>
+  </data>
+  <data name="ItemAuthorization.RePromptForSelectedItems" xml:space="preserve">
+    <value>选中的项目需要再次验证主密码。</value>
+  </data>
+  <data name="ItemAuthorization.Verify" xml:space="preserve">
+    <value>验证</value>
+  </data>
+  <data name="ItemAuthorization.VerifyMasterPassword" xml:space="preserve">
+    <value>验证主密码</value>
+  </data>
+  <data name="Ownership.EditCollections" xml:space="preserve">
+    <value>编辑集合</value>
+  </data>
+  <data name="Ownership.ItemUnavailable" xml:space="preserve">
+    <value>此项目已不可用。请关闭后同步。</value>
+  </data>
+  <data name="Ownership.LastCollectionWarning" xml:space="preserve">
+    <value>移除最后一个集合后，你可能无法再访问此项目。</value>
+  </data>
+  <data name="Ownership.Move" xml:space="preserve">
+    <value>转移</value>
+  </data>
+  <data name="Ownership.MoveToOrganization" xml:space="preserve">
+    <value>转移到组织</value>
+  </data>
+  <data name="Ownership.MovingAndSyncing" xml:space="preserve">
+    <value>正在转移并同步…</value>
+  </data>
+  <data name="Ownership.NoAvailableCollections" xml:space="preserve">
+    <value>没有可用的集合。请检查权限并同步。</value>
+  </data>
+  <data name="Ownership.Organization" xml:space="preserve">
+    <value>组织</value>
+  </data>
+  <data name="Ownership.OrganizationOwnershipWarning" xml:space="preserve">
+    <value>转移后，项目将归组织所有，无法移回个人密码库。附件会一同转移。</value>
+  </data>
+  <data name="Ownership.SavingAndSyncing" xml:space="preserve">
+    <value>正在保存并同步…</value>
+  </data>
+  <data name="Ownership.UnavailableCollection" xml:space="preserve">
+    <value>不可更改的集合</value>
+  </data>
+  <data name="Pin.ConfirmPIN" xml:space="preserve">
+    <value>再次输入 PIN</value>
+  </data>
+  <data name="Pin.EnrollmentHint" xml:space="preserve">
+    <value>使用 6–12 位数字。每次重启后仍需要主密码。</value>
+  </data>
+  <data name="Pin.IncorrectAttemptsRemaining" xml:space="preserve">
+    <value>PIN 错误，还可尝试 {0} 次。</value>
+  </data>
+  <data name="Pin.PIN" xml:space="preserve">
+    <value>PIN</value>
+  </data>
+  <data name="Pin.SavePIN" xml:space="preserve">
+    <value>保存 PIN</value>
+  </data>
+  <data name="Pin.SetAnUnlockPIN" xml:space="preserve">
+    <value>设置解锁 PIN</value>
+  </data>
+  <data name="Send.ASendCanBeKeptForUpTo31Days" xml:space="preserve">
+    <value>最多保留 31 天。</value>
+  </data>
+  <data name="Send.AccessPassword" xml:space="preserve">
+    <value>访问密码</value>
+  </data>
+  <data name="Send.AllTypes" xml:space="preserve">
+    <value>全部类型</value>
+  </data>
+  <data name="Send.AllowAccessByLink" xml:space="preserve">
+    <value>允许通过链接访问</value>
+  </data>
+  <data name="Send.AnyoneWithAPassword" xml:space="preserve">
+    <value>拥有访问密码的任何人</value>
+  </data>
+  <data name="Send.AnyoneWithTheLink" xml:space="preserve">
+    <value>拥有链接的任何人</value>
+  </data>
+  <data name="Send.ChooseFile" xml:space="preserve">
+    <value>选择文件</value>
+  </data>
+  <data name="Send.ConfirmRevoke" xml:space="preserve">
+    <value>确认撤销链接</value>
+  </data>
+  <data name="Send.Create" xml:space="preserve">
+    <value>创建</value>
+  </data>
+  <data name="Send.CreateSend" xml:space="preserve">
+    <value>创建 Send</value>
+  </data>
+  <data name="Send.Custom" xml:space="preserve">
+    <value>自定义</value>
+  </data>
+  <data name="Send.DeactivateThisSend" xml:space="preserve">
+    <value>停用此 Send</value>
+  </data>
+  <data name="Send.Deactivated" xml:space="preserve">
+    <value>已停用</value>
+  </data>
+  <data name="Send.DeleteAfter" xml:space="preserve">
+    <value>自动删除时间</value>
+  </data>
+  <data name="Send.DeletesAt" xml:space="preserve">
+    <value>删除时间 {0}</value>
+  </data>
+  <data name="Send.DeletionDate" xml:space="preserve">
+    <value>自动删除日期</value>
+  </data>
+  <data name="Send.EditSend" xml:space="preserve">
+    <value>编辑 Send</value>
+  </data>
+  <data name="Send.ExpirationDate" xml:space="preserve">
+    <value>到期日期</value>
+  </data>
+  <data name="Send.ExpirationHint" xml:space="preserve">
+    <value>到期后链接不可访问，内容会保留到自动删除时间。</value>
+  </data>
+  <data name="Send.ExpiresAfter" xml:space="preserve">
+    <value>到期时间</value>
+  </data>
+  <data name="Send.ExpiresAt" xml:space="preserve">
+    <value>到期时间 {0:g}</value>
+  </data>
+  <data name="Send.File" xml:space="preserve">
+    <value>文件</value>
+  </data>
+  <data name="Send.HideMyEmailFromRecipients" xml:space="preserve">
+    <value>对接收者隐藏我的邮箱</value>
+  </data>
+  <data name="Send.HideTextByDefault" xml:space="preserve">
+    <value>默认隐藏正文</value>
+  </data>
+  <data name="Send.Inactive" xml:space="preserve">
+    <value>已失效</value>
+  </data>
+  <data name="Send.InvalidSendInput" xml:space="preserve">
+    <value>请检查内容、访问设置和日期（到期时间不可晚于删除时间，最多保留 31 天）。项目可能已被其他客户端修改，请刷新后重试。</value>
+  </data>
+  <data name="Send.LeaveBlankToKeepTheCurrentPassword" xml:space="preserve">
+    <value>留空以保留当前密码。</value>
+  </data>
+  <data name="Send.LinkAudienceHint" xml:space="preserve">
+    <value>保存后，任何拥有链接的人都可以查看此 Send。</value>
+  </data>
+  <data name="Send.MaximumViewsOptional" xml:space="preserve">
+    <value>访问次数上限（可选）</value>
+  </data>
+  <data name="Send.Never" xml:space="preserve">
+    <value>从不</value>
+  </data>
+  <data name="Send.New" xml:space="preserve">
+    <value>新建</value>
+  </data>
+  <data name="Send.NewAccessPassword" xml:space="preserve">
+    <value>新访问密码</value>
+  </data>
+  <data name="Send.NoSendsYet" xml:space="preserve">
+    <value>还没有 Send。</value>
+  </data>
+  <data name="Send.OneDay" xml:space="preserve">
+    <value>1 天</value>
+  </data>
+  <data name="Send.PrivateNote" xml:space="preserve">
+    <value>私密备注</value>
+  </data>
+  <data name="Send.RecipientVerificationUnavailable" xml:space="preserve">
+    <value>服务器无法验证指定接收人。请检查服务器版本和账户权限。</value>
+  </data>
+  <data name="Send.RecipientsSeeTheItemAsItWasWhenShared" xml:space="preserve">
+    <value>接收者查看的是分享时的项目副本。</value>
+  </data>
+  <data name="Send.SaveAndAllowAccess" xml:space="preserve">
+    <value>保存并允许访问</value>
+  </data>
+  <data name="Send.SearchSends" xml:space="preserve">
+    <value>搜索 Send</value>
+  </data>
+  <data name="Send.SendCreated" xml:space="preserve">
+    <value>已创建 Send。</value>
+  </data>
+  <data name="Send.SendLinkRevoked" xml:space="preserve">
+    <value>已撤销 Send 链接。</value>
+  </data>
+  <data name="Send.SendOperationFailed" xml:space="preserve">
+    <value>Send 操作失败。请检查服务器、账户权限或磁盘空间。</value>
+  </data>
+  <data name="Send.SendSaved" xml:space="preserve">
+    <value>Send 已保存。</value>
+  </data>
+  <data name="Send.SendType" xml:space="preserve">
+    <value>Send 类型</value>
+  </data>
+  <data name="Send.SevenDays" xml:space="preserve">
+    <value>7 天</value>
+  </data>
+  <data name="Send.SpecificPeople" xml:space="preserve">
+    <value>指定的人员</value>
+  </data>
+  <data name="Send.Text" xml:space="preserve">
+    <value>文本</value>
+  </data>
+  <data name="Send.TextToShare" xml:space="preserve">
+    <value>分享文本</value>
+  </data>
+  <data name="Send.ThirtyDays" xml:space="preserve">
+    <value>30 天</value>
+  </data>
+  <data name="Send.ThreeDays" xml:space="preserve">
+    <value>3 天</value>
+  </data>
+  <data name="Send.Time" xml:space="preserve">
+    <value>时间</value>
+  </data>
+  <data name="Send.TwoDays" xml:space="preserve">
+    <value>2 天</value>
+  </data>
+  <data name="Send.UpTo500MBWhenAllowedByTheServer" xml:space="preserve">
+    <value>最大 500 MB，需要服务器允许文件 Send。</value>
+  </data>
+  <data name="Send.VaultItem" xml:space="preserve">
+    <value>密码库项目</value>
+  </data>
+  <data name="Send.VerifiedRecipientsHint" xml:space="preserve">
+    <value>只有验证邮箱的指定人员可以查看。</value>
+  </data>
+  <data name="Send.ViewCount" xml:space="preserve">
+    <value>{0} · 已访问 {1} 次</value>
+  </data>
+  <data name="Send.WhoCanView" xml:space="preserve">
+    <value>谁可以查看</value>
+  </data>
+  <data name="Settings.About" xml:space="preserve">
+    <value>关于</value>
+  </data>
+  <data name="Settings.Acrylic" xml:space="preserve">
+    <value>亚克力</value>
+  </data>
+  <data name="Settings.AllowScreenCapture" xml:space="preserve">
+    <value>允许屏幕截图</value>
+  </data>
+  <data name="Settings.Appearance" xml:space="preserve">
+    <value>外观</value>
+  </data>
+  <data name="Settings.AppearanceHint" xml:space="preserve">
+    <value>应用于窗口、头像菜单和托盘菜单。</value>
+  </data>
+  <data name="Settings.Archive" xml:space="preserve">
+    <value>归档</value>
+  </data>
+  <data name="Settings.AutoSyncHint" xml:space="preserve">
+    <value>解锁和网络恢复后会自动同步。此开关仅控制每 15 分钟的定时同步。</value>
+  </data>
+  <data name="Settings.AutomaticSync" xml:space="preserve">
+    <value>自动同步</value>
+  </data>
+  <data name="Settings.BackgroundMaterial" xml:space="preserve">
+    <value>背景材质</value>
+  </data>
+  <data name="Settings.BackgroundRunningHint" xml:space="preserve">
+    <value>关闭窗口时保留 Bytewarden 进程。</value>
+  </data>
+  <data name="Settings.BitwardenAndroidReference" xml:space="preserve">
+    <value>Bitwarden Android · 界面参考</value>
+  </data>
+  <data name="Settings.BitwardenDesktopReference" xml:space="preserve">
+    <value>Bitwarden 桌面版 · API 参考</value>
+  </data>
+  <data name="Settings.BrowserHostConflictHint" xml:space="preserve">
+    <value>此连接已被其他 Bitwarden 桌面端占用。每个浏览器只能使用一个桌面连接。</value>
+  </data>
+  <data name="Settings.BrowserHostSettingsUnavailable" xml:space="preserve">
+    <value>无法访问浏览器的桌面连接设置。</value>
+  </data>
+  <data name="Settings.BrowserIntegrationHint" xml:space="preserve">
+    <value>允许官方 Bitwarden 扩展请求使用 Windows Hello 解锁。</value>
+  </data>
+  <data name="Settings.ChromeAndEdgeExtensions" xml:space="preserve">
+    <value>Chrome 和 Edge 扩展</value>
+  </data>
+  <data name="Settings.Connections" xml:space="preserve">
+    <value>连接</value>
+  </data>
+  <data name="Settings.Copyright" xml:space="preserve">
+    <value>© 2026 Bytewarden 贡献者 · MIT</value>
+  </data>
+  <data name="Settings.CountsInactivityInBytewarden" xml:space="preserve">
+    <value>按 Bytewarden 内无操作的时间计时。</value>
+  </data>
+  <data name="Settings.CustomDuration" xml:space="preserve">
+    <value>自定义时长</value>
+  </data>
+  <data name="Settings.CustomMinutes" xml:space="preserve">
+    <value>自定义分钟数</value>
+  </data>
+  <data name="Settings.CustomTimeoutRange" xml:space="preserve">
+    <value>以分钟为单位，1–1440。</value>
+  </data>
+  <data name="Settings.CustomizeSidebar" xml:space="preserve">
+    <value>自定义侧栏</value>
+  </data>
+  <data name="Settings.Dark" xml:space="preserve">
+    <value>深色</value>
+  </data>
+  <data name="Settings.DisplayLanguage" xml:space="preserve">
+    <value>显示语言</value>
+  </data>
+  <data name="Settings.EndsTheSessionWhenBytewardenFullyExits" xml:space="preserve">
+    <value>完全退出 Bytewarden 时结束会话。</value>
+  </data>
+  <data name="Settings.Export" xml:space="preserve">
+    <value>导出</value>
+  </data>
+  <data name="Settings.Favorites" xml:space="preserve">
+    <value>收藏</value>
+  </data>
+  <data name="Settings.FirefoxExtension" xml:space="preserve">
+    <value>Firefox 扩展</value>
+  </data>
+  <data name="Settings.FourHours" xml:space="preserve">
+    <value>4 小时</value>
+  </data>
+  <data name="Settings.HideTrayIcon" xml:space="preserve">
+    <value>隐藏托盘图标</value>
+  </data>
+  <data name="Settings.IdleTimeoutHint" xml:space="preserve">
+    <value>Windows 连续 5 分钟无输入后触发。</value>
+  </data>
+  <data name="Settings.Import" xml:space="preserve">
+    <value>导入</value>
+  </data>
+  <data name="Settings.KeyboardShortcuts" xml:space="preserve">
+    <value>快捷键</value>
+  </data>
+  <data name="Settings.LanguageAndAppearance" xml:space="preserve">
+    <value>语言与外观</value>
+  </data>
+  <data name="Settings.LaunchAtStartup" xml:space="preserve">
+    <value>开机自启动</value>
+  </data>
+  <data name="Settings.LaunchBytewardenAgainToReopenTheWindow" xml:space="preserve">
+    <value>再次启动 Bytewarden 可恢复后台窗口。</value>
+  </data>
+  <data name="Settings.Light" xml:space="preserve">
+    <value>浅色</value>
+  </data>
+  <data name="Settings.LockTimeoutHint" xml:space="preserve">
+    <value>Windows 锁定时执行超时动作。</value>
+  </data>
+  <data name="Settings.LockVault" xml:space="preserve">
+    <value>锁定密码库</value>
+  </data>
+  <data name="Settings.MITLicense" xml:space="preserve">
+    <value>MIT 许可证</value>
+  </data>
+  <data name="Settings.Mica" xml:space="preserve">
+    <value>云母</value>
+  </data>
+  <data name="Settings.NeverTimeoutHint" xml:space="preserve">
+    <value>不会因空闲或系统状态自动锁定或退出。</value>
+  </data>
+  <data name="Settings.OnAppRestart" xml:space="preserve">
+    <value>重启应用时</value>
+  </data>
+  <data name="Settings.OnSystemIdle" xml:space="preserve">
+    <value>系统空闲时</value>
+  </data>
+  <data name="Settings.OnSystemLock" xml:space="preserve">
+    <value>系统锁定时</value>
+  </data>
+  <data name="Settings.OnSystemSleep" xml:space="preserve">
+    <value>系统睡眠时</value>
+  </data>
+  <data name="Settings.OpenBytewardenWhenYouSignInToWindows" xml:space="preserve">
+    <value>登录 Windows 时自动打开 Bytewarden。</value>
+  </data>
+  <data name="Settings.OpenSourceProjectsAndReferences" xml:space="preserve">
+    <value>开源项目与资料</value>
+  </data>
+  <data name="Settings.PinRequirements" xml:space="preserve">
+    <value>6–12 位数字。连续输错五次后需要主密码。</value>
+  </data>
+  <data name="Settings.QuickLockHint" xml:space="preserve">
+    <value>即使窗口在后台，组合键也能锁定密码库。</value>
+  </data>
+  <data name="Settings.QuickLockVault" xml:space="preserve">
+    <value>快速锁定密码库</value>
+  </data>
+  <data name="Settings.ResetSidebarDefaults" xml:space="preserve">
+    <value>恢复侧栏默认设置</value>
+  </data>
+  <data name="Settings.RunInTheBackground" xml:space="preserve">
+    <value>后台运行</value>
+  </data>
+  <data name="Settings.ScreenCaptureHint" xml:space="preserve">
+    <value>关闭后，Bytewarden 窗口会从 Windows 截图、录屏和屏幕共享中排除。</value>
+  </data>
+  <data name="Settings.ScreenCaptureSettingFailed" xml:space="preserve">
+    <value>Windows 未能应用截图设置。</value>
+  </data>
+  <data name="Settings.Security" xml:space="preserve">
+    <value>安全</value>
+  </data>
+  <data name="Settings.SessionTimeout" xml:space="preserve">
+    <value>会话超时时间</value>
+  </data>
+  <data name="Settings.SetQuickLockShortcut" xml:space="preserve">
+    <value>设置快速锁定快捷键</value>
+  </data>
+  <data name="Settings.SetShortcut" xml:space="preserve">
+    <value>设置快捷键</value>
+  </data>
+  <data name="Settings.ShowSidebarItem" xml:space="preserve">
+    <value>在侧栏显示{0}</value>
+  </data>
+  <data name="Settings.Sidebar" xml:space="preserve">
+    <value>侧栏</value>
+  </data>
+  <data name="Settings.SidebarCustomizationHint" xml:space="preserve">
+    <value>选择显示的分类和工具。自动记住折叠状态；隐藏分类中的项目仍可在所有项目中找到。</value>
+  </data>
+  <data name="Settings.SignOut" xml:space="preserve">
+    <value>退出登录</value>
+  </data>
+  <data name="Settings.SleepTimeoutHint" xml:space="preserve">
+    <value>Windows 进入睡眠时执行超时动作。</value>
+  </data>
+  <data name="Settings.Solid" xml:space="preserve">
+    <value>纯色</value>
+  </data>
+  <data name="Settings.SourceCode" xml:space="preserve">
+    <value>项目源码</value>
+  </data>
+  <data name="Settings.StartupAndBackground" xml:space="preserve">
+    <value>启动与后台</value>
+  </data>
+  <data name="Settings.StartupRegistrationConflict" xml:space="preserve">
+    <value>Windows 启动项指向另一份 Bytewarden。</value>
+  </data>
+  <data name="Settings.TheWindowsStartupEntryIsUnavailable" xml:space="preserve">
+    <value>无法访问 Windows 启动项。</value>
+  </data>
+  <data name="Settings.Theme" xml:space="preserve">
+    <value>主题</value>
+  </data>
+  <data name="Settings.ThemeAndBackgroundMaterial" xml:space="preserve">
+    <value>主题与背景材质</value>
+  </data>
+  <data name="Settings.TimeoutAction" xml:space="preserve">
+    <value>超时动作</value>
+  </data>
+  <data name="Settings.TimeoutMinutes" xml:space="preserve">
+    <value>{0} 分钟</value>
+  </data>
+  <data name="Settings.Tools" xml:space="preserve">
+    <value>工具</value>
+  </data>
+  <data name="Settings.Trash" xml:space="preserve">
+    <value>回收站</value>
+  </data>
+  <data name="Settings.TrayVisibilityHint" xml:space="preserve">
+    <value>通过任务栏通知区域打开窗口或操作密码库。</value>
+  </data>
+  <data name="Settings.UnlockToChangeSecurityHint" xml:space="preserve">
+    <value>解锁密码库后可更改安全设置、快速锁定快捷键和浏览器集成。</value>
+  </data>
+  <data name="Settings.VaultCategories" xml:space="preserve">
+    <value>密码库分类</value>
+  </data>
+  <data name="Settings.VerificationCodes" xml:space="preserve">
+    <value>动态验证码</value>
+  </data>
+  <data name="Settings.Version" xml:space="preserve">
+    <value>版本 {0}</value>
+  </data>
+  <data name="Settings.WindowsHelloStartupHint" xml:space="preserve">
+    <value>按账户保存。每次启动后首次解锁使用主密码。</value>
+  </data>
+  <data name="Sharing.ActiveLinks" xml:space="preserve">
+    <value>有效链接</value>
+  </data>
+  <data name="Sharing.ConfirmRevoke" xml:space="preserve">
+    <value>确认撤销</value>
+  </data>
+  <data name="Sharing.CopyLink" xml:space="preserve">
+    <value>复制链接</value>
+  </data>
+  <data name="Sharing.CopyShareLink" xml:space="preserve">
+    <value>复制分享链接</value>
+  </data>
+  <data name="Sharing.Expiration" xml:space="preserve">
+    <value>到期时间 {0}</value>
+  </data>
+  <data name="Sharing.InvalidShareInput" xml:space="preserve">
+    <value>请检查接收者邮箱和链接有效期。</value>
+  </data>
+  <data name="Sharing.LifetimeDays" xml:space="preserve">
+    <value>{0} 天</value>
+  </data>
+  <data name="Sharing.LifetimeDaysOne" xml:space="preserve">
+    <value>1 天</value>
+  </data>
+  <data name="Sharing.LifetimeHours" xml:space="preserve">
+    <value>{0} 小时</value>
+  </data>
+  <data name="Sharing.LifetimeHoursOne" xml:space="preserve">
+    <value>1 小时</value>
+  </data>
+  <data name="Sharing.LinkExpiresAfter" xml:space="preserve">
+    <value>链接有效期</value>
+  </data>
+  <data name="Sharing.OneTimeShare" xml:space="preserve">
+    <value>仅可访问一次</value>
+  </data>
+  <data name="Sharing.OrganizationLifetime" xml:space="preserve">
+    <value>组织规定链接有效期为 {0}。</value>
+  </data>
+  <data name="Sharing.RecipientEmailsCommaSeparated" xml:space="preserve">
+    <value>接收者邮箱（逗号分隔）</value>
+  </data>
+  <data name="Sharing.RefreshLinks" xml:space="preserve">
+    <value>刷新链接</value>
+  </data>
+  <data name="Sharing.Revoke" xml:space="preserve">
+    <value>撤销</value>
+  </data>
+  <data name="Sharing.ShareLinkRevoked" xml:space="preserve">
+    <value>已撤销分享链接。</value>
+  </data>
+  <data name="Sharing.ShareViaLink" xml:space="preserve">
+    <value>通过链接分享</value>
+  </data>
+  <data name="Sharing.SharingFailed" xml:space="preserve">
+    <value>无法完成分享操作。请检查项目权限、账户策略和服务器版本。</value>
+  </data>
+  <data name="Sharing.ThisItemHasNoActiveLinks" xml:space="preserve">
+    <value>此项目没有有效链接。</value>
+  </data>
+  <data name="Sharing.VerifiedRecipientsHint" xml:space="preserve">
+    <value>接收者需验证邮箱才能查看项目副本。副本不包含附件、通行密钥或密码历史。</value>
+  </data>
+  <data name="Shortcuts.PressAKeyCombination" xml:space="preserve">
+    <value>按下组合键</value>
+  </data>
+  <data name="Shortcuts.RemoveShortcut" xml:space="preserve">
+    <value>移除快捷键</value>
+  </data>
+  <data name="Shortcuts.ShortcutInputHint" xml:space="preserve">
+    <value>按住 Ctrl、Alt 或 Shift，再按字母、数字或功能键。</value>
+  </data>
+  <data name="Transfer.AccountRestrictedExportHint" xml:space="preserve">
+    <value>只能使用当前账户及其现有加密密钥导入。</value>
+  </data>
+  <data name="Transfer.AccountRestrictedJSON" xml:space="preserve">
+    <value>账户限制的 JSON</value>
+  </data>
+  <data name="Transfer.BackupPassword" xml:space="preserve">
+    <value>备份密码</value>
+  </data>
+  <data name="Transfer.BackupPasswordHint" xml:space="preserve">
+    <value>备份密码（仅密码保护的文件）</value>
+  </data>
+  <data name="Transfer.BackupPasswordRequired" xml:space="preserve">
+    <value>请填写主密码并确认至少 12 个字符的备份密码。</value>
+  </data>
+  <data name="Transfer.BrowsersCsv" xml:space="preserve">
+    <value>浏览器 (.csv)</value>
+  </data>
+  <data name="Transfer.ConfirmBackupPassword" xml:space="preserve">
+    <value>确认备份密码</value>
+  </data>
+  <data name="Transfer.DataSource" xml:space="preserve">
+    <value>数据来源</value>
+  </data>
+  <data name="Transfer.DuplicateImportWarning" xml:space="preserve">
+    <value>导入会创建新项目。重复导入同一份数据会产生重复项目。</value>
+  </data>
+  <data name="Transfer.EnterTheMasterPassword" xml:space="preserve">
+    <value>请输入主密码。</value>
+  </data>
+  <data name="Transfer.ExportPersonalVault" xml:space="preserve">
+    <value>导出个人密码库</value>
+  </data>
+  <data name="Transfer.ExportVault" xml:space="preserve">
+    <value>导出密码库</value>
+  </data>
+  <data name="Transfer.FileContents" xml:space="preserve">
+    <value>文件内容</value>
+  </data>
+  <data name="Transfer.FileFormat" xml:space="preserve">
+    <value>文件格式</value>
+  </data>
+  <data name="Transfer.ImportPersonalVault" xml:space="preserve">
+    <value>导入个人密码库</value>
+  </data>
+  <data name="Transfer.ImportResultUnconfirmed" xml:space="preserve">
+    <value>未能确认导入结果。请先同步并检查密码库，避免重复导入。</value>
+  </data>
+  <data name="Transfer.ImportVault" xml:space="preserve">
+    <value>导入密码库</value>
+  </data>
+  <data name="Transfer.Imported" xml:space="preserve">
+    <value>已导入 {0} 项。</value>
+  </data>
+  <data name="Transfer.ImportedNeedsSync" xml:space="preserve">
+    <value>已导入 {0} 项，请手动同步。</value>
+  </data>
+  <data name="Transfer.LocalFile" xml:space="preserve">
+    <value>本地文件</value>
+  </data>
+  <data name="Transfer.PasswordProtectedExportHint" xml:space="preserve">
+    <value>使用备份密码可将文件导入其他账户。</value>
+  </data>
+  <data name="Transfer.PasswordProtectedJSON" xml:space="preserve">
+    <value>密码保护的 JSON</value>
+  </data>
+  <data name="Transfer.PasteData" xml:space="preserve">
+    <value>粘贴内容</value>
+  </data>
+  <data name="Transfer.PersonalImportDisabled" xml:space="preserve">
+    <value>组织策略禁止导入个人密码库。</value>
+  </data>
+  <data name="Transfer.PlaintextCsvWarning" xml:space="preserve">
+    <value>明文 CSV 仅包含登录和安全笔记。能访问文件的人可以读取其中的密码。</value>
+  </data>
+  <data name="Transfer.PlaintextExportWarning" xml:space="preserve">
+    <value>能访问此明文文件的人可以读取其中的密码。</value>
+  </data>
+  <data name="Transfer.PlaintextZipWarning" xml:space="preserve">
+    <value>ZIP 内含明文密码库及附件。能访问文件的人可以读取其中的内容。</value>
+  </data>
+  <data name="Transfer.TheMasterPasswordCouldNotBeVerified" xml:space="preserve">
+    <value>主密码验证失败。</value>
+  </data>
+  <data name="Transfer.TransferFailed" xml:space="preserve">
+    <value>操作未完成。请检查文件格式、密码、磁盘空间或服务器。</value>
+  </data>
+  <data name="Transfer.UnencryptedCSV" xml:space="preserve">
+    <value>明文 CSV</value>
+  </data>
+  <data name="Transfer.UnencryptedJSON" xml:space="preserve">
+    <value>明文 JSON</value>
+  </data>
+  <data name="Transfer.VaultExported" xml:space="preserve">
+    <value>已导出密码库。</value>
+  </data>
+  <data name="Transfer.YourOrganizationHasDisabledVaultExport" xml:space="preserve">
+    <value>组织策略已禁用密码库导出。</value>
+  </data>
+  <data name="Transfer.ZIPWithAttachmentsUnencrypted" xml:space="preserve">
+    <value>ZIP（含附件，明文）</value>
+  </data>
+  <data name="Tray.BytewardenTrayMenu" xml:space="preserve">
+    <value>Bytewarden 托盘菜单</value>
+  </data>
+  <data name="Tray.ExitBytewarden" xml:space="preserve">
+    <value>退出 Bytewarden</value>
+  </data>
+  <data name="Tray.OpenBytewarden" xml:space="preserve">
+    <value>打开 Bytewarden</value>
+  </data>
+  <data name="Tray.TrayMenu" xml:space="preserve">
+    <value>托盘菜单</value>
+  </data>
+  <data name="Unlock.CachedVaultUnlockHint" xml:space="preserve">
+    <value>在此设备解锁已同步的加密副本，无需网络连接。</value>
+  </data>
+  <data name="Unlock.SignInAgain" xml:space="preserve">
+    <value>重新登录</value>
+  </data>
+  <data name="Unlock.UnlockVault" xml:space="preserve">
+    <value>解锁密码库</value>
+  </data>
+  <data name="Vault.Actions" xml:space="preserve">
+    <value>操作</value>
+  </data>
+  <data name="Vault.AllItems" xml:space="preserve">
+    <value>所有项目</value>
+  </data>
+  <data name="Vault.BankAccount" xml:space="preserve">
+    <value>银行账户</value>
+  </data>
+  <data name="Vault.BankAccounts" xml:space="preserve">
+    <value>银行账户</value>
+  </data>
+  <data name="Vault.BrowserHostConflict" xml:space="preserve">
+    <value>检测到其他 Bitwarden 桌面连接，无法注册 Bytewarden。</value>
+  </data>
+  <data name="Vault.BytewardenVaultLocked" xml:space="preserve">
+    <value>Bytewarden · 密码库已锁定</value>
+  </data>
+  <data name="Vault.BytewardenVaultUnlocked" xml:space="preserve">
+    <value>Bytewarden · 密码库已解锁</value>
+  </data>
+  <data name="Vault.BytewardenWillStartWhenYouSignInToWindows" xml:space="preserve">
+    <value>已启用登录 Windows 时启动。</value>
+  </data>
+  <data name="Vault.CanEdit" xml:space="preserve">
+    <value>可以编辑</value>
+  </data>
+  <data name="Vault.Card" xml:space="preserve">
+    <value>支付卡</value>
+  </data>
+  <data name="Vault.Cards" xml:space="preserve">
+    <value>支付卡</value>
+  </data>
+  <data name="Vault.ChangeAppliedCouldNotSaveItToThisDevice" xml:space="preserve">
+    <value>更改已应用，无法保存到此设备。</value>
+  </data>
+  <data name="Vault.CheckTheInputOrSyncAndTryAgain" xml:space="preserve">
+    <value>请检查填写内容，或同步后再试。</value>
+  </data>
+  <data name="Vault.ClearSelection" xml:space="preserve">
+    <value>清除选择</value>
+  </data>
+  <data name="Vault.Clone" xml:space="preserve">
+    <value>克隆</value>
+  </data>
+  <data name="Vault.CloneName" xml:space="preserve">
+    <value>{0}（副本）</value>
+  </data>
+  <data name="Vault.CloseDetails" xml:space="preserve">
+    <value>关闭详情</value>
+  </data>
+  <data name="Vault.Collection" xml:space="preserve">
+    <value>集合</value>
+  </data>
+  <data name="Vault.CollectionsUpdated" xml:space="preserve">
+    <value>集合已更新。</value>
+  </data>
+  <data name="Vault.ConfirmDeleteFolder" xml:space="preserve">
+    <value>删除「{0}」？其中的项目会保留在密码库。</value>
+  </data>
+  <data name="Vault.ConfirmPermanentDeleteItem" xml:space="preserve">
+    <value>永久删除「{0}」？此操作无法撤销。</value>
+  </data>
+  <data name="Vault.ConfirmPermanentDeleteItems" xml:space="preserve">
+    <value>永久删除这 {0} 个项目？此操作无法撤销。</value>
+  </data>
+  <data name="Vault.ConfirmTrashItem" xml:space="preserve">
+    <value>将「{0}」移到回收站？</value>
+  </data>
+  <data name="Vault.ConfirmTrashItems" xml:space="preserve">
+    <value>将 {0} 个项目移到回收站？</value>
+  </data>
+  <data name="Vault.ConnectionRestoredVaultSynced" xml:space="preserve">
+    <value>连接已恢复，密码库已同步。</value>
+  </data>
+  <data name="Vault.Copied" xml:space="preserve">
+    <value>已复制。</value>
+  </data>
+  <data name="Vault.CopyField" xml:space="preserve">
+    <value>复制{0}</value>
+  </data>
+  <data name="Vault.CopyPassword" xml:space="preserve">
+    <value>复制密码</value>
+  </data>
+  <data name="Vault.CopyUsername" xml:space="preserve">
+    <value>复制用户名</value>
+  </data>
+  <data name="Vault.CopyVerificationCode" xml:space="preserve">
+    <value>复制验证码</value>
+  </data>
+  <data name="Vault.CopyWebsite" xml:space="preserve">
+    <value>复制网址</value>
+  </data>
+  <data name="Vault.CouldNotCopy" xml:space="preserve">
+    <value>无法复制。</value>
+  </data>
+  <data name="Vault.CouldNotCopyThePassword" xml:space="preserve">
+    <value>无法复制密码。</value>
+  </data>
+  <data name="Vault.CouldNotCopyThisFieldSyncAndTryAgain" xml:space="preserve">
+    <value>无法复制此字段，请同步后重试。</value>
+  </data>
+  <data name="Vault.CouldNotEnableWindowsHello" xml:space="preserve">
+    <value>未能启用 Windows Hello。</value>
+  </data>
+  <data name="Vault.CouldNotReadItemContents" xml:space="preserve">
+    <value>无法读取项目内容。</value>
+  </data>
+  <data name="Vault.CouldNotReadPasswordHistory" xml:space="preserve">
+    <value>无法读取密码历史记录。</value>
+  </data>
+  <data name="Vault.CouldNotReadThePasswordForThisItem" xml:space="preserve">
+    <value>无法读取该项目的密码。</value>
+  </data>
+  <data name="Vault.CouldNotReadThisField" xml:space="preserve">
+    <value>无法读取此字段。</value>
+  </data>
+  <data name="Vault.CouldNotUpdateBrowserIntegration" xml:space="preserve">
+    <value>无法修改浏览器连接设置。</value>
+  </data>
+  <data name="Vault.CouldNotUpdateTheWindowsStartupEntry" xml:space="preserve">
+    <value>无法修改 Windows 启动项。</value>
+  </data>
+  <data name="Vault.CustomFields" xml:space="preserve">
+    <value>自定义字段</value>
+  </data>
+  <data name="Vault.DateAdded" xml:space="preserve">
+    <value>添加日期</value>
+  </data>
+  <data name="Vault.DateModified" xml:space="preserve">
+    <value>修改日期</value>
+  </data>
+  <data name="Vault.DeleteFolder" xml:space="preserve">
+    <value>删除文件夹</value>
+  </data>
+  <data name="Vault.DeleteUpTo500ItemsAtATime" xml:space="preserve">
+    <value>每次最多删除 500 项。</value>
+  </data>
+  <data name="Vault.DriversLicense" xml:space="preserve">
+    <value>驾照</value>
+  </data>
+  <data name="Vault.DriversLicenses" xml:space="preserve">
+    <value>驾照</value>
+  </data>
+  <data name="Vault.EditFolder" xml:space="preserve">
+    <value>编辑文件夹</value>
+  </data>
+  <data name="Vault.EnableWindowsHelloUnlock" xml:space="preserve">
+    <value>启用 Windows Hello 解锁</value>
+  </data>
+  <data name="Vault.Folder" xml:space="preserve">
+    <value>文件夹</value>
+  </data>
+  <data name="Vault.FolderDeleted" xml:space="preserve">
+    <value>文件夹已删除。</value>
+  </data>
+  <data name="Vault.FolderName" xml:space="preserve">
+    <value>文件夹名称</value>
+  </data>
+  <data name="Vault.FolderSaved" xml:space="preserve">
+    <value>文件夹已保存。</value>
+  </data>
+  <data name="Vault.Folders" xml:space="preserve">
+    <value>文件夹</value>
+  </data>
+  <data name="Vault.Identities" xml:space="preserve">
+    <value>身份</value>
+  </data>
+  <data name="Vault.Identity" xml:space="preserve">
+    <value>身份</value>
+  </data>
+  <data name="Vault.IncorrectPasswordOrCacheInvalid" xml:space="preserve">
+    <value>主密码不正确，或本地密码库无法读取。请重试或重新登录。</value>
+  </data>
+  <data name="Vault.ItemNoLongerEditable" xml:space="preserve">
+    <value>此项目已无法编辑，请同步后重试。</value>
+  </data>
+  <data name="Vault.ItemPermanentlyDeleted" xml:space="preserve">
+    <value>项目已永久删除。</value>
+  </data>
+  <data name="Vault.ItemTypes" xml:space="preserve">
+    <value>项目类型</value>
+  </data>
+  <data name="Vault.ItemUpdated" xml:space="preserve">
+    <value>已更新项目。</value>
+  </data>
+  <data name="Vault.LastSynced" xml:space="preserve">
+    <value>上次同步：{0}</value>
+  </data>
+  <data name="Vault.LinkedField" xml:space="preserve">
+    <value>关联字段</value>
+  </data>
+  <data name="Vault.LocalAccountRemovalFailed" xml:space="preserve">
+    <value>无法清理此账户的本地数据，请检查文件权限后重试注销。</value>
+  </data>
+  <data name="Vault.Lock" xml:space="preserve">
+    <value>锁定</value>
+  </data>
+  <data name="Vault.Login" xml:space="preserve">
+    <value>登录</value>
+  </data>
+  <data name="Vault.LoginCredentials" xml:space="preserve">
+    <value>登录凭据</value>
+  </data>
+  <data name="Vault.Logins" xml:space="preserve">
+    <value>登录项</value>
+  </data>
+  <data name="Vault.MoreActions" xml:space="preserve">
+    <value>更多操作</value>
+  </data>
+  <data name="Vault.MovedToOrganization" xml:space="preserve">
+    <value>已转移到组织。</value>
+  </data>
+  <data name="Vault.MyVault" xml:space="preserve">
+    <value>我的密码库</value>
+  </data>
+  <data name="Vault.New" xml:space="preserve">
+    <value>新增</value>
+  </data>
+  <data name="Vault.NewFolder" xml:space="preserve">
+    <value>新建文件夹</value>
+  </data>
+  <data name="Vault.NoMatchingItems" xml:space="preserve">
+    <value>没有符合条件的项目。</value>
+  </data>
+  <data name="Vault.OfflineCacheSaveFailed" xml:space="preserve">
+    <value>无法保存加密离线副本，请检查磁盘空间和文件权限。</value>
+  </data>
+  <data name="Vault.OfflineMode" xml:space="preserve">
+    <value>离线模式</value>
+  </data>
+  <data name="Vault.OfflineReadOnly" xml:space="preserve">
+    <value>离线 · 只读</value>
+  </data>
+  <data name="Vault.OfflineUnlockNotice" xml:space="preserve">
+    <value>无法连接服务器，已解锁本地只读密码库。</value>
+  </data>
+  <data name="Vault.OfflineUnlockRequiresSignIn" xml:space="preserve">
+    <value>无法解锁本地密码库。请重新登录以获取服务器副本。</value>
+  </data>
+  <data name="Vault.OpenWebsite" xml:space="preserve">
+    <value>打开网站</value>
+  </data>
+  <data name="Vault.OperationNeedsConnection" xml:space="preserve">
+    <value>此操作需要连接服务器。密码库中的项目仍可查看和复制。</value>
+  </data>
+  <data name="Vault.OrganizationVault" xml:space="preserve">
+    <value>组织密码库</value>
+  </data>
+  <data name="Vault.Ownership" xml:space="preserve">
+    <value>归属</value>
+  </data>
+  <data name="Vault.PINAttemptsExhaustedUseYourMasterPassword" xml:space="preserve">
+    <value>PIN 尝试次数已用完，请使用主密码。</value>
+  </data>
+  <data name="Vault.PINUnlockEnabled" xml:space="preserve">
+    <value>已启用 PIN 解锁。</value>
+  </data>
+  <data name="Vault.PINUnlockIsUnavailable" xml:space="preserve">
+    <value>PIN 解锁当前不可用。</value>
+  </data>
+  <data name="Vault.Passkeys" xml:space="preserve">
+    <value>通行密钥</value>
+  </data>
+  <data name="Vault.Passport" xml:space="preserve">
+    <value>护照</value>
+  </data>
+  <data name="Vault.Passports" xml:space="preserve">
+    <value>护照</value>
+  </data>
+  <data name="Vault.PasswordCopied" xml:space="preserve">
+    <value>密码已复制。</value>
+  </data>
+  <data name="Vault.PasswordHistory" xml:space="preserve">
+    <value>密码历史记录</value>
+  </data>
+  <data name="Vault.PermanentlyDelete" xml:space="preserve">
+    <value>永久删除</value>
+  </data>
+  <data name="Vault.QuickLockShortcutUnavailable" xml:space="preserve">
+    <value>该组合键不可用，请选择其他组合。</value>
+  </data>
+  <data name="Vault.ReadOnly" xml:space="preserve">
+    <value>只读</value>
+  </data>
+  <data name="Vault.ReconnectAndSync" xml:space="preserve">
+    <value>重新连接并同步</value>
+  </data>
+  <data name="Vault.RemoveFromFavorites" xml:space="preserve">
+    <value>取消收藏</value>
+  </data>
+  <data name="Vault.ResizePane" xml:space="preserve">
+    <value>调整宽度</value>
+  </data>
+  <data name="Vault.Restore" xml:space="preserve">
+    <value>恢复</value>
+  </data>
+  <data name="Vault.SSHKey" xml:space="preserve">
+    <value>SSH 密钥</value>
+  </data>
+  <data name="Vault.SSHKeys" xml:space="preserve">
+    <value>SSH 密钥</value>
+  </data>
+  <data name="Vault.SecureNote" xml:space="preserve">
+    <value>安全笔记</value>
+  </data>
+  <data name="Vault.SecureNotes" xml:space="preserve">
+    <value>安全笔记</value>
+  </data>
+  <data name="Vault.SelectItem" xml:space="preserve">
+    <value>选择 {0}</value>
+  </data>
+  <data name="Vault.SelectUpTo500ItemsAtATime" xml:space="preserve">
+    <value>每次最多操作 500 项。</value>
+  </data>
+  <data name="Vault.SelectedCount" xml:space="preserve">
+    <value>已选 {0} 项</value>
+  </data>
+  <data name="Vault.SelectedItems" xml:space="preserve">
+    <value>已选 {0} 个项目</value>
+  </data>
+  <data name="Vault.SelectedItemsPermanentlyDeleted" xml:space="preserve">
+    <value>所选项目已永久删除。</value>
+  </data>
+  <data name="Vault.SelectedItemsUpdated" xml:space="preserve">
+    <value>已更新所选项目。</value>
+  </data>
+  <data name="Vault.SensitiveFieldsHidden" xml:space="preserve">
+    <value>组织权限已隐藏密码和敏感字段。</value>
+  </data>
+  <data name="Vault.SessionTimedOutSignedOut" xml:space="preserve">
+    <value>会话超时，已退出登录。</value>
+  </data>
+  <data name="Vault.SessionTimedOutVaultLocked" xml:space="preserve">
+    <value>会话超时，已锁定密码库。</value>
+  </data>
+  <data name="Vault.Sort" xml:space="preserve">
+    <value>排序</value>
+  </data>
+  <data name="Vault.StartupAtWindowsSignInIsOff" xml:space="preserve">
+    <value>已关闭登录 Windows 时启动。</value>
+  </data>
+  <data name="Vault.StartupRegistrationConflict" xml:space="preserve">
+    <value>启动项指向另一份 Bytewarden。</value>
+  </data>
+  <data name="Vault.SwitchAccount" xml:space="preserve">
+    <value>切换账户</value>
+  </data>
+  <data name="Vault.Syncing" xml:space="preserve">
+    <value>正在同步…</value>
+  </data>
+  <data name="Vault.TheSavedQuickLockShortcutIsUnavailable" xml:space="preserve">
+    <value>保存的快速锁定快捷键当前不可用。</value>
+  </data>
+  <data name="Vault.TheServerSavedTheChangeSyncAgain" xml:space="preserve">
+    <value>服务器已保存更改，请重新同步。</value>
+  </data>
+  <data name="Vault.ThisItemCannotBeEdited" xml:space="preserve">
+    <value>无法编辑此项目。</value>
+  </data>
+  <data name="Vault.ThisItemIsUnavailableSyncAndTryAgain" xml:space="preserve">
+    <value>无法访问此项目，请同步后重试。</value>
+  </data>
+  <data name="Vault.Unarchive" xml:space="preserve">
+    <value>取消归档</value>
+  </data>
+  <data name="Vault.UnavailableCount" xml:space="preserve">
+    <value>有 {0} 个项目暂时无法显示。</value>
+  </data>
+  <data name="Vault.UnknownFieldType" xml:space="preserve">
+    <value>未知字段类型</value>
+  </data>
+  <data name="Vault.UnnamedField" xml:space="preserve">
+    <value>未命名字段</value>
+  </data>
+  <data name="Vault.V2Encryption" xml:space="preserve">
+    <value>V2 加密</value>
+  </data>
+  <data name="Vault.VaultOperationFailed" xml:space="preserve">
+    <value>密码库操作失败。请检查连接、权限或服务器版本。</value>
+  </data>
+  <data name="Vault.VaultSyncFailed" xml:space="preserve">
+    <value>服务器未能完成密码库同步，请重试。</value>
+  </data>
+  <data name="Vault.VaultSynced" xml:space="preserve">
+    <value>已同步密码库。</value>
+  </data>
+  <data name="Vault.VaultUnlocked" xml:space="preserve">
+    <value>已解锁密码库。</value>
+  </data>
+  <data name="Vault.VerificationCodeIsUnavailable" xml:space="preserve">
+    <value>无法读取验证码。</value>
+  </data>
+  <data name="Vault.ViewItem" xml:space="preserve">
+    <value>查看{0}</value>
+  </data>
+  <data name="Vault.Website" xml:space="preserve">
+    <value>网站</value>
+  </data>
+  <data name="Vault.WindowsHelloCouldNotUnlockTheVault" xml:space="preserve">
+    <value>Windows Hello 未能解锁密码库。</value>
+  </data>
+  <data name="Vault.WindowsHelloIsUnavailable" xml:space="preserve">
+    <value>Windows Hello 当前不可用。</value>
+  </data>
+  <data name="Vault.WindowsHelloUnlockEnabled" xml:space="preserve">
+    <value>已启用 Windows Hello 解锁。</value>
+  </data>
+  <data name="VerificationCodes.Code" xml:space="preserve">
+    <value>验证码</value>
+  </data>
+  <data name="VerificationCodes.RePromptForCode" xml:space="preserve">
+    <value>验证主密码后查看验证码。</value>
+  </data>
+  <data name="VerificationCodes.SecondsRemaining" xml:space="preserve">
+    <value>剩余 {0} 秒</value>
+  </data>
+  <data name="VerificationCodes.VerificationCodesHint" xml:space="preserve">
+    <value>查看和复制密码库里的动态验证码。</value>
+  </data>
+  <data name="WindowsHello.AttemptLimitReached" xml:space="preserve">
+    <value>验证尝试次数已用完。</value>
+  </data>
+  <data name="WindowsHello.DeviceBusy" xml:space="preserve">
+    <value>验证设备正忙，请稍后重试。</value>
+  </data>
+  <data name="WindowsHello.DeviceUnavailable" xml:space="preserve">
+    <value>此设备目前无法使用 Windows Hello。</value>
+  </data>
+  <data name="WindowsHello.DisabledByPolicy" xml:space="preserve">
+    <value>Windows 策略已禁用此验证方式。</value>
+  </data>
+  <data name="WindowsHello.LaunchFailed" xml:space="preserve">
+    <value>Windows Hello 当前无法启动，请稍后重试。</value>
+  </data>
+  <data name="WindowsHello.SetupRequired" xml:space="preserve">
+    <value>请先在 Windows 登录选项中设置 Windows Hello。</value>
+  </data>
+  <data name="WindowsHello.UnlockTheBytewardenVault" xml:space="preserve">
+    <value>解锁 Bytewarden 密码库</value>
+  </data>
+  <data name="WindowsHello.VerificationCanceled" xml:space="preserve">
+    <value>已取消 Windows Hello 验证。</value>
+  </data>
+  <data name="WindowsHello.VerificationIncomplete" xml:space="preserve">
+    <value>Windows Hello 未完成验证。</value>
+  </data>
+  <data name="WindowsHello.WindowsHelloVerifiedYourIdentity" xml:space="preserve">
+    <value>Windows Hello 验证通过。</value>
+  </data>
+</root>

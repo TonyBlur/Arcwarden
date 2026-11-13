@@ -18,6 +18,9 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.2.0" />
     <ProjectReference Include="../Bytewarden.Core/Bytewarden.Core.csproj" />
     <None Update="Assets/Bytewarden.ico;Assets/Bytewarden.Locked.ico;Assets/Bytewarden.png;Assets/EffWords.txt" CopyToOutputDirectory="PreserveNewest" />
+    <PRIResource Remove="Strings/**/App.resw" />
+    <EmbeddedResource Include="Strings/**/App.resw" WithCulture="false"
+                      LogicalName="Bytewarden.Strings/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))App.resw" />
     <None Include="../../licenses/BouncyCastle.Cryptography.md" Link="licenses/BouncyCastle.Cryptography.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

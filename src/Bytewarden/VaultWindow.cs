@@ -92,8 +92,8 @@ internal sealed partial class VaultWindow : Component
         var hasCodes = vault?.Items.Any(item => item.HasTotp && !item.IsDeleted) == true;
         var visiblePage = page == VerificationCodes && !hasCodes ? Vault : page;
         var tray = UseTrayIcon(new TrayIconSpec(unlocked ? TrayIcon : LockedTrayIcon,
-            unlocked ? t.Choose("Bytewarden · 密码库已解锁", "Bytewarden · Vault unlocked")
-                : t.Choose("Bytewarden · 密码库已锁定", "Bytewarden · Vault locked"),
+            unlocked ? t.Get("Vault.BytewardenVaultUnlocked")
+                : t.Get("Vault.BytewardenVaultLocked"),
             WindowKey.Of("bytewarden-tray"), IsVisible: !preferences.HideTrayIcon));
 
         void RefreshVault() => renderVault(++_vaultRevision);
@@ -168,7 +168,7 @@ internal sealed partial class VaultWindow : Component
             renderPreferences(next);
             var text = new UiText(next.Language);
             var saved = next.TrySave();
-            Notify(saved ? "" : text.Choose("更改已应用，无法保存到此设备。", "Change applied. Could not save it to this device."),
+            Notify(saved ? "" : text.Get("Vault.ChangeAppliedCouldNotSaveItToThisDevice"),
                 InfoBarSeverity.Error);
             return saved;
         }
@@ -222,8 +222,7 @@ internal sealed partial class VaultWindow : Component
                 if (epoch != _securityEpoch || _exitRequested) return;
                 if (restored is null)
                 {
-                    Notify(t.Choose("主密码不正确，或本地密码库无法读取。请重试或重新登录。",
-                        "The master password is incorrect or the local vault cannot be read. Try again or sign in again."), InfoBarSeverity.Error);
+                    Notify(t.Get("Vault.IncorrectPasswordOrCacheInvalid"), InfoBarSeverity.Error);
                     return;
                 }
                 _ = LockVaultAsync();
@@ -240,7 +239,7 @@ internal sealed partial class VaultWindow : Component
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or BitwardenException or CryptographicException or FormatException)
             {
                 if (epoch == _securityEpoch)
-                    Notify(t.Choose("无法解锁本地密码库。请重新登录以获取服务器副本。", "Could not unlock the local vault. Sign in again to fetch the server copy."), InfoBarSeverity.Error);
+                    Notify(t.Get("Vault.OfflineUnlockRequiresSignIn"), InfoBarSeverity.Error);
             }
             finally { restored?.Dispose(); setVaultBusy(false); }
         }
@@ -256,8 +255,7 @@ internal sealed partial class VaultWindow : Component
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                Notify(t.Choose("无法清理此账户的本地数据，请检查文件权限后重试注销。",
-                    "Could not remove this account's local data. Check file permissions and retry signing out."), InfoBarSeverity.Error);
+                Notify(t.Get("Vault.LocalAccountRemovalFailed"), InfoBarSeverity.Error);
                 return false;
             }
         }
@@ -274,8 +272,7 @@ internal sealed partial class VaultWindow : Component
                     or VaultInputException or CryptographicException or OperationCanceledException)
                 {
                     if (!pending.IsCancellationRequested && epoch == _securityEpoch)
-                        Notify(t.Choose("无法保存加密离线副本，请检查磁盘空间和文件权限。",
-                            "Could not save the encrypted offline copy. Check free disk space and file permissions."), InfoBarSeverity.Error);
+                        Notify(t.Get("Vault.OfflineCacheSaveFailed"), InfoBarSeverity.Error);
                 }
             }
             _ = SaveCache();
@@ -346,7 +343,7 @@ internal sealed partial class VaultWindow : Component
             });
             setPage(Vault);
             RefreshVault();
-            if (saved) Notify(t.Choose("已解锁密码库。", "Vault unlocked."), InfoBarSeverity.Success);
+            if (saved) Notify(t.Get("Vault.VaultUnlocked"), InfoBarSeverity.Success);
         }
 
         async void RemoveAccount(Guid id)
@@ -409,9 +406,9 @@ internal sealed partial class VaultWindow : Component
                 if (saved && trigger != SyncTrigger.Periodic)
                     Notify(trigger switch
                     {
-                        SyncTrigger.Unlock => t.Choose("已解锁密码库。", "Vault unlocked."),
-                        SyncTrigger.Reconnect => t.Choose("连接已恢复，密码库已同步。", "Connection restored. Vault synced."),
-                        _ => t.Choose("已同步密码库。", "Vault synced."),
+                        SyncTrigger.Unlock => t.Get("Vault.VaultUnlocked"),
+                        SyncTrigger.Reconnect => t.Get("Vault.ConnectionRestoredVaultSynced"),
+                        _ => t.Get("Vault.VaultSynced"),
                     }, InfoBarSeverity.Success);
             }
             catch (Exception error) when (error is BitwardenException or HttpRequestException or OperationCanceledException)
@@ -427,10 +424,10 @@ internal sealed partial class VaultWindow : Component
                 }
                 if (epoch != _securityEpoch) return;
                 if (trigger == SyncTrigger.Unlock && session.IsOffline && error is HttpRequestException { StatusCode: null } or OperationCanceledException)
-                    Notify(t.Choose("无法连接服务器，已解锁本地只读密码库。", "Could not reach the server. The local vault is unlocked in read-only mode."));
+                    Notify(t.Get("Vault.OfflineUnlockNotice"));
                 else if (trigger is SyncTrigger.Unlock or SyncTrigger.Manual || error is BitwardenException { Problem: BitwardenProblem.SessionExpired })
                     Notify(error is HttpRequestException { StatusCode: not null }
-                        ? t.Choose("服务器未能完成密码库同步，请重试。", "The server could not complete vault sync. Try again.")
+                        ? t.Get("Vault.VaultSyncFailed")
                         : SignInError(t, error), InfoBarSeverity.Error);
             }
             finally
@@ -497,9 +494,9 @@ internal sealed partial class VaultWindow : Component
                     DropUnlockKey(session.AccountId);
                     await ClearCache(session.CacheAccount);
                 }
-                Notify(saved || error is VaultOperationCommittedException ? t.Choose("服务器已保存更改，请重新同步。", "The server saved the change. Sync again.")
-                    : error is VaultInputException ? t.Choose("请检查填写内容，或同步后再试。", "Check the input, or sync and try again.")
-                    : t.Choose("密码库操作失败。请检查连接、权限或服务器版本。", "The vault operation failed. Check the connection, permissions, or server version."),
+                Notify(saved || error is VaultOperationCommittedException ? t.Get("Vault.TheServerSavedTheChangeSyncAgain")
+                    : error is VaultInputException ? t.Get("Vault.CheckTheInputOrSyncAndTryAgain")
+                    : t.Get("Vault.VaultOperationFailed"),
                     InfoBarSeverity.Error);
             }
             finally { _vaultOperationPending = false; settled?.Invoke(); setVaultBusy(false); RefreshVault(); }
@@ -594,23 +591,23 @@ internal sealed partial class VaultWindow : Component
                 if (enroll && session.IsUnlocked)
                 {
                     var consent = await WindowsHelloUnlock.VerifyAsync(window.NativeWindow, t,
-                        t.Choose("启用 Windows Hello 解锁", "Enable Windows Hello unlock"));
+                        t.Get("Vault.EnableWindowsHelloUnlock"));
                     if (epoch != _securityEpoch) return;
                     if (!consent.Verified) { Notify(consent.Message, InfoBarSeverity.Error); return; }
                     if (!ProtectUnlockKey(session))
                     {
-                        Notify(t.Choose("未能启用 Windows Hello。", "Could not enable Windows Hello."), InfoBarSeverity.Error);
+                        Notify(t.Get("Vault.CouldNotEnableWindowsHello"), InfoBarSeverity.Error);
                         return;
                     }
                     if (SaveUnlockOptions(account.Id, profile => profile with { WindowsHelloEnabled = true }))
-                        Notify(t.Choose("已启用 Windows Hello 解锁。", "Windows Hello unlock enabled."), InfoBarSeverity.Success);
+                        Notify(t.Get("Vault.WindowsHelloUnlockEnabled"), InfoBarSeverity.Success);
                 }
                 else if (!enroll && helloEnabled && _unlockKeys.TryGetValue(session.AccountId, out var sealedKey))
                 {
                     key = await sealedKey.OpenWithHelloAsync(window.NativeWindow, t);
                     if (epoch != _securityEpoch) return;
                     if (key is null || !session.Unlock(key))
-                        Notify(t.Choose("Windows Hello 未能解锁密码库。", "Windows Hello could not unlock the vault."), InfoBarSeverity.Error);
+                        Notify(t.Get("Vault.WindowsHelloCouldNotUnlockTheVault"), InfoBarSeverity.Error);
                     else _activity.Mark();
                 }
             }
@@ -618,7 +615,7 @@ internal sealed partial class VaultWindow : Component
                 or UnauthorizedAccessException or InvalidOperationException)
             {
                 if (epoch == _securityEpoch)
-                    Notify(t.Choose("Windows Hello 当前不可用。", "Windows Hello is unavailable."), InfoBarSeverity.Error);
+                    Notify(t.Get("Vault.WindowsHelloIsUnavailable"), InfoBarSeverity.Error);
             }
             finally
             {
@@ -662,7 +659,7 @@ internal sealed partial class VaultWindow : Component
                     if (!ProtectUnlockKey(session)) throw new CryptographicException();
                     _failedPins.Remove(account.Id);
                     if (SaveUnlockOptions(account.Id, profile => profile with { ProtectedPinVerifier = verifier }))
-                        Notify(t.Choose("已启用 PIN 解锁。", "PIN unlock enabled."), InfoBarSeverity.Success);
+                        Notify(t.Get("Vault.PINUnlockEnabled"), InfoBarSeverity.Success);
                 }
                 else
                 {
@@ -679,13 +676,13 @@ internal sealed partial class VaultWindow : Component
                     if (attempts >= PinUnlock.MaxAttempts)
                     {
                         DropUnlockKey(account.Id);
-                        Notify(t.Choose("PIN 尝试次数已用完，请使用主密码。", "PIN attempts exhausted. Use your master password."),
+                        Notify(t.Get("Vault.PINAttemptsExhaustedUseYourMasterPassword"),
                             InfoBarSeverity.Error);
                     }
                     else
                     {
                         var left = PinUnlock.MaxAttempts - attempts;
-                        Notify(t.Choose($"PIN 错误，还可尝试 {left} 次。", $"Incorrect PIN. {left} attempts remaining."),
+                        Notify(t.Format("Pin.IncorrectAttemptsRemaining", left),
                             InfoBarSeverity.Error);
                     }
                 }
@@ -694,7 +691,7 @@ internal sealed partial class VaultWindow : Component
                 or UnauthorizedAccessException or InvalidOperationException or ArgumentException or FormatException)
             {
                 if (epoch == _securityEpoch)
-                    Notify(t.Choose("PIN 解锁当前不可用。", "PIN unlock is unavailable."), InfoBarSeverity.Error);
+                    Notify(t.Get("Vault.PINUnlockIsUnavailable"), InfoBarSeverity.Error);
             }
             finally
             {
@@ -720,13 +717,13 @@ internal sealed partial class VaultWindow : Component
             {
                 var password = session?.ReadPassword(id);
                 if (password is null || !_clipboard.TryCopy(password))
-                    Notify(t.Choose("无法复制密码。", "Could not copy the password."), InfoBarSeverity.Error);
+                    Notify(t.Get("Vault.CouldNotCopyThePassword"), InfoBarSeverity.Error);
                 else
-                    Notify(t.Choose("密码已复制。", "Password copied."), InfoBarSeverity.Success);
+                    Notify(t.Get("Vault.PasswordCopied"), InfoBarSeverity.Success);
             }
             catch (Exception error) when (error is CryptographicException or BitwardenException or FormatException)
             {
-                Notify(t.Choose("无法读取该项目的密码。", "Could not read the password for this item."), InfoBarSeverity.Error);
+                Notify(t.Get("Vault.CouldNotReadThePasswordForThisItem"), InfoBarSeverity.Error);
             }
         }
 
@@ -738,8 +735,8 @@ internal sealed partial class VaultWindow : Component
 
         void CopyValue(string value)
         {
-            if (_clipboard.TryCopy(value)) Notify(t.Choose("已复制。", "Copied."), InfoBarSeverity.Success);
-            else Notify(t.Choose("无法复制。", "Could not copy."), InfoBarSeverity.Error);
+            if (_clipboard.TryCopy(value)) Notify(t.Get("Vault.Copied"), InfoBarSeverity.Success);
+            else Notify(t.Get("Vault.CouldNotCopy"), InfoBarSeverity.Error);
         }
 
         void ChangeStartup(bool enabled)
@@ -748,10 +745,10 @@ internal sealed partial class VaultWindow : Component
             setStartup(result);
             Notify(result switch
             {
-                StartupState.On => t.Choose("已启用登录 Windows 时启动。", "Bytewarden will start when you sign in to Windows."),
-                StartupState.Off => t.Choose("已关闭登录 Windows 时启动。", "Startup at Windows sign-in is off."),
-                StartupState.OtherInstallation => t.Choose("启动项指向另一份 Bytewarden。", "The startup entry points to another Bytewarden installation."),
-                _ => t.Choose("无法修改 Windows 启动项。", "Could not update the Windows startup entry."),
+                StartupState.On => t.Get("Vault.BytewardenWillStartWhenYouSignInToWindows"),
+                StartupState.Off => t.Get("Vault.StartupAtWindowsSignInIsOff"),
+                StartupState.OtherInstallation => t.Get("Vault.StartupRegistrationConflict"),
+                _ => t.Get("Vault.CouldNotUpdateTheWindowsStartupEntry"),
             }, result is StartupState.On or StartupState.Off ? InfoBarSeverity.Success : InfoBarSeverity.Error);
         }
 
@@ -762,7 +759,7 @@ internal sealed partial class VaultWindow : Component
             if (_signals?.TrySetScreenCaptureAllowed(allowed) != true)
             {
                 setCapturePolicy((true, capturePolicy.Revision + 1));
-                Notify(t.Choose("Windows 未能应用截图设置。", "Windows could not apply the screen capture setting."),
+                Notify(t.Get("Settings.ScreenCaptureSettingFailed"),
                     InfoBarSeverity.Error);
                 return;
             }
@@ -781,9 +778,8 @@ internal sealed partial class VaultWindow : Component
             renderBrowserRegistrations(_browserRegistrations);
             Notify(result switch
             {
-                BrowserRegistration.Conflict => t.Choose("检测到其他 Bitwarden 桌面连接，无法注册 Bytewarden。",
-                    "Another Bitwarden desktop host is registered. Bytewarden could not register its connection."),
-                BrowserRegistration.Unavailable => t.Choose("无法修改浏览器连接设置。", "Could not update browser integration."),
+                BrowserRegistration.Conflict => t.Get("Vault.BrowserHostConflict"),
+                BrowserRegistration.Unavailable => t.Get("Vault.CouldNotUpdateBrowserIntegration"),
                 _ => "",
             }, InfoBarSeverity.Error);
         }
@@ -809,7 +805,7 @@ internal sealed partial class VaultWindow : Component
             if (!result.Accepted || epoch != _securityEpoch || !CanChangeSecurity() || _signals is not { } signals) return;
             if (!signals.SetShortcut(result.Shortcut))
             {
-                Notify(t.Choose("该组合键不可用，请选择其他组合。", "This key combination is unavailable. Choose another one."),
+                Notify(t.Get("Vault.QuickLockShortcutUnavailable"),
                     InfoBarSeverity.Error);
                 return;
             }
@@ -834,8 +830,8 @@ internal sealed partial class VaultWindow : Component
                 foreach (var profile in _preferences.Accounts) cleaned &= await ClearCache(profile);
                 if (!cleaned) return;
             }
-            Notify(signOut ? text.Choose("会话超时，已退出登录。", "Session timed out. Signed out.")
-                : text.Choose("会话超时，已锁定密码库。", "Session timed out. Vault locked."));
+            Notify(signOut ? text.Get("Vault.SessionTimedOutSignedOut")
+                : text.Get("Vault.SessionTimedOutVaultLocked"));
         }
 
         UseEffect(() =>
@@ -846,13 +842,13 @@ internal sealed partial class VaultWindow : Component
             if (!signals.TrySetScreenCaptureAllowed(_preferences.AllowScreenCapture))
             {
                 setCapturePolicy((true, capturePolicy.Revision));
-                Notify(t.Choose("Windows 未能应用截图设置。", "Windows could not apply the screen capture setting."),
+                Notify(t.Get("Settings.ScreenCaptureSettingFailed"),
                     InfoBarSeverity.Error);
             }
             signals.HotkeyPressed += Lock;
             signals.DeviceTimeout += trigger => { if (trigger == _preferences.SessionTimeoutMinutes) ExpireSession(); };
             if (!signals.SetShortcut(_preferences.QuickLockShortcut))
-                Notify(t.Choose("保存的快速锁定快捷键当前不可用。", "The saved quick lock shortcut is unavailable."),
+                Notify(t.Get("Vault.TheSavedQuickLockShortcutIsUnavailable"),
                     InfoBarSeverity.Error);
             var timer = window.NativeWindow.DispatcherQueue.CreateTimer();
             timer.Interval = TimeSpan.FromSeconds(1);
@@ -1013,9 +1009,9 @@ internal sealed partial class VaultWindow : Component
                     Session: unlocked ? session : null, AliasSettings: _aliasSettings, OptionsStore: _generatorOptions))
                 .WithKey(unlocked ? session!.AccountId.ToString("N") : "generator-locked"),
             Send or Import when unlocked && session!.IsOffline => CenteredPage(Surface(VStack(16,
-                Tile("\uE753", 40), Title(t.Choose("离线模式", "Offline mode")),
-                Description(t.Choose("此操作需要连接服务器。密码库中的项目仍可查看和复制。", "This operation needs a server connection. Vault items remain available to view and copy.")),
-                IconButton(t.Choose("重新连接并同步", "Reconnect and sync"), "\uE895", () => SyncVault()).IsEnabled(!vaultBusy))).Width(440)),
+                Tile("\uE753", 40), Title(t.Get("Vault.OfflineMode")),
+                Description(t.Get("Vault.OperationNeedsConnection")),
+                IconButton(t.Get("Vault.ReconnectAndSync"), "\uE895", () => SyncVault()).IsEnabled(!vaultBusy))).Width(440)),
             Send when session?.IsUnlocked == true => new ComponentElement(typeof(SendPage),
                 new SendProps(t, session, CopyField, Notify, preferences.Theme)).WithKey(session.AccountId.ToString("N")),
             Import or Export when unlocked => new ComponentElement(typeof(TransferPage),
@@ -1029,21 +1025,21 @@ internal sealed partial class VaultWindow : Component
             _ when vault is not null => new ComponentElement(typeof(UnlockedVault),
                 new VaultProps(t, session!, vault, account!, visiblePage, vaultBusy, syncing, Lock, () => SyncVault(), CopyPassword, CopyField,
                     (id, change, settled) => WriteVault(value => value.ModifyItemAsync(id, change, CancellationToken.None),
-                        change == VaultMutation.PermanentDelete ? t.Choose("项目已永久删除。", "Item permanently deleted.")
-                            : t.Choose("已更新项目。", "Item updated."), settled: settled),
+                        change == VaultMutation.PermanentDelete ? t.Get("Vault.ItemPermanentlyDeleted")
+                            : t.Get("Vault.ItemUpdated"), settled: settled),
                     (ids, change, settled) => WriteVault(value => value.ModifyItemsAsync(ids, change, CancellationToken.None),
-                        change == VaultMutation.PermanentDelete ? t.Choose("所选项目已永久删除。", "Selected items permanently deleted.")
-                            : t.Choose("已更新所选项目。", "Selected items updated."), settled: settled),
+                        change == VaultMutation.PermanentDelete ? t.Get("Vault.SelectedItemsPermanentlyDeleted")
+                            : t.Get("Vault.SelectedItemsUpdated"), settled: settled),
                     RunEditorSave,
                     (id, name) => WriteVault(value => value.SaveFolderAsync(id, name, CancellationToken.None),
-                        t.Choose("文件夹已保存。", "Folder saved.")),
+                        t.Get("Vault.FolderSaved")),
                     id => WriteVault(value => value.DeleteFolderAsync(id, CancellationToken.None),
-                        t.Choose("文件夹已删除。", "Folder deleted."), () => Navigate(Vault)),
+                        t.Get("Vault.FolderDeleted"), () => Navigate(Vault)),
                     (change, completed, settled) => WriteVault(value => change.Item.OrganizationId is null
                         ? value.MoveItemToOrganizationAsync(change.Item.Id, change.Item.Modified, change.Organization, change.Collections, CancellationToken.None)
                         : value.UpdateItemCollectionsAsync(change.Item.Id, change.Item.Modified, change.Collections, CancellationToken.None),
-                        change.Item.OrganizationId is null ? t.Choose("已转移到组织。", "Moved to organization.")
-                            : t.Choose("集合已更新。", "Collections updated."), completed, settled, synchronize: false),
+                        change.Item.OrganizationId is null ? t.Get("Vault.MovedToOrganization")
+                            : t.Get("Vault.CollectionsUpdated"), completed, settled, synchronize: false),
                     Notify, openItem, sort, setSort,
                     new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, Session: session,
                         AliasSettings: _aliasSettings, OptionsStore: _generatorOptions),
@@ -1076,8 +1072,8 @@ internal sealed partial class VaultWindow : Component
         var sidebarItems = vault is not null ? VaultNavigation(t, vault, hasCodes, preferences) : LockedNavigation(t, preferences);
         var footerItems = UseMemo(() => new[]
         {
-            SidebarItem(t.Choose("账户管理", "Manage accounts"), "\uE77B", Accounts),
-            SidebarItem(t.Choose("设置", "Settings"), "\uE713", Settings),
+            SidebarItem(t.Get("Common.ManageAccounts"), "\uE77B", Accounts),
+            SidebarItem(t.Get("Common.Settings"), "\uE713", Settings),
         }, preferences.Language);
         UseEffect(() =>
         {
@@ -1123,10 +1119,10 @@ internal sealed partial class VaultWindow : Component
         Action login, Action manage, Action<Guid> select, Action togglePane,
         ElementRef<Microsoft.UI.Xaml.Controls.Button> accountTrigger, AppWindow? appWindow)
     {
-        Element accountButton = IconButton(t.Choose("登录", "Sign in"), "\uE77B", login);
+        Element accountButton = IconButton(t.Get("Common.SignIn"), "\uE77B", login);
         if (account is { } active)
         {
-            var switchLabel = t.Choose("切换账户", "Switch account");
+            var switchLabel = t.Get("Vault.SwitchAccount");
             void CloseThen(Action action)
             {
                 if (accountTrigger.Current is { } anchor)
@@ -1154,8 +1150,8 @@ internal sealed partial class VaultWindow : Component
                     .AutomationName($"{switchLabel}, {ProfileName(active)}").ToolTip(switchLabel),
                 VStack(6, Caption(switchLabel).Foreground(Theme.SecondaryText).Margin(6, 0),
                     ScrollView(VStack(2, accounts)).MaxHeight(300),
-                    IconButton(t.Choose("添加账户", "Add account"), "\uE710", () => CloseThen(login)).SubtleButton(),
-                    IconButton(t.Choose("管理账户", "Manage accounts"), "\uE713", () => CloseThen(manage)).SubtleButton()).Width(265))
+                    IconButton(t.Get("Accounts.AddAccount"), "\uE710", () => CloseThen(login)).SubtleButton(),
+                    IconButton(t.Get("Accounts.ManageAction"), "\uE713", () => CloseThen(manage)).SubtleButton()).Width(265))
                 with { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         }
 
