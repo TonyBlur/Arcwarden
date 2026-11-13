@@ -36,6 +36,7 @@ internal sealed partial class VaultWindow : Component
     private readonly BitwardenClient _client = new();
     private readonly VaultCacheStore _cache = new(Path.Combine(Preferences.StorageDirectory, "vaults"));
     private readonly AliasSettingsStore _aliasSettings = new(Path.Combine(Preferences.StorageDirectory, "aliases"));
+    private readonly GeneratorOptionsStore _generatorOptions = new(Path.Combine(Preferences.StorageDirectory, "generator"));
     private readonly Dictionary<Guid, VaultSession> _sessions = [];
     private readonly Dictionary<Guid, SessionUnlockKey> _unlockKeys = [];
     private readonly Dictionary<Guid, int> _failedPins = [];
@@ -250,6 +251,7 @@ internal sealed partial class VaultWindow : Component
             {
                 await _cache.DeleteAsync(profile, CancellationToken.None);
                 await _aliasSettings.DeleteAsync(profile, null, CancellationToken.None);
+                await _generatorOptions.DeleteAsync(profile);
                 return true;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -795,6 +797,7 @@ internal sealed partial class VaultWindow : Component
             _sessions.Clear();
             foreach (var key in _unlockKeys.Values) key.Dispose();
             _unlockKeys.Clear();
+            await _generatorOptions.FlushAsync().ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
             window.Close();
         }
 
@@ -1007,7 +1010,7 @@ internal sealed partial class VaultWindow : Component
             Accounts => AccountsPage(t, preferences, () => OpenLogin(null), SelectAccount, RemoveAccount, EditProfile, Notify),
             Generator => new ComponentElement(typeof(GeneratorPage),
                 new GeneratorProps(t, CopyValue, Notify, _generatorHistory, preferences.Theme,
-                    Session: unlocked ? session : null, AliasSettings: _aliasSettings))
+                    Session: unlocked ? session : null, AliasSettings: _aliasSettings, OptionsStore: _generatorOptions))
                 .WithKey(unlocked ? session!.AccountId.ToString("N") : "generator-locked"),
             Send or Import when unlocked && session!.IsOffline => CenteredPage(Surface(VStack(16,
                 Tile("\uE753", 40), Title(t.Choose("离线模式", "Offline mode")),
@@ -1042,7 +1045,8 @@ internal sealed partial class VaultWindow : Component
                         change.Item.OrganizationId is null ? t.Choose("已转移到组织。", "Moved to organization.")
                             : t.Choose("集合已更新。", "Collections updated."), completed, settled, synchronize: false),
                     Notify, openItem, sort, setSort,
-                    new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, Session: session, AliasSettings: _aliasSettings),
+                    new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, Session: session,
+                        AliasSettings: _aliasSettings, OptionsStore: _generatorOptions),
                     preferences.VaultPaneWidth,
                     width => SavePreferences(_preferences with { VaultPaneWidth = width })))
                 .WithKey($"{session!.AccountId:N}:{visiblePage}"),
