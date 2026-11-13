@@ -163,6 +163,7 @@ internal sealed partial class VaultWindow
             var paneRef = this.UseElementRef<Border>();
             var batchBarRef = this.UseElementRef<Border>();
             var lastBatchCount = UseRef(0);
+            var (showBatchLabels, setShowBatchLabels) = UseState(false);
             var motion = UseRef<Microsoft.UI.Xaml.Media.Animation.Storyboard?>(null);
             var isClosing = UseRef(false);
             var vault = Props.Vault;
@@ -446,14 +447,30 @@ internal sealed partial class VaultWindow
                         () => CopySecret(item, false), () => CopySecret(item, true), value => CopyField(item, value), field => CopyItemField(item, field)))))
                         .Grid(row: 0, column: 0),
                     Border(null).Set(ScrollEdgeFade.AttachList).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0));
-            var batchActions = HStack(4,
-                filter == Trash
-                    ? ActionGlyph(t.Get("Vault.Restore"), "\uE777", () => RequestMutation(checkedItems, VaultMutation.Restore))
-                        .IsEnabled(batchEnabled && checkedItems.All(item => item.CanRestore))
-                    : ActionGlyph(filter == Archive ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
-                        () => RequestMutation(checkedItems, filter == Archive ? VaultMutation.Unarchive : VaultMutation.Archive))
-                        .IsEnabled(batchEnabled && checkedItems.All(item => item.CanArchive)),
-                filter == Trash ? null : ActionGlyph(t.Get("Vault.MoveToFolder"), "\uE8B7", () =>
+            ButtonElement BatchAction(string label, string icon, Action action, bool enabled)
+            {
+                var glyph = Glyph(icon, 18);
+                Element content = showBatchLabels
+                    ? Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
+                        glyph.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                        Caption(label).TextTrimming(TextTrimming.CharacterEllipsis)
+                            .VAlign(VerticalAlignment.Center).Margin(6, 0, 0, 0).Grid(row: 0, column: 1))
+                    : glyph;
+                return Button(content, action).AutomationName(label).ToolTip(label)
+                    .HAlign(HorizontalAlignment.Stretch).Height(40).MinWidth(40)
+                    .Padding(showBatchLabels ? 8 : 4, 0).SubtleButton().CornerRadius(Radius).IsEnabled(enabled);
+            }
+
+            var archiveAction = filter == Archive ? VaultMutation.Unarchive : VaultMutation.Archive;
+            var batchActions = Grid(columns: filter == Trash ? [GridSize.Star(), GridSize.Star(), GridSize.Star()]
+                    : [GridSize.Star(), GridSize.Star(), GridSize.Star(), GridSize.Star()], rows: [GridSize.Auto],
+                (filter == Trash
+                    ? BatchAction(t.Get("Vault.Restore"), "\uE777", () => RequestMutation(checkedItems, VaultMutation.Restore),
+                        batchEnabled && checkedItems.All(item => item.CanRestore))
+                    : BatchAction(filter == Archive ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
+                        () => RequestMutation(checkedItems, archiveAction), batchEnabled && checkedItems.All(item => item.CanArchive)))
+                    .Grid(row: 0, column: 0),
+                filter == Trash ? null : BatchAction(t.Get("Vault.MoveToFolder"), "\uE8B7", () =>
                 {
                     if (checkedItems.Length > 500)
                     {
@@ -462,20 +479,27 @@ internal sealed partial class VaultWindow
                     }
                     setDestinationFolder(null);
                     setFolderSelection(checkedItems);
-                }).IsEnabled(batchEnabled),
-                DeleteButton(t, () => Delete(checkedItems), batchEnabled && checkedItems.All(item => item.CanDelete),
-                    iconOnly: true, permanent: filter == Trash),
-                ActionGlyph(t.Get("Vault.ClearSelection"), "\uE711", () => mark([])).IsEnabled(hasSelection));
+                }, batchEnabled).Grid(row: 0, column: 1),
+                BatchAction(DeleteLabel(t, filter == Trash), "\uE74D", () => Delete(checkedItems),
+                    batchEnabled && checkedItems.All(item => item.CanDelete))
+                    .Foreground(Theme.Ref("SystemFillColorCriticalBrush")).Grid(row: 0, column: filter == Trash ? 1 : 2),
+                BatchAction(t.Get("Vault.ClearSelection"), "\uE711", () => mark([]), hasSelection)
+                    .Grid(row: 0, column: filter == Trash ? 2 : 3)) with { ColumnSpacing = 4 };
             var selectionLabel = t.Format("Vault.SelectedCount", lastBatchCount.Current);
-            var batchBar = Border(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+            var batchBar = Border(Grid(columns: [GridSize.Star(0.8), GridSize.Star(4)], rows: [GridSize.Auto],
                 Caption(selectionLabel).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(selectionLabel)
                     .Margin(4, 0, 8, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 batchActions.Grid(row: 0, column: 1)))
                 .Ref(batchBarRef).OnMountAdd(bar => bar.Visibility = Visibility.Collapsed)
                 .Background(Theme.Ref("SolidBackgroundFillColorSecondaryBrush"))
                 .BorderBrush(Theme.Ref("SurfaceStrokeColorFlyoutBrush")).BorderThickness(1)
-                .Padding(8, 6).CornerRadius(Radius).MaxWidth(320).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Bottom)
-                .Margin(8, 0, 8, 10).IsHitTestVisible(hasSelection).WithKey("batch-actions");
+                .Padding(6, 2).CornerRadius(Radius).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Bottom)
+                .Margin(8, 0, 8, 8).IsHitTestVisible(hasSelection)
+                .OnSizeChanged((_, args) =>
+                {
+                    var showLabels = args.NewSize.Width >= 520;
+                    if (showLabels != showBatchLabels) setShowBatchLabels(showLabels);
+                }).WithKey("batch-actions");
             var content = Grid(columns: pane is null ? [GridSize.Star()] : [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()],
                 rows: [GridSize.Star()],
                 Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
@@ -483,7 +507,7 @@ internal sealed partial class VaultWindow
                         Caption(t.Get("Common.Name")).Foreground(Theme.SecondaryText).Grid(row: 0, column: 0),
                         Caption(t.Get("Vault.Actions")).Foreground(Theme.SecondaryText).Grid(row: 0, column: 1))
                         .Padding(94, 4, VaultRowPadding + VaultRowEndMargin, 8).Grid(row: 0, column: 0),
-                    itemList.Margin(0, 0, 0, hasSelection ? 66 : 0).Grid(row: 1, column: 0),
+                    itemList.Grid(row: 1, column: 0),
                     batchBar.Grid(row: 1, column: 0)).Grid(row: 0, column: 0),
                 pane is null ? null : new Microsoft.UI.Reactor.Hosting.XamlHostElement(
                     static () => new VaultPaneSplitter(), control => ((VaultPaneSplitter)control).Configure(
