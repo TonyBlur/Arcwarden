@@ -13,6 +13,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Networking.Connectivity;
+using VirtualKey = Windows.System.VirtualKey;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Bytewarden;
@@ -788,6 +789,12 @@ internal sealed partial class VaultWindow : Component
             }, InfoBarSeverity.Error);
         }
 
+        void HideToTray()
+        {
+            window?.SavePlacement();
+            window?.Hide();
+        }
+
         async void Exit()
         {
             if (_exitRequested || window is null) return;
@@ -973,8 +980,7 @@ internal sealed partial class VaultWindow : Component
                     return;
                 }
 
-                window.SavePlacement();
-                window.Hide();
+                HideToTray();
             }
 
             if (tray is not null)
@@ -1118,7 +1124,31 @@ internal sealed partial class VaultWindow : Component
                 .Ref(noticeSurface).CornerRadius(Radius).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"))
                 .WithKey(notice.Id.ToString()).MaxWidth(460).HAlign(HorizontalAlignment.Right)
                 .VAlign(VerticalAlignment.Bottom).Margin(20).Grid(row: 1, column: 0)))
-            .RequestedTheme(preferences.Theme).Set(_activity.Attach);
+            .RequestedTheme(preferences.Theme).Set(control =>
+            {
+                _activity.Attach(control);
+                DesktopAccelerators.Update(control,
+                [
+                    new(VirtualKey.L, Lock, Enabled: _sessions.Values.Any(active => active.IsUnlocked)),
+                    new(DesktopAccelerators.Comma, () => Navigate(Settings)),
+                    new(VirtualKey.G, () => Navigate(Generator)),
+                    new(VirtualKey.Q, Exit),
+                    new(VirtualKey.W, () => { if (_preferences.CloseToTray) HideToTray(); else Exit(); }),
+                    new(VirtualKey.M, () => (window?.AppWindow.Presenter as OverlappedPresenter)?.Minimize()),
+                    new(VirtualKey.M, HideToTray, Enabled: !_preferences.HideTrayIcon, Shift: true),
+                    new(VirtualKey.T, () =>
+                    {
+                        if (window?.AppWindow.Presenter is OverlappedPresenter presenter)
+                            presenter.IsAlwaysOnTop = !presenter.IsAlwaysOnTop;
+                    }, Shift: true),
+                    new(VirtualKey.F11, () =>
+                    {
+                        if (window?.AppWindow is { } app)
+                            app.SetPresenter(app.Presenter.Kind == AppWindowPresenterKind.FullScreen
+                                ? AppWindowPresenterKind.Default : AppWindowPresenterKind.FullScreen);
+                    }, Control: false),
+                ]);
+            });
         return shell.Background(Theme.Ref(preferences.Material == Material.Solid
             ? "SolidBackgroundFillColorBaseBrush" : "SubtleFillColorTransparentBrush"));
     }

@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
+using Windows.System;
 using Windows.UI.ViewManagement;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -130,6 +131,7 @@ internal sealed partial class VaultWindow
         {
             var t = Props.Text;
             var (search, setSearch) = UseState("");
+            var searchBox = this.UseElementRef<AutoSuggestBox>();
             var (selectedId, select) = UseState<Guid?>(null);
             var (draft, edit) = UseState<VaultEditDraft?>(null);
             var committedDraft = UseRef<VaultEditDraft?>(null);
@@ -417,17 +419,21 @@ internal sealed partial class VaultWindow
             var canCreateBlob = Props.Session.CanCreatePersonalBlobItems
                 && !filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
                 && !filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal);
-            List<VaultAction> newActions = Props.Session.CanWriteLegacyActions || canCreateBlob
-                ? VaultTypes.Select(type => new VaultAction(ItemKind(t, type), ItemGlyph(type), () =>
-                {
-                    ReleasePane(); select(null);
-                    var collection = filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
-                        && Guid.TryParse(filter[CollectionPrefix.Length..], out var collectionId)
-                            ? vault.Collections.FirstOrDefault(value => value.Id == collectionId) : null;
-                    var owner = collection?.OrganizationId ?? (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal)
-                        && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organizationId) ? organizationId : (Guid?)null);
-                    edit(VaultSession.NewDraft(type, currentFolder?.Id, owner, collection?.CanAddItems == true ? (Guid[])[collection.Id] : null));
-                })).ToList()
+            var canCreateItem = Props.Session.CanWriteLegacyActions || canCreateBlob;
+            void CreateItem(int type)
+            {
+                if (!canCreateItem || Props.Busy || draft is not null || !Props.Session.IsUnlocked) return;
+                ReleasePane(); select(null);
+                var collection = filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
+                    && Guid.TryParse(filter[CollectionPrefix.Length..], out var collectionId)
+                        ? vault.Collections.FirstOrDefault(value => value.Id == collectionId) : null;
+                var owner = collection?.OrganizationId ?? (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal)
+                    && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organizationId) ? organizationId : (Guid?)null);
+                edit(VaultSession.NewDraft(type, currentFolder?.Id, owner, collection?.CanAddItems == true ? (Guid[])[collection.Id] : null));
+            }
+
+            List<VaultAction> newActions = canCreateItem
+                ? VaultTypes.Select(type => new VaultAction(ItemKind(t, type), ItemGlyph(type), () => CreateItem(type))).ToList()
                 : [];
             if (Props.Session.CanWriteFolders)
                 newActions.Add(new VaultAction(t.Get("Vault.Folder"), "\uE8B7",
@@ -548,7 +554,7 @@ internal sealed partial class VaultWindow
                     Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         AutoSuggestBox(search, value => { setSearch(value); select(null); ReleasePane(); },
                         query => { if (!string.IsNullOrWhiteSpace(query) && filtered.Length > 0) View(filtered[0]); })
-                        .QueryIcon(SymbolIcon("Find"))
+                        .Ref(searchBox).QueryIcon(SymbolIcon("Find"))
                         .IsEnabled(draft is null)
                         .PlaceholderText(t.Get("Common.SearchVault"))
                         .AutomationName(t.Get("Common.SearchVault")).CornerRadius(Radius).Grid(row: 0, column: 0),
@@ -601,7 +607,23 @@ internal sealed partial class VaultWindow
                         DefaultButton = ContentDialogButton.Close,
                     }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Generator.Theme)
                     .WithKey("folder-delete"))
-                .Padding(24);
+                .Padding(24).Set(control =>
+                {
+                    var viewing = selected is not null && draft is null && !Props.Busy;
+                    DesktopAccelerators.Update(control,
+                    [
+                        new(VirtualKey.F, () => searchBox.Current?.Focus(FocusState.Keyboard), Enabled: draft is null),
+                        new(VirtualKey.N, () => CreateItem(1), Enabled: canCreateItem && !Props.Busy && draft is null),
+                        new(VirtualKey.U, () =>
+                        {
+                            if (selected is { UserName: { Length: > 0 } user }) CopyField(selected, user);
+                        }, Enabled: viewing && selected!.UserName is { Length: > 0 }),
+                        new(VirtualKey.P, () => CopySecret(selected!, totp: false),
+                            Enabled: viewing && selected!.CanCopyPassword),
+                        new(VirtualKey.T, () => CopySecret(selected!, totp: true),
+                            Enabled: viewing && selected!.HasTotp),
+                    ]);
+                });
 
             Element ConfirmDeletion(VaultItem[] items)
             {
