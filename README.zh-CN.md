@@ -11,6 +11,8 @@
   <a href="#界面截图">界面截图</a> · <a href="#从源码构建">从源码构建</a> · <a href="#兼容范围">兼容范围</a> · <a href="#参与贡献与本地化">参与贡献与本地化</a> · <a href="LICENSE">MIT 许可证</a>
 </p>
 
+[![Crowdin](https://badges.crowdin.net/bytewarden/localized.svg)](https://crowdin.com)
+
 Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客户端。Windows 应用直接连接配置的服务器。Bitwarden 和 Vaultwarden 是独立项目。
 
 ## 功能

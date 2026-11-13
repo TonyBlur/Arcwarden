@@ -11,6 +11,8 @@
   <a href="#screenshots">Screenshots</a> · <a href="#build-from-source">Build from source</a> · <a href="#compatibility">Compatibility</a> · <a href="#contributing-and-localization">Contribute</a> · <a href="LICENSE">MIT license</a>
 </p>
 
+[![Crowdin](https://badges.crowdin.net/bytewarden/localized.svg)](https://crowdin.com)
+
 Bytewarden is an independent client built with .NET, WinUI 3, and Microsoft UI Reactor. It connects directly to your configured server from the Windows app. Bitwarden and Vaultwarden are separate projects.
 
 ## Features
