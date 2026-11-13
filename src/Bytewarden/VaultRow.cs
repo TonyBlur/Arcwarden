@@ -15,6 +15,11 @@ internal sealed partial class VaultWindow
     private const double VaultRowActionGap = 2;
     private const double VaultRowPadding = 10;
     private const double VaultRowEndMargin = 2;
+    private const double VaultRowNamePadding = 8;
+    private const double VaultRowNameBorder = 1;
+    private const double VaultRowIconSize = 32;
+    private const double VaultRowIconGap = 10;
+    private const double VaultRowActionsWidth = 3 * ActionGlyphSize + 2 * VaultRowActionGap;
 
     private static CheckBoxElement VaultSelectionBox(CheckBoxElement box, string label, bool enabled) =>
         box.MinWidth(30).Width(30).VAlign(VerticalAlignment.Center).Margin(0, 0, 4, 0)
@@ -35,18 +40,20 @@ internal sealed partial class VaultWindow
             var more = this.UseElementRef<Button>();
             var (hovered, setHovered) = UseState(false);
             var website = WebsiteUri(item.Website);
-            var name = RowLabel(Button(Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
-                    IconFor(vault.Account, item, 32).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
-                    VStack(3, Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
-                        item.RequiresMasterPassword ? Glyph("\uE72E", 12).Margin(0, 0, 6, 0).VAlign(VerticalAlignment.Center)
-                            .ToolTip(t.Get("Editor.MasterPasswordRePrompt")).Grid(row: 0, column: 0) : null,
-                        BodyStrong(item.Name).TextTrimming(TextTrimming.CharacterEllipsis).Grid(row: 0, column: 1)),
+            var name = RowLabel(Button(Grid(columns: [GridSize.Px(VaultRowIconSize), GridSize.Star()], rows: [GridSize.Auto],
+                    IconFor(vault.Account, item, VaultRowIconSize).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                    VStack(3, Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                        BodyStrong(item.Name).TextTrimming(TextTrimming.CharacterEllipsis).Grid(row: 0, column: 0),
+                        item.RequiresMasterPassword ? Glyph("\uE72E", 12).Margin(6, 0, 0, 0).VAlign(VerticalAlignment.Center)
+                            .ToolTip(t.Get("Editor.MasterPasswordRePrompt")).Grid(row: 0, column: 1) : null)
+                        .HAlign(HorizontalAlignment.Left),
                         Caption(item.UserName ?? ItemType(t, item.Type)).Foreground(Theme.SecondaryText)
                             .TextTrimming(TextTrimming.CharacterEllipsis),
                         item.OrganizationName is null ? null : Caption(item.OrganizationName).Foreground(Theme.SecondaryText)
-                            .TextTrimming(TextTrimming.CharacterEllipsis)).Margin(10, 0, 0, 0).Grid(row: 0, column: 1)), p.View)
+                            .TextTrimming(TextTrimming.CharacterEllipsis)).Margin(VaultRowIconGap, 0, 0, 0).Grid(row: 0, column: 1)), p.View)
                 .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(HorizontalAlignment.Stretch)
-                .AutomationName(item.Name).CornerRadius(Radius).Padding(8).IsEnabled(!p.Editing));
+                .AutomationName(item.Name).CornerRadius(Radius).Padding(VaultRowNamePadding)
+                .BorderThickness(VaultRowNameBorder).IsEnabled(!p.Editing));
 
             var actions = new List<VaultAction>
             {
