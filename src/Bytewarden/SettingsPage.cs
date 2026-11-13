@@ -123,7 +123,7 @@ internal sealed partial class VaultWindow
     {
         var choices = AppLanguages.Choices;
         var tags = choices.Select(culture => culture.Name).Prepend(AppLanguages.System).ToArray();
-        var labels = choices.Select(culture => culture.NativeName).Prepend(t.Get("Common.FollowSystem")).ToArray();
+        var labels = choices.Select(AppLanguages.DisplayName).Prepend(t.Get("Common.FollowSystem")).ToArray();
         return Choice(t.Get("Settings.DisplayLanguage"), labels, Math.Max(0, Array.IndexOf(tags, preferences.Language)),
             index => save(preferences with { Language = tags[index] }));
     }
