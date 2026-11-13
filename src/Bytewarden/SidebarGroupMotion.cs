@@ -71,14 +71,13 @@ internal sealed class SidebarGroupMotion
         children.Clip = clip;
         children.IsHitTestVisible = false;
         children.Opacity = fromOpacity;
-        SetClip(fromHeight);
-        // Open the native layout before revealing the children. On collapse, keep
-        // its space until the children have disappeared.
+        SetClip(AvailableHeight(children, fromHeight));
+        // Reveal within the space the native layout has already made. On collapse,
+        // keep that space until the children have disappeared.
         SetVisibility(Visibility.Visible);
 
         var layoutStarted = Stopwatch.GetTimestamp();
         long? animationStart = null;
-        var settledFrames = 0;
         var duration = expanding ? 200.0 : 155.0;
         _tick = (_, _) =>
         {
@@ -89,24 +88,16 @@ internal sealed class SidebarGroupMotion
             }
 
             var height = SlotHeight(children);
-            if (expanding && animationStart is null)
-            {
-                SetClip(fromHeight);
-                if (height > 0 && AvailableHeight(children, height) + 0.5 < height)
-                {
-                    settledFrames = 0;
-                    return;
-                }
-                // Give the native repeater a frame to arrange following rows.
-                if (++settledFrames < 2) return;
-            }
+            var available = AvailableHeight(children, height);
+            if (expanding && animationStart is null && available <= 0) return;
 
             animationStart ??= Stopwatch.GetTimestamp();
             var fraction = Math.Min(Stopwatch.GetElapsedTime(animationStart.Value).TotalMilliseconds / duration, 1);
             var easing = 1 - Math.Pow(1 - fraction, 3);
-            SetClip(fromHeight + ((expanding ? height : 0) - fromHeight) * easing);
+            var animatedHeight = fromHeight + ((expanding ? height : 0) - fromHeight) * easing;
+            SetClip(Math.Min(animatedHeight, available));
             children.Opacity = fromOpacity + ((expanding ? 1 : 0) - fromOpacity) * easing;
-            if (fraction == 1 && (!expanding || clip.Rect.Height + 0.5 >= height)) Reset();
+            if (fraction == 1 && (!expanding || height > 0 && clip.Rect.Height + 0.5 >= height)) Reset();
         };
         _timer = _item.DispatcherQueue.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(16);
@@ -116,7 +107,7 @@ internal sealed class SidebarGroupMotion
 
         void SetClip(double height)
         {
-            var rect = new Rect(0, 0, children.ActualWidth, AvailableHeight(children, height));
+            var rect = new Rect(0, 0, children.ActualWidth, height);
             if (clip.Rect != rect) clip.Rect = rect;
         }
     }

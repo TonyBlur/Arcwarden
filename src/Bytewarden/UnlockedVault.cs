@@ -927,7 +927,7 @@ internal sealed partial class VaultWindow
     private const double BatchIconSize = 16;
     private const double BatchIconButtonWidth = 36;
     private const double BatchButtonHeight = 40;
-    private const double BatchLabelButtonPadding = 12;
+    private const double BatchLabelButtonPadding = 15;
     private const double BatchIconButtonPadding = 9;
     private const double BatchButtonGap = 6;
     private const double BatchLabelGap = 5;
