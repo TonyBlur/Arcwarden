@@ -88,6 +88,7 @@ jobs:
           push_translations: false
           create_pull_request: false
         env:
+          GIT_CONFIG_GLOBAL: /tmp/crowdin-gitconfig
           CROWDIN_PROJECT_ID: ${{ steps.crowdin.outputs.project_id }}
           CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
 
