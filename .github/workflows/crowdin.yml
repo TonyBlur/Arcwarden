@@ -60,6 +60,14 @@ jobs:
             echo "::error::Crowdin project ID must be numeric."
             exit 1
           fi
+          project=$(curl --fail --silent --show-error --max-time 30 \
+            --header "Authorization: Bearer $CROWDIN_PERSONAL_TOKEN" \
+            "https://api.crowdin.com/api/v2/projects/$CROWDIN_PROJECT_ID")
+          jq -r '.data | "Crowdin source language: \(.sourceLanguageId); targets: \(.targetLanguageIds | join(", "))"' <<< "$project"
+          if ! jq -e '.data.sourceLanguageId == "en" or .data.sourceLanguageId == "en-US"' <<< "$project" >/dev/null; then
+            echo "::error::Set the Crowdin project source language to English or English, United States."
+            exit 1
+          fi
           echo "project_id=$CROWDIN_PROJECT_ID" >> "$GITHUB_OUTPUT"
 
       - name: Validate current interface resources
@@ -98,7 +106,7 @@ jobs:
         run: |
           changes_file="$RUNNER_TEMP/crowdin-changes"
           git diff-files --no-renames --name-only -z > "$changes_file"
-          git ls-files --others --exclude-standard -z >> "$changes_file"
+          git ls-files --others -z >> "$changes_file"
           mapfile -d '' -t changes < "$changes_file"
           if (( ${#changes[@]} == 0 )); then
             echo "changed=false" >> "$GITHUB_OUTPUT"
