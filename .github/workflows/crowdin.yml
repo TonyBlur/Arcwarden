@@ -96,8 +96,10 @@ jobs:
         if: ${{ !inputs.import_existing_chinese }}
         id: validate
         run: |
-          git add -A
-          mapfile -d '' -t changes < <(git diff --cached --name-only -z)
+          changes_file="$RUNNER_TEMP/crowdin-changes"
+          git diff-files --no-renames --name-only -z > "$changes_file"
+          git ls-files --others --exclude-standard -z >> "$changes_file"
+          mapfile -d '' -t changes < "$changes_file"
           if (( ${#changes[@]} == 0 )); then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
