@@ -7,11 +7,16 @@
 <p align="center">A native Windows 11 password manager for Bitwarden and Vaultwarden.</p>
 
 <p align="center">
+  <a href="#build-from-source"><img src="https://img.shields.io/badge/Windows-11%20x64-0078D4" alt="Windows 11 x64" height="20"></a>
+  <a href="#build-from-source"><img src="https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet" alt=".NET 11" height="20"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT license" height="20"></a>
+  <a href="https://crowdin.com"><img src="https://badges.crowdin.net/bytewarden/localized.svg" alt="Crowdin translation progress" height="20"></a>
+</p>
+
+<p align="center">
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a><br>
   <a href="#screenshots">Screenshots</a> · <a href="#build-from-source">Build from source</a> · <a href="#compatibility">Compatibility</a> · <a href="#contributing-and-localization">Contribute</a> · <a href="LICENSE">MIT license</a>
 </p>
-
-[![Crowdin](https://badges.crowdin.net/bytewarden/localized.svg)](https://crowdin.com)
 
 Bytewarden is an independent client built with .NET, WinUI 3, and Microsoft UI Reactor. It connects directly to your configured server from the Windows app. Bitwarden and Vaultwarden are separate projects.
 
