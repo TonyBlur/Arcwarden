@@ -1,0 +1,9 @@
+project_id_env: CROWDIN_PROJECT_ID
+api_token_env: CROWDIN_PERSONAL_TOKEN
+base_path: .
+preserve_hierarchy: true
+
+files:
+  - source: /src/Bytewarden/Strings/en-US/App.resw
+    translation: /src/Bytewarden/Strings/%locale%/App.resw
+    type: resw

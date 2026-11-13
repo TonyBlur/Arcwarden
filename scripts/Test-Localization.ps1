@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$SourceDirectory,
-    [switch]$RequireComplete
+    [switch]$RequireComplete,
+    [string[]]$RequireCompleteLocale = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -55,6 +56,11 @@ foreach ($file in Get-ChildItem -LiteralPath $strings -Filter App.resw -File -Re
 
 if (-not $catalogs.ContainsKey('en-US')) { throw 'The English source catalog is missing.' }
 $source = $catalogs['en-US']
+foreach ($requiredLocale in $RequireCompleteLocale) {
+    if (-not $catalogs.ContainsKey($requiredLocale)) {
+        $problems.Add("Required catalog '$requiredLocale' is missing.")
+    }
+}
 foreach ($locale in $catalogs.Keys | Sort-Object) {
     $catalog = $catalogs[$locale]
     foreach ($key in $catalog.Keys) {
@@ -78,7 +84,7 @@ foreach ($locale in $catalogs.Keys | Sort-Object) {
         }
     }
     $missing = $source.Count - $catalog.Count
-    if ($RequireComplete -and $missing -gt 0) {
+    if (($RequireComplete -or $locale -in $RequireCompleteLocale) -and $missing -gt 0) {
         $problems.Add("'$locale' is missing $missing translations.")
     }
     Write-Output "$locale $($catalog.Count)/$($source.Count)"
