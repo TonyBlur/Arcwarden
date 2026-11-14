@@ -107,16 +107,18 @@ internal sealed partial class VaultWindow
             items.Add(SidebarItem(t.Get("Settings.Tools"), "\uE90F", ToolsGroup) with { Children = tools });
     }
 
-    private static void RestoreSidebarExpansion(IEnumerable<object> items, Preferences preferences)
+    private static void UpdateSidebarItems(IEnumerable<object> items, HashSet<string> collapsed, Action<NavigationViewItem, string> update)
     {
-        foreach (var item in items.OfType<Microsoft.UI.Xaml.Controls.NavigationViewItem>())
+        foreach (var item in items.OfType<NavigationViewItem>())
         {
-            if (item.MenuItems.Count == 0 || item.Tag is not string tag) continue;
+            if (item.Tag is not string tag) continue;
+            update(item, tag);
+            if (item.MenuItems.Count == 0) continue;
             if (IsSidebarHeading(tag)) item.SelectsOnInvoked = false;
-            var expanded = !preferences.CollapsedSidebarGroups.Contains(tag);
+            var expanded = !collapsed.Contains(tag);
             if (item.IsExpanded != expanded) item.IsExpanded = expanded;
             SidebarGroupMotion.Attach(item);
-            RestoreSidebarExpansion(item.MenuItems, preferences);
+            UpdateSidebarItems(item.MenuItems, collapsed, update);
         }
     }
 
@@ -128,7 +130,7 @@ internal sealed partial class VaultWindow
         Action<Guid, VaultMutation, Action?> Mutate, Action<Guid[], VaultMutation, Action?> MutateMany,
         Action<Guid[], Guid?, string?, Action, Action> MoveToFolder,
         Func<Func<Task>, CancellationToken, Task> RunEditorSave,
-        Action<Guid, string> SaveFolder, Action<Guid> DeleteFolder, Action<OwnershipChange, Action, Action> ChangeOwnership,
+        Action<Guid> EditFolder, Action<OwnershipChange, Action, Action> ChangeOwnership,
         Action<string, InfoBarSeverity> Notify, Guid? OpenItem, VaultSort Sort, Action<VaultSort> SetSort, GeneratorProps Generator,
         Material Material, double? PaneWidth, Action<double> SavePaneWidth);
 
@@ -172,9 +174,6 @@ internal sealed partial class VaultWindow
             var (destinationFolder, setDestinationFolder) = UseState<Guid?>(null);
             var (newDestinationName, setNewDestinationName) = UseState("");
             var (history, showHistory) = UseState<IReadOnlyList<VaultPasswordHistoryEntry>?>(null);
-            var (folderEdit, setFolderEdit) = UseState<VaultFolder?>(null);
-            var (folderName, setFolderName) = UseState("");
-            var (folderDelete, setFolderDelete) = UseState<VaultFolder?>(null);
             var paneRef = this.UseElementRef<Border>();
             var batchBarRef = this.UseElementRef<Border>();
             var lastBatchCount = UseRef(0);
@@ -313,11 +312,6 @@ internal sealed partial class VaultWindow
             var currentFolder = filter.StartsWith(FolderPrefix, StringComparison.Ordinal)
                 && Guid.TryParse(filter[FolderPrefix.Length..], out var currentFolderId)
                 ? vault.Folders.FirstOrDefault(folder => folder.Id == currentFolderId) : null;
-            void EditFolder(VaultFolder folder)
-            {
-                setFolderName(folder.Name);
-                setFolderEdit(folder);
-            }
             var term = search.Trim();
             var filtered = UseMemo(() =>
             {
@@ -445,7 +439,7 @@ internal sealed partial class VaultWindow
                 : [];
             if (Props.Session.CanWriteFolders)
                 newActions.Add(new VaultAction(t.Get("Vault.Folder"), "\uE8B7",
-                    () => EditFolder(new VaultFolder(Guid.Empty, ""))));
+                    () => Props.EditFolder(Guid.Empty)));
             var title = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                 VStack(3, Title(FilterTitle(t, vault, filter)).TextTrimming(TextTrimming.CharacterEllipsis),
                     Props.Syncing || Props.Session.CanWriteLegacyActions ? null : Caption(Props.Session.IsOffline
@@ -454,7 +448,7 @@ internal sealed partial class VaultWindow
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 HStack(8,
                     currentFolder is null ? null : ActionGlyph(t.Get("Vault.EditFolder"), "\uE70F",
-                        () => EditFolder(currentFolder)).IsEnabled(!Props.Busy && Props.Session.CanWriteFolders && draft is null),
+                        () => Props.EditFolder(currentFolder.Id)).IsEnabled(!Props.Busy && Props.Session.CanWriteFolders && draft is null),
                     ActionMenu(IconButton(t.Get("Vault.New"), "\uE710").AccentButton()
                         .IsEnabled(!Props.Busy && newActions.Count != 0 && draft is null), newActions),
                     Button(HStack(7, Props.Syncing ? BusyRing() : Glyph("\uE895"), Body(syncLabel)), Props.Sync)
@@ -607,21 +601,7 @@ internal sealed partial class VaultWindow
                         IsOpen = true,
                         CloseButtonText = t.Get("Common.Close"),
                     }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) =>
-                        dialog.RequestedTheme = paneRef.Current?.ActualTheme ?? ElementTheme.Default),
-                folderEdit is null ? null : FolderEditor(folderEdit),
-                folderDelete is null ? null : (ContentDialog(t.Get("Vault.DeleteFolder"),
-                    Description(t.Format("Vault.ConfirmDeleteFolder", folderDelete.Name)),
-                    t.Get("Vault.DeleteFolder")).Closed(result =>
-                    {
-                        setFolderDelete(null);
-                        if (result == ContentDialogResult.Primary) Props.DeleteFolder(folderDelete.Id);
-                    }) with
-                    {
-                        IsOpen = true,
-                        CloseButtonText = t.Get("Common.Cancel"),
-                        DefaultButton = ContentDialogButton.Close,
-                    }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Generator.Theme)
-                    .WithKey("folder-delete"))
+                        dialog.RequestedTheme = paneRef.Current?.ActualTheme ?? ElementTheme.Default))
                 .Padding(24).Set(control =>
                 {
                     var viewing = selected is not null && draft is null && !Props.Busy;
@@ -667,30 +647,6 @@ internal sealed partial class VaultWindow
                     dialog.RequestedTheme = Props.Generator.Theme;
                     dialog.PrimaryButtonStyle = CriticalActionStyle.Value;
                 }).WithKey("item-delete");
-            }
-
-            Element FolderEditor(VaultFolder folder)
-            {
-                var existing = folder.Id != Guid.Empty;
-                var trimmed = folderName.Trim();
-                var valid = trimmed.Length != 0 && System.Text.Encoding.UTF8.GetByteCount(trimmed) <= VaultSession.MaxFolderNameLength;
-                return (ContentDialog(existing ? t.Get("Vault.EditFolder") : t.Get("Vault.NewFolder"),
-                    TextBox(folderName, setFolderName, header: t.Get("Vault.FolderName"))
-                        .CornerRadius(Radius).Set(control => control.MaxLength = VaultSession.MaxFolderNameLength),
-                    t.Get("Common.Save")).Closed(result =>
-                    {
-                        setFolderEdit(null);
-                        if (result == ContentDialogResult.Primary && valid) Props.SaveFolder(folder.Id, trimmed);
-                        if (result == ContentDialogResult.Secondary && existing) setFolderDelete(folder);
-                    }) with
-                    {
-                        IsOpen = true,
-                        IsPrimaryButtonEnabled = valid,
-                        SecondaryButtonText = existing ? t.Get("Vault.DeleteFolder") : "",
-                        CloseButtonText = t.Get("Common.Cancel"),
-                        DefaultButton = ContentDialogButton.Primary,
-                    }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Generator.Theme)
-                    .WithKey("folder-editor");
             }
 
             void OpenHistory(Guid id)

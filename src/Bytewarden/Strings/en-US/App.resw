@@ -1644,7 +1644,7 @@
     <comment>{0} is the number of selected items.</comment>
   </data>
   <data name="Vault.ConfirmDeleteFolder" xml:space="preserve">
-    <value>Delete “{0}”? Its items will stay in your vault.</value>
+    <value>Permanently delete “{0}”? Its items and subfolders will stay in your vault.</value>
     <comment>{0} = folderDelete.Name.</comment>
   </data>
   <data name="Vault.ConfirmPermanentDeleteItem" xml:space="preserve">
@@ -1753,6 +1753,13 @@
   </data>
   <data name="Vault.FolderMoveIncomplete" xml:space="preserve">
     <value>The folder was created. Sync the vault to check which items moved.</value>
+  </data>
+  <data name="Vault.EditNamedFolder" xml:space="preserve">
+    <value>Edit folder “{0}”</value>
+    <comment>{0} = visible folder name.</comment>
+  </data>
+  <data name="Vault.FolderNestingHint" xml:space="preserve">
+    <value>Use a slash to nest folders, for example Work/Projects.</value>
   </data>
   <data name="Vault.FolderName" xml:space="preserve">
     <value>Folder name</value>
