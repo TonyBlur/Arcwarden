@@ -12,9 +12,15 @@ internal sealed class SessionUnlockKey : IDisposable
     public static SessionUnlockKey? Protect(byte[] vaultKey) =>
         ProcessProtectedKey.Seal(vaultKey) is { } key ? new SessionUnlockKey(key) : null;
 
-    public async Task<byte[]?> OpenWithHelloAsync(Window window, UiText text, string? prompt = null)
+    public Task<byte[]?> OpenWithHelloAsync(Window window, UiText text) =>
+        OpenAfterVerificationAsync(WindowsHelloUnlock.VerifyAsync(window, text));
+
+    public Task<byte[]?> OpenWithForegroundHelloAsync(UiText text, string prompt, CancellationToken cancellation) =>
+        OpenAfterVerificationAsync(WindowsHelloUnlock.VerifyForegroundAsync(text, prompt, cancellation));
+
+    private async Task<byte[]?> OpenAfterVerificationAsync(Task<(bool Verified, string Message)> verification)
     {
-        var result = await WindowsHelloUnlock.VerifyAsync(window, text, prompt);
+        var result = await verification;
         return result.Verified ? _protectedKey.Open() : null;
     }
 

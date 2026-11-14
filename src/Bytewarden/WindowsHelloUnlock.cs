@@ -4,9 +4,20 @@ using Windows.Security.Credentials.UI;
 
 namespace Bytewarden;
 
-internal static class WindowsHelloUnlock
+internal static partial class WindowsHelloUnlock
 {
-    public static async Task<(bool Verified, string Message)> VerifyAsync(Window window, UiText t, string? prompt = null)
+    public static Task<(bool Verified, string Message)> VerifyAsync(Window window, UiText t, string? prompt = null) =>
+        VerifyAsync(() => WinRT.Interop.WindowNative.GetWindowHandle(window), t, prompt, CancellationToken.None);
+
+    public static Task<(bool Verified, string Message)> VerifyForegroundAsync(
+        UiText t, string prompt, CancellationToken cancellation) =>
+        VerifyAsync(GetForegroundWindow, t, prompt, cancellation);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
+
+    private static async Task<(bool Verified, string Message)> VerifyAsync(
+        Func<nint> getOwner, UiText t, string? prompt, CancellationToken cancellation)
     {
         try
         {
@@ -22,7 +33,10 @@ internal static class WindowsHelloUnlock
                 });
             }
 
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+            if (cancellation.IsCancellationRequested) return (false, t.Get("WindowsHello.VerificationCanceled"));
+            // Resolve the foreground owner at the time of the consent request.
+            var hwnd = getOwner();
+            if (hwnd == 0) return (false, t.Get("WindowsHello.LaunchFailed"));
             var result = await UserConsentVerifierInterop.RequestVerificationForWindowAsync(hwnd, prompt ??
                 t.Get("WindowsHello.UnlockTheBytewardenVault"));
             return result switch
