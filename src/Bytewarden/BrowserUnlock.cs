@@ -2,8 +2,6 @@ using System.Security.Cryptography;
 using Bytewarden.Core;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Reactor;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 
 namespace Bytewarden;
 
@@ -52,26 +50,12 @@ internal sealed partial class VaultWindow
 
         _browserPromptOpen = true;
         var epoch = _securityEpoch;
-        var account = _preferences.Accounts.First(profile => profile.Id == session.AccountId);
         try
         {
+            if (!Current()) return null;
             window.Show();
             window.Activate();
-            if (window.NativeWindow.Content is not FrameworkElement root || root.XamlRoot is null) return null;
             var t = new UiText(_preferences.Language);
-            var dialog = new ContentDialog
-            {
-                XamlRoot = root.XamlRoot,
-                RequestedTheme = _preferences.Theme,
-                Title = t.Get("Browser.UnlockTheBitwardenBrowserExtension"),
-                Content = t.Format("Browser.ConfirmUnlock", account.Email),
-                PrimaryButtonText = t.Get("Browser.ContinueWithWindowsHello"),
-                CloseButtonText = t.Get("Common.Cancel"),
-            };
-            using var dismissed = cancellation.Register(() => root.DispatcherQueue.TryEnqueue(() => dialog.Hide()));
-#pragma warning disable REACTOR_DIALOG_001 // The native messaging request owns this cancellable dialog.
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary || !Current()) return null;
-#pragma warning restore REACTOR_DIALOG_001
             var key = await sealedKey.OpenWithHelloAsync(window.NativeWindow, t,
                 t.Get("Browser.VerifyExtensionUnlock"));
             if (Current()) return key;

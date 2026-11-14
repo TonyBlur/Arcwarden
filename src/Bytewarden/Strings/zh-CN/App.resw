@@ -194,15 +194,6 @@
   <data name="Attachments.WorkingOnAttachment" xml:space="preserve">
     <value>正在处理附件…</value>
   </data>
-  <data name="Browser.ConfirmUnlock" xml:space="preserve">
-    <value>允许浏览器扩展解锁 {0} 的密码库？</value>
-  </data>
-  <data name="Browser.ContinueWithWindowsHello" xml:space="preserve">
-    <value>继续使用 Windows Hello</value>
-  </data>
-  <data name="Browser.UnlockTheBitwardenBrowserExtension" xml:space="preserve">
-    <value>解锁 Bitwarden 浏览器扩展</value>
-  </data>
   <data name="Browser.VerifyExtensionConnection" xml:space="preserve">
     <value>验证身份以连接 Bitwarden 浏览器扩展</value>
   </data>

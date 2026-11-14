@@ -197,16 +197,6 @@
   <data name="Attachments.WorkingOnAttachment" xml:space="preserve">
     <value>Working on attachment…</value>
   </data>
-  <data name="Browser.ConfirmUnlock" xml:space="preserve">
-    <value>Allow the browser extension to unlock the vault for {0}?</value>
-    <comment>{0} = account.Email.</comment>
-  </data>
-  <data name="Browser.ContinueWithWindowsHello" xml:space="preserve">
-    <value>Continue with Windows Hello</value>
-  </data>
-  <data name="Browser.UnlockTheBitwardenBrowserExtension" xml:space="preserve">
-    <value>Unlock the Bitwarden browser extension</value>
-  </data>
   <data name="Browser.VerifyExtensionConnection" xml:space="preserve">
     <value>Verify your identity to connect the Bitwarden browser extension</value>
   </data>
