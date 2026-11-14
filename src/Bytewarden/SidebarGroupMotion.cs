@@ -22,8 +22,34 @@ internal sealed class SidebarGroupMotion
     private long _visibilityToken;
     private bool _changingVisibility;
     private bool _expanding;
+    private bool _preservingExpansion;
 
     public static void Attach(NavigationViewItem item) => Behaviors.GetValue(item, static target => new(target)).Wire();
+
+    public static void PreserveExpansionOnInvoke(NavigationViewItem item, Action complete)
+    {
+        var behavior = Behaviors.GetValue(item, static target => new(target));
+        var expanded = item.IsExpanded;
+        // WinUI toggles an invoked parent after raising ItemInvoked. Restore its
+        // state before layout and leave expander clicks and keyboard expansion intact.
+        behavior._preservingExpansion = true;
+        if (!item.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.High, () =>
+        {
+            try
+            {
+                if (item.IsExpanded != expanded) item.IsExpanded = expanded;
+            }
+            finally
+            {
+                behavior._preservingExpansion = false;
+                complete();
+            }
+        }))
+        {
+            behavior._preservingExpansion = false;
+            complete();
+        }
+    }
 
     private SidebarGroupMotion(NavigationViewItem item)
     {
@@ -48,6 +74,7 @@ internal sealed class SidebarGroupMotion
 
     private void Change()
     {
+        if (_preservingExpansion) return;
         Wire();
         if (_children is not { } children || !_item.IsLoaded) return;
         var expanding = _item.IsExpanded;
