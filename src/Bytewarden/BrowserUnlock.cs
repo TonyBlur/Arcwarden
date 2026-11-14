@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using Bytewarden.Core;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Reactor;
 
 namespace Bytewarden;
 
@@ -24,7 +23,7 @@ internal sealed partial class VaultWindow
         _preferences.Accounts.Any(profile => profile.Id == account && profile.WindowsHelloEnabled)
             ? _unlockKeys.GetValueOrDefault(account) : null;
 
-    private async Task<bool> AuthenticateBrowserAsync(ReactorWindow window, BrowserFamily family, Guid user, CancellationToken cancellation)
+    private async Task<bool> AuthenticateBrowserAsync(BrowserFamily family, Guid user, CancellationToken cancellation)
     {
         if (BrowserSession(family, user) is not { } session || _browserPromptOpen || BrowserHelloKey(session.AccountId) is null)
             return false;
@@ -32,18 +31,16 @@ internal sealed partial class VaultWindow
         var epoch = _securityEpoch;
         try
         {
-            window.Show();
-            window.Activate();
             var t = new UiText(_preferences.Language);
-            var result = await WindowsHelloUnlock.VerifyAsync(window.NativeWindow, t,
-                t.Get("Browser.VerifyExtensionConnection"));
+            var result = await WindowsHelloUnlock.VerifyForegroundAsync(t,
+                t.Get("Browser.VerifyExtensionConnection"), cancellation);
             return result.Verified && epoch == _securityEpoch && !cancellation.IsCancellationRequested
                 && ReferenceEquals(session, BrowserSession(family, user)) && BrowserHelloKey(session.AccountId) is not null;
         }
         finally { _browserPromptOpen = false; }
     }
 
-    private async Task<byte[]?> UnlockBrowserAsync(ReactorWindow window, BrowserFamily family, Guid user, CancellationToken cancellation)
+    private async Task<byte[]?> UnlockBrowserAsync(BrowserFamily family, Guid user, CancellationToken cancellation)
     {
         if (BrowserSession(family, user) is not { } session || _browserPromptOpen ||
             BrowserHelloKey(session.AccountId) is not { } sealedKey) return null;
@@ -53,11 +50,9 @@ internal sealed partial class VaultWindow
         try
         {
             if (!Current()) return null;
-            window.Show();
-            window.Activate();
             var t = new UiText(_preferences.Language);
-            var key = await sealedKey.OpenWithHelloAsync(window.NativeWindow, t,
-                t.Get("Browser.VerifyExtensionUnlock"));
+            var key = await sealedKey.OpenWithForegroundHelloAsync(t,
+                t.Get("Browser.VerifyExtensionUnlock"), cancellation);
             if (Current()) return key;
             if (key is not null) CryptographicOperations.ZeroMemory(key);
             return null;

@@ -920,12 +920,12 @@ internal sealed partial class VaultWindow : Component
             Task<int> Status(Guid user, CancellationToken cancellation) => DispatchAsync(dispatcher,
                 () => Task.FromResult(BrowserStatus(family, user)), cancellation);
             Task<bool> Authenticate(Guid user, CancellationToken cancellation) => DispatchAsync(dispatcher,
-                () => AuthenticateBrowserAsync(window, family, user, cancellation), cancellation);
+                () => AuthenticateBrowserAsync(family, user, cancellation), cancellation);
             Task<bool> AuthenticateActive(CancellationToken cancellation) => DispatchAsync(dispatcher,
                 () => _preferences.ActiveAccountId is { } id && _sessions.TryGetValue(id, out var active)
-                    ? AuthenticateBrowserAsync(window, family, active.UserId, cancellation) : Task.FromResult(false), cancellation);
+                    ? AuthenticateBrowserAsync(family, active.UserId, cancellation) : Task.FromResult(false), cancellation);
             Task<byte[]?> Unlock(Guid user, CancellationToken cancellation) => DispatchAsync(dispatcher,
-                () => UnlockBrowserAsync(window, family, user, cancellation), cancellation);
+                () => UnlockBrowserAsync(family, user, cancellation), cancellation);
             var listener = BrowserBridge.ListenAsync(family, () => new BrowserUnlockConnection(
                 new BrowserUnlockProtocol(Status, Authenticate, Unlock),
                 new BrowserSdkProtocol(Status, AuthenticateActive, Unlock, version)), lifetime.Token);
