@@ -26,6 +26,7 @@ public sealed record VaultItems(IReadOnlyList<VaultItem> Items, IReadOnlyList<Va
 {
     public IReadOnlyList<VaultOrganization> Organizations { get; init; } = [];
     public IReadOnlyList<VaultCollection> Collections { get; init; } = [];
+    internal IReadOnlyDictionary<Guid, VaultSearchFields> SearchFields { get; init; } = new Dictionary<Guid, VaultSearchFields>();
 }
 internal sealed record VaultSnapshot(Guid UserId, JsonElement Body);
 
@@ -278,20 +279,23 @@ public sealed partial class VaultSession : IDisposable
         finally { _syncGate.Release(); }
     }
 
-    public VaultItems ReadItems()
+    public VaultItems ReadItems() => ReadItems(includeSearchFields: false);
+
+    internal VaultItems ReadItems(bool includeSearchFields)
     {
         lock (_state)
         {
             if (_key?.Open() is not { } vaultKey) return new([], [], 0);
-            try { return ReadItems(vaultKey); }
+            try { return ReadItems(vaultKey, includeSearchFields); }
             finally { CryptographicOperations.ZeroMemory(vaultKey); }
         }
     }
 
-    private VaultItems ReadItems(byte[] vaultKey)
+    private VaultItems ReadItems(byte[] vaultKey, bool includeSearchFields)
     {
         EnsureOrganizationKeys(vaultKey);
         var items = new List<VaultItem>();
+        var searchFields = new Dictionary<Guid, VaultSearchFields>();
         var canShareItems = (vaultKey.Length == 64 || _v2Keys is not null) && ItemShareRules().Allowed;
         var unavailable = 0;
 
@@ -337,6 +341,9 @@ public sealed partial class VaultSession : IDisposable
                     IsSupportedItemType(type) ? QuickCopyFields[type - 1].Where(field => canRead && (canViewSecrets || !IsSensitiveField(field))
                         && content.Text(field == "notes" ? content.Properties : content.TypeData(type), field) is { Length: > 0 }).ToArray() : [],
                     CanLoadWebsiteIcon: canLoadIcon, CanShare: canShareItems && CanShareCipher(cipher)));
+                // Search results must not reveal content protected by a per-item re-prompt.
+                if (includeSearchFields && canRead && ItemReprompt(cipher) == 0 && IsSupportedItemType(type))
+                    searchFields.Add(id, ReadSearchFields(content, type, canViewSecrets, requireUriChecksum, website));
             }
             catch (Exception error) when (error is CryptographicException or FormatException or BitwardenException or VaultInputException)
             {
@@ -349,6 +356,7 @@ public sealed partial class VaultSession : IDisposable
             Organizations = _organizations.Select(pair => new VaultOrganization(pair.Key, pair.Value.Text("name") ?? ""))
                 .OrderBy(organization => organization.Name, StringComparer.CurrentCultureIgnoreCase).ToArray(),
             Collections = ReadCollections(),
+            SearchFields = searchFields,
         };
     }
 

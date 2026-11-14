@@ -1754,10 +1754,6 @@
   <data name="Vault.FolderMoveIncomplete" xml:space="preserve">
     <value>The folder was created. Sync the vault to check which items moved.</value>
   </data>
-  <data name="Vault.EditNamedFolder" xml:space="preserve">
-    <value>Edit folder “{0}”</value>
-    <comment>{0} = visible folder name.</comment>
-  </data>
   <data name="Vault.FolderNestingHint" xml:space="preserve">
     <value>Use a slash to nest folders, for example Work/Projects.</value>
   </data>
@@ -1974,6 +1970,10 @@
   </data>
   <data name="Vault.SessionTimedOutVaultLocked" xml:space="preserve">
     <value>Session timed out. Vault locked.</value>
+  </data>
+  <data name="Vault.SearchIn" xml:space="preserve">
+    <value>Search in {0}</value>
+    <comment>{0} = current vault filter.</comment>
   </data>
   <data name="Vault.Sort" xml:space="preserve">
     <value>Sort</value>

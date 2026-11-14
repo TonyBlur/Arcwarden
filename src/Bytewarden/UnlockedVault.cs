@@ -76,11 +76,14 @@ internal sealed partial class VaultWindow
                 Children = node.Children.Select(FolderItem).ToArray(),
             };
 
-        var folders = VaultFolderHierarchy.Build(vault.Folders, StringComparer.Create(t.Culture, ignoreCase: true));
-        items.Add(SidebarItem(t.Get("Vault.Folders"), "\uE8B7", FolderGroup) with
+        if (ShowSidebarItem(preferences, FolderGroup))
         {
-            Children = [.. folders.Select(FolderItem), SidebarItem(t.Get("Common.NoFolder"), "\uE8B7", NoFolder)],
-        });
+            var folders = VaultFolderHierarchy.Build(vault.Folders, StringComparer.Create(t.Culture, ignoreCase: true));
+            items.Add(SidebarItem(t.Get("Vault.Folders"), "\uE8B7", FolderGroup) with
+            {
+                Children = [.. folders.Select(FolderItem), SidebarItem(t.Get("Common.NoFolder"), "\uE8B7", NoFolder)],
+            });
+        }
         if (ShowSidebarItem(preferences, Archive)) items.Add(SidebarItem(t.Get("Settings.Archive"), "\uE7B8", Archive));
         if (ShowSidebarItem(preferences, Trash)) items.Add(SidebarItem(t.Get("Settings.Trash"), "\uE74D", Trash));
         var groups = new List<NavigationViewItemData>
@@ -107,18 +110,16 @@ internal sealed partial class VaultWindow
             items.Add(SidebarItem(t.Get("Settings.Tools"), "\uE90F", ToolsGroup) with { Children = tools });
     }
 
-    private static void UpdateSidebarItems(IEnumerable<object> items, HashSet<string> collapsed, Action<NavigationViewItem, string> update)
+    private static void RestoreSidebarExpansion(IEnumerable<object> items, HashSet<string> collapsed)
     {
         foreach (var item in items.OfType<NavigationViewItem>())
         {
-            if (item.Tag is not string tag) continue;
-            update(item, tag);
-            if (item.MenuItems.Count == 0) continue;
+            if (item.MenuItems.Count == 0 || item.Tag is not string tag) continue;
             if (IsSidebarHeading(tag)) item.SelectsOnInvoked = false;
             var expanded = !collapsed.Contains(tag);
             if (item.IsExpanded != expanded) item.IsExpanded = expanded;
             SidebarGroupMotion.Attach(item);
-            UpdateSidebarItems(item.MenuItems, collapsed, update);
+            RestoreSidebarExpansion(item.MenuItems, collapsed);
         }
     }
 
@@ -315,10 +316,8 @@ internal sealed partial class VaultWindow
             var term = search.Trim();
             var filtered = UseMemo(() =>
             {
-                var matches = vault.Items.Where(item => MatchesFilter(item, filter) &&
-                    (item.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)
-                    || item.UserName?.Contains(term, StringComparison.OrdinalIgnoreCase) == true
-                    || item.Website?.Contains(term, StringComparison.OrdinalIgnoreCase) == true));
+                var query = new VaultBasicSearch(term);
+                var matches = vault.Items.Where(item => MatchesFilter(item, filter) && query.Matches(item, vault.SearchFields));
                 return (Props.Sort switch
                 {
                     VaultSort.Modified => matches.OrderByDescending(item => item.Modified),
@@ -440,15 +439,21 @@ internal sealed partial class VaultWindow
             if (Props.Session.CanWriteFolders)
                 newActions.Add(new VaultAction(t.Get("Vault.Folder"), "\uE8B7",
                     () => Props.EditFolder(Guid.Empty)));
+            var filterTitle = FilterTitle(t, vault, filter);
+            var name = Title(filterTitle).TextTrimming(TextTrimming.CharacterEllipsis).VAlign(VerticalAlignment.Center);
+            var heading = currentFolder is null ? (Element)name
+                : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                    name.Grid(row: 0, column: 0),
+                    ActionGlyph(t.Get("Vault.EditFolder"), "\uE70F", () => Props.EditFolder(currentFolder.Id))
+                        .IsEnabled(!Props.Busy && Props.Session.CanWriteFolders && draft is null)
+                        .Grid(row: 0, column: 1)) with { ColumnSpacing = 6 };
             var title = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                VStack(3, Title(FilterTitle(t, vault, filter)).TextTrimming(TextTrimming.CharacterEllipsis),
+                VStack(3, heading.HAlign(HorizontalAlignment.Left),
                     Props.Syncing || Props.Session.CanWriteLegacyActions ? null : Caption(Props.Session.IsOffline
                         ? t.Get("Vault.OfflineReadOnly")
                         : t.Get("Vault.V2Encryption")).Foreground(Theme.SecondaryText))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 HStack(8,
-                    currentFolder is null ? null : ActionGlyph(t.Get("Vault.EditFolder"), "\uE70F",
-                        () => Props.EditFolder(currentFolder.Id)).IsEnabled(!Props.Busy && Props.Session.CanWriteFolders && draft is null),
                     ActionMenu(IconButton(t.Get("Vault.New"), "\uE710").AccentButton()
                         .IsEnabled(!Props.Busy && newActions.Count != 0 && draft is null), newActions),
                     Button(HStack(7, Props.Syncing ? BusyRing() : Glyph("\uE895"), Body(syncLabel)), Props.Sync)
@@ -565,7 +570,8 @@ internal sealed partial class VaultWindow
                         query => { if (!string.IsNullOrWhiteSpace(query) && filtered.Length > 0) View(filtered[0]); })
                         .Ref(searchBox).QueryIcon(SymbolIcon("Find"))
                         .IsEnabled(draft is null)
-                        .PlaceholderText(t.Get("Common.SearchVault"))
+                        .PlaceholderText(filter == Vault ? t.Get("Common.SearchVault")
+                            : t.Format("Vault.SearchIn", filterTitle))
                         .AutomationName(t.Get("Common.SearchVault")).CornerRadius(Radius).Grid(row: 0, column: 0),
                         Border(ActionMenu(ActionGlyph(t.Get("Vault.Sort"), "\uE8CB"), SortActions(t, Props.Sort, Props.SetSort)))
                             .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)) with { ColumnSpacing = 8 },
