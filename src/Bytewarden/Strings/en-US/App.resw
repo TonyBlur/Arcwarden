@@ -1972,7 +1972,7 @@
     <value>Session timed out. Vault locked.</value>
   </data>
   <data name="Vault.SearchIn" xml:space="preserve">
-    <value>Search in {0}</value>
+    <value>Search {0}</value>
     <comment>{0} = current vault filter.</comment>
   </data>
   <data name="Vault.Sort" xml:space="preserve">
