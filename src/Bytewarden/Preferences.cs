@@ -19,6 +19,9 @@ internal sealed record Preferences
     internal const int CustomTimeout = -5;
     internal static readonly int[] TimeoutOptions = [1, 5, 15, 30, 60, 240,
         WhenSystemIdle, WhenSystemSleeps, WhenSystemLocks, WhenAppRestarts, 0, CustomTimeout];
+    internal const int DefaultZoom = 100;
+    internal const int ZoomStep = 10;
+    internal static readonly int[] ZoomOptions = [80, 90, DefaultZoom, 110, 120, 130, 140];
     private const int DefaultTimeout = 15;
     private static readonly string DirectoryPath = AppStorage.DirectoryPath;
     internal static string StorageDirectory => DirectoryPath;
@@ -34,6 +37,7 @@ internal sealed record Preferences
     public string[] HiddenSidebarItems { get; init; } = [];
     public string[] CollapsedSidebarGroups { get; init; } = ["sidebar:types", "sidebar:vaults", "vault:folders"];
     public double? VaultPaneWidth { get; init; }
+    public int ZoomPercent { get; init; } = DefaultZoom;
     public bool AutomaticSync { get; init; } = true;
     public bool AllowScreenCapture { get; init; }
     public int SessionTimeoutMinutes { get; init; } = DefaultTimeout;
@@ -76,6 +80,7 @@ internal sealed record Preferences
                     HiddenSidebarItems = NormalizeSidebarKeys(saved.HiddenSidebarItems),
                     CollapsedSidebarGroups = NormalizeSidebarKeys(saved.CollapsedSidebarGroups),
                     VaultPaneWidth = saved.VaultPaneWidth is > 0 and <= 8192 ? saved.VaultPaneWidth : null,
+                    ZoomPercent = ZoomOptions.Contains(saved.ZoomPercent) ? saved.ZoomPercent : DefaultZoom,
                     SessionTimeoutMinutes = TimeoutOptions.Contains(saved.SessionTimeoutMinutes) ? saved.SessionTimeoutMinutes : DefaultTimeout,
                     CustomTimeoutMinutes = Math.Clamp(saved.CustomTimeoutMinutes, 1, 1440),
                     SessionTimeoutAction = Enum.IsDefined(saved.SessionTimeoutAction) ? saved.SessionTimeoutAction : TimeoutAction.Lock,

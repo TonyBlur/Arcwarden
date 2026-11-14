@@ -47,7 +47,7 @@ internal sealed partial class VaultWindow
                 Props.Pin is null ? null : UnlockOption(t.Get("Accounts.UnlockWithPIN"),
                     PinGlyph, Props.Pin, Props.Busy),
                 Button(t.Get("Unlock.SignInAgain"), Props.SignIn).AutomationName(t.Get("Unlock.SignInAgain"))
-                    .SubtleButton().CornerRadius(Radius).IsEnabled(!Props.Busy)), 24).Width(440));
+                    .SubtleButton().CornerRadius(Radius).IsEnabled(!Props.Busy)), 24).MaxWidth(440));
         }
     }
 

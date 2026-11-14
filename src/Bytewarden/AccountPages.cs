@@ -40,7 +40,7 @@ internal sealed partial class VaultWindow
                 pin is null ? null : UnlockOption(t.Get("Accounts.UnlockWithPIN"), PinGlyph, pin, busy),
                 IconButton(account is null ? t.Get("Common.SignIn") : t.Get("Accounts.UseMasterPassword"), "\uE192", login)
                     .Height(42).HorizontalContentAlignment(HorizontalAlignment.Center).HAlign(HorizontalAlignment.Stretch).IsEnabled(!busy))))
-            .Width(480));
+            .MaxWidth(480));
 
     private static Element AccountsPage(UiText t, Preferences preferences, Action add,
         Action<Guid> select, Action<Guid> remove, Action<Guid, string?, Guid?, bool> edit, Action<string, InfoBarSeverity> notify)
@@ -143,7 +143,7 @@ internal sealed partial class VaultWindow
         {
             var (height, setHeight) = UseState(0d);
             return ScrollView(Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
-                    Props.Margin(20).HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center))
+                    Props.Margin(20).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Center))
                 .MinHeight(height).HAlign(HorizontalAlignment.Stretch))
                 .OnSizeChanged((_, args) => setHeight(args.NewSize.Height));
         }
@@ -297,7 +297,7 @@ internal sealed partial class VaultWindow
                                 Endpoint(t.Get("Accounts.IdentityURL"), custom.Identity, value => setCustom(custom with { Identity = value })),
                                 Endpoint(t.Get("Accounts.IconsURL"), custom.Icons, value => setCustom(custom with { Icons = value }))))
                                 .HAlign(HorizontalAlignment.Stretch).Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch))
-                        : null)), 24).Width(440));
+                        : null)), 24).MaxWidth(440));
 
             Element Endpoint(string label, string? value, Action<string> change) =>
                 TextBox(value ?? "", change, "https://", label).AutomationName(label).CornerRadius(Radius)

@@ -12,6 +12,8 @@ internal static class DesktopAccelerators
 {
     // Windows virtual-key code VK_OEM_COMMA is not named in Windows.System.VirtualKey.
     internal const VirtualKey Comma = (VirtualKey)0xBC;
+    internal const VirtualKey Plus = (VirtualKey)0xBB;
+    internal const VirtualKey Minus = (VirtualKey)0xBD;
     private static readonly ConditionalWeakTable<FrameworkElement, Binding> Bindings = new();
 
     internal static void Update(FrameworkElement owner, DesktopShortcut[] shortcuts)
