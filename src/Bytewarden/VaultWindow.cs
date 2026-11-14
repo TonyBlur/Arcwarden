@@ -82,6 +82,7 @@ internal sealed partial class VaultWindow : Component
         busyNow.Current = vaultBusy;
         var (syncing, setSyncing) = UseState(false);
         var (confirmReload, setConfirmReload) = UseState(false);
+        var (folderDialog, setFolderDialog) = UseState<FolderDialogState?>(null);
         var (capturePolicy, setCapturePolicy) = UseState((Failed: false, Revision: 0));
         var systemDark = UseIsDarkTheme();
         var t = new UiText(preferences.Language);
@@ -292,6 +293,7 @@ internal sealed partial class VaultWindow : Component
         Task LockVaultAsync()
         {
             _securityEpoch++;
+            setFolderDialog(null);
             setOpenItem(null);
             foreach (var vault in _sessions.Values) vault.Lock();
             _generatorHistory.Dispose();
@@ -1018,6 +1020,43 @@ internal sealed partial class VaultWindow : Component
             };
         }, tray ?? (object)"no-tray", window ?? (object)"no-window");
 
+        var canEditFolders = unlocked && session!.CanWriteFolders;
+        var folderDialogEpoch = _securityEpoch;
+        void ChangeFolderDialog(FolderDialogState? next)
+        {
+            if (folderDialogEpoch == _securityEpoch) setFolderDialog(next);
+        }
+
+        bool CanWriteFolder() => folderDialogEpoch == _securityEpoch && !_exitRequested && !_vaultOperationPending
+            && session is { IsUnlocked: true, CanWriteFolders: true } && session.AccountId == _preferences.ActiveAccountId;
+
+        void SaveFolder(Guid id, string name)
+        {
+            if (CanWriteFolder())
+                WriteVault(value => value.SaveFolderAsync(id, name, CancellationToken.None), t.Get("Vault.FolderSaved"));
+        }
+        void EditFolder(Guid id)
+        {
+            if (!CanWriteFolder()) return;
+            var folder = id == Guid.Empty ? new VaultFolder(id, "")
+                : vault?.Folders.FirstOrDefault(item => item.Id == id);
+            if (folder is not null) setFolderDialog(new(session!.AccountId, folder, folder.Name));
+        }
+
+        void DeleteFolder(Guid id)
+        {
+            if (!CanWriteFolder()) return;
+            var tag = FolderPrefix + id.ToString("N");
+            WriteVault(value => value.DeleteFolderAsync(id, CancellationToken.None), t.Get("Vault.FolderDeleted"),
+                () =>
+                {
+                    if (page == tag) Navigate(Vault);
+                    var collapsed = _preferences.CollapsedSidebarGroups;
+                    if (collapsed.Contains(tag))
+                        SavePreferences(_preferences with { CollapsedSidebarGroups = collapsed.Where(key => key != tag).ToArray() });
+                });
+        }
+
         Element content = visiblePage switch
         {
             Settings => SettingsPage(t, preferences, SavePreferences, startup, ChangeStartup,
@@ -1059,10 +1098,7 @@ internal sealed partial class VaultWindow : Component
                         ids.Length == 1 ? t.Get("Vault.ItemMovedToFolder") : t.Get("Vault.ItemsMovedToFolder"),
                         completed, settled),
                     RunEditorSave,
-                    (id, name) => WriteVault(value => value.SaveFolderAsync(id, name, CancellationToken.None),
-                        t.Get("Vault.FolderSaved")),
-                    id => WriteVault(value => value.DeleteFolderAsync(id, CancellationToken.None),
-                        t.Get("Vault.FolderDeleted"), () => Navigate(Vault)),
+                    EditFolder,
                     (change, completed, settled) => WriteVault(value => change.Item.OrganizationId is null
                         ? value.MoveItemToOrganizationAsync(change.Item.Id, change.Item.Modified, change.Organization, change.Collections, CancellationToken.None)
                         : value.UpdateItemCollectionsAsync(change.Item.Id, change.Item.Modified, change.Collections, CancellationToken.None),
@@ -1130,11 +1166,12 @@ internal sealed partial class VaultWindow : Component
         UseEffect(() =>
         {
             if (navigationRef.Current is not { } control) return;
-            RestoreSidebarExpansion(control.MenuItems, preferences);
+            UpdateSidebarItems(control.MenuItems, new HashSet<string>(preferences.CollapsedSidebarGroups, StringComparer.Ordinal),
+                (item, tag) => UpdateSidebarFolderEditor(item, tag, t, canEditFolders && preferences.PaneOpen, vaultBusy, EditFolder));
             if (control.FooterMenuItems.OfType<NavigationViewItem>().FirstOrDefault(item => Equals(item.Tag, Settings))
                 is { Icon: not Microsoft.UI.Xaml.Controls.AnimatedIcon } settings)
                 settings.Icon = WindowsIcons.CreateSettings();
-        }, sidebarItems, footerItems, preferences.CollapsedSidebarGroups);
+        }, sidebarItems, footerItems, preferences.CollapsedSidebarGroups, preferences.PaneOpen, canEditFolders, vaultBusy);
         var navigation = NavigationView(sidebarItems, animated)
             .PaneDisplayMode(NavigationViewPaneDisplayMode.Left)
             .CompactPaneLength(48).OpenPaneLength(232)
@@ -1178,6 +1215,9 @@ internal sealed partial class VaultWindow : Component
         var viewport = new CanvasElement([workspace]);
         var shell = Border(Grid(
             columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
+            folderDialog is { } folder && canEditFolders && folder.AccountId == session!.AccountId
+                ? FolderDialog(t, folder, preferences.Theme, ChangeFolderDialog, SaveFolder, DeleteFolder)
+                : null,
             confirmReload ? (ContentDialog(t.Get("Vault.ReloadTitle"), Description(t.Get("Vault.ReloadConfirmation")),
                 t.Get("Vault.ReloadAction")).Closed(result =>
                 {

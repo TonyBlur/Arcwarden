@@ -1617,7 +1617,7 @@
     <value>归档 {0} 个项目？归档后可在「归档」中查看这些项目。</value>
   </data>
   <data name="Vault.ConfirmDeleteFolder" xml:space="preserve">
-    <value>删除「{0}」？其中的项目会保留在密码库。</value>
+    <value>永久删除「{0}」？其中的项目和子文件夹会保留在密码库。</value>
   </data>
   <data name="Vault.ConfirmPermanentDeleteItem" xml:space="preserve">
     <value>永久删除「{0}」？此操作无法撤销。</value>
@@ -1720,6 +1720,12 @@
   </data>
   <data name="Vault.FolderMoveIncomplete" xml:space="preserve">
     <value>文件夹已创建。请同步密码库，检查哪些项目已移动。</value>
+  </data>
+  <data name="Vault.EditNamedFolder" xml:space="preserve">
+    <value>编辑文件夹「{0}」</value>
+  </data>
+  <data name="Vault.FolderNestingHint" xml:space="preserve">
+    <value>用斜杠分隔文件夹层级，例如「工作/项目」。</value>
   </data>
   <data name="Vault.FolderName" xml:space="preserve">
     <value>文件夹名称</value>
