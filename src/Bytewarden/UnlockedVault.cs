@@ -131,6 +131,7 @@ internal sealed partial class VaultWindow
         {
             var t = Props.Text;
             var (search, setSearch) = UseState("");
+            var (compactWorkspace, setCompactWorkspace) = UseState(false);
             var searchBox = this.UseElementRef<AutoSuggestBox>();
             var (selectedId, select) = UseState<Guid?>(null);
             var (draft, edit) = UseState<VaultEditDraft?>(null);
@@ -522,7 +523,9 @@ internal sealed partial class VaultWindow
                 .Margin(8, 0, 8, BatchBarBottomInset).IsHitTestVisible(hasSelection)
                 .OnSizeChanged((bar, args) => batchLayout.Update((Border)bar, args.NewSize.Width))
                 .WithKey("batch-actions");
-            var content = Grid(columns: pane is null ? [GridSize.Star()] : [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()],
+            var paneOnly = pane is not null && compactWorkspace;
+            var splitPane = pane is not null && !paneOnly;
+            var content = Grid(columns: splitPane ? [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()] : [GridSize.Star()],
                 rows: [GridSize.Star()],
                 Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                     Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Px(VaultRowActionsWidth)], rows: [GridSize.Auto],
@@ -541,13 +544,18 @@ internal sealed partial class VaultWindow
                             .Margin((ActionGlyphSize - ActionGlyphIconSize) / 2, 0, 0, 0).Grid(row: 0, column: 2))
                         .Padding(VaultRowPadding, 0, VaultRowPadding + VaultRowEndMargin, 4).Grid(row: 0, column: 0),
                     itemList.Grid(row: 1, column: 0),
-                    batchBar.Grid(row: 1, column: 0)).Grid(row: 0, column: 0),
-                pane is null ? null : new XamlHostElement(
+                    batchBar.Grid(row: 1, column: 0)).Grid(row: 0, column: 0)
+                    .IsVisible(!paneOnly),
+                !splitPane ? null : new XamlHostElement(
                     static () => new VaultPaneSplitter(), control => ((VaultPaneSplitter)control).Configure(
                         Props.PaneWidth, Props.SavePaneWidth, t.Get("Vault.ResizePane")))
                     .WithKey("vault-splitter").Grid(row: 0, column: 1),
                 pane is null ? null : Border(Border(pane).WithKey(paneKey!).OnMountAdd(PanelMotion.EnterWhenLoaded))
-                    .Ref(paneRef).Grid(row: 0, column: 2));
+                    .Ref(paneRef).WithKey("vault-pane").Grid(row: 0, column: splitPane ? 2 : 0))
+                .OnSizeChanged((_, args) =>
+                {
+                    setCompactWorkspace(args.NewSize.Width < VaultPaneSplitter.MinimumWorkspaceWidth);
+                });
 
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                 VStack(12, title,

@@ -1178,6 +1178,9 @@
   <data name="Settings.Dark" xml:space="preserve">
     <value>深色</value>
   </data>
+  <data name="Settings.DisplayZoom" xml:space="preserve">
+    <value>显示缩放</value>
+  </data>
   <data name="Settings.DisplayLanguage" xml:space="preserve">
     <value>显示语言</value>
   </data>
@@ -1319,8 +1322,11 @@
   <data name="Settings.Theme" xml:space="preserve">
     <value>主题</value>
   </data>
-  <data name="Settings.ThemeAndBackgroundMaterial" xml:space="preserve">
-    <value>主题与背景材质</value>
+  <data name="Settings.ThemeBackgroundAndZoom" xml:space="preserve">
+    <value>主题、背景材质与显示缩放</value>
+  </data>
+  <data name="Settings.ZoomPercent" xml:space="preserve">
+    <value>{0}%</value>
   </data>
   <data name="Settings.TimeoutAction" xml:space="preserve">
     <value>超时动作</value>
@@ -1858,6 +1864,18 @@
   </data>
   <data name="Vault.ReadOnly" xml:space="preserve">
     <value>只读</value>
+  </data>
+  <data name="Vault.ReloadTitle" xml:space="preserve">
+    <value>重新加载 Bytewarden</value>
+  </data>
+  <data name="Vault.ReloadConfirmation" xml:space="preserve">
+    <value>Bytewarden 将锁定密码库并重新打开。未保存的修改将丢失。</value>
+  </data>
+  <data name="Vault.ReloadAction" xml:space="preserve">
+    <value>重新加载</value>
+  </data>
+  <data name="Vault.ReloadFailed" xml:space="preserve">
+    <value>无法重新打开 Bytewarden。密码库已锁定。</value>
   </data>
   <data name="Vault.ReconnectAndSync" xml:space="preserve">
     <value>重新连接并同步</value>

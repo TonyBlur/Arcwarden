@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.Windows.AppLifecycle;
 using Windows.Networking.Connectivity;
 using VirtualKey = Windows.System.VirtualKey;
 using static Microsoft.UI.Reactor.Factories;
@@ -80,6 +81,7 @@ internal sealed partial class VaultWindow : Component
         var busyNow = UseRef(false);
         busyNow.Current = vaultBusy;
         var (syncing, setSyncing) = UseState(false);
+        var (confirmReload, setConfirmReload) = UseState(false);
         var (capturePolicy, setCapturePolicy) = UseState((Failed: false, Revision: 0));
         var systemDark = UseIsDarkTheme();
         var t = new UiText(preferences.Language);
@@ -795,9 +797,11 @@ internal sealed partial class VaultWindow : Component
             window?.Hide();
         }
 
-        async void Exit()
+        void Exit() => _ = ShutdownAsync(restart: false);
+
+        async Task ShutdownAsync(bool restart)
         {
-            if (_exitRequested || window is null) return;
+            if (_exitRequested || window is null || restart && (busyNow.Current || _vaultOperationPending)) return;
             _exitRequested = true;
             await LockVaultAsync();
             foreach (var active in _sessions.Values) active.Dispose();
@@ -805,6 +809,16 @@ internal sealed partial class VaultWindow : Component
             foreach (var key in _unlockKeys.Values) key.Dispose();
             _unlockKeys.Clear();
             await _generatorOptions.FlushAsync().ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+            if (restart)
+            {
+                setPage(Vault);
+                window.SavePlacement();
+                try { _ = AppInstance.Restart(""); }
+                catch (System.Runtime.InteropServices.COMException) { }
+                _exitRequested = false;
+                Notify(t.Get("Vault.ReloadFailed"), InfoBarSeverity.Error);
+                return;
+            }
             window.Close();
         }
 
@@ -1021,7 +1035,7 @@ internal sealed partial class VaultWindow : Component
             Send or Import when unlocked && session!.IsOffline => CenteredPage(Surface(VStack(16,
                 Tile("\uE753", 40), Title(t.Get("Vault.OfflineMode")),
                 Description(t.Get("Vault.OperationNeedsConnection")),
-                IconButton(t.Get("Vault.ReconnectAndSync"), "\uE895", () => SyncVault()).IsEnabled(!vaultBusy))).Width(440)),
+                IconButton(t.Get("Vault.ReconnectAndSync"), "\uE895", () => SyncVault()).IsEnabled(!vaultBusy))).MaxWidth(440)),
             Send when session?.IsUnlocked == true => new ComponentElement(typeof(SendPage),
                 new SendProps(t, session, CopyField, Notify, preferences.Theme)).WithKey(session.AccountId.ToString("N")),
             Import or Export when unlocked => new ComponentElement(typeof(TransferPage),
@@ -1111,19 +1125,54 @@ internal sealed partial class VaultWindow : Component
             .ItemInvoked(Navigate);
         navigation = navigation with { IsSettingsVisible = false, SelectedTag = visiblePage == Login ? Accounts : visiblePage };
 
-        var shell = Border(Grid(
-            columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
-            Header(t, account, preferences.Accounts, () => OpenLogin(null), () => Navigate(Accounts), SelectAccount,
-                () => SavePreferences(_preferences with { PaneOpen = !_preferences.PaneOpen }), accountTrigger, window?.AppWindow)
-                .Grid(row: 0, column: 0),
-            navigation.Grid(row: 1, column: 0),
+        void ChangeZoom(int percent)
+        {
+            var next = Math.Clamp(percent, Preferences.ZoomOptions[0], Preferences.ZoomOptions[^1]);
+            if (next != _preferences.ZoomPercent) SavePreferences(_preferences with { ZoomPercent = next });
+        }
+
+        var workspace = Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+            navigation.Grid(row: 0, column: 0),
             notice is null ? null : Border((InfoBar(message: notice.Message).Closed(() => DismissNotice(notice.Id)) with
                 { IsOpen = true, IsClosable = true, Severity = notice.Severity })
                 .Ref(noticeRef).CornerRadius(Radius)
                 .Set(control => control.IsIconVisible = notice.Severity != InfoBarSeverity.Informational))
                 .Ref(noticeSurface).CornerRadius(Radius).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"))
                 .WithKey(notice.Id.ToString()).MaxWidth(460).HAlign(HorizontalAlignment.Right)
-                .VAlign(VerticalAlignment.Bottom).Margin(20).Grid(row: 1, column: 0)))
+                .VAlign(VerticalAlignment.Bottom).Margin(20).Grid(row: 0, column: 0));
+        var zoom = preferences.ZoomPercent / 100d;
+        void LayoutWorkspace(Canvas viewport, double width, double height)
+        {
+            if (viewport.Children.FirstOrDefault() is not Grid work || width <= 0 || height <= 0) return;
+            work.Width = width / zoom;
+            work.Height = height / zoom;
+            if (work.RenderTransform is not ScaleTransform scale) work.RenderTransform = scale = new ScaleTransform();
+            scale.ScaleX = scale.ScaleY = zoom;
+            if (viewport.Clip is not RectangleGeometry clip) viewport.Clip = clip = new RectangleGeometry();
+            clip.Rect = new Windows.Foundation.Rect(0, 0, width, height);
+        }
+
+        var viewport = new CanvasElement([workspace]);
+        var shell = Border(Grid(
+            columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
+            confirmReload ? (ContentDialog(t.Get("Vault.ReloadTitle"), Description(t.Get("Vault.ReloadConfirmation")),
+                t.Get("Vault.ReloadAction")).Closed(result =>
+                {
+                    setConfirmReload(false);
+                    if (result == ContentDialogResult.Primary) _ = ShutdownAsync(restart: true);
+                }) with
+                {
+                    IsOpen = true,
+                    CloseButtonText = t.Get("Common.Cancel"),
+                    DefaultButton = ContentDialogButton.Close,
+                }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = preferences.Theme)
+                .WithKey("reload-confirmation") : null,
+            Header(t, account, preferences.Accounts, () => OpenLogin(null), () => Navigate(Accounts), SelectAccount,
+                () => SavePreferences(_preferences with { PaneOpen = !_preferences.PaneOpen }), accountTrigger, window?.AppWindow)
+                .Grid(row: 0, column: 0),
+            viewport.Set(control => LayoutWorkspace(control, control.ActualWidth, control.ActualHeight))
+                .OnSizeChanged((control, args) => LayoutWorkspace((Canvas)control, args.NewSize.Width, args.NewSize.Height))
+                .Grid(row: 1, column: 0)))
             .RequestedTheme(preferences.Theme).Set(control =>
             {
                 _activity.Attach(control);
@@ -1132,6 +1181,14 @@ internal sealed partial class VaultWindow : Component
                     new(VirtualKey.L, Lock, Enabled: _sessions.Values.Any(active => active.IsUnlocked)),
                     new(DesktopAccelerators.Comma, () => Navigate(Settings)),
                     new(VirtualKey.G, () => Navigate(Generator)),
+                    new(DesktopAccelerators.Plus, () => ChangeZoom(_preferences.ZoomPercent + Preferences.ZoomStep)),
+                    new(DesktopAccelerators.Plus, () => ChangeZoom(_preferences.ZoomPercent + Preferences.ZoomStep), Shift: true),
+                    new(VirtualKey.Add, () => ChangeZoom(_preferences.ZoomPercent + Preferences.ZoomStep)),
+                    new(DesktopAccelerators.Minus, () => ChangeZoom(_preferences.ZoomPercent - Preferences.ZoomStep)),
+                    new(VirtualKey.Subtract, () => ChangeZoom(_preferences.ZoomPercent - Preferences.ZoomStep)),
+                    new(VirtualKey.Number0, () => ChangeZoom(Preferences.DefaultZoom)),
+                    new(VirtualKey.NumberPad0, () => ChangeZoom(Preferences.DefaultZoom)),
+                    new(VirtualKey.R, () => setConfirmReload(true), Enabled: !vaultBusy && !_vaultOperationPending, Shift: true),
                     new(VirtualKey.Q, Exit),
                     new(VirtualKey.W, () => { if (_preferences.CloseToTray) HideToTray(); else Exit(); }),
                     new(VirtualKey.M, () => (window?.AppWindow.Presenter as OverlappedPresenter)?.Minimize()),

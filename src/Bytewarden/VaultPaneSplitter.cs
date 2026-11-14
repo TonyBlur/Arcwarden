@@ -14,6 +14,7 @@ internal sealed class VaultPaneSplitter : UserControl
     internal const double Gutter = 16;
     private const double MinimumList = 280;
     private const double MinimumPane = 300;
+    internal const double MinimumWorkspaceWidth = MinimumList + Gutter + MinimumPane;
     private static readonly Lazy<ControlTemplate> GripTemplate = new(() => (ControlTemplate)XamlReader.Load("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Thumb">
             <Grid Background="Transparent">

@@ -1193,6 +1193,9 @@
   <data name="Settings.Dark" xml:space="preserve">
     <value>Dark</value>
   </data>
+  <data name="Settings.DisplayZoom" xml:space="preserve">
+    <value>Display zoom</value>
+  </data>
   <data name="Settings.DisplayLanguage" xml:space="preserve">
     <value>Display language</value>
   </data>
@@ -1335,8 +1338,11 @@
   <data name="Settings.Theme" xml:space="preserve">
     <value>Theme</value>
   </data>
-  <data name="Settings.ThemeAndBackgroundMaterial" xml:space="preserve">
-    <value>Theme and background material</value>
+  <data name="Settings.ThemeBackgroundAndZoom" xml:space="preserve">
+    <value>Theme, background material and display zoom</value>
+  </data>
+  <data name="Settings.ZoomPercent" xml:space="preserve">
+    <value>{0}%</value>
   </data>
   <data name="Settings.TimeoutAction" xml:space="preserve">
     <value>Timeout action</value>
@@ -1892,6 +1898,18 @@
   </data>
   <data name="Vault.ReadOnly" xml:space="preserve">
     <value>Read only</value>
+  </data>
+  <data name="Vault.ReloadTitle" xml:space="preserve">
+    <value>Reload Bytewarden</value>
+  </data>
+  <data name="Vault.ReloadConfirmation" xml:space="preserve">
+    <value>Bytewarden will lock and reopen. Unsaved changes will be lost.</value>
+  </data>
+  <data name="Vault.ReloadAction" xml:space="preserve">
+    <value>Reload</value>
+  </data>
+  <data name="Vault.ReloadFailed" xml:space="preserve">
+    <value>Bytewarden could not reopen. The vault is locked.</value>
   </data>
   <data name="Vault.ReconnectAndSync" xml:space="preserve">
     <value>Reconnect and sync</value>
