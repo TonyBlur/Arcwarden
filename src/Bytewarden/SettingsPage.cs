@@ -19,7 +19,7 @@ internal sealed partial class VaultWindow
         bool CapturePolicyFailed, int CaptureRevision, Action<bool> ChangeScreenCapture);
 
     private static Element SettingsPage(UiText t, Preferences preferences, Action<Preferences> save,
-        StartupState startup, Action<bool> changeStartup, BrowserRegistrations browsers, Action<BrowserFamily, bool> changeBrowser,
+        StartupState startup, Action<bool> changeStartup, BrowserRegistrations browsers, Action<bool> changeBrowser, Action requestBrowserSwitch,
         SecuritySettings security)
     {
         var canEditSecurity = security.Unlocked && security.Idle;
@@ -32,17 +32,27 @@ internal sealed partial class VaultWindow
         var trayHelp = preferences.HideTrayIcon
             ? t.Get("Settings.LaunchBytewardenAgainToReopenTheWindow")
             : t.Get("Settings.TrayVisibilityHint");
-        Element BrowserRow(BrowserFamily family, string label)
+        Element BrowserRow()
         {
-            var registration = browsers[family];
+            var label = t.Get("Settings.BrowserExtensionConnection");
+            var registration = browsers.Combined;
             var help = registration switch
             {
+                BrowserRegistration.Repair => t.Get("Settings.BrowserHostRepairHint"),
                 BrowserRegistration.Conflict => t.Get("Settings.BrowserHostConflictHint"),
                 BrowserRegistration.Unavailable => t.Get("Settings.BrowserHostSettingsUnavailable"),
                 _ => t.Get("Settings.BrowserIntegrationHint"),
             };
-            return Row("\uE774", label, help, Switch(label, registration == BrowserRegistration.On, enabled => changeBrowser(family, enabled))
-                .IsEnabled(canEditSecurity && registration is BrowserRegistration.On or BrowserRegistration.Off));
+            Element action = registration switch
+            {
+                BrowserRegistration.Repair => Button(t.Get("Settings.RepairBrowserHost"), () => changeBrowser(true))
+                    .AutomationName(t.Get("Settings.RepairBrowserHost")).CornerRadius(Radius).IsEnabled(canEditSecurity),
+                BrowserRegistration.Conflict => Button(t.Get("Settings.SwitchBrowserHost"), requestBrowserSwitch)
+                    .AutomationName(t.Get("Settings.SwitchBrowserHost")).CornerRadius(Radius).IsEnabled(canEditSecurity),
+                _ => Switch(label, registration == BrowserRegistration.On, changeBrowser)
+                    .IsEnabled(canEditSecurity && registration is BrowserRegistration.On or BrowserRegistration.Off),
+            };
+            return Row("\uE774", label, help, action);
         }
 
         return ScrollView(VStack(22, Title(t.Get("Common.Settings")),
@@ -117,8 +127,7 @@ internal sealed partial class VaultWindow
                     t.Get("Settings.AutoSyncHint"),
                     Switch(t.Get("Settings.AutomaticSync"), preferences.AutomaticSync,
                         enabled => save(preferences with { AutomaticSync = enabled }))),
-                BrowserRow(BrowserFamily.Chromium, t.Get("Settings.ChromeAndEdgeExtensions")),
-                BrowserRow(BrowserFamily.Firefox, t.Get("Settings.FirefoxExtension"))),
+                BrowserRow()),
             Section(t.Get("Settings.About"), AboutCard(t)))
             .Padding(24));
     }

@@ -1143,16 +1143,13 @@
     <value>Bitwarden 桌面版 · API 参考</value>
   </data>
   <data name="Settings.BrowserHostConflictHint" xml:space="preserve">
-    <value>此连接已被其他 Bitwarden 桌面端占用。每个浏览器只能使用一个桌面连接。</value>
+    <value>此连接已注册到其他桌面客户端，可以切换到 Bytewarden。</value>
   </data>
   <data name="Settings.BrowserHostSettingsUnavailable" xml:space="preserve">
     <value>无法访问浏览器的桌面连接设置。</value>
   </data>
   <data name="Settings.BrowserIntegrationHint" xml:space="preserve">
-    <value>允许官方 Bitwarden 扩展请求使用 Windows Hello 解锁。</value>
-  </data>
-  <data name="Settings.ChromeAndEdgeExtensions" xml:space="preserve">
-    <value>Chrome 和 Edge 扩展</value>
+    <value>允许 Chrome、Edge 和 Firefox 中的官方 Bitwarden 扩展请求使用 Windows Hello 解锁。</value>
   </data>
   <data name="Settings.Connections" xml:space="preserve">
     <value>连接</value>
@@ -1192,9 +1189,6 @@
   </data>
   <data name="Settings.Favorites" xml:space="preserve">
     <value>收藏</value>
-  </data>
-  <data name="Settings.FirefoxExtension" xml:space="preserve">
-    <value>Firefox 扩展</value>
   </data>
   <data name="Settings.FourHours" xml:space="preserve">
     <value>4 小时</value>
@@ -2050,5 +2044,23 @@
   </data>
   <data name="WindowsHello.WindowsHelloVerifiedYourIdentity" xml:space="preserve">
     <value>Windows Hello 验证通过。</value>
+  </data>
+  <data name="Settings.BrowserHostRepairHint" xml:space="preserve">
+    <value>浏览器注册不完整或已失效。修复后即可使用 Bytewarden。</value>
+  </data>
+  <data name="Settings.RepairBrowserHost" xml:space="preserve">
+    <value>修复连接</value>
+  </data>
+  <data name="Settings.SwitchBrowserHost" xml:space="preserve">
+    <value>切换到 Bytewarden</value>
+  </data>
+  <data name="Settings.ConfirmBrowserHostSwitch" xml:space="preserve">
+    <value>让当前 Windows 账户中 Chrome、Edge 和 Firefox 的 Bitwarden 扩展连接到 Bytewarden？之前的桌面客户端将不再处理此处新建的连接。</value>
+  </data>
+  <data name="Vault.BrowserHostRegistered" xml:space="preserve">
+    <value>连接已注册。如果扩展仍使用旧连接，请重新打开扩展，或重启浏览器。</value>
+  </data>
+  <data name="Settings.BrowserExtensionConnection" xml:space="preserve">
+    <value>浏览器扩展连接</value>
   </data>
 </root>

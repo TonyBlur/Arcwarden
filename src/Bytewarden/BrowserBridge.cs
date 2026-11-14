@@ -1,141 +1,19 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO.Pipes;
-using System.Security;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Bytewarden.Core;
-using Microsoft.Win32;
 
 namespace Bytewarden;
 
-internal enum BrowserRegistration { Off, On, Conflict, Unavailable }
-internal enum BrowserFamily { Chromium, Firefox }
-internal readonly record struct BrowserRegistrations(BrowserRegistration Chromium, BrowserRegistration Firefox)
-{
-    public BrowserRegistration this[BrowserFamily family] => family == BrowserFamily.Firefox ? Firefox : Chromium;
-}
-
-internal static class BrowserBridge
+internal static partial class BrowserBridge
 {
     private const int MaxMessage = 64 * 1024;
     // Each browser profile can open an SDK port and a legacy port separately.
     private const int MaxConnections = 8;
-    private const string ChromeOrigin = "chrome-extension://nngceckbapebfimnlniiiahkandclblb/";
-    private const string EdgeOrigin = "chrome-extension://jbkfoedolllekgbhcbcoahefnbanhhlh/";
-    private const string FirefoxExtension = "{446900e4-71c2-419f-a6a7-df9c091e268b}";
-    private const string HostName = "com.8bit.bitwarden";
-    private static readonly string ManifestDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bytewarden");
-    private static readonly RegistrationTarget Chromium = new(Path.Combine(ManifestDirectory, "browser-host.json"),
-        [
-            $@"Software\Google\Chrome\NativeMessagingHosts\{HostName}",
-            $@"Software\Microsoft\Edge\NativeMessagingHosts\{HostName}",
-        ]);
-    private static readonly RegistrationTarget Firefox = new(Path.Combine(ManifestDirectory, "firefox-host.json"),
-        [$@"Software\Mozilla\NativeMessagingHosts\{HostName}"]);
-    private sealed record RegistrationTarget(string ManifestPath, string[] RegistryPaths);
-
-    public static BrowserRegistrations Read() => new(Read(Chromium), Read(Firefox));
-
-    private static RegistrationTarget Target(BrowserFamily family) => family == BrowserFamily.Firefox ? Firefox : Chromium;
-
-    private static BrowserRegistration Read(RegistrationTarget target)
-    {
-        try
-        {
-            var owned = 0;
-            using var user = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64);
-            using var user32 = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry32);
-            using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-            using var machine32 = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32);
-            foreach (var path in target.RegistryPaths)
-            {
-                var registration = RegisteredPath(user, path);
-                if (registration is not null && !StringComparer.OrdinalIgnoreCase.Equals(registration, target.ManifestPath))
-                    return BrowserRegistration.Conflict;
-                if (RegisteredPath(user32, path) is { } alternate && !StringComparer.OrdinalIgnoreCase.Equals(alternate, target.ManifestPath)
-                    || RegisteredPath(machine, path) is not null || RegisteredPath(machine32, path) is not null)
-                    return BrowserRegistration.Conflict;
-                if (registration is not null) owned++;
-            }
-            return owned == target.RegistryPaths.Length && File.Exists(target.ManifestPath) ? BrowserRegistration.On : BrowserRegistration.Off;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException)
-        { return BrowserRegistration.Unavailable; }
-    }
-
-    public static BrowserRegistration Set(BrowserFamily family, bool enabled)
-    {
-        var target = Target(family);
-        var state = Read(target);
-        if (enabled && state is BrowserRegistration.Conflict or BrowserRegistration.Unavailable) return state;
-        try
-        {
-            if (!enabled)
-            {
-                UnregisterOwned(target);
-                return Read(target);
-            }
-
-            Directory.CreateDirectory(ManifestDirectory);
-            var manifest = new JsonObject
-            {
-                ["name"] = HostName,
-                ["description"] = "Bytewarden Windows Hello bridge",
-                ["path"] = Environment.ProcessPath,
-                ["type"] = "stdio",
-            };
-            if (family == BrowserFamily.Firefox)
-                manifest["allowed_extensions"] = new JsonArray(JsonValue.Create(FirefoxExtension));
-            else
-                manifest["allowed_origins"] = new JsonArray(JsonValue.Create(ChromeOrigin), JsonValue.Create(EdgeOrigin));
-            var temporary = target.ManifestPath + ".tmp";
-            File.WriteAllText(temporary, manifest.ToJsonString());
-            File.Move(temporary, target.ManifestPath, overwrite: true);
-
-            using var user = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64);
-            foreach (var path in target.RegistryPaths)
-            {
-                using var key = user.CreateSubKey(path);
-                var registration = key.GetValue(null);
-                if (registration is not null && !StringComparer.OrdinalIgnoreCase.Equals(registration as string, target.ManifestPath))
-                {
-                    UnregisterOwned(target);
-                    return BrowserRegistration.Conflict;
-                }
-                key.SetValue(null, target.ManifestPath, RegistryValueKind.String);
-            }
-            return Read(target);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException)
-        {
-            try { UnregisterOwned(target); }
-            catch (Exception rollback) when (rollback is IOException or UnauthorizedAccessException or SecurityException) { }
-            return BrowserRegistration.Unavailable;
-        }
-    }
-
-    private static void UnregisterOwned(RegistrationTarget target)
-    {
-        using var user = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64);
-        foreach (var path in target.RegistryPaths)
-        {
-            using var key = user.OpenSubKey(path, writable: true);
-            if (StringComparer.OrdinalIgnoreCase.Equals(key?.GetValue(null) as string, target.ManifestPath))
-                key!.DeleteValue("", throwOnMissingValue: false);
-        }
-        File.Delete(target.ManifestPath);
-    }
-
-    private static string? RegisteredPath(RegistryKey root, string path)
-    {
-        using var key = root.OpenSubKey(path);
-        return key?.GetValue(null)?.ToString();
-    }
 
     private static string PipeName(BrowserFamily family)
     {

@@ -1158,16 +1158,13 @@
     <value>Bitwarden Desktop · API reference</value>
   </data>
   <data name="Settings.BrowserHostConflictHint" xml:space="preserve">
-    <value>Another Bitwarden desktop app owns this connection. Each browser can use one desktop connection at a time.</value>
+    <value>Another desktop host is registered for this connection. You can switch it to Bytewarden.</value>
   </data>
   <data name="Settings.BrowserHostSettingsUnavailable" xml:space="preserve">
     <value>The browser's desktop connection settings are unavailable.</value>
   </data>
   <data name="Settings.BrowserIntegrationHint" xml:space="preserve">
-    <value>Allow the official Bitwarden extension to request Windows Hello unlock.</value>
-  </data>
-  <data name="Settings.ChromeAndEdgeExtensions" xml:space="preserve">
-    <value>Chrome and Edge extensions</value>
+    <value>Allow the official Bitwarden extension in Chrome, Edge, and Firefox to request Windows Hello unlock.</value>
   </data>
   <data name="Settings.Connections" xml:space="preserve">
     <value>Connections</value>
@@ -1207,9 +1204,6 @@
   </data>
   <data name="Settings.Favorites" xml:space="preserve">
     <value>Favorites</value>
-  </data>
-  <data name="Settings.FirefoxExtension" xml:space="preserve">
-    <value>Firefox extension</value>
   </data>
   <data name="Settings.FourHours" xml:space="preserve">
     <value>4 hours</value>
@@ -2091,5 +2085,23 @@
   </data>
   <data name="WindowsHello.WindowsHelloVerifiedYourIdentity" xml:space="preserve">
     <value>Windows Hello verified your identity.</value>
+  </data>
+  <data name="Settings.BrowserHostRepairHint" xml:space="preserve">
+    <value>The browser registration is incomplete or no longer works. Repair it to use Bytewarden.</value>
+  </data>
+  <data name="Settings.RepairBrowserHost" xml:space="preserve">
+    <value>Repair connection</value>
+  </data>
+  <data name="Settings.SwitchBrowserHost" xml:space="preserve">
+    <value>Switch to Bytewarden</value>
+  </data>
+  <data name="Settings.ConfirmBrowserHostSwitch" xml:space="preserve">
+    <value>Use Bytewarden for the Bitwarden extension in Chrome, Edge, and Firefox on this Windows account? The previous desktop app will stop handling new connections here.</value>
+  </data>
+  <data name="Vault.BrowserHostRegistered" xml:space="preserve">
+    <value>Connection registered. Reopen the extension or restart your browser if it is still using the previous connection.</value>
+  </data>
+  <data name="Settings.BrowserExtensionConnection" xml:space="preserve">
+    <value>Browser extension connection</value>
   </data>
 </root>

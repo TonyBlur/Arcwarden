@@ -82,6 +82,7 @@ internal sealed partial class VaultWindow : Component
         busyNow.Current = vaultBusy;
         var (syncing, setSyncing) = UseState(false);
         var (confirmReload, setConfirmReload) = UseState(false);
+        var (browserSwitch, setBrowserSwitch) = UseState<int?>(null);
         var (folderDialog, setFolderDialog) = UseState<FolderDialogState?>(null);
         var (capturePolicy, setCapturePolicy) = UseState((Failed: false, Revision: 0));
         var systemDark = UseIsDarkTheme();
@@ -294,6 +295,7 @@ internal sealed partial class VaultWindow : Component
         {
             _securityEpoch++;
             setFolderDialog(null);
+            setBrowserSwitch(null);
             setOpenItem(null);
             foreach (var vault in _sessions.Values) vault.Lock();
             _generatorHistory.Dispose();
@@ -777,20 +779,18 @@ internal sealed partial class VaultWindow : Component
             SavePreferences(_preferences with { AllowScreenCapture = allowed });
         }
 
-        void ChangeBrowserIntegration(BrowserFamily family, bool enabled)
+        void ChangeBrowserIntegration(bool enabled, bool replaceExisting = false)
         {
             if (!CanChangeSecurity()) return;
-            var result = BrowserBridge.Set(family, enabled);
-            _browserRegistrations = family == BrowserFamily.Firefox
-                ? _browserRegistrations with { Firefox = result }
-                : _browserRegistrations with { Chromium = result };
+            var result = BrowserBridge.Set(enabled, replaceExisting);
+            _browserRegistrations = BrowserBridge.Read();
             renderBrowserRegistrations(_browserRegistrations);
-            Notify(result switch
-            {
-                BrowserRegistration.Conflict => t.Get("Vault.BrowserHostConflict"),
-                BrowserRegistration.Unavailable => t.Get("Vault.CouldNotUpdateBrowserIntegration"),
-                _ => "",
-            }, InfoBarSeverity.Error);
+            if (result == BrowserRegistration.Unavailable)
+                Notify(t.Get("Vault.CouldNotUpdateBrowserIntegration"), InfoBarSeverity.Error);
+            else if (enabled && result == BrowserRegistration.Conflict)
+                Notify(t.Get("Vault.BrowserHostConflict"), InfoBarSeverity.Error);
+            else if (enabled && result == BrowserRegistration.On)
+                Notify(t.Get("Vault.BrowserHostRegistered"), InfoBarSeverity.Success);
         }
 
         void HideToTray()
@@ -1060,7 +1060,11 @@ internal sealed partial class VaultWindow : Component
         Element content = visiblePage switch
         {
             Settings => SettingsPage(t, preferences, SavePreferences, startup, ChangeStartup,
-                _browserRegistrations, ChangeBrowserIntegration, new SecuritySettings(helloEnabled, pinEnabled,
+                _browserRegistrations, enabled => ChangeBrowserIntegration(enabled),
+                () =>
+                {
+                    if (CanChangeSecurity()) setBrowserSwitch(_securityEpoch);
+                }, new SecuritySettings(helloEnabled, pinEnabled,
                     !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangePin, ChangeShortcut, SaveSecurityPreferences,
                     capturePolicy.Failed, capturePolicy.Revision, ChangeScreenCapture)),
             Login => new ComponentElement(typeof(LoginPage), new LoginProps(t, loginAccount, preferences.RememberedEmail,
@@ -1216,6 +1220,20 @@ internal sealed partial class VaultWindow : Component
             columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
             folderDialog is { } folder && canEditFolders && folder.AccountId == session!.AccountId
                 ? FolderDialog(t, folder, preferences.Theme, ChangeFolderDialog, SaveFolder, DeleteFolder)
+                : null,
+            browserSwitch is { } switchEpoch && unlocked && switchEpoch == _securityEpoch
+                ? (ContentDialog(t.Get("Settings.SwitchBrowserHost"), Description(t.Get("Settings.ConfirmBrowserHostSwitch")),
+                    t.Get("Settings.SwitchBrowserHost")).Closed(result =>
+                    {
+                        setBrowserSwitch(null);
+                        if (result == ContentDialogResult.Primary && switchEpoch == _securityEpoch)
+                            ChangeBrowserIntegration(true, replaceExisting: true);
+                    }) with
+                    {
+                        IsOpen = true,
+                        CloseButtonText = t.Get("Common.Cancel"),
+                        DefaultButton = ContentDialogButton.Close,
+                    }).Set((ContentDialog dialog) => dialog.RequestedTheme = preferences.Theme).WithKey("browser-host-switch")
                 : null,
             confirmReload ? (ContentDialog(t.Get("Vault.ReloadTitle"), Description(t.Get("Vault.ReloadConfirmation")),
                 t.Get("Vault.ReloadAction")).Closed(result =>
