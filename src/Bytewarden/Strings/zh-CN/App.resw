@@ -1935,7 +1935,7 @@
     <value>会话超时，已锁定密码库。</value>
   </data>
   <data name="Vault.SearchIn" xml:space="preserve">
-    <value>在「{0}」中搜索</value>
+    <value>搜索{0}</value>
   </data>
   <data name="Vault.Sort" xml:space="preserve">
     <value>排序</value>
