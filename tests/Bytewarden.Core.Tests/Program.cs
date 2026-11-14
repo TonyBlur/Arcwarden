@@ -136,6 +136,7 @@ await OfflineCacheChecks.RunAsync();
 await VaultTypeChecks.RunAsync();
 UnlockSyncChecks.Run();
 VaultFolderHierarchyChecks.Run();
+VaultSearchChecks.Run();
 await VaultCreationChecks.RunAsync();
 await BrowserUnlockChecks.RunAsync();
 await BrowserSdkChecks.RunAsync();

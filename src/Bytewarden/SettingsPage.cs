@@ -175,6 +175,7 @@ internal sealed partial class VaultWindow
                 Visibility(t.Get("Settings.VerificationCodes"), "\uE916", VerificationCodes),
                 VStack(5, VaultTypes.Select(type => Visibility(ItemType(t, type), ItemGlyph(type), TypePrefix + type)
                     .WithKey(TypePrefix + type)).ToArray()),
+                Visibility(t.Get("Vault.Folders"), "\uE8B7", FolderGroup),
                 Visibility(t.Get("Settings.Archive"), "\uE7B8", Archive),
                 Visibility(t.Get("Settings.Trash"), "\uE74D", Trash),
                 Subtitle(t.Get("Settings.Tools")).Margin(0, 12, 0, 0),

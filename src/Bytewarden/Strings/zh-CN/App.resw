@@ -1721,9 +1721,6 @@
   <data name="Vault.FolderMoveIncomplete" xml:space="preserve">
     <value>文件夹已创建。请同步密码库，检查哪些项目已移动。</value>
   </data>
-  <data name="Vault.EditNamedFolder" xml:space="preserve">
-    <value>编辑文件夹「{0}」</value>
-  </data>
   <data name="Vault.FolderNestingHint" xml:space="preserve">
     <value>用斜杠分隔文件夹层级，例如「工作/项目」。</value>
   </data>
@@ -1936,6 +1933,9 @@
   </data>
   <data name="Vault.SessionTimedOutVaultLocked" xml:space="preserve">
     <value>会话超时，已锁定密码库。</value>
+  </data>
+  <data name="Vault.SearchIn" xml:space="preserve">
+    <value>在「{0}」中搜索</value>
   </data>
   <data name="Vault.Sort" xml:space="preserve">
     <value>排序</value>

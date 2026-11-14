@@ -92,7 +92,7 @@ internal sealed partial class VaultWindow : Component
         var pinEnabled = !string.IsNullOrEmpty(account?.ProtectedPinVerifier);
         var quickUnlockAvailable = session is not null && _unlockKeys.ContainsKey(session.AccountId);
         var unlocked = session?.IsUnlocked == true;
-        var vault = UseMemo(() => unlocked ? session!.ReadItems() : null, session, unlocked, session?.Revision ?? 0);
+        var vault = UseMemo(() => unlocked ? session!.ReadItems(includeSearchFields: true) : null, session, unlocked, session?.Revision ?? 0);
         var hasCodes = vault?.Items.Any(item => item.HasTotp && !item.IsDeleted) == true;
         var visiblePage = page == VerificationCodes && !hasCodes ? Vault : page;
         var tray = UseTrayIcon(new TrayIconSpec(unlocked ? TrayIcon : LockedTrayIcon,
@@ -1166,12 +1166,11 @@ internal sealed partial class VaultWindow : Component
         UseEffect(() =>
         {
             if (navigationRef.Current is not { } control) return;
-            UpdateSidebarItems(control.MenuItems, new HashSet<string>(preferences.CollapsedSidebarGroups, StringComparer.Ordinal),
-                (item, tag) => UpdateSidebarFolderEditor(item, tag, t, canEditFolders && preferences.PaneOpen, vaultBusy, EditFolder));
+            RestoreSidebarExpansion(control.MenuItems, new HashSet<string>(preferences.CollapsedSidebarGroups, StringComparer.Ordinal));
             if (control.FooterMenuItems.OfType<NavigationViewItem>().FirstOrDefault(item => Equals(item.Tag, Settings))
                 is { Icon: not Microsoft.UI.Xaml.Controls.AnimatedIcon } settings)
                 settings.Icon = WindowsIcons.CreateSettings();
-        }, sidebarItems, footerItems, preferences.CollapsedSidebarGroups, preferences.PaneOpen, canEditFolders, vaultBusy);
+        }, sidebarItems, footerItems, preferences.CollapsedSidebarGroups);
         var navigation = NavigationView(sidebarItems, animated)
             .PaneDisplayMode(NavigationViewPaneDisplayMode.Left)
             .CompactPaneLength(48).OpenPaneLength(232)
