@@ -22,6 +22,7 @@ internal sealed partial class VaultWindow
     private const string Archive = "vault:archive";
     private const string Trash = "vault:trash";
     private const string FolderGroup = "vault:folders";
+    private const string NoFolder = "vault:no-folder";
     private const string FolderPrefix = "vault:folder:";
     private const string TypePrefix = "vault:type:";
     private const string Personal = "vault:personal";
@@ -69,11 +70,17 @@ internal sealed partial class VaultWindow
             }
             items.Add(SidebarItem(t.Get("Vault.Ownership"), "\uE902", OwnershipGroup) with { Children = owners.ToArray() });
         }
-        if (vault.Folders.Count > 0)
-            items.Add(SidebarItem(t.Get("Vault.Folders"), "\uE8B7", FolderGroup) with
+        static NavigationViewItemData FolderItem(VaultFolderNode node) =>
+            SidebarItem(node.Label, "\uE8B7", FolderPrefix + node.Folder.Id.ToString("N")) with
             {
-                Children = vault.Folders.Select(folder => SidebarItem(folder.Name, "\uE8B7", FolderPrefix + folder.Id.ToString("N"))).ToArray(),
-            });
+                Children = node.Children.Select(FolderItem).ToArray(),
+            };
+
+        var folders = VaultFolderHierarchy.Build(vault.Folders, StringComparer.Create(t.Culture, ignoreCase: true));
+        items.Add(SidebarItem(t.Get("Vault.Folders"), "\uE8B7", FolderGroup) with
+        {
+            Children = [.. folders.Select(FolderItem), SidebarItem(t.Get("Common.NoFolder"), "\uE8B7", NoFolder)],
+        });
         if (ShowSidebarItem(preferences, Archive)) items.Add(SidebarItem(t.Get("Settings.Archive"), "\uE7B8", Archive));
         if (ShowSidebarItem(preferences, Trash)) items.Add(SidebarItem(t.Get("Settings.Trash"), "\uE74D", Trash));
         var groups = new List<NavigationViewItemData>
@@ -1122,6 +1129,7 @@ internal sealed partial class VaultWindow
         if (filter == Archive) return item.IsArchived;
         if (item.IsArchived) return false;
         if (filter == Favorites) return item.Favorite;
+        if (filter == NoFolder) return item.FolderId is null;
         if (filter == Personal) return item.OrganizationId is null;
         if (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal) && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organization))
             return item.OrganizationId == organization;
@@ -1139,6 +1147,7 @@ internal sealed partial class VaultWindow
         if (filter == Archive) return t.Get("Settings.Archive");
         if (filter == Trash) return t.Get("Settings.Trash");
         if (filter == Favorites) return t.Get("Settings.Favorites");
+        if (filter == NoFolder) return t.Get("Common.NoFolder");
         if (filter == Personal) return t.Get("Vault.MyVault");
         if (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal) && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organization))
             return vault.Organizations.FirstOrDefault(item => item.Id == organization)?.Name ?? t.Get("Vault.OrganizationVault");

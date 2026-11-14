@@ -1087,9 +1087,32 @@ internal sealed partial class VaultWindow : Component
             if (control.Transitions is null or { Count: 0 })
                 control.Transitions = new TransitionCollection { new EntranceThemeTransition { FromVerticalOffset = 10 } };
         });
+        var invokingFolder = UseRef<NavigationViewItem?>(null);
+        UseEffect(() =>
+        {
+            if (navigationRef.Current is not { } control) return () => { };
+
+            void OnItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+            {
+                var item = args.InvokedItemContainer;
+                var tag = item?.Tag as string;
+                if (sender.IsPaneOpen && tag?.StartsWith(FolderPrefix, StringComparison.Ordinal) == true
+                    && item is NavigationViewItem { MenuItems.Count: > 0 } folder)
+                {
+                    invokingFolder.Current = folder;
+                    SidebarGroupMotion.PreserveExpansionOnInvoke(folder, () => invokingFolder.Current = null);
+                }
+                Navigate(tag);
+            }
+
+            control.ItemInvoked += OnItemInvoked;
+            return () => control.ItemInvoked -= OnItemInvoked;
+        }, page);
+
         void SaveSidebarExpansion(string? tag, bool expanded)
         {
-            if (tag is null || _preferences.CollapsedSidebarGroups.Contains(tag) == !expanded) return;
+            if (tag is null || Equals(invokingFolder.Current?.Tag, tag)
+                || _preferences.CollapsedSidebarGroups.Contains(tag) == !expanded) return;
             SavePreferences(_preferences with
             {
                 CollapsedSidebarGroups = expanded ? _preferences.CollapsedSidebarGroups.Where(key => key != tag).ToArray()
@@ -1097,7 +1120,8 @@ internal sealed partial class VaultWindow : Component
             });
         }
 
-        var sidebarItems = vault is not null ? VaultNavigation(t, vault, hasCodes, preferences) : LockedNavigation(t, preferences);
+        var sidebarItems = UseMemo(() => vault is not null ? VaultNavigation(t, vault, hasCodes, preferences) : LockedNavigation(t, preferences),
+            vault ?? (object)"locked", hasCodes, t.Culture, preferences.HiddenSidebarItems);
         var footerItems = UseMemo(() => new[]
         {
             SidebarItem(t.Get("Common.ManageAccounts"), "\uE77B", Accounts),
@@ -1121,8 +1145,7 @@ internal sealed partial class VaultWindow : Component
             .IsPaneOpen(preferences.PaneOpen, open => SavePreferences(_preferences with { PaneOpen = open }))
             .ItemExpanding(tag => SaveSidebarExpansion(tag, expanded: true))
             .ItemCollapsed(tag => SaveSidebarExpansion(tag, expanded: false))
-            .Ref(navigationRef)
-            .ItemInvoked(Navigate);
+            .Ref(navigationRef);
         navigation = navigation with { IsSettingsVisible = false, SelectedTag = visiblePage == Login ? Accounts : visiblePage };
 
         void ChangeZoom(int percent)
