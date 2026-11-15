@@ -28,7 +28,7 @@ Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 - **离线访问** — 无需连接服务器，即可用主密码解锁上次同步的密码库。本地主密码、PIN 或 Windows Hello 解锁后均会立即尝试同步一次，不受定时同步开关影响。连接失败时仍可用只读副本查看、搜索、复制和生成验证码，联网后通过同步恢复连接。本地密码库和会话令牌采用认证加密，密码解锁元数据由 Windows 保护。注销时删除本地缓存。
 - **生成器与 TOTP** — 生成密码、密码短语、用户名和电子邮箱地址。支持通过 SimpleLogin、Addy.io、Firefox Relay、Fastmail、Forward Email 和 DuckDuckGo 创建转发别名。编辑登录项目时可直接使用同一套用户名和密码生成器。附加地址和 Catch-all 地址支持随机标识，也可以在编辑项目时使用登录网址的主机名。独立生成器和项目编辑器共享该账户记住的生成选项。从已有 TOTP 密钥的登录项目复制动态验证码。
 - **Send** — 通过限时链接分享加密文本或文件。支持搜索、按类型筛选、编辑、停用、私密备注，以及独立的自定义到期和删除日期。编辑已有 Send 时可更换访问方式、密码或接收者，原链接继续有效。将受限 Send 改为任何持有链接的人可访问时需要确认。可从项目菜单或详情窗格分享符合条件的密码库项目，设置链接有效期和仅一次访问，并管理有效链接。接收者验证邮箱后即可查看加密快照。
-- **导入与导出** — 导入 Bitwarden JSON 和 CSV、浏览器 CSV、LastPass CSV、带列标题的 1Password CSV 及 KeePass 2 XML。验证主密码后，可将个人项目导出为 JSON、CSV、两种 Bitwarden 加密 JSON 或含附件的 ZIP。CSV 导出包含登录和安全笔记。
+- **导入与导出** — 导入 Bitwarden JSON 和 CSV、浏览器 CSV、LastPass CSV、Dashlane 的 CSV、ZIP 或旧版 JSON、带列标题的 1Password CSV、1Password 8 的 .1pux 或 export.data、KeePass 2 XML 或加密 KDBX，以及 Proton Pass JSON 或 ZIP。验证主密码后，可将个人项目导出为 JSON、CSV、两种 Bitwarden 加密 JSON 格式，或含附件的 ZIP。同步后，可将有权管理的集合中符合条件的项目导出为 JSON 或 CSV。CSV 包含登录和安全笔记。
 
 ## 界面截图
 
@@ -86,9 +86,12 @@ dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path artifacts/chec
 
 | 路径 | 内容 |
 | --- | --- |
-| [src/Bytewarden](src/Bytewarden) | WinUI 界面、Windows 安全和托盘集成、浏览器宿主 |
-| [src/Bytewarden.Core](src/Bytewarden.Core) | 密码库协议、加密、Send 和 TOTP |
-| [build.ps1](build.ps1) | 使用系统 SDK 构建并指定缓存盘 |
+| [src/Bytewarden](src/Bytewarden) | 按功能组织的 WinUI 页面。共享样式及弹窗标题在 [Controls](src/Bytewarden/Controls)，Windows API 集成在 [Desktop](src/Bytewarden/Desktop)，翻译资源在 [Strings](src/Bytewarden/Strings)。 |
+| [src/Bytewarden.Core](src/Bytewarden.Core) | 协议、加密、密码库操作与存储。[Transfer](src/Bytewarden.Core/Transfer) 管理导入、导出及备份格式。新的文件解析器放在 [Transfer/Importers](src/Bytewarden.Core/Transfer/Importers)。 |
+| [tests/Bytewarden.Core.Tests](tests/Bytewarden.Core.Tests) | 按功能归类的回归测试。合成数据位于 [Fixtures](tests/Bytewarden.Core.Tests/Fixtures)。 |
+| [docs](docs) 和 [scripts](scripts) | 功能覆盖、本地化指南、界面截图及资源检查脚本。 |
+
+打开 [Bytewarden.slnx](Bytewarden.slnx) 即可查看应用、核心库和回归测试。共用 WinUI 控件放在 Controls，密码库权限判断和加密逻辑放在核心库。
 
 ## 参与贡献与本地化
 

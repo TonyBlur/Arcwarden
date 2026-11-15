@@ -752,6 +752,9 @@
   <data name="Generator.Generator" xml:space="preserve">
     <value>Generator</value>
   </data>
+  <data name="Generator.ClearHistory" xml:space="preserve">
+    <value>Clear history</value>
+  </data>
   <data name="Generator.GeneratorHistory" xml:space="preserve">
     <value>Generator history</value>
   </data>
@@ -1111,6 +1114,27 @@
   <data name="Send.WhoCanView" xml:space="preserve">
     <value>Who can view</value>
   </data>
+  <data name="Settings.ClearClipboard" xml:space="preserve">
+    <value>Clear clipboard</value>
+  </data>
+  <data name="Settings.ClearClipboardHint" xml:space="preserve">
+    <value>Automatically clear content copied from Bytewarden. Locking the vault also clears it.</value>
+  </data>
+  <data name="Settings.ClipboardSeconds" xml:space="preserve">
+    <value>{0} seconds</value>
+  </data>
+  <data name="Settings.ClipboardOneMinute" xml:space="preserve">
+    <value>1 minute</value>
+  </data>
+  <data name="Settings.AccountPreferences" xml:space="preserve">
+    <value>Account preferences</value>
+  </data>
+  <data name="Settings.MinimizeOnCopy" xml:space="preserve">
+    <value>Minimize when copying</value>
+  </data>
+  <data name="Settings.MinimizeOnCopyHint" xml:space="preserve">
+    <value>Minimize the Bytewarden window after copying to the clipboard.</value>
+  </data>
   <data name="Settings.About" xml:space="preserve">
     <value>About</value>
   </data>
@@ -1460,11 +1484,38 @@
   <data name="Transfer.DataSource" xml:space="preserve">
     <value>Data source</value>
   </data>
+  <data name="Transfer.DestinationVault" xml:space="preserve">
+    <value>Destination vault</value>
+  </data>
+  <data name="Transfer.DestinationCollectionHint" xml:space="preserve">
+    <value>Imported items will be shared with members who have access to their collections. Select a collection you manage.</value>
+  </data>
+  <data name="Transfer.DestinationFolder" xml:space="preserve">
+    <value>Destination folder</value>
+  </data>
+  <data name="Transfer.DestinationFolderHint" xml:space="preserve">
+    <value>Folders in the source file will be nested under the selected folder.</value>
+  </data>
+  <data name="Transfer.DestinationFolderUnavailable" xml:space="preserve">
+    <value>The selected folder is no longer available. Choose another destination.</value>
+  </data>
   <data name="Transfer.DuplicateImportWarning" xml:space="preserve">
     <value>Import creates new items. Importing the same data again creates duplicates.</value>
   </data>
   <data name="Transfer.EnterTheMasterPassword" xml:space="preserve">
     <value>Enter the master password.</value>
+  </data>
+  <data name="Transfer.ExportFrom" xml:space="preserve">
+    <value>Export from</value>
+  </data>
+  <data name="Transfer.ManagedExportHint" xml:space="preserve">
+    <value>The export includes items you can read from collections you manage. The app refreshes access before exporting.</value>
+  </data>
+  <data name="Transfer.OrganizationRestrictedJSON" xml:space="preserve">
+    <value>Organization-restricted JSON</value>
+  </data>
+  <data name="Transfer.OrganizationRestrictedExportHint" xml:space="preserve">
+    <value>This file requires the organization and the encryption key used to export it.</value>
   </data>
   <data name="Transfer.ExportPersonalVault" xml:space="preserve">
     <value>Export personal vault</value>
@@ -1506,6 +1557,27 @@
   </data>
   <data name="Transfer.PasteData" xml:space="preserve">
     <value>Paste data</value>
+  </data>
+  <data name="Transfer.ChooseKeePassKeyFile" xml:space="preserve">
+    <value>Choose key file</value>
+  </data>
+  <data name="Transfer.KeePassCredentialsFailed" xml:space="preserve">
+    <value>Could not unlock the KeePass database. Check its password and key file.</value>
+  </data>
+  <data name="Transfer.KeePassImportHint" xml:space="preserve">
+    <value>Enter the KeePass password and choose its key file if required. Attachments are transferred separately.</value>
+  </data>
+  <data name="Transfer.KeePassPassword" xml:space="preserve">
+    <value>KeePass password</value>
+  </data>
+  <data name="Transfer.DashlaneImportHint" xml:space="preserve">
+    <value>Choose the Dashlane ZIP export to import all its CSV files at once, or choose a single CSV file.</value>
+  </data>
+  <data name="Transfer.OnePasswordImportHint" xml:space="preserve">
+    <value>Choose a 1Password 8 .1pux export or its export.data file. Move attachments and passkeys separately.</value>
+  </data>
+  <data name="Transfer.ProtonPassImportHint" xml:space="preserve">
+    <value>Choose an unencrypted Proton Pass ZIP or its JSON data file. Attachments and passkeys stay in the original vault.</value>
   </data>
   <data name="Transfer.PersonalImportDisabled" xml:space="preserve">
     <value>Your organization has disabled imports to the personal vault.</value>
