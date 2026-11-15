@@ -15,6 +15,7 @@ using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.Windows.AppLifecycle;
 using Windows.Networking.Connectivity;
 using VirtualKey = Windows.System.VirtualKey;
+using static Bytewarden.UiStyle;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Bytewarden;
@@ -30,7 +31,6 @@ internal sealed partial class VaultWindow : Component
     private const string Import = "import";
     private const string Export = "export";
     private const string VerificationCodes = "verification-codes";
-    private const double Radius = 8;
     private static readonly WindowIcon TrayIcon = WindowIcon.FromPath(Program.AssetPath("Bytewarden.ico"));
     private static readonly WindowIcon LockedTrayIcon = WindowIcon.FromPath(Program.AssetPath("Bytewarden.Locked.ico"));
     private static readonly string Logo = new Uri(Program.AssetPath("Bytewarden.png")).AbsoluteUri;
@@ -95,7 +95,16 @@ internal sealed partial class VaultWindow : Component
         var unlocked = session?.IsUnlocked == true;
         var vault = UseMemo(() => unlocked ? session!.ReadItems(includeSearchFields: true) : null, session, unlocked, session?.Revision ?? 0);
         var hasCodes = vault?.Items.Any(item => item.HasTotp && !item.IsDeleted) == true;
-        var visiblePage = page == VerificationCodes && !hasCodes ? Vault : page;
+        var visiblePage = CanOpenPage(page, unlocked) && (page != VerificationCodes || hasCodes) ? page : Vault;
+        var renderSecurityEpoch = _securityEpoch;
+
+        bool HasUnlockedActiveAccount() => !_exitRequested && _preferences.ActiveAccountId is { } active
+            && _sessions.GetValueOrDefault(active)?.IsUnlocked == true;
+
+        bool IsCurrentUnlockedView() => renderSecurityEpoch == _securityEpoch && HasUnlockedActiveAccount()
+            && session?.AccountId == _preferences.ActiveAccountId;
+
+        static bool CanOpenPage(string target, bool isUnlocked) => isUnlocked || target is Vault or Login;
         var tray = UseTrayIcon(new TrayIconSpec(unlocked ? TrayIcon : LockedTrayIcon,
             unlocked ? t.Get("Vault.BytewardenVaultUnlocked")
                 : t.Get("Vault.BytewardenVaultLocked"),
@@ -180,8 +189,7 @@ internal sealed partial class VaultWindow : Component
 
         void SavePreferences(Preferences next) => PersistPreferences(next);
 
-        bool CanChangeSecurity() => !_exitRequested && !vaultBusy && !_vaultOperationPending
-            && session?.IsUnlocked == true && session.AccountId == _preferences.ActiveAccountId;
+        bool CanChangeSecurity() => IsCurrentUnlockedView() && !vaultBusy && !_vaultOperationPending;
 
         void SaveSecurityPreferences(Func<Preferences, Preferences> change)
         {
@@ -202,7 +210,8 @@ internal sealed partial class VaultWindow : Component
 
         void Navigate(string? nextPage)
         {
-            if (nextPage is null || nextPage == page || IsSidebarHeading(nextPage)) return;
+            if (nextPage is null || nextPage == page || IsSidebarHeading(nextPage)
+                || !CanOpenPage(nextPage, HasUnlockedActiveAccount())) return;
             setOpenItem(null);
             setPage(nextPage);
             Notify("");
@@ -296,9 +305,21 @@ internal sealed partial class VaultWindow : Component
             _securityEpoch++;
             setFolderDialog(null);
             setBrowserSwitch(null);
+            setConfirmReload(false);
             setOpenItem(null);
             foreach (var vault in _sessions.Values) vault.Lock();
-            _generatorHistory.Dispose();
+            _generatorHistory.Clear();
+            if (window?.NativeWindow.Content is FrameworkElement { XamlRoot: { } root })
+            {
+                var dialogs = VisualTreeHelper.GetOpenPopupsForXamlRoot(root)
+                    .Select(popup => popup.Child).OfType<ContentDialog>().ToArray();
+                foreach (var dialog in dialogs)
+                {
+                    // WinUI keeps native dialogs alive after Reactor removes the owning page.
+                    dialog.Content = null;
+                    dialog.Hide();
+                }
+            }
             RefreshVault();
             Notify("");
             return _clipboard.ClearIfOwnedAsync();
@@ -355,6 +376,7 @@ internal sealed partial class VaultWindow : Component
 
         async void RemoveAccount(Guid id)
         {
+            if (!IsCurrentUnlockedView()) return;
             var current = _preferences;
             var accounts = current.Accounts.Where(profile => profile.Id != id).ToArray();
             var removed = current.Accounts.FirstOrDefault(profile => profile.Id == id);
@@ -380,7 +402,7 @@ internal sealed partial class VaultWindow : Component
         void EditProfile(Guid id, string? name, Guid? avatar, bool changeAvatar)
         {
             var current = _preferences;
-            if (current.Accounts.FirstOrDefault(profile => profile.Id == id) is not { } profile)
+            if (!IsCurrentUnlockedView() || current.Accounts.FirstOrDefault(profile => profile.Id == id) is not { } profile)
             {
                 if (changeAvatar) AccountAvatar.Remove(avatar);
                 return;
@@ -722,12 +744,22 @@ internal sealed partial class VaultWindow : Component
             RefreshVault();
         }
 
+        bool TryCopyToClipboard(string value)
+        {
+            if (!IsCurrentUnlockedView() || _preferences.Accounts.FirstOrDefault(profile => profile.Id == session?.AccountId) is not { } current)
+                return false;
+            if (!_clipboard.TryCopy(value, current.ClipboardClearSeconds)) return false;
+            if (current.MinimizeOnCopy) (window?.AppWindow.Presenter as OverlappedPresenter)?.Minimize();
+            return true;
+        }
+
         void CopyPassword(Guid id)
         {
+            if (!IsCurrentUnlockedView()) return;
             try
             {
                 var password = session?.ReadPassword(id);
-                if (password is null || !_clipboard.TryCopy(password))
+                if (password is null || !TryCopyToClipboard(password))
                     Notify(t.Get("Vault.CouldNotCopyThePassword"), InfoBarSeverity.Error);
                 else
                     Notify(t.Get("Vault.PasswordCopied"), InfoBarSeverity.Success);
@@ -740,18 +772,14 @@ internal sealed partial class VaultWindow : Component
 
         void CopyField(string value)
         {
-            if (session?.IsUnlocked != true) return;
-            CopyValue(value);
-        }
-
-        void CopyValue(string value)
-        {
-            if (_clipboard.TryCopy(value)) Notify(t.Get("Vault.Copied"), InfoBarSeverity.Success);
+            if (!IsCurrentUnlockedView()) return;
+            if (TryCopyToClipboard(value)) Notify(t.Get("Vault.Copied"), InfoBarSeverity.Success);
             else Notify(t.Get("Vault.CouldNotCopy"), InfoBarSeverity.Error);
         }
 
         void ChangeStartup(bool enabled)
         {
+            if (!IsCurrentUnlockedView()) return;
             var result = StartupRegistration.Set(enabled);
             setStartup(result);
             Notify(result switch
@@ -828,7 +856,7 @@ internal sealed partial class VaultWindow : Component
         {
             if (window is null || _signals is null || !CanChangeSecurity()) return;
             var epoch = _securityEpoch;
-            var result = await WindowSignals.PromptAsync(window.NativeWindow, t, _preferences.QuickLockShortcut);
+            var result = await LockShortcutDialog.PromptAsync(window.NativeWindow, t, _preferences.QuickLockShortcut);
             if (!result.Accepted || epoch != _securityEpoch || !CanChangeSecurity() || _signals is not { } signals) return;
             if (!signals.SetShortcut(result.Shortcut))
             {
@@ -1059,22 +1087,32 @@ internal sealed partial class VaultWindow : Component
 
         Element content = visiblePage switch
         {
-            Settings => SettingsPage(t, preferences, SavePreferences, startup, ChangeStartup,
+            Settings => SettingsPage(t, preferences, next =>
+            {
+                if (IsCurrentUnlockedView()) SavePreferences(next);
+            }, startup, ChangeStartup,
                 _browserRegistrations, enabled => ChangeBrowserIntegration(enabled),
                 () =>
                 {
                     if (CanChangeSecurity()) setBrowserSwitch(_securityEpoch);
                 }, new SecuritySettings(helloEnabled, pinEnabled,
                     !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangePin, ChangeShortcut, SaveSecurityPreferences,
-                    capturePolicy.Failed, capturePolicy.Revision, ChangeScreenCapture)),
+                    capturePolicy.Failed, capturePolicy.Revision, ChangeScreenCapture), account!, change =>
+                {
+                    if (!IsCurrentUnlockedView()) return;
+                    SavePreferences(_preferences with
+                    {
+                        Accounts = _preferences.Accounts.Select(profile => profile.Id == session!.AccountId ? change(profile) : profile).ToArray(),
+                    });
+                }),
             Login => new ComponentElement(typeof(LoginPage), new LoginProps(t, loginAccount, preferences.RememberedEmail,
-                SignIn, () => Navigate(Accounts), Notify))
+                SignIn, () => Navigate(HasUnlockedActiveAccount() ? Accounts : Vault), Notify))
                 .WithKey(loginAccount?.Id.ToString() ?? "new-account"),
             Accounts => AccountsPage(t, preferences, () => OpenLogin(null), SelectAccount, RemoveAccount, EditProfile, Notify),
             Generator => new ComponentElement(typeof(GeneratorPage),
-                new GeneratorProps(t, CopyValue, Notify, _generatorHistory, preferences.Theme,
-                    Session: unlocked ? session : null, AliasSettings: _aliasSettings, OptionsStore: _generatorOptions))
-                .WithKey(unlocked ? session!.AccountId.ToString("N") : "generator-locked"),
+                new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, session!, IsCurrentUnlockedView,
+                    AliasSettings: _aliasSettings, OptionsStore: _generatorOptions))
+                .WithKey(session!.AccountId.ToString("N")),
             Send or Import when unlocked && session!.IsOffline => CenteredPage(Surface(VStack(16,
                 Tile("\uE753", 40), Title(t.Get("Vault.OfflineMode")),
                 Description(t.Get("Vault.OperationNeedsConnection")),
@@ -1082,7 +1120,7 @@ internal sealed partial class VaultWindow : Component
             Send when session?.IsUnlocked == true => new ComponentElement(typeof(SendPage),
                 new SendProps(t, session, CopyField, Notify, preferences.Theme)).WithKey(session.AccountId.ToString("N")),
             Import or Export when unlocked => new ComponentElement(typeof(TransferPage),
-                new TransferProps(t, session!, visiblePage == Export, Notify, RefreshVault))
+                new TransferProps(t, session!, visiblePage == Export, Notify, RefreshVault, vault!))
                 .WithKey($"{session!.AccountId:N}:{visiblePage}"),
             VerificationCodes when vault is not null => CodesPage(t, session!, account!, vault, CopyField, id =>
             {
@@ -1109,7 +1147,7 @@ internal sealed partial class VaultWindow : Component
                         change.Item.OrganizationId is null ? t.Get("Vault.MovedToOrganization")
                             : t.Get("Vault.CollectionsUpdated"), completed, settled, synchronize: false),
                     Notify, openItem, sort, setSort,
-                    new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, Session: session,
+                    new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, session!, IsCurrentUnlockedView,
                         AliasSettings: _aliasSettings, OptionsStore: _generatorOptions),
                     preferences.Material, preferences.VaultPaneWidth,
                     width => SavePreferences(_preferences with { VaultPaneWidth = width })))
@@ -1151,7 +1189,7 @@ internal sealed partial class VaultWindow : Component
 
         void SaveSidebarExpansion(string? tag, bool expanded)
         {
-            if (tag is null || Equals(invokingFolder.Current?.Tag, tag)
+            if (!IsCurrentUnlockedView() || tag is null || Equals(invokingFolder.Current?.Tag, tag)
                 || _preferences.CollapsedSidebarGroups.Contains(tag) == !expanded) return;
             SavePreferences(_preferences with
             {
@@ -1160,13 +1198,11 @@ internal sealed partial class VaultWindow : Component
             });
         }
 
-        var sidebarItems = UseMemo(() => vault is not null ? VaultNavigation(t, vault, hasCodes, preferences) : LockedNavigation(t, preferences),
+        var sidebarItems = UseMemo(() => vault is not null ? VaultNavigation(t, vault, hasCodes, preferences) : LockedNavigation(t),
             vault ?? (object)"locked", hasCodes, t.Culture, preferences.HiddenSidebarItems);
-        var footerItems = UseMemo(() => new[]
-        {
-            SidebarItem(t.Get("Common.ManageAccounts"), "\uE77B", Accounts),
-            SidebarItem(t.Get("Common.Settings"), "\uE713", Settings),
-        }, preferences.Language);
+        var footerItems = UseMemo<NavigationViewItemData[]>(() => unlocked
+            ? [SidebarItem(t.Get("Common.ManageAccounts"), "\uE77B", Accounts), SidebarItem(t.Get("Common.Settings"), "\uE713", Settings)]
+            : [], unlocked, preferences.Language);
         UseEffect(() =>
         {
             if (navigationRef.Current is not { } control) return;
@@ -1186,10 +1222,12 @@ internal sealed partial class VaultWindow : Component
             .ItemExpanding(tag => SaveSidebarExpansion(tag, expanded: true))
             .ItemCollapsed(tag => SaveSidebarExpansion(tag, expanded: false))
             .Ref(navigationRef);
-        navigation = navigation with { IsSettingsVisible = false, SelectedTag = visiblePage == Login ? Accounts : visiblePage };
+        var selectedTag = visiblePage == Login ? (unlocked ? Accounts : Vault) : visiblePage;
+        navigation = navigation with { IsSettingsVisible = false, SelectedTag = selectedTag };
 
         void ChangeZoom(int percent)
         {
+            if (!IsCurrentUnlockedView()) return;
             var next = Math.Clamp(percent, Preferences.ZoomOptions[0], Preferences.ZoomOptions[^1]);
             if (next != _preferences.ZoomPercent) SavePreferences(_preferences with { ZoomPercent = next });
         }
@@ -1235,11 +1273,11 @@ internal sealed partial class VaultWindow : Component
                         DefaultButton = ContentDialogButton.Close,
                     }).Set((ContentDialog dialog) => dialog.RequestedTheme = preferences.Theme).WithKey("browser-host-switch")
                 : null,
-            confirmReload ? (ContentDialog(t.Get("Vault.ReloadTitle"), Description(t.Get("Vault.ReloadConfirmation")),
+            confirmReload && unlocked ? (ContentDialog(t.Get("Vault.ReloadTitle"), Description(t.Get("Vault.ReloadConfirmation")),
                 t.Get("Vault.ReloadAction")).Closed(result =>
                 {
                     setConfirmReload(false);
-                    if (result == ContentDialogResult.Primary) _ = ShutdownAsync(restart: true);
+                    if (result == ContentDialogResult.Primary && IsCurrentUnlockedView()) _ = ShutdownAsync(restart: true);
                 }) with
                 {
                     IsOpen = true,
@@ -1247,7 +1285,7 @@ internal sealed partial class VaultWindow : Component
                     DefaultButton = ContentDialogButton.Close,
                 }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = preferences.Theme)
                 .WithKey("reload-confirmation") : null,
-            Header(t, account, preferences.Accounts, () => OpenLogin(null), () => Navigate(Accounts), SelectAccount,
+            Header(t, account, preferences.Accounts, () => OpenLogin(null), unlocked ? () => Navigate(Accounts) : null, SelectAccount,
                 () => SavePreferences(_preferences with { PaneOpen = !_preferences.PaneOpen }), accountTrigger, window?.AppWindow)
                 .Grid(row: 0, column: 0),
             viewport.Set(control => LayoutWorkspace(control, control.ActualWidth, control.ActualHeight))
@@ -1259,16 +1297,17 @@ internal sealed partial class VaultWindow : Component
                 DesktopAccelerators.Update(control,
                 [
                     new(VirtualKey.L, Lock, Enabled: _sessions.Values.Any(active => active.IsUnlocked)),
-                    new(DesktopAccelerators.Comma, () => Navigate(Settings)),
-                    new(VirtualKey.G, () => Navigate(Generator)),
-                    new(DesktopAccelerators.Plus, () => ChangeZoom(_preferences.ZoomPercent + Preferences.ZoomStep)),
-                    new(DesktopAccelerators.Plus, () => ChangeZoom(_preferences.ZoomPercent + Preferences.ZoomStep), Shift: true),
-                    new(VirtualKey.Add, () => ChangeZoom(_preferences.ZoomPercent + Preferences.ZoomStep)),
-                    new(DesktopAccelerators.Minus, () => ChangeZoom(_preferences.ZoomPercent - Preferences.ZoomStep)),
-                    new(VirtualKey.Subtract, () => ChangeZoom(_preferences.ZoomPercent - Preferences.ZoomStep)),
-                    new(VirtualKey.Number0, () => ChangeZoom(Preferences.DefaultZoom)),
-                    new(VirtualKey.NumberPad0, () => ChangeZoom(Preferences.DefaultZoom)),
-                    new(VirtualKey.R, () => setConfirmReload(true), Enabled: !vaultBusy && !_vaultOperationPending, Shift: true),
+                    new(DesktopAccelerators.Comma, () => Navigate(Settings), Enabled: unlocked),
+                    new(VirtualKey.G, () => Navigate(Generator), Enabled: unlocked),
+                    new(DesktopAccelerators.Plus, () => ChangeZoom(_preferences.ZoomPercent + Preferences.ZoomStep), Enabled: unlocked),
+                    new(DesktopAccelerators.Plus, () => ChangeZoom(_preferences.ZoomPercent + Preferences.ZoomStep), Enabled: unlocked, Shift: true),
+                    new(VirtualKey.Add, () => ChangeZoom(_preferences.ZoomPercent + Preferences.ZoomStep), Enabled: unlocked),
+                    new(DesktopAccelerators.Minus, () => ChangeZoom(_preferences.ZoomPercent - Preferences.ZoomStep), Enabled: unlocked),
+                    new(VirtualKey.Subtract, () => ChangeZoom(_preferences.ZoomPercent - Preferences.ZoomStep), Enabled: unlocked),
+                    new(VirtualKey.Number0, () => ChangeZoom(Preferences.DefaultZoom), Enabled: unlocked),
+                    new(VirtualKey.NumberPad0, () => ChangeZoom(Preferences.DefaultZoom), Enabled: unlocked),
+                    new(VirtualKey.R, () => { if (IsCurrentUnlockedView()) setConfirmReload(true); },
+                        Enabled: unlocked && !vaultBusy && !_vaultOperationPending, Shift: true),
                     new(VirtualKey.Q, Exit),
                     new(VirtualKey.W, () => { if (_preferences.CloseToTray) HideToTray(); else Exit(); }),
                     new(VirtualKey.M, () => (window?.AppWindow.Presenter as OverlappedPresenter)?.Minimize()),
@@ -1291,7 +1330,7 @@ internal sealed partial class VaultWindow : Component
     }
 
     private static Element Header(UiText t, AccountProfile? account, AccountProfile[] profiles,
-        Action login, Action manage, Action<Guid> select, Action togglePane,
+        Action login, Action? manage, Action<Guid> select, Action togglePane,
         ElementRef<Microsoft.UI.Xaml.Controls.Button> accountTrigger, AppWindow? appWindow)
     {
         Element accountButton = IconButton(t.Get("Common.SignIn"), "\uE77B", login);
@@ -1326,7 +1365,7 @@ internal sealed partial class VaultWindow : Component
                 VStack(6, Caption(switchLabel).Foreground(Theme.SecondaryText).Margin(6, 0),
                     ScrollView(VStack(2, accounts)).MaxHeight(300),
                     IconButton(t.Get("Accounts.AddAccount"), "\uE710", () => CloseThen(login)).SubtleButton(),
-                    IconButton(t.Get("Accounts.ManageAction"), "\uE713", () => CloseThen(manage)).SubtleButton()).Width(265))
+                    manage is null ? null : IconButton(t.Get("Accounts.ManageAction"), "\uE713", () => CloseThen(manage)).SubtleButton()).Width(265))
                 with { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         }
 
@@ -1385,8 +1424,6 @@ internal sealed partial class VaultWindow : Component
         return server == AccountServer.SelfHosted && (level != NetworkConnectivityLevel.None
             || NetworkInformation.GetConnectionProfiles().Any(profile => profile.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None));
     }
-
-    private static Element Glyph(string glyph, double size = 16) => Icon(FontIcon(glyph, WindowsIcons.Family, size));
 
     private static TextBlockElement Description(string text) => Body(text).TextWrapping().Foreground(Theme.SecondaryText);
 

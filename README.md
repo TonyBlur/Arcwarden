@@ -28,7 +28,7 @@ Bytewarden is an independent client built with .NET, WinUI 3, and Microsoft UI R
 - **Offline access** — Unlock the last synced vault with your master password without a server connection. Every local, PIN or Windows Hello unlock attempts one immediate sync, even with periodic sync turned off. If the connection fails, view, search, copy and generate verification codes in read-only mode, then reconnect through Sync. Local vault data and session tokens use authenticated encryption; Windows protects the password-unlock metadata. Signing out removes the local cache.
 - **Generator and TOTP** — Generate passwords, passphrases, usernames, and email addresses. Create forwarded aliases through SimpleLogin, Addy.io, Firefox Relay, Fastmail, Forward Email, or DuckDuckGo. Use the same username and password generators when editing a login. Plus-addressed and catch-all emails support random labels and can use the login's website hostname when editing an item. The standalone generator and the editor share remembered options for each account. Copy rotating verification codes from login items that already contain a TOTP secret.
 - **Send** — Share encrypted text or files with a time-limited link. Search and filter Sends, edit their content and settings, deactivate links, and set separate expiration and deletion dates, including custom dates and times. Change who can view an existing Send, replace its access password, or update its recipient list while keeping the link. Making a restricted Send accessible to anyone with the link requires confirmation. Share an eligible vault item from its action menu or detail pane, set a link lifetime and optional one-time access, and manage active links. Recipients verify their email to open the encrypted snapshot.
-- **Transfer** — Import Bitwarden JSON and CSV, browser CSV, LastPass CSV, 1Password CSV with headers, and KeePass 2 XML. After verifying the master password, export personal items as JSON, CSV, either Bitwarden encrypted JSON format, or ZIP with attachments. CSV exports include logins and secure notes.
+- **Transfer** — Import Bitwarden JSON and CSV, browser CSV, LastPass CSV, Dashlane CSV, ZIP or legacy JSON, 1Password CSV with headers and 1Password 8 .1pux or export.data, KeePass 2 XML or encrypted KDBX, and Proton Pass JSON or ZIP. After verifying the master password, export personal items as JSON, CSV, either Bitwarden encrypted JSON format, or ZIP with attachments. Export eligible items from collections you manage in JSON or CSV after syncing. CSV exports include logins and secure notes.
 
 ## Screenshots
 
@@ -88,9 +88,12 @@ Offline-cache checks cover PBKDF2 and Argon2id, both supported user-key lengths,
 
 | Path | Contents |
 | --- | --- |
-| [src/Bytewarden](src/Bytewarden) | WinUI views, Windows security and tray integration, browser host |
-| [src/Bytewarden.Core](src/Bytewarden.Core) | Vault protocol, encryption, Send, and TOTP |
-| [build.ps1](build.ps1) | System SDK build script with a configurable cache drive |
+| [src/Bytewarden](src/Bytewarden) | WinUI pages organized by feature. Shared styling and dialog headers live in [Controls](src/Bytewarden/Controls), Windows APIs in [Desktop](src/Bytewarden/Desktop), and translation catalogs in [Strings](src/Bytewarden/Strings). |
+| [src/Bytewarden.Core](src/Bytewarden.Core) | Protocols, cryptography, vault operations and storage. [Transfer](src/Bytewarden.Core/Transfer) contains import, export and backup formats. New file parsers belong in [Transfer/Importers](src/Bytewarden.Core/Transfer/Importers). |
+| [tests/Bytewarden.Core.Tests](tests/Bytewarden.Core.Tests) | Regression checks organized by feature, with synthetic inputs in [Fixtures](tests/Bytewarden.Core.Tests/Fixtures). |
+| [docs](docs) and [scripts](scripts) | Feature coverage, localization guides, screenshots and resource validation. |
+
+Open [Bytewarden.slnx](Bytewarden.slnx) to browse the app, core library, and regression checks in one solution. Put reusable WinUI controls in Controls and keep the vault permissions and encryption in the core library.
 
 ## Contributing and localization
 

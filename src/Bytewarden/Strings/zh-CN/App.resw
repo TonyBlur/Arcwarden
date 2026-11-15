@@ -743,6 +743,9 @@
   <data name="Generator.Generator" xml:space="preserve">
     <value>生成器</value>
   </data>
+  <data name="Generator.ClearHistory" xml:space="preserve">
+    <value>清除历史记录</value>
+  </data>
   <data name="Generator.GeneratorHistory" xml:space="preserve">
     <value>生成器历史记录</value>
   </data>
@@ -1097,6 +1100,27 @@
   <data name="Send.WhoCanView" xml:space="preserve">
     <value>谁可以查看</value>
   </data>
+  <data name="Settings.ClearClipboard" xml:space="preserve">
+    <value>清除剪贴板</value>
+  </data>
+  <data name="Settings.ClearClipboardHint" xml:space="preserve">
+    <value>自动清除从 Bytewarden 复制的内容。锁定密码库时也会清除。</value>
+  </data>
+  <data name="Settings.ClipboardSeconds" xml:space="preserve">
+    <value>{0} 秒</value>
+  </data>
+  <data name="Settings.ClipboardOneMinute" xml:space="preserve">
+    <value>1 分钟</value>
+  </data>
+  <data name="Settings.AccountPreferences" xml:space="preserve">
+    <value>账户偏好</value>
+  </data>
+  <data name="Settings.MinimizeOnCopy" xml:space="preserve">
+    <value>复制后最小化</value>
+  </data>
+  <data name="Settings.MinimizeOnCopyHint" xml:space="preserve">
+    <value>复制到剪贴板后自动最小化 Bytewarden 窗口。</value>
+  </data>
   <data name="Settings.About" xml:space="preserve">
     <value>关于</value>
   </data>
@@ -1439,11 +1463,38 @@
   <data name="Transfer.DataSource" xml:space="preserve">
     <value>数据来源</value>
   </data>
+  <data name="Transfer.DestinationVault" xml:space="preserve">
+    <value>目标密码库</value>
+  </data>
+  <data name="Transfer.DestinationCollectionHint" xml:space="preserve">
+    <value>导入的项目会共享给能访问相应集合的成员。请选择你有权管理的集合。</value>
+  </data>
+  <data name="Transfer.DestinationFolder" xml:space="preserve">
+    <value>目标文件夹</value>
+  </data>
+  <data name="Transfer.DestinationFolderHint" xml:space="preserve">
+    <value>来源文件中的文件夹会保留层级，并放在所选文件夹下。</value>
+  </data>
+  <data name="Transfer.DestinationFolderUnavailable" xml:space="preserve">
+    <value>所选文件夹已不可用，请选择其他位置。</value>
+  </data>
   <data name="Transfer.DuplicateImportWarning" xml:space="preserve">
     <value>导入会创建新项目。重复导入同一份数据会产生重复项目。</value>
   </data>
   <data name="Transfer.EnterTheMasterPassword" xml:space="preserve">
     <value>请输入主密码。</value>
+  </data>
+  <data name="Transfer.ExportFrom" xml:space="preserve">
+    <value>导出来源</value>
+  </data>
+  <data name="Transfer.ManagedExportHint" xml:space="preserve">
+    <value>只导出你有权管理的集合中可读取的项目。导出前会刷新访问权限。</value>
+  </data>
+  <data name="Transfer.OrganizationRestrictedJSON" xml:space="preserve">
+    <value>组织限定 JSON</value>
+  </data>
+  <data name="Transfer.OrganizationRestrictedExportHint" xml:space="preserve">
+    <value>此文件只能在原组织使用导出时的加密密钥恢复。</value>
   </data>
   <data name="Transfer.ExportPersonalVault" xml:space="preserve">
     <value>导出个人密码库</value>
@@ -1483,6 +1534,27 @@
   </data>
   <data name="Transfer.PasteData" xml:space="preserve">
     <value>粘贴内容</value>
+  </data>
+  <data name="Transfer.ChooseKeePassKeyFile" xml:space="preserve">
+    <value>选择密钥文件</value>
+  </data>
+  <data name="Transfer.KeePassCredentialsFailed" xml:space="preserve">
+    <value>无法解锁 KeePass 数据库。请检查数据库密码和密钥文件。</value>
+  </data>
+  <data name="Transfer.KeePassImportHint" xml:space="preserve">
+    <value>输入 KeePass 密码，并按需选择密钥文件。附件需另行迁移。</value>
+  </data>
+  <data name="Transfer.KeePassPassword" xml:space="preserve">
+    <value>KeePass 密码</value>
+  </data>
+  <data name="Transfer.DashlaneImportHint" xml:space="preserve">
+    <value>选择 Dashlane 导出的 ZIP 一次导入其中所有 CSV，也可以选择单个 CSV 文件。</value>
+  </data>
+  <data name="Transfer.OnePasswordImportHint" xml:space="preserve">
+    <value>请选择 1Password 8 的 .1pux 导出文件或其中的 export.data。附件和通行密钥需单独迁移。</value>
+  </data>
+  <data name="Transfer.ProtonPassImportHint" xml:space="preserve">
+    <value>请选择 Proton Pass 未加密的 ZIP 导出文件或其中的 JSON 数据文件。附件和通行密钥仍保留在原密码库中。</value>
   </data>
   <data name="Transfer.PersonalImportDisabled" xml:space="preserve">
     <value>组织策略禁止导入个人密码库。</value>
