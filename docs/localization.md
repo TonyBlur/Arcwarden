@@ -18,6 +18,8 @@ The per-language RESW layout follows [Tonarink](https://github.com/kusutori/Tona
 
 ## Crowdin synchronization
 
+The root [crowdin.yml](../crowdin.yml) maps the English source file to the translated resource files. The [Crowdin GitHub Actions workflow](../.github/workflows/crowdin.yml) reads that configuration to upload source strings, download approved translations and propose updates.
+
 Maintainers can create a file-based Crowdin project with English as the source and Chinese Simplified as a target. Store a Crowdin token limited to that project in the `CROWDIN_PERSONAL_TOKEN` repository secret. Grant the token read access to **Projects (Settings)** and read/write access to **Source files & strings** and **Translations**. The workflow looks up the `bytewarden` project by default. For a different project address, set the GitHub Actions variable `CROWDIN_PROJECT_ID` to the numeric ID.
 
 Run the **Crowdin** workflow on `main`. For the first run, select **Import the reviewed zh-CN catalog on first setup**. This uploads the English source and imports the existing approved Simplified Chinese translations. Run again with the option off to upload any English source updates and propose approved translations for review. Add additional target languages in Crowdin as needed.
