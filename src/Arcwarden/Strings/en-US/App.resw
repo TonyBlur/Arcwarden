@@ -1,0 +1,2169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <data name="Accounts.APIURL" xml:space="preserve">
+    <value>API URL</value>
+  </data>
+  <data name="Accounts.AccountName" xml:space="preserve">
+    <value>Account name</value>
+  </data>
+  <data name="Accounts.AccountStorageHint" xml:space="preserve">
+    <value>Account profiles are stored on this device. Manage them here or switch accounts from the menu in the upper right.</value>
+  </data>
+  <data name="Accounts.Accounts" xml:space="preserve">
+    <value>Accounts</value>
+  </data>
+  <data name="Accounts.AddAccount" xml:space="preserve">
+    <value>Add account</value>
+  </data>
+  <data name="Accounts.AddAccountHint" xml:space="preserve">
+    <value>Add a Bitwarden or self-hosted account to set up your vault connection.</value>
+  </data>
+  <data name="Accounts.AuthenticatorCode" xml:space="preserve">
+    <value>Authenticator code</value>
+  </data>
+  <data name="Accounts.AvatarReadFailed" xml:space="preserve">
+    <value>Could not read the image. Choose a valid PNG or JPEG.</value>
+  </data>
+  <data name="Accounts.Back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="Accounts.ChooseAvatar" xml:space="preserve">
+    <value>Choose avatar</value>
+  </data>
+  <data name="Accounts.CouldNotVerifyOrDecryptTheVaultKey" xml:space="preserve">
+    <value>Could not verify or decrypt the vault key.</value>
+  </data>
+  <data name="Accounts.CurrentAccount" xml:space="preserve">
+    <value>Current account</value>
+  </data>
+  <data name="Accounts.CustomEnvironment" xml:space="preserve">
+    <value>Custom environment</value>
+  </data>
+  <data name="Accounts.DefaultEndpointHint" xml:space="preserve">
+    <value>Leave a field blank to use the default endpoint for the server.</value>
+  </data>
+  <data name="Accounts.DeviceVerificationRequired" xml:space="preserve">
+    <value>Verify this new device. Check your email, then enter the master password and code.</value>
+  </data>
+  <data name="Accounts.EditAccountAppearance" xml:space="preserve">
+    <value>Edit account appearance</value>
+  </data>
+  <data name="Accounts.EmailVerificationCode" xml:space="preserve">
+    <value>Email verification code</value>
+  </data>
+  <data name="Accounts.EnterAValidEmailAddress" xml:space="preserve">
+    <value>Enter a valid email address.</value>
+  </data>
+  <data name="Accounts.EnterAValidHTTPSServerAddress" xml:space="preserve">
+    <value>Enter a valid HTTPS server address.</value>
+  </data>
+  <data name="Accounts.EnterMasterPassword" xml:space="preserve">
+    <value>Enter master password</value>
+  </data>
+  <data name="Accounts.IconsURL" xml:space="preserve">
+    <value>Icons URL</value>
+  </data>
+  <data name="Accounts.IdentityURL" xml:space="preserve">
+    <value>Identity URL</value>
+  </data>
+  <data name="Accounts.InvalidCustomServiceUrls" xml:space="preserve">
+    <value>Custom service URLs must use valid HTTPS addresses.</value>
+  </data>
+  <data name="Accounts.ManageAction" xml:space="preserve">
+    <value>Manage accounts</value>
+  </data>
+  <data name="Accounts.NoAccountsAdded" xml:space="preserve">
+    <value>No accounts added.</value>
+  </data>
+  <data name="Accounts.OfflineOperationUnavailable" xml:space="preserve">
+    <value>This operation is unavailable offline. Reconnect and sync.</value>
+  </data>
+  <data name="Accounts.RememberEmail" xml:space="preserve">
+    <value>Remember email</value>
+  </data>
+  <data name="Accounts.RemoveAvatar" xml:space="preserve">
+    <value>Remove avatar</value>
+  </data>
+  <data name="Accounts.SaveName" xml:space="preserve">
+    <value>Save name</value>
+  </data>
+  <data name="Accounts.SelfHosted" xml:space="preserve">
+    <value>Self-hosted</value>
+  </data>
+  <data name="Accounts.ServerAddress" xml:space="preserve">
+    <value>Server address</value>
+  </data>
+  <data name="Accounts.ServerUnreachable" xml:space="preserve">
+    <value>Could not reach the server. Check the server address and connection.</value>
+  </data>
+  <data name="Accounts.SessionExpired" xml:space="preserve">
+    <value>The session expired or the vault key changed. Sign in again.</value>
+  </data>
+  <data name="Accounts.SignInCredentialsHint" xml:space="preserve">
+    <value>Enter your master password and any required verification code.</value>
+  </data>
+  <data name="Accounts.SignInRejected" xml:space="preserve">
+    <value>The server rejected sign-in. Check the account, master password, or code.</value>
+  </data>
+  <data name="Accounts.SignOut" xml:space="preserve">
+    <value>Sign out</value>
+  </data>
+  <data name="Accounts.SignOutOf" xml:space="preserve">
+    <value>Sign out of {0}</value>
+    <comment>{0} = profile.Email.</comment>
+  </data>
+  <data name="Accounts.SigningIn" xml:space="preserve">
+    <value>Signing in…</value>
+  </data>
+  <data name="Accounts.SigningInOn" xml:space="preserve">
+    <value>Signing in on</value>
+  </data>
+  <data name="Accounts.Switch" xml:space="preserve">
+    <value>Switch</value>
+  </data>
+  <data name="Accounts.SwitchTo" xml:space="preserve">
+    <value>Switch to {0}</value>
+    <comment>{0} = profile.Email.</comment>
+  </data>
+  <data name="Accounts.TwoStepVerificationRequired" xml:space="preserve">
+    <value>Two-step verification is required. Enter the master password again and add the code.</value>
+  </data>
+  <data name="Accounts.UnexpectedServerResponse" xml:space="preserve">
+    <value>The server returned an unexpected Bitwarden response.</value>
+  </data>
+  <data name="Accounts.UnlockWithPIN" xml:space="preserve">
+    <value>Unlock with PIN</value>
+  </data>
+  <data name="Accounts.UnlockWithWindowsHello" xml:space="preserve">
+    <value>Unlock with Windows Hello</value>
+  </data>
+  <data name="Accounts.UnsupportedKeyDerivation" xml:space="preserve">
+    <value>This account uses unsupported key derivation settings.</value>
+  </data>
+  <data name="Accounts.UnsupportedSignIn" xml:space="preserve">
+    <value>The required sign-in method or account action is not supported.</value>
+  </data>
+  <data name="Accounts.UnsupportedVaultEncryption" xml:space="preserve">
+    <value>This version does not support the account’s vault encryption format.</value>
+  </data>
+  <data name="Accounts.UseMasterPassword" xml:space="preserve">
+    <value>Use master password</value>
+  </data>
+  <data name="Accounts.VaultLocked" xml:space="preserve">
+    <value>Vault locked</value>
+  </data>
+  <data name="Accounts.WebVaultURL" xml:space="preserve">
+    <value>Web vault URL</value>
+  </data>
+  <data name="Attachments.AddAttachment" xml:space="preserve">
+    <value>Add attachment</value>
+  </data>
+  <data name="Attachments.Attachment" xml:space="preserve">
+    <value>Attachment</value>
+  </data>
+  <data name="Attachments.AttachmentDeleted" xml:space="preserve">
+    <value>Attachment deleted.</value>
+  </data>
+  <data name="Attachments.AttachmentOperationFailed" xml:space="preserve">
+    <value>Attachment operation failed. Check permissions, free disk space, and connection.</value>
+  </data>
+  <data name="Attachments.AttachmentSaved" xml:space="preserve">
+    <value>Attachment saved.</value>
+  </data>
+  <data name="Attachments.AttachmentUploaded" xml:space="preserve">
+    <value>Attachment uploaded.</value>
+  </data>
+  <data name="Attachments.AttachmentsCouldNotBeRead" xml:space="preserve">
+    <value>Attachments could not be read.</value>
+  </data>
+  <data name="Attachments.ConfirmPermanentDeletion" xml:space="preserve">
+    <value>Permanently delete “{0}”?</value>
+    <comment>{0} = confirm.Name.</comment>
+  </data>
+  <data name="Attachments.DownloadAttachment" xml:space="preserve">
+    <value>Download attachment</value>
+  </data>
+  <data name="Attachments.DuplicateAttachmentName" xml:space="preserve">
+    <value>An attachment with this name already exists. Rename the file and try again.</value>
+  </data>
+  <data name="Attachments.NoAttachments" xml:space="preserve">
+    <value>No attachments.</value>
+  </data>
+  <data name="Attachments.TransferNeedsConnection" xml:space="preserve">
+    <value>Attachment transfers need a server connection.</value>
+  </data>
+  <data name="Attachments.WorkingOnAttachment" xml:space="preserve">
+    <value>Working on attachment…</value>
+  </data>
+  <data name="Browser.VerifyExtensionConnection" xml:space="preserve">
+    <value>Verify your identity to connect the Bitwarden browser extension</value>
+  </data>
+  <data name="Browser.VerifyExtensionUnlock" xml:space="preserve">
+    <value>Verify your identity to unlock the Bitwarden browser extension</value>
+  </data>
+  <data name="Common.Attachments" xml:space="preserve">
+    <value>Attachments</value>
+  </data>
+  <data name="Common.Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Common.Close" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="Common.Continue" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="Common.Copy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
+  <data name="Common.Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Common.Done" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="Common.Edit" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="Common.EmailAddress" xml:space="preserve">
+    <value>Email address</value>
+  </data>
+  <data name="Common.FollowSystem" xml:space="preserve">
+    <value>Follow system</value>
+  </data>
+  <data name="Common.Hide" xml:space="preserve">
+    <value>Hide</value>
+  </data>
+  <data name="Common.Item" xml:space="preserve">
+    <value>Item</value>
+  </data>
+  <data name="Common.ManageAccounts" xml:space="preserve">
+    <value>Manage accounts</value>
+  </data>
+  <data name="Common.MasterPassword" xml:space="preserve">
+    <value>Master password</value>
+  </data>
+  <data name="Common.Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="Common.No" xml:space="preserve">
+    <value>No</value>
+  </data>
+  <data name="Common.NoFolder" xml:space="preserve">
+    <value>No folder</value>
+  </data>
+  <data name="Common.Notes" xml:space="preserve">
+    <value>Notes</value>
+  </data>
+  <data name="Common.OneHour" xml:space="preserve">
+    <value>1 hour</value>
+  </data>
+  <data name="Common.Options" xml:space="preserve">
+    <value>Options</value>
+  </data>
+  <data name="Common.Other" xml:space="preserve">
+    <value>Other</value>
+  </data>
+  <data name="Common.Password" xml:space="preserve">
+    <value>Password</value>
+  </data>
+  <data name="Common.Refresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="Common.Remove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="Common.Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="Common.SearchVault" xml:space="preserve">
+    <value>Search vault</value>
+  </data>
+  <data name="Common.Send" xml:space="preserve">
+    <value>Send</value>
+    <comment>Product name for secure sharing.</comment>
+  </data>
+  <data name="Common.Settings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="Common.Show" xml:space="preserve">
+    <value>Show</value>
+  </data>
+  <data name="Common.SignIn" xml:space="preserve">
+    <value>Sign in</value>
+  </data>
+  <data name="Common.Sync" xml:space="preserve">
+    <value>Sync</value>
+  </data>
+  <data name="Common.Type" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="Common.Unlock" xml:space="preserve">
+    <value>Unlock</value>
+  </data>
+  <data name="Common.Vault" xml:space="preserve">
+    <value>Vault</value>
+  </data>
+  <data name="Common.Yes" xml:space="preserve">
+    <value>Yes</value>
+  </data>
+  <data name="Dates.Day" xml:space="preserve">
+    <value>Day</value>
+  </data>
+  <data name="Dates.EnterACompleteValidDate" xml:space="preserve">
+    <value>Enter a complete, valid date.</value>
+  </data>
+  <data name="Dates.Month" xml:space="preserve">
+    <value>Month</value>
+  </data>
+  <data name="Dates.SelectMonth" xml:space="preserve">
+    <value>Select month</value>
+  </data>
+  <data name="Dates.Year" xml:space="preserve">
+    <value>Year</value>
+  </data>
+  <data name="Editor.AddField" xml:space="preserve">
+    <value>Add field</value>
+  </data>
+  <data name="Editor.AddWebsite" xml:space="preserve">
+    <value>Add website</value>
+  </data>
+  <data name="Editor.BaseDomain" xml:space="preserve">
+    <value>Base domain</value>
+  </data>
+  <data name="Editor.CertificateOfDeposit" xml:space="preserve">
+    <value>Certificate of deposit</value>
+  </data>
+  <data name="Editor.Checkbox" xml:space="preserve">
+    <value>Checkbox</value>
+  </data>
+  <data name="Editor.Checking" xml:space="preserve">
+    <value>Checking</value>
+  </data>
+  <data name="Editor.Collections" xml:space="preserve">
+    <value>Collections</value>
+  </data>
+  <data name="Editor.CreateResultUnconfirmed" xml:space="preserve">
+    <value>The creation result could not be confirmed. Sync and check the vault to avoid creating a duplicate.</value>
+  </data>
+  <data name="Editor.CurrentFolder" xml:space="preserve">
+    <value>Current folder</value>
+  </data>
+  <data name="Editor.Default" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="Editor.DuplicateStagedAttachment" xml:space="preserve">
+    <value>An attachment with this name is already selected. Remove or rename it first.</value>
+  </data>
+  <data name="Editor.EditItem" xml:space="preserve">
+    <value>Edit {0}</value>
+    <comment>{0} = kind.</comment>
+  </data>
+  <data name="Editor.Exact" xml:space="preserve">
+    <value>Exact</value>
+  </data>
+  <data name="Editor.ExistingFieldValueIsPreserved" xml:space="preserve">
+    <value>Existing field value is preserved</value>
+  </data>
+  <data name="Editor.Favorite" xml:space="preserve">
+    <value>Favorite</value>
+  </data>
+  <data name="Editor.FieldName" xml:space="preserve">
+    <value>Field name</value>
+  </data>
+  <data name="Editor.FieldType" xml:space="preserve">
+    <value>Field type</value>
+  </data>
+  <data name="Editor.Finish" xml:space="preserve">
+    <value>Finish</value>
+  </data>
+  <data name="Editor.GeneratePassword" xml:space="preserve">
+    <value>Generate password</value>
+  </data>
+  <data name="Editor.GenerateUsername" xml:space="preserve">
+    <value>Generate username</value>
+  </data>
+  <data name="Editor.Hidden" xml:space="preserve">
+    <value>Hidden</value>
+  </data>
+  <data name="Editor.Host" xml:space="preserve">
+    <value>Host</value>
+  </data>
+  <data name="Editor.InvalidAttachmentFile" xml:space="preserve">
+    <value>Could not select this attachment. Choose a readable, non-empty file up to 500 MB.</value>
+  </data>
+  <data name="Editor.InvestmentBrokerage" xml:space="preserve">
+    <value>Investment / brokerage</value>
+  </data>
+  <data name="Editor.LineOfCredit" xml:space="preserve">
+    <value>Line of credit</value>
+  </data>
+  <data name="Editor.LinkTo" xml:space="preserve">
+    <value>Link to</value>
+  </data>
+  <data name="Editor.Linked" xml:space="preserve">
+    <value>Linked</value>
+  </data>
+  <data name="Editor.MakePrimaryWebsite" xml:space="preserve">
+    <value>Make primary website</value>
+  </data>
+  <data name="Editor.MasterPasswordRePrompt" xml:space="preserve">
+    <value>Master password re-prompt</value>
+  </data>
+  <data name="Editor.MatchDetection" xml:space="preserve">
+    <value>Match detection</value>
+  </data>
+  <data name="Editor.MoneyMarket" xml:space="preserve">
+    <value>Money market</value>
+  </data>
+  <data name="Editor.NewItem" xml:space="preserve">
+    <value>New {0}</value>
+    <comment>{0} = kind.</comment>
+  </data>
+  <data name="Editor.NoWritableCollections" xml:space="preserve">
+    <value>You cannot add items to any collection in this organization.</value>
+  </data>
+  <data name="Editor.NoWritableVault" xml:space="preserve">
+    <value>No vault is available for new items. Check organization and collection permissions.</value>
+  </data>
+  <data name="Editor.NotSpecified" xml:space="preserve">
+    <value>Not specified</value>
+  </data>
+  <data name="Editor.OfflineEditsHint" xml:space="preserve">
+    <value>Your unsaved edits are retained while offline. Reconnect to save them.</value>
+  </data>
+  <data name="Editor.Organization" xml:space="preserve">
+    <value>Organization</value>
+  </data>
+  <data name="Editor.Owner" xml:space="preserve">
+    <value>Owner</value>
+  </data>
+  <data name="Editor.PendingAttachmentSize" xml:space="preserve">
+    <value>{0:N0} bytes · Pending upload</value>
+    <comment>{0} = file.Length.</comment>
+  </data>
+  <data name="Editor.PendingAttachmentsHint" xml:space="preserve">
+    <value>The item is saved. Continue uploading remaining files or retry sync; closing only discards files that have not been uploaded.</value>
+  </data>
+  <data name="Editor.PrimaryWebsite" xml:space="preserve">
+    <value>Primary website</value>
+  </data>
+  <data name="Editor.Reconnect" xml:space="preserve">
+    <value>Reconnect</value>
+  </data>
+  <data name="Editor.RegularExpression" xml:space="preserve">
+    <value>Regular expression</value>
+  </data>
+  <data name="Editor.RemoveAttachment" xml:space="preserve">
+    <value>Remove attachment {0}</value>
+    <comment>{0} = file.Name.</comment>
+  </data>
+  <data name="Editor.RemovePasskey" xml:space="preserve">
+    <value>Remove passkey {0}</value>
+    <comment>{0} = name.</comment>
+  </data>
+  <data name="Editor.RetryUpload" xml:space="preserve">
+    <value>Retry upload</value>
+  </data>
+  <data name="Editor.SaveFailed" xml:space="preserve">
+    <value>Could not save. Check the fields, selected files, permissions, and connection.</value>
+  </data>
+  <data name="Editor.Saved" xml:space="preserve">
+    <value>Saved.</value>
+  </data>
+  <data name="Editor.SavedWithIncompleteAttachments" xml:space="preserve">
+    <value>The item was saved, but attachment upload or sync did not finish. Retry, or continue from its editor later.</value>
+  </data>
+  <data name="Editor.Savings" xml:space="preserve">
+    <value>Savings</value>
+  </data>
+  <data name="Editor.SelectedPasskeysWillBeRemovedWhenYouSave" xml:space="preserve">
+    <value>Selected passkeys will be removed when you save.</value>
+  </data>
+  <data name="Editor.StagedAttachmentsHint" xml:space="preserve">
+    <value>Files are encrypted and uploaded after the item is saved. Up to 500 MB per file; server and account limits still apply.</value>
+  </data>
+  <data name="Editor.StartsWith" xml:space="preserve">
+    <value>Starts with</value>
+  </data>
+  <data name="Editor.UnconfirmedCreateHint" xml:space="preserve">
+    <value>The creation result is unconfirmed. Close this panel, sync and check the vault. Saving again is disabled to avoid duplicates.</value>
+  </data>
+  <data name="Editor.Value" xml:space="preserve">
+    <value>Value</value>
+  </data>
+  <data name="Editor.WebsiteURI" xml:space="preserve">
+    <value>Website URI</value>
+  </data>
+  <data name="Editor.WebsitesAndApps" xml:space="preserve">
+    <value>Websites and apps</value>
+  </data>
+  <data name="Fields.accountNumber" xml:space="preserve">
+    <value>Account number</value>
+  </data>
+  <data name="Fields.accountType" xml:space="preserve">
+    <value>Account type</value>
+  </data>
+  <data name="Fields.address1" xml:space="preserve">
+    <value>Address1</value>
+  </data>
+  <data name="Fields.address2" xml:space="preserve">
+    <value>Address2</value>
+  </data>
+  <data name="Fields.address3" xml:space="preserve">
+    <value>Address3</value>
+  </data>
+  <data name="Fields.bankContactPhone" xml:space="preserve">
+    <value>Bank contact phone</value>
+  </data>
+  <data name="Fields.bankName" xml:space="preserve">
+    <value>Bank name</value>
+  </data>
+  <data name="Fields.birthPlace" xml:space="preserve">
+    <value>Birth place</value>
+  </data>
+  <data name="Fields.branchNumber" xml:space="preserve">
+    <value>Branch number</value>
+  </data>
+  <data name="Fields.brand" xml:space="preserve">
+    <value>Brand</value>
+  </data>
+  <data name="Fields.cardholderName" xml:space="preserve">
+    <value>Cardholder name</value>
+  </data>
+  <data name="Fields.city" xml:space="preserve">
+    <value>City</value>
+  </data>
+  <data name="Fields.code" xml:space="preserve">
+    <value>Code</value>
+  </data>
+  <data name="Fields.company" xml:space="preserve">
+    <value>Company</value>
+  </data>
+  <data name="Fields.country" xml:space="preserve">
+    <value>Country</value>
+  </data>
+  <data name="Fields.dateOfBirth" xml:space="preserve">
+    <value>Date of birth</value>
+  </data>
+  <data name="Fields.email" xml:space="preserve">
+    <value>Email</value>
+  </data>
+  <data name="Fields.expMonth" xml:space="preserve">
+    <value>Exp month</value>
+  </data>
+  <data name="Fields.expYear" xml:space="preserve">
+    <value>Exp year</value>
+  </data>
+  <data name="Fields.expirationDate" xml:space="preserve">
+    <value>Expiration date</value>
+  </data>
+  <data name="Fields.firstName" xml:space="preserve">
+    <value>First name</value>
+  </data>
+  <data name="Fields.fullName" xml:space="preserve">
+    <value>Full name</value>
+  </data>
+  <data name="Fields.givenName" xml:space="preserve">
+    <value>Given name</value>
+  </data>
+  <data name="Fields.iban" xml:space="preserve">
+    <value>IBAN</value>
+  </data>
+  <data name="Fields.issueDate" xml:space="preserve">
+    <value>Issue date</value>
+  </data>
+  <data name="Fields.issuingAuthority" xml:space="preserve">
+    <value>Issuing authority</value>
+  </data>
+  <data name="Fields.issuingCountry" xml:space="preserve">
+    <value>Issuing country</value>
+  </data>
+  <data name="Fields.issuingState" xml:space="preserve">
+    <value>Issuing state</value>
+  </data>
+  <data name="Fields.keyFingerprint" xml:space="preserve">
+    <value>Key fingerprint</value>
+  </data>
+  <data name="Fields.lastName" xml:space="preserve">
+    <value>Last name</value>
+  </data>
+  <data name="Fields.licenseClass" xml:space="preserve">
+    <value>License class</value>
+  </data>
+  <data name="Fields.licenseNumber" xml:space="preserve">
+    <value>License number</value>
+  </data>
+  <data name="Fields.middleName" xml:space="preserve">
+    <value>Middle name</value>
+  </data>
+  <data name="Fields.name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="Fields.nameOnAccount" xml:space="preserve">
+    <value>Name on account</value>
+  </data>
+  <data name="Fields.nationalIdentificationNumber" xml:space="preserve">
+    <value>National identification number</value>
+  </data>
+  <data name="Fields.nationality" xml:space="preserve">
+    <value>Nationality</value>
+  </data>
+  <data name="Fields.notes" xml:space="preserve">
+    <value>Notes</value>
+  </data>
+  <data name="Fields.number" xml:space="preserve">
+    <value>Number</value>
+  </data>
+  <data name="Fields.passportNumber" xml:space="preserve">
+    <value>Passport number</value>
+  </data>
+  <data name="Fields.passportType" xml:space="preserve">
+    <value>Passport type</value>
+  </data>
+  <data name="Fields.password" xml:space="preserve">
+    <value>Password</value>
+  </data>
+  <data name="Fields.phone" xml:space="preserve">
+    <value>Phone</value>
+  </data>
+  <data name="Fields.pin" xml:space="preserve">
+    <value>PIN</value>
+  </data>
+  <data name="Fields.postalCode" xml:space="preserve">
+    <value>Postal code</value>
+  </data>
+  <data name="Fields.privateKey" xml:space="preserve">
+    <value>Private key</value>
+  </data>
+  <data name="Fields.publicKey" xml:space="preserve">
+    <value>Public key</value>
+  </data>
+  <data name="Fields.routingNumber" xml:space="preserve">
+    <value>Routing number</value>
+  </data>
+  <data name="Fields.sex" xml:space="preserve">
+    <value>Sex</value>
+  </data>
+  <data name="Fields.ssn" xml:space="preserve">
+    <value>Social security number</value>
+  </data>
+  <data name="Fields.state" xml:space="preserve">
+    <value>State</value>
+  </data>
+  <data name="Fields.surname" xml:space="preserve">
+    <value>Surname</value>
+  </data>
+  <data name="Fields.swiftCode" xml:space="preserve">
+    <value>SWIFT code</value>
+  </data>
+  <data name="Fields.title" xml:space="preserve">
+    <value>Title</value>
+  </data>
+  <data name="Fields.totp" xml:space="preserve">
+    <value>Authenticator key (TOTP)</value>
+  </data>
+  <data name="Fields.uri" xml:space="preserve">
+    <value>Primary website</value>
+  </data>
+  <data name="Fields.username" xml:space="preserve">
+    <value>Username</value>
+  </data>
+  <data name="Generator.AKeyIsSavedLeaveBlankToReuseIt" xml:space="preserve">
+    <value>A key is saved. Leave blank to reuse it.</value>
+  </data>
+  <data name="Generator.APIKey" xml:space="preserve">
+    <value>API key</value>
+  </data>
+  <data name="Generator.AddressIdentifier" xml:space="preserve">
+    <value>Address identifier</value>
+  </data>
+  <data name="Generator.AliasProviderDenied" xml:space="preserve">
+    <value>The provider denied the request. Check API permissions or your subscription.</value>
+  </data>
+  <data name="Generator.AliasProviderSettingsSaveFailed" xml:space="preserve">
+    <value>Alias created. Provider settings could not be saved.</value>
+  </data>
+  <data name="Generator.AliasProviderUnreachable" xml:space="preserve">
+    <value>Could not reach the alias provider. Check your connection.</value>
+  </data>
+  <data name="Generator.AvoidAmbiguousCharacters" xml:space="preserve">
+    <value>Avoid ambiguous characters</value>
+  </data>
+  <data name="Generator.CancelServerTrust" xml:space="preserve">
+    <value>Cancel server trust</value>
+  </data>
+  <data name="Generator.CapitalizeWord" xml:space="preserve">
+    <value>Capitalize word</value>
+  </data>
+  <data name="Generator.CapitalizeWords" xml:space="preserve">
+    <value>Capitalize words</value>
+  </data>
+  <data name="Generator.CatchAllEmail" xml:space="preserve">
+    <value>Catch-all email</value>
+  </data>
+  <data name="Generator.CheckTheGeneratorOptionsAndAddress" xml:space="preserve">
+    <value>Check the generator options and address.</value>
+  </data>
+  <data name="Generator.ConfirmLocalAliasProvider" xml:space="preserve">
+    <value>This address uses HTTP or points to a local network. Confirm to send the API key to this address.</value>
+  </data>
+  <data name="Generator.CouldNotReadSavedAliasSettings" xml:space="preserve">
+    <value>Could not read saved alias settings.</value>
+  </data>
+  <data name="Generator.CouldNotReadSavedGeneratorOptions" xml:space="preserve">
+    <value>Could not read saved generator options.</value>
+  </data>
+  <data name="Generator.CouldNotRemoveSavedAliasSettings" xml:space="preserve">
+    <value>Could not remove saved alias settings.</value>
+  </data>
+  <data name="Generator.CouldNotSaveGeneratorOptions" xml:space="preserve">
+    <value>Could not save generator options.</value>
+  </data>
+  <data name="Generator.CouldNotUseTheSavedAliasSettings" xml:space="preserve">
+    <value>Could not use the saved alias settings.</value>
+  </data>
+  <data name="Generator.Domain" xml:space="preserve">
+    <value>Domain</value>
+  </data>
+  <data name="Generator.EmailDomain" xml:space="preserve">
+    <value>Email domain</value>
+  </data>
+  <data name="Generator.EnterAValidAPIKey" xml:space="preserve">
+    <value>Enter a valid API key.</value>
+  </data>
+  <data name="Generator.EnterAValidEmailDomain" xml:space="preserve">
+    <value>Enter a valid email domain.</value>
+  </data>
+  <data name="Generator.EnterAValidSelfHostedServerURL" xml:space="preserve">
+    <value>Enter a valid self-hosted server URL.</value>
+  </data>
+  <data name="Generator.ForwardedEmailAlias" xml:space="preserve">
+    <value>Forwarded email alias</value>
+  </data>
+  <data name="Generator.GenerateAlias" xml:space="preserve">
+    <value>Generate alias</value>
+  </data>
+  <data name="Generator.GeneratedValue" xml:space="preserve">
+    <value>Generated value</value>
+  </data>
+  <data name="Generator.Generator" xml:space="preserve">
+    <value>Generator</value>
+  </data>
+  <data name="Generator.ClearHistory" xml:space="preserve">
+    <value>Clear history</value>
+  </data>
+  <data name="Generator.GeneratorHistory" xml:space="preserve">
+    <value>Generator history</value>
+  </data>
+  <data name="Generator.HistoryLifetimeHint" xml:space="preserve">
+    <value>History clears when the vault locks or the app exits.</value>
+  </data>
+  <data name="Generator.IncludeNumber" xml:space="preserve">
+    <value>Include number</value>
+  </data>
+  <data name="Generator.InvalidGeneratedAddress" xml:space="preserve">
+    <value>Could not generate a valid address. Check the email, domain, and address length.</value>
+  </data>
+  <data name="Generator.InvalidProviderAlias" xml:space="preserve">
+    <value>The provider did not return a valid email alias.</value>
+  </data>
+  <data name="Generator.Length" xml:space="preserve">
+    <value>Length</value>
+  </data>
+  <data name="Generator.LowercaseAZ" xml:space="preserve">
+    <value>Lowercase a–z</value>
+  </data>
+  <data name="Generator.MinimumDigits" xml:space="preserve">
+    <value>Minimum digits</value>
+  </data>
+  <data name="Generator.MinimumSymbols" xml:space="preserve">
+    <value>Minimum symbols</value>
+  </data>
+  <data name="Generator.NoHistoryYet" xml:space="preserve">
+    <value>No history yet.</value>
+  </data>
+  <data name="Generator.NumberOfWords" xml:space="preserve">
+    <value>Number of words</value>
+  </data>
+  <data name="Generator.Numbers09" xml:space="preserve">
+    <value>Numbers 0–9</value>
+  </data>
+  <data name="Generator.Passphrase" xml:space="preserve">
+    <value>Passphrase</value>
+  </data>
+  <data name="Generator.PasswordGenerator" xml:space="preserve">
+    <value>Password generator</value>
+  </data>
+  <data name="Generator.PlusAddressMailbox" xml:space="preserve">
+    <value>Email address</value>
+  </data>
+  <data name="Generator.PlusAddressedEmail" xml:space="preserve">
+    <value>Plus addressed email</value>
+  </data>
+  <data name="Generator.Provider" xml:space="preserve">
+    <value>Provider</value>
+  </data>
+  <data name="Generator.Random" xml:space="preserve">
+    <value>Random</value>
+  </data>
+  <data name="Generator.RandomWord" xml:space="preserve">
+    <value>Random word</value>
+  </data>
+  <data name="Generator.RecommendedPasswordLength" xml:space="preserve">
+    <value>Use at least 14 characters for a stronger password.</value>
+  </data>
+  <data name="Generator.Regenerate" xml:space="preserve">
+    <value>Regenerate</value>
+  </data>
+  <data name="Generator.RemoveSavedKey" xml:space="preserve">
+    <value>Remove saved key</value>
+  </data>
+  <data name="Generator.ResultLength" xml:space="preserve">
+    <value>Length · {0}</value>
+    <comment>{0} = shownValue.Length.</comment>
+  </data>
+  <data name="Generator.SelfHostedServerURLOptional" xml:space="preserve">
+    <value>Self-hosted server URL (optional)</value>
+  </data>
+  <data name="Generator.Symbols" xml:space="preserve">
+    <value>Symbols !@#$…</value>
+  </data>
+  <data name="Generator.TheSavedKeyAppliesToTheOriginalServer" xml:space="preserve">
+    <value>The saved key applies to the original server.</value>
+  </data>
+  <data name="Generator.TooManyRequestsTryAgainLater" xml:space="preserve">
+    <value>Too many requests. Try again later.</value>
+  </data>
+  <data name="Generator.TrustAndGenerate" xml:space="preserve">
+    <value>Trust and generate</value>
+  </data>
+  <data name="Generator.TrustSelfHostedServer" xml:space="preserve">
+    <value>Trust self-hosted server</value>
+  </data>
+  <data name="Generator.UppercaseAZ" xml:space="preserve">
+    <value>Uppercase A–Z</value>
+  </data>
+  <data name="Generator.UseThisEmail" xml:space="preserve">
+    <value>Use this email</value>
+  </data>
+  <data name="Generator.UseThisPassword" xml:space="preserve">
+    <value>Use this password</value>
+  </data>
+  <data name="Generator.UseThisUsername" xml:space="preserve">
+    <value>Use this username</value>
+  </data>
+  <data name="Generator.Username" xml:space="preserve">
+    <value>Username</value>
+  </data>
+  <data name="Generator.UsernameGenerator" xml:space="preserve">
+    <value>Username generator</value>
+  </data>
+  <data name="Generator.UsernameType" xml:space="preserve">
+    <value>Username type</value>
+  </data>
+  <data name="Generator.WebsiteName" xml:space="preserve">
+    <value>Website name</value>
+  </data>
+  <data name="Generator.WordSeparator" xml:space="preserve">
+    <value>Word separator</value>
+  </data>
+  <data name="ItemAuthorization.AuthorizationFailed" xml:space="preserve">
+    <value>Could not authorize this item. Sync and try again.</value>
+  </data>
+  <data name="ItemAuthorization.IncorrectMasterPassword" xml:space="preserve">
+    <value>The master password is incorrect. Try again.</value>
+  </data>
+  <data name="ItemAuthorization.RePromptForItem" xml:space="preserve">
+    <value>This item requires your master password again.</value>
+  </data>
+  <data name="ItemAuthorization.RePromptForSelectedItems" xml:space="preserve">
+    <value>The selected items require your master password again.</value>
+  </data>
+  <data name="ItemAuthorization.Verify" xml:space="preserve">
+    <value>Verify</value>
+  </data>
+  <data name="ItemAuthorization.VerifyMasterPassword" xml:space="preserve">
+    <value>Verify master password</value>
+  </data>
+  <data name="Ownership.EditCollections" xml:space="preserve">
+    <value>Edit collections</value>
+  </data>
+  <data name="Ownership.ItemUnavailable" xml:space="preserve">
+    <value>This item is unavailable. Close this dialog and sync.</value>
+  </data>
+  <data name="Ownership.LastCollectionWarning" xml:space="preserve">
+    <value>Removing the final collection may remove your access to this item.</value>
+  </data>
+  <data name="Ownership.Move" xml:space="preserve">
+    <value>Move</value>
+  </data>
+  <data name="Ownership.MoveToOrganization" xml:space="preserve">
+    <value>Move to organization</value>
+  </data>
+  <data name="Ownership.MovingAndSyncing" xml:space="preserve">
+    <value>Moving and syncing…</value>
+  </data>
+  <data name="Ownership.NoAvailableCollections" xml:space="preserve">
+    <value>No collections are available. Check permissions and sync.</value>
+  </data>
+  <data name="Ownership.Organization" xml:space="preserve">
+    <value>Organization</value>
+  </data>
+  <data name="Ownership.OrganizationOwnershipWarning" xml:space="preserve">
+    <value>The organization will own this item. It cannot be moved back to your personal vault. Attachments move with it.</value>
+  </data>
+  <data name="Ownership.SavingAndSyncing" xml:space="preserve">
+    <value>Saving and syncing…</value>
+  </data>
+  <data name="Ownership.UnavailableCollection" xml:space="preserve">
+    <value>Unavailable collection</value>
+  </data>
+  <data name="Pin.ConfirmPIN" xml:space="preserve">
+    <value>Confirm PIN</value>
+  </data>
+  <data name="Pin.EnrollmentHint" xml:space="preserve">
+    <value>Use 6–12 digits. The master password is required after restarting.</value>
+  </data>
+  <data name="Pin.IncorrectAttemptsRemaining" xml:space="preserve">
+    <value>Incorrect PIN. {0} attempts remaining.</value>
+    <comment>{0} = left.</comment>
+  </data>
+  <data name="Pin.PIN" xml:space="preserve">
+    <value>PIN</value>
+  </data>
+  <data name="Pin.SavePIN" xml:space="preserve">
+    <value>Save PIN</value>
+  </data>
+  <data name="Pin.SetAnUnlockPIN" xml:space="preserve">
+    <value>Set an unlock PIN</value>
+  </data>
+  <data name="Send.ASendCanBeKeptForUpTo31Days" xml:space="preserve">
+    <value>A Send can be kept for up to 31 days.</value>
+  </data>
+  <data name="Send.AccessPassword" xml:space="preserve">
+    <value>Access password</value>
+  </data>
+  <data name="Send.AllTypes" xml:space="preserve">
+    <value>All types</value>
+  </data>
+  <data name="Send.AllowAccessByLink" xml:space="preserve">
+    <value>Allow access by link</value>
+  </data>
+  <data name="Send.AnyoneWithAPassword" xml:space="preserve">
+    <value>Anyone with a password</value>
+  </data>
+  <data name="Send.AnyoneWithTheLink" xml:space="preserve">
+    <value>Anyone with the link</value>
+  </data>
+  <data name="Send.ChooseFile" xml:space="preserve">
+    <value>Choose file</value>
+  </data>
+  <data name="Send.ConfirmRevoke" xml:space="preserve">
+    <value>Confirm revoke</value>
+  </data>
+  <data name="Send.Create" xml:space="preserve">
+    <value>Create</value>
+  </data>
+  <data name="Send.CreateSend" xml:space="preserve">
+    <value>Create Send</value>
+  </data>
+  <data name="Send.Custom" xml:space="preserve">
+    <value>Custom</value>
+  </data>
+  <data name="Send.DeactivateThisSend" xml:space="preserve">
+    <value>Deactivate this Send</value>
+  </data>
+  <data name="Send.Deactivated" xml:space="preserve">
+    <value>Deactivated</value>
+  </data>
+  <data name="Send.DeleteAfter" xml:space="preserve">
+    <value>Delete after</value>
+  </data>
+  <data name="Send.DeletesAt" xml:space="preserve">
+    <value>Deletes {0}</value>
+    <comment>{0} = date.</comment>
+  </data>
+  <data name="Send.DeletionDate" xml:space="preserve">
+    <value>Deletion date</value>
+  </data>
+  <data name="Send.EditSend" xml:space="preserve">
+    <value>Edit Send</value>
+  </data>
+  <data name="Send.ExpirationDate" xml:space="preserve">
+    <value>Expiration date</value>
+  </data>
+  <data name="Send.ExpirationHint" xml:space="preserve">
+    <value>The link becomes inaccessible at expiration; content remains until deletion.</value>
+  </data>
+  <data name="Send.ExpiresAfter" xml:space="preserve">
+    <value>Expires after</value>
+  </data>
+  <data name="Send.ExpiresAt" xml:space="preserve">
+    <value>Expires {0:g}</value>
+    <comment>{0} = expiry.ToLocalTime().</comment>
+  </data>
+  <data name="Send.File" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="Send.HideMyEmailFromRecipients" xml:space="preserve">
+    <value>Hide my email from recipients</value>
+  </data>
+  <data name="Send.HideTextByDefault" xml:space="preserve">
+    <value>Hide text by default</value>
+  </data>
+  <data name="Send.Inactive" xml:space="preserve">
+    <value>Inactive</value>
+  </data>
+  <data name="Send.InvalidSendInput" xml:space="preserve">
+    <value>Check the content, access settings, and dates (expiration cannot follow deletion; maximum 31 days). If another client edited this Send, refresh and try again.</value>
+  </data>
+  <data name="Send.LeaveBlankToKeepTheCurrentPassword" xml:space="preserve">
+    <value>Leave blank to keep the current password.</value>
+  </data>
+  <data name="Send.LinkAudienceHint" xml:space="preserve">
+    <value>After saving, anyone with the link can view this Send.</value>
+  </data>
+  <data name="Send.MaximumViewsOptional" xml:space="preserve">
+    <value>Maximum views (optional)</value>
+  </data>
+  <data name="Send.Never" xml:space="preserve">
+    <value>Never</value>
+  </data>
+  <data name="Send.New" xml:space="preserve">
+    <value>New</value>
+  </data>
+  <data name="Send.NewAccessPassword" xml:space="preserve">
+    <value>New access password</value>
+  </data>
+  <data name="Send.NoSendsYet" xml:space="preserve">
+    <value>No Sends yet.</value>
+  </data>
+  <data name="Send.OneDay" xml:space="preserve">
+    <value>1 day</value>
+  </data>
+  <data name="Send.PrivateNote" xml:space="preserve">
+    <value>Private note</value>
+  </data>
+  <data name="Send.RecipientVerificationUnavailable" xml:space="preserve">
+    <value>The server cannot verify designated recipients. Check the server version and account permissions.</value>
+  </data>
+  <data name="Send.RecipientsSeeTheItemAsItWasWhenShared" xml:space="preserve">
+    <value>Recipients see the item as it was when shared.</value>
+  </data>
+  <data name="Send.SaveAndAllowAccess" xml:space="preserve">
+    <value>Save and allow access</value>
+  </data>
+  <data name="Send.SearchSends" xml:space="preserve">
+    <value>Search Sends</value>
+  </data>
+  <data name="Send.SendCreated" xml:space="preserve">
+    <value>Send created.</value>
+  </data>
+  <data name="Send.SendLinkRevoked" xml:space="preserve">
+    <value>Send link revoked.</value>
+  </data>
+  <data name="Send.SendOperationFailed" xml:space="preserve">
+    <value>The Send operation failed. Check your server, account permissions, or disk space.</value>
+  </data>
+  <data name="Send.SendSaved" xml:space="preserve">
+    <value>Send saved.</value>
+  </data>
+  <data name="Send.SendType" xml:space="preserve">
+    <value>Send type</value>
+  </data>
+  <data name="Send.SevenDays" xml:space="preserve">
+    <value>7 days</value>
+  </data>
+  <data name="Send.SpecificPeople" xml:space="preserve">
+    <value>Specific people</value>
+  </data>
+  <data name="Send.Text" xml:space="preserve">
+    <value>Text</value>
+  </data>
+  <data name="Send.TextToShare" xml:space="preserve">
+    <value>Text to share</value>
+  </data>
+  <data name="Send.ThirtyDays" xml:space="preserve">
+    <value>30 days</value>
+  </data>
+  <data name="Send.ThreeDays" xml:space="preserve">
+    <value>3 days</value>
+  </data>
+  <data name="Send.Time" xml:space="preserve">
+    <value>Time</value>
+  </data>
+  <data name="Send.TwoDays" xml:space="preserve">
+    <value>2 days</value>
+  </data>
+  <data name="Send.UpTo500MBWhenAllowedByTheServer" xml:space="preserve">
+    <value>Up to 500 MB when allowed by the server.</value>
+  </data>
+  <data name="Send.VaultItem" xml:space="preserve">
+    <value>Vault item</value>
+  </data>
+  <data name="Send.VerifiedRecipientsHint" xml:space="preserve">
+    <value>Only the specified recipients can view this item after verifying their email.</value>
+  </data>
+  <data name="Send.ViewCount" xml:space="preserve">
+    <value>{0} · {1} views</value>
+    <comment>{0} = typeName, {1} = entry.Views.</comment>
+  </data>
+  <data name="Send.WhoCanView" xml:space="preserve">
+    <value>Who can view</value>
+  </data>
+  <data name="Settings.ClearClipboard" xml:space="preserve">
+    <value>Clear clipboard</value>
+  </data>
+  <data name="Settings.ClearClipboardHint" xml:space="preserve">
+    <value>Automatically clear content copied from Arcwarden. Locking the vault also clears it.</value>
+  </data>
+  <data name="Settings.ClipboardSeconds" xml:space="preserve">
+    <value>{0} seconds</value>
+  </data>
+  <data name="Settings.ClipboardOneMinute" xml:space="preserve">
+    <value>1 minute</value>
+  </data>
+  <data name="Settings.AccountPreferences" xml:space="preserve">
+    <value>Account preferences</value>
+  </data>
+  <data name="Settings.MinimizeOnCopy" xml:space="preserve">
+    <value>Minimize when copying</value>
+  </data>
+  <data name="Settings.MinimizeOnCopyHint" xml:space="preserve">
+    <value>Minimize the Arcwarden window after copying to the clipboard.</value>
+  </data>
+  <data name="Settings.About" xml:space="preserve">
+    <value>About</value>
+  </data>
+  <data name="Settings.Acrylic" xml:space="preserve">
+    <value>Acrylic</value>
+  </data>
+  <data name="Settings.AllowScreenCapture" xml:space="preserve">
+    <value>Allow screen capture</value>
+  </data>
+  <data name="Settings.Appearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="Settings.AppearanceHint" xml:space="preserve">
+    <value>Applies to the window, account menu, and tray menu.</value>
+  </data>
+  <data name="Settings.Archive" xml:space="preserve">
+    <value>Archive</value>
+  </data>
+  <data name="Settings.AutoSyncHint" xml:space="preserve">
+    <value>The vault syncs after unlock and when the connection returns. This switch controls the 15-minute sync interval.</value>
+  </data>
+  <data name="Settings.AutomaticSync" xml:space="preserve">
+    <value>Automatic sync</value>
+  </data>
+  <data name="Settings.BackgroundMaterial" xml:space="preserve">
+    <value>Background material</value>
+  </data>
+  <data name="Settings.BackgroundRunningHint" xml:space="preserve">
+    <value>Keep Arcwarden running when its window closes.</value>
+  </data>
+  <data name="Settings.BitwardenAndroidReference" xml:space="preserve">
+    <value>Bitwarden Android · UI reference</value>
+  </data>
+  <data name="Settings.BitwardenDesktopReference" xml:space="preserve">
+    <value>Bitwarden Desktop · API reference</value>
+  </data>
+  <data name="Settings.BrowserHostConflictHint" xml:space="preserve">
+    <value>Another desktop host is registered for this connection. You can switch it to Arcwarden.</value>
+  </data>
+  <data name="Settings.BrowserHostSettingsUnavailable" xml:space="preserve">
+    <value>The browser's desktop connection settings are unavailable.</value>
+  </data>
+  <data name="Settings.BrowserIntegrationHint" xml:space="preserve">
+    <value>Allow the official Bitwarden extension in Chrome, Edge, and Firefox to request Windows Hello unlock.</value>
+  </data>
+  <data name="Settings.Connections" xml:space="preserve">
+    <value>Connections</value>
+  </data>
+  <data name="Settings.Copyright" xml:space="preserve">
+    <value>© 2026 Arcwarden contributors · MIT</value>
+  </data>
+  <data name="Settings.CountsInactivityInArcwarden" xml:space="preserve">
+    <value>Counts inactivity in Arcwarden.</value>
+  </data>
+  <data name="Settings.CustomDuration" xml:space="preserve">
+    <value>Custom duration</value>
+  </data>
+  <data name="Settings.CustomMinutes" xml:space="preserve">
+    <value>Custom minutes</value>
+  </data>
+  <data name="Settings.CustomTimeoutRange" xml:space="preserve">
+    <value>1–1440 minutes.</value>
+  </data>
+  <data name="Settings.CustomizeSidebar" xml:space="preserve">
+    <value>Customize sidebar</value>
+  </data>
+  <data name="Settings.Dark" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="Settings.DisplayZoom" xml:space="preserve">
+    <value>Display zoom</value>
+  </data>
+  <data name="Settings.DisplayLanguage" xml:space="preserve">
+    <value>Display language</value>
+  </data>
+  <data name="Settings.EndsTheSessionWhenArcwardenFullyExits" xml:space="preserve">
+    <value>Ends the session when Arcwarden fully exits.</value>
+  </data>
+  <data name="Settings.Export" xml:space="preserve">
+    <value>Export</value>
+  </data>
+  <data name="Settings.Favorites" xml:space="preserve">
+    <value>Favorites</value>
+  </data>
+  <data name="Settings.FourHours" xml:space="preserve">
+    <value>4 hours</value>
+  </data>
+  <data name="Settings.HideTrayIcon" xml:space="preserve">
+    <value>Hide tray icon</value>
+  </data>
+  <data name="Settings.IdleTimeoutHint" xml:space="preserve">
+    <value>Triggers after 5 minutes without Windows input.</value>
+  </data>
+  <data name="Settings.Import" xml:space="preserve">
+    <value>Import</value>
+  </data>
+  <data name="Settings.KeyboardShortcuts" xml:space="preserve">
+    <value>Keyboard shortcuts</value>
+  </data>
+  <data name="Settings.LanguageAndAppearance" xml:space="preserve">
+    <value>Language and appearance</value>
+  </data>
+  <data name="Settings.LaunchAtStartup" xml:space="preserve">
+    <value>Launch at startup</value>
+  </data>
+  <data name="Settings.LaunchArcwardenAgainToReopenTheWindow" xml:space="preserve">
+    <value>Launch Arcwarden again to reopen the window.</value>
+  </data>
+  <data name="Settings.Light" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="Settings.LockTimeoutHint" xml:space="preserve">
+    <value>Applies the timeout action when Windows locks.</value>
+  </data>
+  <data name="Settings.LockVault" xml:space="preserve">
+    <value>Lock vault</value>
+  </data>
+  <data name="Settings.MITLicense" xml:space="preserve">
+    <value>MIT license</value>
+  </data>
+  <data name="Settings.Mica" xml:space="preserve">
+    <value>Mica</value>
+  </data>
+  <data name="Settings.NeverTimeoutHint" xml:space="preserve">
+    <value>Inactivity and system events won’t automatically lock or sign out.</value>
+  </data>
+  <data name="Settings.OnAppRestart" xml:space="preserve">
+    <value>On app restart</value>
+  </data>
+  <data name="Settings.OnSystemIdle" xml:space="preserve">
+    <value>On system idle</value>
+  </data>
+  <data name="Settings.OnSystemLock" xml:space="preserve">
+    <value>On system lock</value>
+  </data>
+  <data name="Settings.OnSystemSleep" xml:space="preserve">
+    <value>On system sleep</value>
+  </data>
+  <data name="Settings.OpenArcwardenWhenYouSignInToWindows" xml:space="preserve">
+    <value>Open Arcwarden when you sign in to Windows.</value>
+  </data>
+  <data name="Settings.OpenSourceProjectsAndReferences" xml:space="preserve">
+    <value>Open-source projects and references</value>
+  </data>
+  <data name="Settings.PinRequirements" xml:space="preserve">
+    <value>6–12 digits. The master password is required after five failed attempts.</value>
+  </data>
+  <data name="Settings.QuickLockHint" xml:space="preserve">
+    <value>Lock the vault even when the window is in the background.</value>
+  </data>
+  <data name="Settings.QuickLockVault" xml:space="preserve">
+    <value>Quick lock vault</value>
+  </data>
+  <data name="Settings.ResetSidebarDefaults" xml:space="preserve">
+    <value>Reset sidebar defaults</value>
+  </data>
+  <data name="Settings.RunInTheBackground" xml:space="preserve">
+    <value>Run in the background</value>
+  </data>
+  <data name="Settings.ScreenCaptureHint" xml:space="preserve">
+    <value>When off, Windows excludes the Arcwarden window from screenshots, recordings, and screen sharing.</value>
+  </data>
+  <data name="Settings.ScreenCaptureSettingFailed" xml:space="preserve">
+    <value>Windows could not apply the screen capture setting.</value>
+  </data>
+  <data name="Settings.Security" xml:space="preserve">
+    <value>Security</value>
+  </data>
+  <data name="Settings.SessionTimeout" xml:space="preserve">
+    <value>Session timeout</value>
+  </data>
+  <data name="Settings.SetQuickLockShortcut" xml:space="preserve">
+    <value>Set quick lock shortcut</value>
+  </data>
+  <data name="Settings.SetShortcut" xml:space="preserve">
+    <value>Set shortcut</value>
+  </data>
+  <data name="Settings.ShowSidebarItem" xml:space="preserve">
+    <value>Show {0} in sidebar</value>
+    <comment>{0} = label.</comment>
+  </data>
+  <data name="Settings.Sidebar" xml:space="preserve">
+    <value>Sidebar</value>
+  </data>
+  <data name="Settings.SidebarCustomizationHint" xml:space="preserve">
+    <value>Choose visible categories and tools. Group expansion is remembered; hidden categories remain in All items.</value>
+  </data>
+  <data name="Settings.SignOut" xml:space="preserve">
+    <value>Sign out</value>
+  </data>
+  <data name="Settings.SleepTimeoutHint" xml:space="preserve">
+    <value>Applies the timeout action when Windows goes to sleep.</value>
+  </data>
+  <data name="Settings.Solid" xml:space="preserve">
+    <value>Solid</value>
+  </data>
+  <data name="Settings.SourceCode" xml:space="preserve">
+    <value>Source code</value>
+  </data>
+  <data name="Settings.StartupAndBackground" xml:space="preserve">
+    <value>Startup and background</value>
+  </data>
+  <data name="Settings.StartupRegistrationConflict" xml:space="preserve">
+    <value>The startup entry points to another Arcwarden installation.</value>
+  </data>
+  <data name="Settings.TheWindowsStartupEntryIsUnavailable" xml:space="preserve">
+    <value>The Windows startup entry is unavailable.</value>
+  </data>
+  <data name="Settings.Theme" xml:space="preserve">
+    <value>Theme</value>
+  </data>
+  <data name="Settings.ThemeBackgroundAndZoom" xml:space="preserve">
+    <value>Theme, background material and display zoom</value>
+  </data>
+  <data name="Settings.ZoomPercent" xml:space="preserve">
+    <value>{0}%</value>
+  </data>
+  <data name="Settings.TimeoutAction" xml:space="preserve">
+    <value>Timeout action</value>
+  </data>
+  <data name="Settings.TimeoutMinutes" xml:space="preserve">
+    <value>{0} min</value>
+    <comment>{0} = minutes.</comment>
+  </data>
+  <data name="Settings.Tools" xml:space="preserve">
+    <value>Tools</value>
+  </data>
+  <data name="Settings.Trash" xml:space="preserve">
+    <value>Trash</value>
+  </data>
+  <data name="Settings.TrayVisibilityHint" xml:space="preserve">
+    <value>Open the window and manage the vault from the notification area.</value>
+  </data>
+  <data name="Settings.UnlockToChangeSecurityHint" xml:space="preserve">
+    <value>Unlock the vault to change security settings, the quick lock shortcut, and browser integration.</value>
+  </data>
+  <data name="Settings.VaultCategories" xml:space="preserve">
+    <value>Vault categories</value>
+  </data>
+  <data name="Settings.VerificationCodes" xml:space="preserve">
+    <value>Verification codes</value>
+  </data>
+  <data name="Settings.Version" xml:space="preserve">
+    <value>Version {0}</value>
+    <comment>{0} = version.</comment>
+  </data>
+  <data name="Settings.WindowsHelloStartupHint" xml:space="preserve">
+    <value>Saved per account. Use the master password for the first unlock after startup.</value>
+  </data>
+  <data name="Sharing.ActiveLinks" xml:space="preserve">
+    <value>Active links</value>
+  </data>
+  <data name="Sharing.ConfirmRevoke" xml:space="preserve">
+    <value>Confirm revoke</value>
+  </data>
+  <data name="Sharing.CopyLink" xml:space="preserve">
+    <value>Copy link</value>
+  </data>
+  <data name="Sharing.CopyShareLink" xml:space="preserve">
+    <value>Copy share link</value>
+  </data>
+  <data name="Sharing.Expiration" xml:space="preserve">
+    <value>Expires {0}</value>
+    <comment>{0} = end.</comment>
+  </data>
+  <data name="Sharing.InvalidShareInput" xml:space="preserve">
+    <value>Check the recipient emails and link expiration.</value>
+  </data>
+  <data name="Sharing.LifetimeDays" xml:space="preserve">
+    <value>{0} days</value>
+    <comment>{0} is the link lifetime.</comment>
+  </data>
+  <data name="Sharing.LifetimeDaysOne" xml:space="preserve">
+    <value>1 day</value>
+  </data>
+  <data name="Sharing.LifetimeHours" xml:space="preserve">
+    <value>{0} hours</value>
+    <comment>{0} is the link lifetime.</comment>
+  </data>
+  <data name="Sharing.LifetimeHoursOne" xml:space="preserve">
+    <value>1 hour</value>
+  </data>
+  <data name="Sharing.LinkExpiresAfter" xml:space="preserve">
+    <value>Link expires after</value>
+  </data>
+  <data name="Sharing.OneTimeShare" xml:space="preserve">
+    <value>One-time share</value>
+  </data>
+  <data name="Sharing.OrganizationLifetime" xml:space="preserve">
+    <value>Your organization sets the link lifetime to {0}.</value>
+    <comment>{0} = FormatHours(hours).</comment>
+  </data>
+  <data name="Sharing.RecipientEmailsCommaSeparated" xml:space="preserve">
+    <value>Recipient emails (comma separated)</value>
+  </data>
+  <data name="Sharing.RefreshLinks" xml:space="preserve">
+    <value>Refresh links</value>
+  </data>
+  <data name="Sharing.Revoke" xml:space="preserve">
+    <value>Revoke</value>
+  </data>
+  <data name="Sharing.ShareLinkRevoked" xml:space="preserve">
+    <value>Share link revoked.</value>
+  </data>
+  <data name="Sharing.ShareViaLink" xml:space="preserve">
+    <value>Share via link</value>
+  </data>
+  <data name="Sharing.SharingFailed" xml:space="preserve">
+    <value>The sharing operation failed. Check item permissions, account policy, and server version.</value>
+  </data>
+  <data name="Sharing.ThisItemHasNoActiveLinks" xml:space="preserve">
+    <value>This item has no active links.</value>
+  </data>
+  <data name="Sharing.VerifiedRecipientsHint" xml:space="preserve">
+    <value>Recipients verify their email to view a copy of this item. Attachments, passkeys, and password history are excluded.</value>
+  </data>
+  <data name="Shortcuts.PressAKeyCombination" xml:space="preserve">
+    <value>Press a key combination</value>
+  </data>
+  <data name="Shortcuts.RemoveShortcut" xml:space="preserve">
+    <value>Remove shortcut</value>
+  </data>
+  <data name="Shortcuts.ShortcutInputHint" xml:space="preserve">
+    <value>Hold Ctrl, Alt, or Shift and press a letter, number, or function key.</value>
+  </data>
+  <data name="Transfer.AccountRestrictedExportHint" xml:space="preserve">
+    <value>Only this account with its current encryption key can import this file.</value>
+  </data>
+  <data name="Transfer.AccountRestrictedJSON" xml:space="preserve">
+    <value>Account-restricted JSON</value>
+  </data>
+  <data name="Transfer.BackupPassword" xml:space="preserve">
+    <value>Backup password</value>
+  </data>
+  <data name="Transfer.BackupPasswordHint" xml:space="preserve">
+    <value>Backup password (password-protected files only)</value>
+  </data>
+  <data name="Transfer.BackupPasswordRequired" xml:space="preserve">
+    <value>Enter the master password and confirm a backup password of at least 12 characters.</value>
+  </data>
+  <data name="Transfer.BrowsersCsv" xml:space="preserve">
+    <value>Browsers (.csv)</value>
+  </data>
+  <data name="Transfer.ConfirmBackupPassword" xml:space="preserve">
+    <value>Confirm backup password</value>
+  </data>
+  <data name="Transfer.DataSource" xml:space="preserve">
+    <value>Data source</value>
+  </data>
+  <data name="Transfer.DestinationVault" xml:space="preserve">
+    <value>Destination vault</value>
+  </data>
+  <data name="Transfer.DestinationCollectionHint" xml:space="preserve">
+    <value>Imported items will be shared with members who have access to their collections. Select a collection you manage.</value>
+  </data>
+  <data name="Transfer.DestinationFolder" xml:space="preserve">
+    <value>Destination folder</value>
+  </data>
+  <data name="Transfer.DestinationFolderHint" xml:space="preserve">
+    <value>Folders in the source file will be nested under the selected folder.</value>
+  </data>
+  <data name="Transfer.DestinationFolderUnavailable" xml:space="preserve">
+    <value>The selected folder is no longer available. Choose another destination.</value>
+  </data>
+  <data name="Transfer.DuplicateImportWarning" xml:space="preserve">
+    <value>Import creates new items. Importing the same data again creates duplicates.</value>
+  </data>
+  <data name="Transfer.EnterTheMasterPassword" xml:space="preserve">
+    <value>Enter the master password.</value>
+  </data>
+  <data name="Transfer.ExportFrom" xml:space="preserve">
+    <value>Export from</value>
+  </data>
+  <data name="Transfer.ManagedExportHint" xml:space="preserve">
+    <value>The export includes items you can read from collections you manage. The app refreshes access before exporting.</value>
+  </data>
+  <data name="Transfer.OrganizationRestrictedJSON" xml:space="preserve">
+    <value>Organization-restricted JSON</value>
+  </data>
+  <data name="Transfer.OrganizationRestrictedExportHint" xml:space="preserve">
+    <value>This file requires the organization and the encryption key used to export it.</value>
+  </data>
+  <data name="Transfer.ExportPersonalVault" xml:space="preserve">
+    <value>Export personal vault</value>
+  </data>
+  <data name="Transfer.ExportVault" xml:space="preserve">
+    <value>Export vault</value>
+  </data>
+  <data name="Transfer.FileContents" xml:space="preserve">
+    <value>File contents</value>
+  </data>
+  <data name="Transfer.FileFormat" xml:space="preserve">
+    <value>File format</value>
+  </data>
+  <data name="Transfer.ImportPersonalVault" xml:space="preserve">
+    <value>Import personal vault</value>
+  </data>
+  <data name="Transfer.ImportResultUnconfirmed" xml:space="preserve">
+    <value>The import could not be confirmed. Sync and check the vault before importing again.</value>
+  </data>
+  <data name="Transfer.ImportVault" xml:space="preserve">
+    <value>Import vault</value>
+  </data>
+  <data name="Transfer.Imported" xml:space="preserve">
+    <value>Imported {0} items.</value>
+    <comment>{0} = count.</comment>
+  </data>
+  <data name="Transfer.ImportedNeedsSync" xml:space="preserve">
+    <value>Imported {0} items. Sync the vault to see them.</value>
+    <comment>{0} = count.</comment>
+  </data>
+  <data name="Transfer.LocalFile" xml:space="preserve">
+    <value>Local file</value>
+  </data>
+  <data name="Transfer.PasswordProtectedExportHint" xml:space="preserve">
+    <value>Use the backup password to import this file into another account.</value>
+  </data>
+  <data name="Transfer.PasswordProtectedJSON" xml:space="preserve">
+    <value>Password-protected JSON</value>
+  </data>
+  <data name="Transfer.PasteData" xml:space="preserve">
+    <value>Paste data</value>
+  </data>
+  <data name="Transfer.ChooseKeePassKeyFile" xml:space="preserve">
+    <value>Choose key file</value>
+  </data>
+  <data name="Transfer.KeePassCredentialsFailed" xml:space="preserve">
+    <value>Could not unlock the KeePass database. Check its password and key file.</value>
+  </data>
+  <data name="Transfer.KeePassImportHint" xml:space="preserve">
+    <value>Enter the KeePass password and choose its key file if required. Attachments are transferred separately.</value>
+  </data>
+  <data name="Transfer.KeePassPassword" xml:space="preserve">
+    <value>KeePass password</value>
+  </data>
+  <data name="Transfer.DashlaneImportHint" xml:space="preserve">
+    <value>Choose the Dashlane ZIP export to import all its CSV files at once, or choose a single CSV file.</value>
+  </data>
+  <data name="Transfer.OnePasswordImportHint" xml:space="preserve">
+    <value>Choose a 1Password 8 .1pux export or its export.data file. Move attachments and passkeys separately.</value>
+  </data>
+  <data name="Transfer.ProtonPassImportHint" xml:space="preserve">
+    <value>Choose an unencrypted Proton Pass ZIP or its JSON data file. Attachments and passkeys stay in the original vault.</value>
+  </data>
+  <data name="Transfer.PersonalImportDisabled" xml:space="preserve">
+    <value>Your organization has disabled imports to the personal vault.</value>
+  </data>
+  <data name="Transfer.PlaintextCsvWarning" xml:space="preserve">
+    <value>Unencrypted CSV includes only logins and secure notes. Anyone with the file can read its passwords.</value>
+  </data>
+  <data name="Transfer.PlaintextExportWarning" xml:space="preserve">
+    <value>Anyone with this unencrypted file can read its passwords.</value>
+  </data>
+  <data name="Transfer.PlaintextZipWarning" xml:space="preserve">
+    <value>The ZIP contains an unencrypted vault and its attachments. Anyone with the file can read its contents.</value>
+  </data>
+  <data name="Transfer.TheMasterPasswordCouldNotBeVerified" xml:space="preserve">
+    <value>The master password could not be verified.</value>
+  </data>
+  <data name="Transfer.TransferFailed" xml:space="preserve">
+    <value>The operation failed. Check the file format, password, disk space, or server.</value>
+  </data>
+  <data name="Transfer.UnencryptedCSV" xml:space="preserve">
+    <value>Unencrypted CSV</value>
+  </data>
+  <data name="Transfer.UnencryptedJSON" xml:space="preserve">
+    <value>Unencrypted JSON</value>
+  </data>
+  <data name="Transfer.VaultExported" xml:space="preserve">
+    <value>Vault exported.</value>
+  </data>
+  <data name="Transfer.YourOrganizationHasDisabledVaultExport" xml:space="preserve">
+    <value>Your organization has disabled vault export.</value>
+  </data>
+  <data name="Transfer.ZIPWithAttachmentsUnencrypted" xml:space="preserve">
+    <value>ZIP with attachments (unencrypted)</value>
+  </data>
+  <data name="Tray.ArcwardenTrayMenu" xml:space="preserve">
+    <value>Arcwarden tray menu</value>
+  </data>
+  <data name="Tray.ExitArcwarden" xml:space="preserve">
+    <value>Exit Arcwarden</value>
+  </data>
+  <data name="Tray.OpenArcwarden" xml:space="preserve">
+    <value>Open Arcwarden</value>
+  </data>
+  <data name="Tray.TrayMenu" xml:space="preserve">
+    <value>Tray menu</value>
+  </data>
+  <data name="Unlock.CachedVaultUnlockHint" xml:space="preserve">
+    <value>Unlock the synced encrypted copy on this device. A network connection is not required.</value>
+  </data>
+  <data name="Unlock.SignInAgain" xml:space="preserve">
+    <value>Sign in again</value>
+  </data>
+  <data name="Unlock.UnlockVault" xml:space="preserve">
+    <value>Unlock vault</value>
+  </data>
+  <data name="Vault.Actions" xml:space="preserve">
+    <value>Actions</value>
+  </data>
+  <data name="Vault.AllItems" xml:space="preserve">
+    <value>All items</value>
+  </data>
+  <data name="Vault.BankAccount" xml:space="preserve">
+    <value>Bank account</value>
+  </data>
+  <data name="Vault.BankAccounts" xml:space="preserve">
+    <value>Bank accounts</value>
+  </data>
+  <data name="Vault.BrowserHostConflict" xml:space="preserve">
+    <value>Another Bitwarden desktop host is registered. Arcwarden could not register its connection.</value>
+  </data>
+  <data name="Vault.ArcwardenVaultLocked" xml:space="preserve">
+    <value>Arcwarden · Vault locked</value>
+  </data>
+  <data name="Vault.ArcwardenVaultUnlocked" xml:space="preserve">
+    <value>Arcwarden · Vault unlocked</value>
+  </data>
+  <data name="Vault.ArcwardenWillStartWhenYouSignInToWindows" xml:space="preserve">
+    <value>Arcwarden will start when you sign in to Windows.</value>
+  </data>
+  <data name="Vault.CanEdit" xml:space="preserve">
+    <value>Can edit</value>
+  </data>
+  <data name="Vault.Card" xml:space="preserve">
+    <value>Card</value>
+  </data>
+  <data name="Vault.Cards" xml:space="preserve">
+    <value>Cards</value>
+  </data>
+  <data name="Vault.ChangeAppliedCouldNotSaveItToThisDevice" xml:space="preserve">
+    <value>Change applied. Could not save it to this device.</value>
+  </data>
+  <data name="Vault.CheckTheInputOrSyncAndTryAgain" xml:space="preserve">
+    <value>Check the input, or sync and try again.</value>
+  </data>
+  <data name="Vault.ClearSelection" xml:space="preserve">
+    <value>Clear selection</value>
+  </data>
+  <data name="Vault.Clone" xml:space="preserve">
+    <value>Clone</value>
+  </data>
+  <data name="Vault.CloneName" xml:space="preserve">
+    <value>{0} (copy)</value>
+    <comment>{0} = item.Name.</comment>
+  </data>
+  <data name="Vault.CloseDetails" xml:space="preserve">
+    <value>Close details</value>
+  </data>
+  <data name="Vault.Collection" xml:space="preserve">
+    <value>Collection</value>
+  </data>
+  <data name="Vault.CollectionsUpdated" xml:space="preserve">
+    <value>Collections updated.</value>
+  </data>
+  <data name="Vault.ConfirmArchiveItem" xml:space="preserve">
+    <value>Archive “{0}”? Archived items are available from Archive.</value>
+    <comment>{0} is the item name.</comment>
+  </data>
+  <data name="Vault.ConfirmArchiveItems" xml:space="preserve">
+    <value>Archive {0} items? Archived items are available from Archive.</value>
+    <comment>{0} is the number of selected items.</comment>
+  </data>
+  <data name="Vault.ConfirmDeleteFolder" xml:space="preserve">
+    <value>Permanently delete “{0}”? Its items and subfolders will stay in your vault.</value>
+    <comment>{0} = folderDelete.Name.</comment>
+  </data>
+  <data name="Vault.ConfirmPermanentDeleteItem" xml:space="preserve">
+    <value>Permanently delete “{0}”? This cannot be undone.</value>
+    <comment>{0} = items[0].Name.</comment>
+  </data>
+  <data name="Vault.ConfirmPermanentDeleteItems" xml:space="preserve">
+    <value>Permanently delete these {0} items? This cannot be undone.</value>
+    <comment>{0} = items.Length.</comment>
+  </data>
+  <data name="Vault.ConfirmTrashItem" xml:space="preserve">
+    <value>Move “{0}” to the trash?</value>
+    <comment>{0} = items[0].Name.</comment>
+  </data>
+  <data name="Vault.ConfirmTrashItems" xml:space="preserve">
+    <value>Move {0} items to the trash?</value>
+    <comment>{0} = items.Length.</comment>
+  </data>
+  <data name="Vault.ConnectionRestoredVaultSynced" xml:space="preserve">
+    <value>Connection restored. Vault synced.</value>
+  </data>
+  <data name="Vault.Copied" xml:space="preserve">
+    <value>Copied.</value>
+  </data>
+  <data name="Vault.CopyField" xml:space="preserve">
+    <value>Copy {0}</value>
+    <comment>{0} is the localized field label.</comment>
+  </data>
+  <data name="Vault.CopyPassword" xml:space="preserve">
+    <value>Copy password</value>
+  </data>
+  <data name="Vault.CopyUsername" xml:space="preserve">
+    <value>Copy username</value>
+  </data>
+  <data name="Vault.CopyVerificationCode" xml:space="preserve">
+    <value>Copy verification code</value>
+  </data>
+  <data name="Vault.CopyWebsite" xml:space="preserve">
+    <value>Copy website</value>
+  </data>
+  <data name="Vault.CouldNotCopy" xml:space="preserve">
+    <value>Could not copy.</value>
+  </data>
+  <data name="Vault.CouldNotCopyThePassword" xml:space="preserve">
+    <value>Could not copy the password.</value>
+  </data>
+  <data name="Vault.CouldNotCopyThisFieldSyncAndTryAgain" xml:space="preserve">
+    <value>Could not copy this field. Sync and try again.</value>
+  </data>
+  <data name="Vault.CouldNotEnableWindowsHello" xml:space="preserve">
+    <value>Could not enable Windows Hello.</value>
+  </data>
+  <data name="Vault.CouldNotReadItemContents" xml:space="preserve">
+    <value>Could not read item contents.</value>
+  </data>
+  <data name="Vault.CouldNotReadPasswordHistory" xml:space="preserve">
+    <value>Could not read password history.</value>
+  </data>
+  <data name="Vault.CouldNotReadThePasswordForThisItem" xml:space="preserve">
+    <value>Could not read the password for this item.</value>
+  </data>
+  <data name="Vault.CouldNotReadThisField" xml:space="preserve">
+    <value>Could not read this field.</value>
+  </data>
+  <data name="Vault.CouldNotUpdateBrowserIntegration" xml:space="preserve">
+    <value>Could not update browser integration.</value>
+  </data>
+  <data name="Vault.CouldNotUpdateTheWindowsStartupEntry" xml:space="preserve">
+    <value>Could not update the Windows startup entry.</value>
+  </data>
+  <data name="Vault.CustomFields" xml:space="preserve">
+    <value>Custom fields</value>
+  </data>
+  <data name="Vault.DateAdded" xml:space="preserve">
+    <value>Date added</value>
+  </data>
+  <data name="Vault.DateModified" xml:space="preserve">
+    <value>Date modified</value>
+  </data>
+  <data name="Vault.DeleteFolder" xml:space="preserve">
+    <value>Delete folder</value>
+  </data>
+  <data name="Vault.DeleteUpTo500ItemsAtATime" xml:space="preserve">
+    <value>Delete up to 500 items at a time.</value>
+  </data>
+  <data name="Vault.DriversLicense" xml:space="preserve">
+    <value>Driver’s license</value>
+  </data>
+  <data name="Vault.DriversLicenses" xml:space="preserve">
+    <value>Driver’s licenses</value>
+  </data>
+  <data name="Vault.EditFolder" xml:space="preserve">
+    <value>Edit folder</value>
+  </data>
+  <data name="Vault.EnableWindowsHelloUnlock" xml:space="preserve">
+    <value>Enable Windows Hello unlock</value>
+  </data>
+  <data name="Vault.Folder" xml:space="preserve">
+    <value>Folder</value>
+  </data>
+  <data name="Vault.FolderCreationUnconfirmed" xml:space="preserve">
+    <value>Could not confirm folder creation. Sync the vault before retrying.</value>
+  </data>
+  <data name="Vault.FolderDeleted" xml:space="preserve">
+    <value>Folder deleted.</value>
+  </data>
+  <data name="Vault.FolderMoveIncomplete" xml:space="preserve">
+    <value>The folder was created. Sync the vault to check which items moved.</value>
+  </data>
+  <data name="Vault.FolderNestingHint" xml:space="preserve">
+    <value>Use a slash to nest folders, for example Work/Projects.</value>
+  </data>
+  <data name="Vault.FolderName" xml:space="preserve">
+    <value>Folder name</value>
+  </data>
+  <data name="Vault.FolderSaved" xml:space="preserve">
+    <value>Folder saved.</value>
+  </data>
+  <data name="Vault.Folders" xml:space="preserve">
+    <value>Folders</value>
+  </data>
+  <data name="Vault.Identities" xml:space="preserve">
+    <value>Identities</value>
+  </data>
+  <data name="Vault.Identity" xml:space="preserve">
+    <value>Identity</value>
+  </data>
+  <data name="Vault.IncorrectPasswordOrCacheInvalid" xml:space="preserve">
+    <value>The master password is incorrect or the local vault cannot be read. Try again or sign in again.</value>
+  </data>
+  <data name="Vault.InvertSelection" xml:space="preserve">
+    <value>Invert selection</value>
+  </data>
+  <data name="Vault.ItemMovedToFolder" xml:space="preserve">
+    <value>Item moved.</value>
+  </data>
+  <data name="Vault.ItemNoLongerEditable" xml:space="preserve">
+    <value>This item can no longer be edited. Sync and try again.</value>
+  </data>
+  <data name="Vault.ItemPermanentlyDeleted" xml:space="preserve">
+    <value>Item permanently deleted.</value>
+  </data>
+  <data name="Vault.ItemTypes" xml:space="preserve">
+    <value>Item types</value>
+  </data>
+  <data name="Vault.ItemUpdated" xml:space="preserve">
+    <value>Item updated.</value>
+  </data>
+  <data name="Vault.ItemsMovedToFolder" xml:space="preserve">
+    <value>Selected items moved.</value>
+  </data>
+  <data name="Vault.LastSynced" xml:space="preserve">
+    <value>Last synced: {0}</value>
+    <comment>{0} = lastSync.</comment>
+  </data>
+  <data name="Vault.LinkedField" xml:space="preserve">
+    <value>Linked field</value>
+  </data>
+  <data name="Vault.LocalAccountRemovalFailed" xml:space="preserve">
+    <value>Could not remove this account's local data. Check file permissions and retry signing out.</value>
+  </data>
+  <data name="Vault.Lock" xml:space="preserve">
+    <value>Lock</value>
+  </data>
+  <data name="Vault.Login" xml:space="preserve">
+    <value>Login</value>
+  </data>
+  <data name="Vault.LoginCredentials" xml:space="preserve">
+    <value>Login credentials</value>
+  </data>
+  <data name="Vault.Logins" xml:space="preserve">
+    <value>Logins</value>
+  </data>
+  <data name="Vault.MoreActions" xml:space="preserve">
+    <value>More actions</value>
+  </data>
+  <data name="Vault.MoveItems" xml:space="preserve">
+    <value>Move</value>
+  </data>
+  <data name="Vault.MoveToFolder" xml:space="preserve">
+    <value>Move to…</value>
+  </data>
+  <data name="Vault.MovedToOrganization" xml:space="preserve">
+    <value>Moved to organization.</value>
+  </data>
+  <data name="Vault.MyVault" xml:space="preserve">
+    <value>My vault</value>
+  </data>
+  <data name="Vault.New" xml:space="preserve">
+    <value>New</value>
+  </data>
+  <data name="Vault.NewFolder" xml:space="preserve">
+    <value>New folder</value>
+  </data>
+  <data name="Vault.NoMatchingItems" xml:space="preserve">
+    <value>No matching items.</value>
+  </data>
+  <data name="Vault.OfflineCacheSaveFailed" xml:space="preserve">
+    <value>Could not save the encrypted offline copy. Check free disk space and file permissions.</value>
+  </data>
+  <data name="Vault.OfflineMode" xml:space="preserve">
+    <value>Offline mode</value>
+  </data>
+  <data name="Vault.OfflineReadOnly" xml:space="preserve">
+    <value>Offline · Read only</value>
+  </data>
+  <data name="Vault.OfflineUnlockNotice" xml:space="preserve">
+    <value>Could not reach the server. The local vault is unlocked in read-only mode.</value>
+  </data>
+  <data name="Vault.OfflineUnlockRequiresSignIn" xml:space="preserve">
+    <value>Could not unlock the local vault. Sign in again to fetch the server copy.</value>
+  </data>
+  <data name="Vault.OpenWebsite" xml:space="preserve">
+    <value>Open website</value>
+  </data>
+  <data name="Vault.OperationNeedsConnection" xml:space="preserve">
+    <value>This operation needs a server connection. Vault items remain available to view and copy.</value>
+  </data>
+  <data name="Vault.OrganizationVault" xml:space="preserve">
+    <value>Organization vault</value>
+  </data>
+  <data name="Vault.Ownership" xml:space="preserve">
+    <value>Ownership</value>
+  </data>
+  <data name="Vault.PINAttemptsExhaustedUseYourMasterPassword" xml:space="preserve">
+    <value>PIN attempts exhausted. Use your master password.</value>
+  </data>
+  <data name="Vault.PINUnlockEnabled" xml:space="preserve">
+    <value>PIN unlock enabled.</value>
+  </data>
+  <data name="Vault.PINUnlockIsUnavailable" xml:space="preserve">
+    <value>PIN unlock is unavailable.</value>
+  </data>
+  <data name="Vault.Passkeys" xml:space="preserve">
+    <value>Passkeys</value>
+  </data>
+  <data name="Vault.Passport" xml:space="preserve">
+    <value>Passport</value>
+  </data>
+  <data name="Vault.Passports" xml:space="preserve">
+    <value>Passports</value>
+  </data>
+  <data name="Vault.PasswordCopied" xml:space="preserve">
+    <value>Password copied.</value>
+  </data>
+  <data name="Vault.PasswordHistory" xml:space="preserve">
+    <value>Password history</value>
+  </data>
+  <data name="Vault.PermanentlyDelete" xml:space="preserve">
+    <value>Permanently delete</value>
+  </data>
+  <data name="Vault.QuickLockShortcutUnavailable" xml:space="preserve">
+    <value>This key combination is unavailable. Choose another one.</value>
+  </data>
+  <data name="Vault.ReadOnly" xml:space="preserve">
+    <value>Read only</value>
+  </data>
+  <data name="Vault.ReloadTitle" xml:space="preserve">
+    <value>Reload Arcwarden</value>
+  </data>
+  <data name="Vault.ReloadConfirmation" xml:space="preserve">
+    <value>Arcwarden will lock and reopen. Unsaved changes will be lost.</value>
+  </data>
+  <data name="Vault.ReloadAction" xml:space="preserve">
+    <value>Reload</value>
+  </data>
+  <data name="Vault.ReloadFailed" xml:space="preserve">
+    <value>Arcwarden could not reopen. The vault is locked.</value>
+  </data>
+  <data name="Vault.ReconnectAndSync" xml:space="preserve">
+    <value>Reconnect and sync</value>
+  </data>
+  <data name="Vault.RemoveFromFavorites" xml:space="preserve">
+    <value>Remove from favorites</value>
+  </data>
+  <data name="Vault.ResizePane" xml:space="preserve">
+    <value>Resize pane</value>
+  </data>
+  <data name="Vault.Restore" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="Vault.SSHKey" xml:space="preserve">
+    <value>SSH key</value>
+  </data>
+  <data name="Vault.SSHKeys" xml:space="preserve">
+    <value>SSH keys</value>
+  </data>
+  <data name="Vault.SecureNote" xml:space="preserve">
+    <value>Secure note</value>
+  </data>
+  <data name="Vault.SecureNotes" xml:space="preserve">
+    <value>Secure notes</value>
+  </data>
+  <data name="Vault.SelectAll" xml:space="preserve">
+    <value>Select all</value>
+  </data>
+  <data name="Vault.SelectItem" xml:space="preserve">
+    <value>Select {0}</value>
+    <comment>{0} = item.Name.</comment>
+  </data>
+  <data name="Vault.SelectUpTo500ItemsAtATime" xml:space="preserve">
+    <value>Select up to 500 items at a time.</value>
+  </data>
+  <data name="Vault.SelectedCount" xml:space="preserve">
+    <value>{0} selected</value>
+    <comment>{0} = checkedItems.Length.</comment>
+  </data>
+  <data name="Vault.SelectedItems" xml:space="preserve">
+    <value>{0} selected items</value>
+    <comment>{0} = ids.Length.</comment>
+  </data>
+  <data name="Vault.SelectedItemsPermanentlyDeleted" xml:space="preserve">
+    <value>Selected items permanently deleted.</value>
+  </data>
+  <data name="Vault.SelectedItemsUpdated" xml:space="preserve">
+    <value>Selected items updated.</value>
+  </data>
+  <data name="Vault.SensitiveFieldsHidden" xml:space="preserve">
+    <value>Passwords and sensitive fields are hidden by organization permissions.</value>
+  </data>
+  <data name="Vault.SessionTimedOutSignedOut" xml:space="preserve">
+    <value>Session timed out. Signed out.</value>
+  </data>
+  <data name="Vault.SessionTimedOutVaultLocked" xml:space="preserve">
+    <value>Session timed out. Vault locked.</value>
+  </data>
+  <data name="Vault.SearchIn" xml:space="preserve">
+    <value>Search {0}</value>
+    <comment>{0} = current vault filter.</comment>
+  </data>
+  <data name="Vault.Sort" xml:space="preserve">
+    <value>Sort</value>
+  </data>
+  <data name="Vault.StartupAtWindowsSignInIsOff" xml:space="preserve">
+    <value>Startup at Windows sign-in is off.</value>
+  </data>
+  <data name="Vault.StartupRegistrationConflict" xml:space="preserve">
+    <value>The startup entry points to another Arcwarden installation.</value>
+  </data>
+  <data name="Vault.SwitchAccount" xml:space="preserve">
+    <value>Switch account</value>
+  </data>
+  <data name="Vault.Syncing" xml:space="preserve">
+    <value>Syncing…</value>
+  </data>
+  <data name="Vault.TheSavedQuickLockShortcutIsUnavailable" xml:space="preserve">
+    <value>The saved quick lock shortcut is unavailable.</value>
+  </data>
+  <data name="Vault.TheServerSavedTheChangeSyncAgain" xml:space="preserve">
+    <value>The server saved the change. Sync again.</value>
+  </data>
+  <data name="Vault.ThisItemCannotBeEdited" xml:space="preserve">
+    <value>This item cannot be edited.</value>
+  </data>
+  <data name="Vault.ThisItemIsUnavailableSyncAndTryAgain" xml:space="preserve">
+    <value>This item is unavailable. Sync and try again.</value>
+  </data>
+  <data name="Vault.Unarchive" xml:space="preserve">
+    <value>Unarchive</value>
+  </data>
+  <data name="Vault.UnavailableCount" xml:space="preserve">
+    <value>{0} items are unavailable in this version.</value>
+    <comment>{0} = vault.Unavailable.</comment>
+  </data>
+  <data name="Vault.UnknownFieldType" xml:space="preserve">
+    <value>Unknown field type</value>
+  </data>
+  <data name="Vault.UnnamedField" xml:space="preserve">
+    <value>Unnamed field</value>
+  </data>
+  <data name="Vault.V2Encryption" xml:space="preserve">
+    <value>V2 encryption</value>
+  </data>
+  <data name="Vault.VaultOperationFailed" xml:space="preserve">
+    <value>The vault operation failed. Check the connection, permissions, or server version.</value>
+  </data>
+  <data name="Vault.VaultSyncFailed" xml:space="preserve">
+    <value>The server could not complete vault sync. Try again.</value>
+  </data>
+  <data name="Vault.VaultSynced" xml:space="preserve">
+    <value>Vault synced.</value>
+  </data>
+  <data name="Vault.VaultUnlocked" xml:space="preserve">
+    <value>Vault unlocked.</value>
+  </data>
+  <data name="Vault.VerificationCodeIsUnavailable" xml:space="preserve">
+    <value>Verification code is unavailable.</value>
+  </data>
+  <data name="Vault.ViewItem" xml:space="preserve">
+    <value>View {0}</value>
+    <comment>{0} = ItemKind(t, item.Type).</comment>
+  </data>
+  <data name="Vault.Website" xml:space="preserve">
+    <value>Website</value>
+  </data>
+  <data name="Vault.WindowsHelloCouldNotUnlockTheVault" xml:space="preserve">
+    <value>Windows Hello could not unlock the vault.</value>
+  </data>
+  <data name="Vault.WindowsHelloIsUnavailable" xml:space="preserve">
+    <value>Windows Hello is unavailable.</value>
+  </data>
+  <data name="Vault.WindowsHelloUnlockEnabled" xml:space="preserve">
+    <value>Windows Hello unlock enabled.</value>
+  </data>
+  <data name="VerificationCodes.Code" xml:space="preserve">
+    <value>Code</value>
+  </data>
+  <data name="VerificationCodes.RePromptForCode" xml:space="preserve">
+    <value>Verify your master password to view this code.</value>
+  </data>
+  <data name="VerificationCodes.SecondsRemaining" xml:space="preserve">
+    <value>{0} seconds remaining</value>
+    <comment>{0} = remaining.</comment>
+  </data>
+  <data name="VerificationCodes.VerificationCodesHint" xml:space="preserve">
+    <value>View and copy verification codes from your vault.</value>
+  </data>
+  <data name="WindowsHello.AttemptLimitReached" xml:space="preserve">
+    <value>The verification attempt limit was reached.</value>
+  </data>
+  <data name="WindowsHello.DeviceBusy" xml:space="preserve">
+    <value>The verification device is busy. Try again shortly.</value>
+  </data>
+  <data name="WindowsHello.DeviceUnavailable" xml:space="preserve">
+    <value>Windows Hello is unavailable on this device.</value>
+  </data>
+  <data name="WindowsHello.DisabledByPolicy" xml:space="preserve">
+    <value>Windows policy has disabled this verification method.</value>
+  </data>
+  <data name="WindowsHello.LaunchFailed" xml:space="preserve">
+    <value>Windows Hello could not start. Try again shortly.</value>
+  </data>
+  <data name="WindowsHello.SetupRequired" xml:space="preserve">
+    <value>Set up Windows Hello in Windows sign-in options.</value>
+  </data>
+  <data name="WindowsHello.UnlockTheArcwardenVault" xml:space="preserve">
+    <value>Unlock the Arcwarden vault</value>
+  </data>
+  <data name="WindowsHello.VerificationCanceled" xml:space="preserve">
+    <value>Windows Hello verification was canceled.</value>
+  </data>
+  <data name="WindowsHello.VerificationIncomplete" xml:space="preserve">
+    <value>Windows Hello did not complete verification.</value>
+  </data>
+  <data name="WindowsHello.WindowsHelloVerifiedYourIdentity" xml:space="preserve">
+    <value>Windows Hello verified your identity.</value>
+  </data>
+  <data name="Settings.BrowserHostRepairHint" xml:space="preserve">
+    <value>The browser registration is incomplete or no longer works. Repair it to use Arcwarden.</value>
+  </data>
+  <data name="Settings.RepairBrowserHost" xml:space="preserve">
+    <value>Repair connection</value>
+  </data>
+  <data name="Settings.SwitchBrowserHost" xml:space="preserve">
+    <value>Switch to Arcwarden</value>
+  </data>
+  <data name="Settings.ConfirmBrowserHostSwitch" xml:space="preserve">
+    <value>Use Arcwarden for the Bitwarden extension in Chrome, Edge, and Firefox on this Windows account? The previous desktop app will stop handling new connections here.</value>
+  </data>
+  <data name="Vault.BrowserHostRegistered" xml:space="preserve">
+    <value>Connection registered. Reopen the extension or restart your browser if it is still using the previous connection.</value>
+  </data>
+  <data name="Settings.BrowserExtensionConnection" xml:space="preserve">
+    <value>Browser extension connection</value>
+  </data>
+</root>

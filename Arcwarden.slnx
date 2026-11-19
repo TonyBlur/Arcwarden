@@ -1,0 +1,12 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/Arcwarden.Core/Arcwarden.Core.csproj" />
+    <Project Path="src/Arcwarden/Arcwarden.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Arcwarden.Core.Tests/Arcwarden.Core.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Fixtures/*.json;Fixtures/*.kdbx;Fixtures/*.keyx" />
+    <ProjectReference Include="../../src/Arcwarden.Core/Arcwarden.Core.csproj" />
+    <Compile Include="../../src/Arcwarden/Accounts/UnlockSyncGate.cs" Link="UnlockSyncGate.cs" />
+    <Compile Include="../../src/Arcwarden/Vault/StagedAttachment.cs" Link="StagedAttachment.cs" />
+  </ItemGroup>
+</Project>

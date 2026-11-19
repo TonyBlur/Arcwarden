@@ -1,13 +1,13 @@
 # 本地化
 
-要在线贡献翻译，请登录 [Bytewarden 的 Crowdin 项目](https://crowdin.com/project/bytewarden)，选择目标语言，打开应用资源文件并提交译文。编辑器的用法见 [Crowdin 译者指南](https://support.crowdin.com/for-translators/)。
+要在线贡献翻译，请登录 [Arcwarden 的 Crowdin 项目](https://crowdin.com/project/bytewarden)，选择目标语言，打开应用资源文件并提交译文。编辑器的用法见 [Crowdin 译者指南](https://support.crowdin.com/for-translators/)。
 
-Bytewarden 将 Windows 界面文案集中在[英文](../src/Bytewarden/Strings/en-US/App.resw)和[简体中文](../src/Bytewarden/Strings/zh-CN/App.resw)资源中。英文是源文案，也是缺少翻译时的回退语言。语言资源随应用打包。
+Arcwarden 将 Windows 界面文案集中在[英文](../src/Arcwarden/Strings/en-US/App.resw)和[简体中文](../src/Arcwarden/Strings/zh-CN/App.resw)资源中。英文是源文案，也是缺少翻译时的回退语言。语言资源随应用打包。
 
 ## 通过 GitHub 编辑语言文件
 
 1. 翻译目标语言文件中的 `<value>`，保留 `<data name="…">` 的资源键。英文源文件中的注释说明了占位符含义。
-2. 新增语言时，建立 `src/Bytewarden/Strings/<locale>/App.resw`，目录名使用标准 Windows 语言标签，例如 `ja-JP`。可以先翻译一部分。重新构建后，该语言会以其本名出现在「设置 → 显示语言」。
+2. 新增语言时，建立 `src/Arcwarden/Strings/<locale>/App.resw`，目录名使用标准 Windows 语言标签，例如 `ja-JP`。可以先翻译一部分。重新构建后，该语言会以其本名出现在「设置 → 显示语言」。
 3. 保留占位符及格式，例如 `{0:N0}` 可以调整位置，但要保留编号和格式。XML 特殊字符要转义，例如将 `&` 写成 `&amp;`。
 4. 在仓库根目录运行 `powershell -NoProfile -File scripts/Test-Localization.ps1`，构建后检查改过的页面、菜单及窄窗口布局，再提交 GitHub 拉取请求。
 

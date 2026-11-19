@@ -7,7 +7,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$localConfigPath = Join-Path $PSScriptRoot '.bytewarden-build.local.json'
+$localConfigPath = Join-Path $PSScriptRoot '.arcwarden-build.local.json'
+if (!(Test-Path -LiteralPath $localConfigPath -PathType Leaf)) {
+    $localConfigPath = Join-Path $PSScriptRoot '.bytewarden-build.local.json'
+}
 $localConfig = if (Test-Path -LiteralPath $localConfigPath -PathType Leaf) {
     Get-Content -LiteralPath $localConfigPath -Raw | ConvertFrom-Json
 } else { $null }
@@ -17,7 +20,7 @@ if ([string]::IsNullOrWhiteSpace($Dotnet)) {
 }
 if ([string]::IsNullOrWhiteSpace($CacheRoot)) { $CacheRoot = $localConfig.cacheRoot }
 if ([string]::IsNullOrWhiteSpace($CacheRoot)) {
-    $CacheRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Bytewarden/Build'
+    $CacheRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Arcwarden/Build'
 }
 if (-not [IO.Path]::IsPathRooted($CacheRoot)) { $CacheRoot = Join-Path $PSScriptRoot $CacheRoot }
 $CacheRoot = [IO.Path]::GetFullPath($CacheRoot)
@@ -44,12 +47,12 @@ try {
     }
     [IO.Directory]::CreateDirectory($paths.TEMP) | Out-Null
     $artifacts = Join-Path $CacheRoot 'artifacts'
-    $project = Join-Path $PSScriptRoot 'src/Bytewarden/Bytewarden.csproj'
+    $project = Join-Path $PSScriptRoot 'src/Arcwarden/Arcwarden.csproj'
     Push-Location -LiteralPath $PSScriptRoot
     try {
         $selectedSdk = & $Dotnet --version
         if ($LASTEXITCODE -ne 0 -or -not ([string]$selectedSdk).StartsWith('11.')) {
-            throw 'Bytewarden requires the .NET 11 SDK selected by global.json. Install it or pass -Dotnet with the correct SDK host.'
+            throw 'Arcwarden requires the .NET 11 SDK selected by global.json. Install it or pass -Dotnet with the correct SDK host.'
         }
         # Reuse the selected system runtime when opening the built EXE directly,
         # including SDKs installed on a different drive. A junction adds no copy.
@@ -71,10 +74,10 @@ try {
         }
         $hostRuntime = "-p:AppHostRelativeDotNet=../../../dotnet/$runtimeId"
         & $Dotnet build $project -p:Platform=x64 $hostRuntime --artifacts-path $artifacts
-        if ($LASTEXITCODE -ne 0) { throw "Bytewarden build failed with exit code $LASTEXITCODE." }
+        if ($LASTEXITCODE -ne 0) { throw "Arcwarden build failed with exit code $LASTEXITCODE." }
         if ($Run) {
             & $Dotnet run --project $project -p:Platform=x64 $hostRuntime --artifacts-path $artifacts --no-build
-            if ($LASTEXITCODE -ne 0) { throw "Bytewarden exited with code $LASTEXITCODE." }
+            if ($LASTEXITCODE -ne 0) { throw "Arcwarden exited with code $LASTEXITCODE." }
         }
     } finally {
         Pop-Location
