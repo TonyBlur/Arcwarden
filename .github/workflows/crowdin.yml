@@ -3,6 +3,10 @@ name: Crowdin
 on:
   workflow_dispatch:
     inputs:
+      rebrand_project:
+        description: Update the existing Crowdin project name and move the catalog in place
+        type: boolean
+        default: false
       import_existing_chinese:
         description: Import the reviewed zh-CN catalog on first setup
         type: boolean
@@ -16,7 +20,7 @@ concurrency:
 
 jobs:
   synchronize:
-    if: github.repository == 'TonyBlur/Bytewarden' && github.ref == 'refs/heads/main'
+    if: github.repository == 'TonyBlur/Arcwarden' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -31,7 +35,7 @@ jobs:
           sparse-checkout: |
             /crowdin.yml
             /scripts/Test-Localization.ps1
-            /src/Bytewarden/Strings/
+            /src/Arcwarden/Strings/
           sparse-checkout-cone-mode: false
 
       - name: Resolve the Crowdin project
@@ -45,16 +49,17 @@ jobs:
             exit 1
           fi
           if [[ -z "$CROWDIN_PROJECT_ID" ]]; then
-            projects=$(curl --fail --silent --show-error --max-time 30 \
-              --header "Authorization: Bearer $CROWDIN_PERSONAL_TOKEN" \
-              'https://api.crowdin.com/api/v2/projects?filter=Bytewarden&hasManagerAccess=1&limit=100')
-            if ! CROWDIN_PROJECT_ID=$(jq -er '
-              [.data[].data | select(.identifier == "bytewarden") | .id]
-              | if length == 1 then .[0] else empty end
-            ' <<< "$projects"); then
-              echo "::error::Could not find the bytewarden Crowdin project. Check the token's Projects (Settings) read permission and project access."
-              exit 1
-            fi
+            for name in Arcwarden Bytewarden; do
+              projects=$(curl --fail --silent --show-error --max-time 30 \
+                --header "Authorization: Bearer $CROWDIN_PERSONAL_TOKEN" \
+                "https://api.crowdin.com/api/v2/projects?filter=$name&hasManagerAccess=1&limit=100")
+              if CROWDIN_PROJECT_ID=$(jq -er '
+                [.data[].data | select(.identifier == "bytewarden" or .identifier == "arcwarden") | .id]
+                | if length == 1 then .[0] else empty end
+              ' <<< "$projects"); then
+                break
+              fi
+            done
           fi
           if [[ ! "$CROWDIN_PROJECT_ID" =~ ^[1-9][0-9]*$ ]]; then
             echo "::error::Crowdin project ID must be numeric."
@@ -68,6 +73,7 @@ jobs:
             echo "::error::Set the Crowdin project source language to English or English, United States."
             exit 1
           fi
+          jq -r '.data | "Crowdin project: \(.id) \(.name) [\(.identifier)]"' <<< "$project"
           echo "project_id=$CROWDIN_PROJECT_ID" >> "$GITHUB_OUTPUT"
 
       - name: Validate current interface resources
@@ -79,6 +85,57 @@ jobs:
             options+=(-RequireCompleteLocale zh-CN)
           fi
           pwsh -NoProfile -File scripts/Test-Localization.ps1 "${options[@]}"
+
+      - name: Migrate the existing Crowdin catalog
+        if: inputs.rebrand_project
+        env:
+          CROWDIN_PROJECT_ID: ${{ steps.crowdin.outputs.project_id }}
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+        run: |
+          base="https://api.crowdin.com/api/v2/projects/$CROWDIN_PROJECT_ID"
+          api() {
+            curl --silent --show-error --max-time 30 \
+              --header "Authorization: Bearer $CROWDIN_PERSONAL_TOKEN" "$@"
+          }
+
+          project=$(api --fail "$base")
+          if ! jq -e '.data.identifier == "bytewarden" or .data.identifier == "arcwarden"' <<< "$project" >/dev/null; then
+            echo "::error::The configured Crowdin project is not Arcwarden."
+            exit 1
+          fi
+          directories=$(api --fail "$base/directories?filter=src&limit=100")
+          root=$(jq -er '.data[].data | select(.path == "/src" and .branchId == null) | .id' <<< "$directories")
+          [[ "$root" =~ ^[1-9][0-9]*$ ]]
+          children=$(api --fail "$base/directories?directoryId=$root&limit=100")
+          old=$(jq -r '.data[].data | select(.name == "Bytewarden") | .id' <<< "$children")
+          current=$(jq -r '.data[].data | select(.name == "Arcwarden") | .id' <<< "$children")
+          if [[ -n "$old" ]]; then
+            if [[ -n "$current" || ! "$old" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::Resolve duplicate Crowdin catalog directories before migration."
+              exit 1
+            fi
+            api --fail --request PATCH --header 'Content-Type: application/json' \
+              --data '[{"op":"replace","path":"/name","value":"Arcwarden"}]' "$base/directories/$old" |
+              jq -e '.data.path == "/src/Arcwarden"' >/dev/null
+            echo "Moved Crowdin directory $old in place to /src/Arcwarden."
+          elif [[ -z "$current" ]]; then
+            echo "::error::Could not find the existing Crowdin catalog directory."
+            exit 1
+          fi
+
+          if [[ $(jq -r '.data.name' <<< "$project") != Arcwarden ]]; then
+            status=$(api --request PATCH --header 'Content-Type: application/json' \
+              --data '[{"op":"replace","path":"/name","value":"Arcwarden"}]' \
+              --output "$RUNNER_TEMP/crowdin-project-name.json" --write-out '%{http_code}' "$base")
+            if [[ "$status" == 403 ]]; then
+              echo "::warning::The Crowdin token needs Projects (Settings) write permission to update the display name."
+            elif [[ "$status" != 200 ]] || ! jq -e '.data.name == "Arcwarden"' "$RUNNER_TEMP/crowdin-project-name.json" >/dev/null; then
+              echo "::error::Crowdin project rename failed (HTTP $status)."
+              exit 1
+            else
+              echo "Crowdin project display name is Arcwarden."
+            fi
+          fi
 
       - name: Synchronize interface resources
         uses: crowdin/github-action@d651c77756acbe11a31d77a6fb79d8a239e1e05a # v3.6.0
@@ -113,8 +170,8 @@ jobs:
             exit 0
           fi
           for path in "${changes[@]}"; do
-            if [[ ! "$path" =~ ^src/Bytewarden/Strings/[A-Za-z0-9-]+/App\.resw$ ||
-                  "$path" == src/Bytewarden/Strings/en-US/App.resw ||
+            if [[ ! "$path" =~ ^src/Arcwarden/Strings/[A-Za-z0-9-]+/App\.resw$ ||
+                  "$path" == src/Arcwarden/Strings/en-US/App.resw ||
                   ! -f "$path" || -L "$path" ]]; then
               echo "::error::Unexpected file in Crowdin output."
               exit 1
@@ -177,15 +234,15 @@ jobs:
           find "$translations" -type f -print0 > "$RUNNER_TEMP/crowdin-files"
           while IFS= read -r -d '' file; do
             path="${file#"$translations/"}"
-            if [[ ! "$path" =~ ^src/Bytewarden/Strings/[A-Za-z0-9-]+/App\.resw$ ||
-                  "$path" == src/Bytewarden/Strings/en-US/App.resw ]]; then
+            if [[ ! "$path" =~ ^src/Arcwarden/Strings/[A-Za-z0-9-]+/App\.resw$ ||
+                  "$path" == src/Arcwarden/Strings/en-US/App.resw ]]; then
               echo "::error::Unexpected file in the translation artifact."
               exit 1
             fi
             install -D -- "$file" "$path"
           done < "$RUNNER_TEMP/crowdin-files"
           pwsh -NoProfile -File scripts/Test-Localization.ps1 -RequireCompleteLocale zh-CN
-          git add -- src/Bytewarden/Strings
+          git add -- src/Arcwarden/Strings
           if git diff --cached --quiet; then
             exit 0
           fi

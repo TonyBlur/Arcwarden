@@ -4,6 +4,6 @@ base_path: .
 preserve_hierarchy: true
 
 files:
-  - source: /src/Bytewarden/Strings/en-US/App.resw
-    translation: /src/Bytewarden/Strings/%locale%/App.resw
+  - source: /src/Arcwarden/Strings/en-US/App.resw
+    translation: /src/Arcwarden/Strings/%locale%/App.resw
     type: resw

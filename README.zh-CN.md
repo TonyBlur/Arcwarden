@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="src/Bytewarden/Assets/Bytewarden.png" width="96" height="96" alt="Bytewarden 盾牌">
+  <img src="src/Arcwarden/Assets/Arcwarden.png" width="96" height="96" alt="Arcwarden 盾牌">
 </p>
 
-<h1 align="center">Bytewarden</h1>
+<h1 align="center">Arcwarden</h1>
 
 <p align="center">面向 Bitwarden 和 Vaultwarden 的 Windows 11 原生密码管理器。</p>
 
@@ -18,7 +18,7 @@
   <a href="#界面截图">界面截图</a> · <a href="#从源码构建">从源码构建</a> · <a href="#兼容范围">兼容范围</a> · <a href="#参与贡献与本地化">参与贡献与本地化</a> · <a href="LICENSE">MIT 许可证</a>
 </p>
 
-Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客户端。Windows 应用直接连接配置的服务器。Bitwarden 和 Vaultwarden 是独立项目。
+Arcwarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客户端。Windows 应用直接连接配置的服务器。Bitwarden 和 Vaultwarden 是独立项目。
 
 ## 功能
 
@@ -48,11 +48,11 @@ Bytewarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 .\build.ps1 -Run
 ```
 
-省略 `-Run` 时仅构建。脚本从 PATH 查找 SDK，默认在 Windows 本地应用数据目录下使用当前用户的构建缓存。可通过 `-Dotnet` 或 `-CacheRoot` 指定其他位置，并选择有足够空间的磁盘存放包、临时文件和产物。本机默认值可写入 `.bytewarden-build.local.json` 的 `dotnet` 和 `cacheRoot` 字段，该文件已被 Git 忽略；命令行参数优先。本地构建不会发布 GitHub Release。
+省略 `-Run` 时仅构建。脚本从 PATH 查找 SDK，默认在 Windows 本地应用数据目录下使用当前用户的构建缓存。可通过 `-Dotnet` 或 `-CacheRoot` 指定其他位置，并选择有足够空间的磁盘存放包、临时文件和产物。本机默认值可写入 `.arcwarden-build.local.json` 的 `dotnet` 和 `cacheRoot` 字段，该文件已被 Git 忽略；命令行参数优先。本地构建不会发布 GitHub Release。
 
-可执行文件位于缓存目录下的 `artifacts\bin\Bytewarden\debug_win-x64\Bytewarden.exe`。
+可执行文件位于缓存目录下的 `artifacts\bin\Arcwarden\debug_win-x64\Arcwarden.exe`。
 
-本地构建通过目录联接复用所选的系统 .NET 安装，直接打开可执行文件无需再复制一份运行时。可将 `BYTEWARDEN_APPDATA_DIR` 设为绝对目录，把偏好设置、头像和加密离线密码库放到指定磁盘。缓存写入会保留至少 1 GB 可用空间，保存失败时保留原有副本。
+本地构建通过目录联接复用所选的系统 .NET 安装，直接打开可执行文件无需再复制一份运行时。可将 `ARCWARDEN_APPDATA_DIR` 设为绝对目录，把偏好设置、头像和加密离线密码库放到指定磁盘。缓存写入会保留至少 1 GB 可用空间，保存失败时保留原有副本。
 
 ## 安全与隐私
 
@@ -73,7 +73,7 @@ Chrome、Edge 和 Firefox 的浏览器连接支持旧版原生消息协议，以
 在 Windows 上使用系统 .NET SDK 运行协议与安全回归检查：
 
 ```powershell
-dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path artifacts/checks
+dotnet run --project tests/Arcwarden.Core.Tests --artifacts-path artifacts/checks
 ```
 
 测试使用合成 HTTP 处理器，不连接真实服务器。覆盖当前和旧版 Send 格式、加密请求、链接与密码保护、日期、并发编辑、文件元数据、项目主密码复验范围、组织密钥与集合权限、加密创建与克隆、所有权策略、取消和锁定行为。新增检查覆盖银行账户、驾照和护照的全部字段、证件日期加密、快捷复制权限，以及两种受支持用户密钥下的 JSON/ZIP 导出与重新导入，并输出大型合成密码库的索引查询耗时。真实服务器兼容性需要另外验证。
@@ -86,24 +86,24 @@ dotnet run --project tests/Bytewarden.Core.Tests --artifacts-path artifacts/chec
 
 | 路径 | 内容 |
 | --- | --- |
-| [src/Bytewarden](src/Bytewarden) | 按功能组织的 WinUI 页面。共享样式及弹窗标题在 [Controls](src/Bytewarden/Controls)，Windows API 集成在 [Desktop](src/Bytewarden/Desktop)，翻译资源在 [Strings](src/Bytewarden/Strings)。 |
-| [src/Bytewarden.Core](src/Bytewarden.Core) | 协议、加密、密码库操作与存储。[Transfer](src/Bytewarden.Core/Transfer) 管理导入、导出及备份格式。新的文件解析器放在 [Transfer/Importers](src/Bytewarden.Core/Transfer/Importers)。 |
-| [tests/Bytewarden.Core.Tests](tests/Bytewarden.Core.Tests) | 按功能归类的回归测试。合成数据位于 [Fixtures](tests/Bytewarden.Core.Tests/Fixtures)。 |
+| [src/Arcwarden](src/Arcwarden) | 按功能组织的 WinUI 页面。共享样式及弹窗标题在 [Controls](src/Arcwarden/Controls)，Windows API 集成在 [Desktop](src/Arcwarden/Desktop)，翻译资源在 [Strings](src/Arcwarden/Strings)。 |
+| [src/Arcwarden.Core](src/Arcwarden.Core) | 协议、加密、密码库操作与存储。[Transfer](src/Arcwarden.Core/Transfer) 管理导入、导出及备份格式。新的文件解析器放在 [Transfer/Importers](src/Arcwarden.Core/Transfer/Importers)。 |
+| [tests/Arcwarden.Core.Tests](tests/Arcwarden.Core.Tests) | 按功能归类的回归测试。合成数据位于 [Fixtures](tests/Arcwarden.Core.Tests/Fixtures)。 |
 | [docs](docs) 和 [scripts](scripts) | 功能覆盖、本地化指南、界面截图及资源检查脚本。 |
 
-打开 [Bytewarden.slnx](Bytewarden.slnx) 即可查看应用、核心库和回归测试。共用 WinUI 控件放在 Controls，密码库权限判断和加密逻辑放在核心库。
+打开 [Arcwarden.slnx](Arcwarden.slnx) 即可查看应用、核心库和回归测试。共用 WinUI 控件放在 Controls，密码库权限判断和加密逻辑放在核心库。
 
 ## 参与贡献与本地化
 
 欢迎参与代码、Windows 原生界面、无障碍、文档和翻译改进。
 
-- **反馈问题或建议功能：** 在 [Issues](https://github.com/TonyBlur/Bytewarden/issues) 中提供复现步骤、应用与 Windows 版本、服务器类型和预期行为。截图与日志应先脱敏，不要提交密码、验证码、会话令牌或真实密码库导出文件。发现疑似安全漏洞时，请先私下联系维护者，再决定如何披露技术细节。
+- **反馈问题或建议功能：** 在 [Issues](https://github.com/TonyBlur/Arcwarden/issues) 中提供复现步骤、应用与 Windows 版本、服务器类型和预期行为。截图与日志应先脱敏，不要提交密码、验证码、会话令牌或真实密码库导出文件。发现疑似安全漏洞时，请先私下联系维护者，再决定如何披露技术细节。
 - **提交改进：** 先查看[功能覆盖清单](docs/feature-coverage.md)，较大改动先通过 Issue 讨论，每个 PR 聚焦一个问题。使用系统 .NET SDK 构建，运行相关[回归验证](#回归验证)，并说明行为变化及验证方式。自动化测试使用合成账户和数据。
-- **参与本地化。** 前往 [Bytewarden 的 Crowdin 项目](https://crowdin.com/project/bytewarden)，选择目标语言并提交翻译建议。也可以通过 GitHub 修改或新增语言资源，步骤见[本地化指南](docs/localization.zh-CN.md)。
+- **参与本地化。** 前往 [Arcwarden 的 Crowdin 项目](https://crowdin.com/project/bytewarden)，选择目标语言并提交翻译建议。也可以通过 GitHub 修改或新增语言资源，步骤见[本地化指南](docs/localization.zh-CN.md)。
 - **同步维护文档：** 修改共用说明或功能描述时，请同步更新[英文 README](README.md) 与本文件，默认 README 保持英文。贡献适用项目的 [MIT 许可证](LICENSE)，并须保留第三方许可证和署名。
 
 ## 许可证与致谢
 
-Bytewarden 采用 [MIT 许可证](LICENSE)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[Konscious.Security.Cryptography](https://github.com/kmaragon/Konscious.Security.Cryptography)、[BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md) 和 [System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+Arcwarden 采用 [MIT 许可证](LICENSE)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[Konscious.Security.Cryptography](https://github.com/kmaragon/Konscious.Security.Cryptography)、[BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md) 和 [System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 
 协议和设计参考了 [Bitwarden 桌面客户端](https://github.com/bitwarden/clients)和 [Bitwarden Android](https://github.com/bitwarden/android)。

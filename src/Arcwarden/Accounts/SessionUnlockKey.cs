@@ -1,0 +1,31 @@
+using Arcwarden.Core;
+using Microsoft.UI.Xaml;
+
+namespace Arcwarden;
+
+internal sealed class SessionUnlockKey : IDisposable
+{
+    private readonly ProcessProtectedKey _protectedKey;
+
+    private SessionUnlockKey(ProcessProtectedKey protectedKey) => _protectedKey = protectedKey;
+
+    public static SessionUnlockKey? Protect(byte[] vaultKey) =>
+        ProcessProtectedKey.Seal(vaultKey) is { } key ? new SessionUnlockKey(key) : null;
+
+    public Task<byte[]?> OpenWithHelloAsync(Window window, UiText text) =>
+        OpenAfterVerificationAsync(WindowsHelloUnlock.VerifyAsync(window, text));
+
+    public Task<byte[]?> OpenWithForegroundHelloAsync(UiText text, string prompt, CancellationToken cancellation) =>
+        OpenAfterVerificationAsync(WindowsHelloUnlock.VerifyForegroundAsync(text, prompt, cancellation));
+
+    private async Task<byte[]?> OpenAfterVerificationAsync(Task<(bool Verified, string Message)> verification)
+    {
+        var result = await verification;
+        return result.Verified ? _protectedKey.Open() : null;
+    }
+
+    public async Task<byte[]?> OpenWithPinAsync(string verifier, string pin) =>
+        await PinUnlock.MatchesAsync(verifier, pin) ? _protectedKey.Open() : null;
+
+    public void Dispose() => _protectedKey.Dispose();
+}

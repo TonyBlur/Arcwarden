@@ -7,7 +7,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $SourceDirectory) { $SourceDirectory = Join-Path $PSScriptRoot '../src/Bytewarden' }
+if (-not $SourceDirectory) { $SourceDirectory = Join-Path $PSScriptRoot '../src/Arcwarden' }
 $strings = Join-Path $SourceDirectory 'Strings'
 $catalogs = @{}
 $problems = [Collections.Generic.List[string]]::new()

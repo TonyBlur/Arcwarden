@@ -1,13 +1,13 @@
 # Localization
 
-To translate online, sign in to the [Bytewarden Crowdin project](https://crowdin.com/project/bytewarden), select a target language, and open the app resource file to suggest translations. The [Crowdin translator guide](https://support.crowdin.com/for-translators/) explains how to use the editor.
+To translate online, sign in to the [Arcwarden Crowdin project](https://crowdin.com/project/bytewarden), select a target language, and open the app resource file to suggest translations. The [Crowdin translator guide](https://support.crowdin.com/for-translators/) explains how to use the editor.
 
-Bytewarden stores Windows interface text in [English](../src/Bytewarden/Strings/en-US/App.resw) and [Simplified Chinese](../src/Bytewarden/Strings/zh-CN/App.resw) resource files. English is the source and fallback for untranslated strings. Each language is packaged with the application.
+Arcwarden stores Windows interface text in [English](../src/Arcwarden/Strings/en-US/App.resw) and [Simplified Chinese](../src/Arcwarden/Strings/zh-CN/App.resw) resource files. English is the source and fallback for untranslated strings. Each language is packaged with the application.
 
 ## Edit language files through GitHub
 
 1. Edit the `<value>` elements in the target language's `App.resw` and keep the `<data name="…">` keys stable. The English source contains comments where placeholders need context.
-2. For a new language, add `src/Bytewarden/Strings/<locale>/App.resw` using a canonical Windows culture tag such as `fr-FR`. A file can start with a subset of the English keys. The language appears under **Settings → Display language** by its native name after rebuilding.
+2. For a new language, add `src/Arcwarden/Strings/<locale>/App.resw` using a canonical Windows culture tag such as `fr-FR`. A file can start with a subset of the English keys. The language appears under **Settings → Display language** by its native name after rebuilding.
 3. Keep the same numbered placeholders and format specifiers. For example, a translation may move `{0:N0}` within a sentence. Encode XML characters such as `&` as `&amp;` and preserve meaningful spacing and line breaks.
 4. Run `powershell -NoProfile -File scripts/Test-Localization.ps1` from the repository root. Build the app and check the changed screens and menus at a narrow window width before opening a GitHub pull request.
 
