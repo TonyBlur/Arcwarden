@@ -17,7 +17,7 @@ namespace Arcwarden;
 internal sealed partial class VaultWindow
 {
     private sealed record TransferProps(UiText Text, VaultSession Session, bool IsExport,
-        Action<string, InfoBarSeverity> Notify, Action Changed, VaultItems Vault);
+        Action<string, InfoBarSeverity> Notify, Action Changed, VaultItems Vault, PageScrollPosition ScrollPosition);
 
     private sealed class TransferPage : Component<TransferProps>
     {
@@ -85,13 +85,21 @@ internal sealed partial class VaultWindow
                 (VaultImportFormat.BitwardenJson, "Bitwarden (.json)", [".json"]),
                 (VaultImportFormat.BitwardenCsv, "Bitwarden (.csv)", [".csv"]),
                 (VaultImportFormat.BrowserCsv, t.Get("Transfer.BrowsersCsv"), [".csv"]),
+                (VaultImportFormat.ApplePasswordsCsv, t.Get("Transfer.ApplePasswordsCsv"), [".csv"]),
                 (VaultImportFormat.LastPassCsv, "LastPass (.csv)", [".csv"]),
+                (VaultImportFormat.KeeperJson, "Keeper (.json)", [".json"]),
+                (VaultImportFormat.KeeperCsv, "Keeper (.csv)", [".csv"]),
                 (VaultImportFormat.DashlaneCsv, "Dashlane (.csv, .zip)", [".csv", ".zip"]),
                 (VaultImportFormat.DashlaneJson, "Dashlane (.json)", [".json"]),
+                (VaultImportFormat.EnpassJson, "Enpass (.json)", [".json"]),
+                (VaultImportFormat.EnpassCsv, "Enpass (.csv)", [".csv"]),
+                (VaultImportFormat.RoboFormCsv, "RoboForm (.csv)", [".csv"]),
                 (VaultImportFormat.OnePasswordCsv, "1Password (.csv)", [".csv"]),
                 (VaultImportFormat.OnePassword1Pux, "1Password (.1pux, .json, .data)", [".1pux", ".json", ".data"]),
                 (VaultImportFormat.KeePassXml, "KeePass 2 (.xml)", [".xml"]),
+                (VaultImportFormat.PasswordSafeXml, "Password Safe (.xml)", [".xml"]),
                 (VaultImportFormat.KeePassKdbx, "KeePass (.kdbx)", [".kdbx"]),
+                (VaultImportFormat.NordPassCsv, "NordPass (.csv)", [".csv"]),
                 (VaultImportFormat.ProtonPassJson, "Proton Pass (.json, .zip)", [".json", ".zip"]),
             ];
             var importFormatIndex = Array.FindIndex(importFormats, choice => choice.Format == importFormat);
@@ -278,7 +286,7 @@ internal sealed partial class VaultWindow
             }
 
             var title = Props.IsExport ? t.Get("Transfer.ExportVault") : t.Get("Transfer.ImportVault");
-            return ScrollView(VStack(16, HStack(12, Title(title), busy ? BusyRing() : null),
+            return ToolPage(VStack(16, HStack(12, Title(title), busy ? BusyRing() : null),
                 !Props.IsExport ? Surface(VStack(10,
                     Description(t.Get("Transfer.DuplicateImportWarning")),
                     Choice(t.Get("Transfer.DestinationVault"),
@@ -306,6 +314,12 @@ internal sealed partial class VaultWindow
                         setImportFile(null);
                         setKeyFile(null);
                     }).Header(t.Get("Transfer.FileFormat")).Width(270).IsEnabled(!busy),
+                    Description(t.Get("Transfer.ApplePasswordsImportHint")).IsVisible(importFormat == VaultImportFormat.ApplePasswordsCsv)
+                        .WithKey("apple-passwords-import-hint"),
+                    Description(t.Get("Transfer.LastPassImportHint")).IsVisible(importFormat == VaultImportFormat.LastPassCsv)
+                        .WithKey("lastpass-import-hint"),
+                    Description(t.Get("Transfer.KeeperImportHint")).IsVisible(importFormat is VaultImportFormat.KeeperJson or VaultImportFormat.KeeperCsv)
+                        .WithKey("import-keeper-hint"),
                     Description(t.Get("Transfer.DashlaneImportHint")).IsVisible(importFormat == VaultImportFormat.DashlaneCsv)
                         .WithKey("dashlane-import-hint"),
                     Description(t.Get("Transfer.ProtonPassImportHint")).IsVisible(importFormat == VaultImportFormat.ProtonPassJson)
@@ -370,8 +384,8 @@ internal sealed partial class VaultWindow
                     PasswordBox().Header(t.Get("Transfer.ConfirmBackupPassword")).Ref(confirmPassword).MaxLength(1024)
                         .CornerRadius(Radius).IsEnabled(canExport && !busy).Set(box => EnterToSubmit.Bind(box, () => _ = Run(Export))).IsVisible(passwordExport).WithKey("export-confirm-password"),
                     IconButton(t.Get("Settings.Export"), "\uE896", () => _ = Run(Export)).AccentButton()
-                        .IsEnabled(canExport && !busy).HAlign(HorizontalAlignment.Left))))
-                .MaxWidth(720).Padding(24));
+                        .IsEnabled(canExport && !busy).HAlign(HorizontalAlignment.Left)))))
+                .Set(control => Props.ScrollPosition.Attach(control));
         }
     }
 }

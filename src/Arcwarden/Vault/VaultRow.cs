@@ -1,10 +1,11 @@
-using System.Security.Cryptography;
+using System.Runtime.CompilerServices;
 using Arcwarden.Core;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hooks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using static Arcwarden.UiStyle;
 using static Microsoft.UI.Reactor.Factories;
@@ -21,6 +22,11 @@ internal sealed partial class VaultWindow
     private const double VaultRowIconSize = 32;
     private const double VaultRowIconGap = 10;
     private const double VaultRowActionsWidth = 3 * ActionGlyphSize + 2 * VaultRowActionGap;
+
+    private static GridElement VaultListViewport(Element list, PageScrollPosition scrollPosition) =>
+        Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+            Border(list).Set(control => scrollPosition.Attach(control)).Grid(row: 0, column: 0),
+            Border(null).Set(ScrollEdgeFade.AttachList).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0));
 
     private static CheckBoxElement VaultSelectionBox(CheckBoxElement box, string label, bool enabled) =>
         box.MinWidth(30).Width(30).VAlign(VerticalAlignment.Center).Margin(0, 0, 4, 0)
@@ -39,19 +45,18 @@ internal sealed partial class VaultWindow
             var t = vault.Text;
             var item = p.Item;
             var more = this.UseElementRef<Button>();
-            var (hovered, setHovered) = UseState(false);
             var website = WebsiteUri(item.Website);
             var name = RowLabel(Button(Grid(columns: [GridSize.Px(VaultRowIconSize), GridSize.Star()], rows: [GridSize.Auto],
                     IconFor(vault.Account, item, VaultRowIconSize).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                     VStack(3, Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                        BodyStrong(item.Name).TextTrimming(TextTrimming.CharacterEllipsis).Grid(row: 0, column: 0),
+                        BodyStrong(item.Name).TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis).Grid(row: 0, column: 0),
                         item.RequiresMasterPassword ? Glyph("\uE72E", 12).Margin(6, 0, 0, 0).VAlign(VerticalAlignment.Center)
                             .ToolTip(t.Get("Editor.MasterPasswordRePrompt")).Grid(row: 0, column: 1) : null)
                         .HAlign(HorizontalAlignment.Left),
                         Caption(item.UserName ?? ItemType(t, item.Type)).Foreground(Theme.SecondaryText)
-                            .TextTrimming(TextTrimming.CharacterEllipsis),
+                            .TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis),
                         item.OrganizationName is null ? null : Caption(item.OrganizationName).Foreground(Theme.SecondaryText)
-                            .TextTrimming(TextTrimming.CharacterEllipsis)).Margin(VaultRowIconGap, 0, 0, 0).Grid(row: 0, column: 1)), p.View)
+                            .TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis)).Margin(VaultRowIconGap, 0, 0, 0).Grid(row: 0, column: 1)), p.View)
                 .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(HorizontalAlignment.Stretch)
                 .AutomationName(item.Name).CornerRadius(Radius).Padding(VaultRowNamePadding)
                 .BorderThickness(VaultRowNameBorder).IsEnabled(!p.Editing));
@@ -78,9 +83,10 @@ internal sealed partial class VaultWindow
                     if (item.Editable) actions.Add(new(t.Get("Common.Edit"), "\uE70F", p.Edit));
                     if (item.CanReadSensitive) actions.Add(new(t.Get("Common.Attachments"), "\uE723", p.Attachments));
                     if (item.CanClone) actions.Add(new(t.Get("Vault.Clone"), "\uE8C8", p.CloneItem));
-                    if (item.Editable && item.OrganizationId is not null)
+                    if (item is { Editable: true, IsArchived: false, CanReadSensitive: true, OrganizationId: not null })
                         actions.Add(new(t.Get("Ownership.EditCollections"), "\uE8B7", p.ChangeOwnership));
-                    else if (item.Editable && vault.Vault.Collections.Any(collection => collection.CanAddItems))
+                    else if (item is { Editable: true, IsArchived: false, OrganizationId: null }
+                        && vault.Vault.Collections.Any(collection => collection.CanAddItems))
                         actions.Add(new(t.Get("Ownership.MoveToOrganization"), "\uE8DE", p.ChangeOwnership));
                     if (item.CanArchive) actions.Add(new(item.IsArchived ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
                         () => p.Mutate(item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive)));
@@ -114,15 +120,61 @@ internal sealed partial class VaultWindow
                     ActionMenu(ActionGlyph(t.Get("Common.Copy"), "\uE8C8").IsEnabled(!p.Editing && copy.Count > 0), copy),
                     ActionMenu(ActionGlyph(t.Get("Vault.MoreActions"), "\uE712").IsEnabled(!p.Editing), actions, more))
                     .Margin(6, 0, 0, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2));
-            return Border(row).Padding(VaultRowPadding, 0).CornerRadius(Radius).Margin(0, 0, VaultRowEndMargin, 4).Background(p.Selected || hovered
-                ? Theme.Ref("SubtleFillColorSecondaryBrush") : Theme.Ref("SubtleFillColorTransparentBrush"))
-                .OnPointerEntered((_, _) => setHovered(true)).OnPointerExited((_, _) => setHovered(false))
+            return HighlightVaultRow(Border(row).Padding(VaultRowPadding, 0).CornerRadius(Radius)
+                .Margin(0, 0, VaultRowEndMargin, 4), p.Selected)
                 .OnRightTapped((sender, args) =>
                 {
                     if (!p.Editing && more.Current is { IsEnabled: true } button && sender is UIElement target)
                         args.Handled = VaultActionMenu.ShowContext(button, target, args.GetPosition(target));
                 });
         }
+    }
+
+    private static BorderElement HighlightVaultRow(BorderElement row, bool selected = false) =>
+        row.Set(control => VaultRowHighlight.For(control).SetSelected(selected));
+
+    private sealed class VaultRowHighlight
+    {
+        private static readonly ConditionalWeakTable<Border, VaultRowHighlight> Rows = new();
+        private static readonly Style Normal = RowStyle("SubtleFillColorTransparentBrush");
+        private static readonly Style Highlighted = RowStyle("SubtleFillColorSecondaryBrush");
+        private readonly Border _row;
+        private bool _selected;
+        private bool _hovered;
+
+        private VaultRowHighlight(Border row)
+        {
+            _row = row;
+            row.PointerEntered += (_, _) => SetHovered(true);
+            row.PointerExited += (_, _) => SetHovered(false);
+            row.Unloaded += (_, _) => SetHovered(false);
+        }
+
+        internal static VaultRowHighlight For(Border row) => Rows.GetValue(row, static control => new(control));
+
+        internal void SetSelected(bool selected)
+        {
+            _selected = selected;
+            Apply();
+        }
+
+        private void SetHovered(bool hovered)
+        {
+            _hovered = hovered;
+            Apply();
+        }
+
+        private void Apply()
+        {
+            var style = _selected || _hovered ? Highlighted : Normal;
+            if (_row.Style != style) _row.Style = style;
+        }
+
+        private static Style RowStyle(string brush) => (Style)XamlReader.Load($$"""
+            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource {{brush}}}"/>
+            </Style>
+            """);
     }
 
     private static ButtonElement RowLabel(ButtonElement button) => button.SubtleButton().Set(control =>

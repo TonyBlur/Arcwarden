@@ -35,7 +35,8 @@ internal static partial class OrganizationChecks
         var changed = new Dictionary<string, string>(draft.Fields) { ["password"] = "fixture changed password" };
         await session.UpdateItemAsync(draft with { Fields = changed }, token);
         var write = server.LastWrite!;
-        Check(write["organizationId"]!.GetValue<string>() == server.Organization.ToString()
+        Check(write["encryptedFor"]?.ToString() == session.UserId.ToString()
+            && write["organizationId"]!.GetValue<string>() == server.Organization.ToString()
             && write["collectionIds"]!.AsArray().Single()!.GetValue<string>() == server.Collection.ToString(),
             "Saving an organization item must retain ownership and collection membership");
         var actualItemKey = BitwardenCrypto.Decrypt(write["key"]!.GetValue<string>(), server.OrganizationKey);
@@ -67,12 +68,12 @@ internal static partial class OrganizationChecks
         await session.MoveItemsToFolderAsync([server.ReadOnly, server.Hidden], folder.Id, token);
         await session.SyncAsync(token);
         var moved = session.ReadItems().Items.Where(i => i.Id == server.ReadOnly || i.Id == server.Hidden).ToArray();
-        Check(moved.Length == 2 && moved.All(i => i.FolderId == folder.Id && i.OrganizationId == server.Organization && !i.Editable)
+        Check(moved.Length == 2 && moved.All(i => i.FolderId == folder.Id && i.OrganizationId == server.Organization && i.Editable == (i.Id == server.Hidden))
             && server.Cipher(server.ReadOnly)["key"]?.GetValue<string>() == sharedKey,
             "A personal folder move must preserve organization ownership, encryption and read-only permissions");
 
         var hidden = vault.Items.Single(i => i.Id == server.Hidden);
-        Check(hidden.CanRead && !hidden.CanReadSensitive && !hidden.CanCopyPassword && !hidden.HasTotp && !hidden.Editable,
+        Check(hidden.CanRead && !hidden.CanReadSensitive && !hidden.CanCopyPassword && !hidden.HasTotp && hidden.Editable && !hidden.CanClone && !hidden.CanEditAttachments,
             "Hidden-password permissions must not expose secret actions");
         using (session.AcquireItemAccess([server.Hidden]))
         {
@@ -85,6 +86,7 @@ internal static partial class OrganizationChecks
                 "All direct secret APIs must honor hidden-password access");
             Reject(() => session.ReadAttachments(server.Hidden));
         }
+        await CheckHiddenEditingAsync(session, server, token);
         await CheckCreationAsync(session, server);
         Check(!vault.Items.Single(i => i.Id == server.Limited).CanDelete, "Legacy deletion fallback must respect organization restrictions");
         var deletable = vault.Items.Single(i => i.Id == server.Legacy);
@@ -116,6 +118,106 @@ internal static partial class OrganizationChecks
         await RejectAsync(() => session.CreateItemAsync(revokedDraft with
             { Fields = new Dictionary<string, string>(revokedDraft.Fields) { ["name"] = "Fixture revoked create" } }, token));
         Console.WriteLine("PASS: organization RSA-SHA256/SHA1 keys, collections, encrypted edits/creation/cloning, independent clone keys, ownership policies and exemptions, read-only/hidden-password access, delete permissions, batch rejection, lock/unlock and revocation.");
+    }
+
+    private static async Task CheckHiddenEditingAsync(VaultSession session, OrganizationServer server, CancellationToken token)
+    {
+        var original = server.Cipher(server.Hidden);
+        var login = original["login"]!.AsObject();
+        login["fido2Credentials"] = new JsonArray((JsonNode)new JsonObject
+        {
+            ["keyValue"] = "opaque passkey", ["userName"] = "opaque user",
+        });
+        original["fields"]!.AsArray().Add((JsonNode)new JsonObject
+        {
+            ["type"] = (int)VaultFieldType.Hidden, ["name"] = EN("Hidden"), ["value"] = "opaque future encryption format",
+        });
+        original["fields"]!.AsArray().Add((JsonNode)new JsonObject
+        {
+            ["type"] = (int)VaultFieldType.Linked, ["name"] = EN("Linked"), ["linkedId"] = 101,
+        });
+        original["fields"]!.AsArray().Add((JsonNode)new JsonObject
+        {
+            ["type"] = (int)VaultFieldType.Text, ["name"] = EN("Visible"), ["value"] = EN("original"),
+        });
+        var snapshot = original.DeepClone().AsObject();
+        await session.SyncAsync(token);
+        var draft = session.ReadEditDraft(server.Hidden)!;
+        Check(draft.SecretsHidden && draft.Fields["username"] == "fixture user"
+            && draft.Fields["password"] == "" && draft.Fields["totp"] == "" && draft.Passkeys!.Count == 0
+            && draft.CustomFields is [ { Value: "" }, { Value: "" }, { Value: "" }, { Value: "original" } ],
+            "Protected values and opaque unsupported encryption must never be decrypted by the editor");
+        var fields = new Dictionary<string, string>(draft.Fields) { ["username"] = "updated user", ["notes"] = "updated note" };
+        var custom = draft.CustomFields!.ToArray();
+        custom[3] = custom[3] with { Value = "updated visible" };
+        VaultCustomField[] updated = [custom[2], custom[3], custom[0], custom[1], new("New visible", VaultFieldType.Boolean, "true")];
+        var changed = draft with { Fields = fields, CustomFields = updated, Websites = [new("https://fixture.invalid")] };
+        await session.UpdateItemAsync(changed, token);
+        var payload = server.LastWrite!;
+        var output = payload["login"]!.AsObject();
+        Check(DE(output["username"]) == "updated user" && DE(payload["notes"]) == "updated note"
+            && DE(output["uris"]![0]!["uri"]) == "https://fixture.invalid" && DE(payload["fields"]![1]!["value"]) == "updated visible",
+            "Ordinary metadata, websites and custom fields must be encrypted with the original organization key");
+        Check(JsonNode.DeepEquals(output["password"], snapshot["login"]!["password"])
+            && JsonNode.DeepEquals(output["totp"], snapshot["login"]!["totp"])
+            && JsonNode.DeepEquals(output["fido2Credentials"], snapshot["login"]!["fido2Credentials"])
+            && JsonNode.DeepEquals(payload["fields"]![2], snapshot["fields"]![0])
+            && JsonNode.DeepEquals(payload["fields"]![3], snapshot["fields"]![1])
+            && JsonNode.DeepEquals(payload["fields"]![0], snapshot["fields"]![2])
+            && JsonNode.DeepEquals(payload["passwordHistory"], snapshot["passwordHistory"])
+            && JsonNode.DeepEquals(original["attachments"], snapshot["attachments"]) && payload["attachments"] is null,
+            "Protected ciphertext, duplicated names, linked and future values, passkeys and history must be unchanged");
+
+        await session.SyncAsync(token);
+        var updatedDraft = session.ReadEditDraft(server.Hidden)!;
+        Check(updatedDraft.Fields["username"] == "updated user" && updatedDraft.Fields["password"] == ""
+            && updatedDraft.Websites!.Single().Address == "https://fixture.invalid", "A fresh sync keeps the encrypted update and hides secrets");
+        var before = server.Writes;
+        var modified = new Dictionary<string, string>(updatedDraft.Fields) { ["password"] = "unsafe replacement" };
+        await RejectAsync(() => session.UpdateItemAsync(updatedDraft with { Fields = modified }, token));
+        await RejectAsync(() => session.UpdateItemAsync(updatedDraft with { SecretsHidden = false }, token));
+        await RejectAsync(() => session.UpdateItemAsync(updatedDraft with { RequireMasterPassword = true }, token));
+        await RejectAsync(() => session.UpdateItemAsync(updatedDraft with { RemovedPasskeys = new HashSet<int> { 0 } }, token));
+        var protectedRows = updatedDraft.CustomFields!;
+        await RejectAsync(() => session.UpdateItemAsync(updatedDraft with { CustomFields = protectedRows.Skip(1).ToArray() }, token));
+        await RejectAsync(() => session.UpdateItemAsync(updatedDraft with
+            { CustomFields = [protectedRows[0] with { Name = "Changed linked" }, .. protectedRows.Skip(1)] }, token));
+        await RejectAsync(() => session.UpdateItemAsync(updatedDraft with
+            { CustomFields = [.. protectedRows, protectedRows[0] with { SourceIndex = -1 }] }, token));
+        await RejectAsync(() => session.UpdateItemAsync(updatedDraft with { CustomFields = [.. protectedRows, protectedRows[0]] }, token));
+        await RejectAsync(() => session.CreateItemAsync(updatedDraft with { Id = Guid.Empty, CloneSource = server.Hidden }, token));
+
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.BeforeSync = async cancellation =>
+        {
+            entered.TrySetResult();
+            await blocked.Task.WaitAsync(cancellation);
+        };
+        var sync = session.SyncAsync(token);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        var queuedSave = session.UpdateItemAsync(updatedDraft, token);
+        original["login"]!["password"] = EN("updated on another client");
+        blocked.TrySetResult();
+        await sync;
+        server.BeforeSync = null;
+        await RejectAsync(() => queuedSave);
+        Check(server.Writes == before, "A save queued behind sync cannot restore out-of-date protected ciphertext.");
+
+        original["edit"] = false;
+        await session.SyncAsync(token);
+        await RejectAsync(() => session.UpdateItemAsync(updatedDraft, token));
+        Check(session.ReadEditDraft(server.Hidden) is null && server.Writes == before, "Hidden read-only and stale writes cannot reach the server");
+        original["edit"] = true;
+        original["viewPassword"] = true;
+        await session.SyncAsync(token);
+        await RejectAsync(() => session.UpdateItemAsync(updatedDraft, token));
+        original["viewPassword"] = false;
+        await session.SyncAsync(token);
+        Console.WriteLine("PASS: restricted organization editing preserves protected ciphertext, denies secret writes and rechecks permissions.");
+
+        string EN(string value) => BitwardenCrypto.EncryptText(Encoding.UTF8.GetBytes(value), server.OrganizationKey);
+        string? DE(JsonNode? value) => BitwardenCrypto.DecryptText(value?.GetValue<string>(), server.OrganizationKey);
     }
 
     private static void Check(bool value, string message) { if (!value) throw new Exception(message); }
@@ -219,6 +321,7 @@ internal static partial class OrganizationChecks
         private bool _accountKeys;
         private bool _ownershipPolicy;
         private string _userEnvelope = "fixture-envelope";
+        internal Func<CancellationToken, Task>? BeforeSync;
         internal int Writes;
         internal JsonObject? LastWrite;
         internal JsonArray? LastCollections;
@@ -349,7 +452,10 @@ internal static partial class OrganizationChecks
             if (request.RequestUri?.Host != "organization.invalid") throw new Exception("Unexpected organization test destination");
             var path = request.RequestUri.AbsolutePath;
             if (request.Method == HttpMethod.Get && path.EndsWith("/sync", StringComparison.Ordinal))
+            {
+                if (BeforeSync is { } wait) await wait(cancellation);
                 return new(HttpStatusCode.OK) { Content = new StringContent(Snapshot().GetRawText(), Encoding.UTF8, "application/json") };
+            }
             if (request.Method == HttpMethod.Post && path.EndsWith("/ciphers/import-organization", StringComparison.Ordinal))
             {
                 Check(request.RequestUri.Query == $"?organizationId={Organization:D}", "The import selects the destination organization");

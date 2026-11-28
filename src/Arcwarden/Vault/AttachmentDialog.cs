@@ -23,6 +23,7 @@ internal sealed partial class VaultWindow
             var t = Props.Text;
             var window = UseWindow();
             var (busy, setBusy) = UseState(false);
+            var (transfer, setTransfer) = UseState<(string Name, FileTransferProgress Value)?>(null);
             var (confirm, setConfirm) = UseState<VaultAttachment?>(null);
             var pending = UseRef<CancellationTokenSource?>(null);
             UseEffect(() => () => pending.Current?.Cancel(), []);
@@ -53,7 +54,11 @@ internal sealed partial class VaultWindow
                 finally
                 {
                     pending.Current = null;
-                    if (!request.IsCancellationRequested) setBusy(false);
+                    if (!request.IsCancellationRequested)
+                    {
+                        setTransfer(null);
+                        setBusy(false);
+                    }
                 }
             }
 
@@ -67,7 +72,9 @@ internal sealed partial class VaultWindow
                     Props.Notify(t.Get("Attachments.DuplicateAttachmentName"), InfoBarSeverity.Error);
                     return;
                 }
-                await Props.Session.AddAttachmentAsync(Props.Item.Id, file.Path, cancellation);
+                var name = Path.GetFileName(file.Path);
+                using var progress = Track(name, cancellation);
+                await Props.Session.AddAttachmentAsync(Props.Item.Id, file.Path, cancellation, progress);
                 await Props.Session.SyncAsync(cancellation);
                 Props.Notify(t.Get("Attachments.AttachmentUploaded"), InfoBarSeverity.Success);
             }
@@ -85,12 +92,14 @@ internal sealed partial class VaultWindow
                 picker.FileTypeChoices.Add(t.Get("Attachments.Attachment"), [ext]);
                 if (await picker.PickSaveFileAsync() is not { } target || cancellation.IsCancellationRequested) return;
                 var temp = $"{target.Path}.{Guid.NewGuid():N}.tmp";
+                using var progress = Track(attachment.Name, cancellation);
                 try
                 {
                     await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                         65536, FileOptions.Asynchronous))
-                        await Props.Session.DownloadAttachmentAsync(Props.Item.Id, attachment.Id, output, cancellation);
+                        await Props.Session.DownloadAttachmentAsync(Props.Item.Id, attachment.Id, output, cancellation, progress);
                     cancellation.ThrowIfCancellationRequested();
+                    if (!Props.Session.IsUnlocked) throw new BitwardenException(BitwardenProblem.SessionExpired);
                     File.Move(temp, target.Path, overwrite: true);
                     Props.Notify(t.Get("Attachments.AttachmentSaved"), InfoBarSeverity.Success);
                 }
@@ -100,6 +109,9 @@ internal sealed partial class VaultWindow
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
                 }
             }
+
+            FileTransferObserver Track(string name, CancellationToken cancellation) =>
+                new(window!.NativeWindow.DispatcherQueue, cancellation, value => setTransfer((name, value)));
 
             async Task Remove(VaultAttachment attachment, CancellationToken cancellation)
             {
@@ -111,7 +123,9 @@ internal sealed partial class VaultWindow
 
             var content = VStack(12, Description(Props.Item.Name),
                 !Props.Session.IsOffline ? null : Description(t.Get("Attachments.TransferNeedsConnection")),
-                !busy ? null : HStack(8, BusyRing(), Description(t.Get("Attachments.WorkingOnAttachment"))),
+                !busy ? null : transfer is { } current
+                    ? FileTransferStatus.View(t, current.Value, current.Name)
+                    : HStack(8, BusyRing(), Description(t.Get("Attachments.WorkingOnAttachment"))),
                 Props.Item.CanEditAttachments && list is not null
                     ? IconButton(t.Get("Attachments.AddAttachment"), "\uE710", () => Run(Upload)).IsEnabled(!busy) : null,
                 list is null ? Description(t.Get("Attachments.AttachmentsCouldNotBeRead")) :

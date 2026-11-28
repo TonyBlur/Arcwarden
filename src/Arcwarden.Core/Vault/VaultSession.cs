@@ -19,14 +19,13 @@ public sealed record VaultItem(Guid Id, string Name, int Type, string? UserName,
     public bool CanEditAttachments => Permissions?.Attachments ?? CanModify;
     public bool CanDeleteAttachments => CanEditAttachments && CanDelete;
     public bool CanReadSensitive => Permissions?.Secrets ?? CanRead;
-    public bool CanClone => Editable;
+    public bool CanClone => Editable && CanReadSensitive;
 }
 public sealed record VaultFolder(Guid Id, string Name);
 public sealed record VaultItems(IReadOnlyList<VaultItem> Items, IReadOnlyList<VaultFolder> Folders, int Unavailable)
 {
     public IReadOnlyList<VaultOrganization> Organizations { get; init; } = [];
     public IReadOnlyList<VaultCollection> Collections { get; init; } = [];
-    internal IReadOnlyDictionary<Guid, VaultSearchFields> SearchFields { get; init; } = new Dictionary<Guid, VaultSearchFields>();
 }
 internal sealed record VaultSnapshot(Guid UserId, JsonElement Body);
 
@@ -38,10 +37,13 @@ public sealed partial class VaultSession : IDisposable
     private readonly SemaphoreSlim _syncGate = new(1);
     private VaultSnapshot _snapshot;
     private Dictionary<Guid, JsonElement> _cipherIndex;
+    private JsonElement[] _unindexedCiphers;
+    private int _cipherChangesSinceSync;
     private string _accessToken;
     private string? _refreshToken;
     private string _wrappedKey;
     private readonly KdfParameters? _unlockKdf;
+    private readonly byte[] _unlockKeyDigest;
     private ProcessProtectedKey? _key;
     private int _revision;
     private DateTimeOffset _lastSynced = DateTimeOffset.UtcNow;
@@ -51,7 +53,8 @@ public sealed partial class VaultSession : IDisposable
     private ulong _accountSecurityVersion;
 
     internal VaultSession(BitwardenClient client, AccountProfile account, string token, string? refreshToken,
-        VaultSnapshot snapshot, byte[] key, string wrappedKey, KdfParameters? unlockKdf = null, V2AccountKeys? v2Keys = null)
+        VaultSnapshot snapshot, byte[] key, string wrappedKey, KdfParameters? unlockKdf = null, V2AccountKeys? v2Keys = null,
+        bool preserveConfiguredPin = false)
     {
         if (key.Length > 64)
         {
@@ -65,11 +68,14 @@ public sealed partial class VaultSession : IDisposable
         _accessToken = token;
         _refreshToken = refreshToken;
         _snapshot = snapshot;
-        _cipherIndex = IndexCiphers(snapshot.Body);
+        (_cipherIndex, _unindexedCiphers) = IndexCiphers(snapshot.Body);
         _key = ProcessProtectedKey.Seal(key) ?? throw new CryptographicException("Could not protect the session key.");
+        _unlockKeyDigest = SHA256.HashData(key);
         CryptographicOperations.ZeroMemory(key);
         _wrappedKey = wrappedKey;
         _unlockKdf = unlockKdf;
+        RefreshSessionSecurityPolicy(preserveConfiguredPin);
+        RefreshGeneratorPolicy();
     }
 
     public Guid AccountId => _account.Id;
@@ -99,33 +105,76 @@ public sealed partial class VaultSession : IDisposable
     public async Task<bool> VerifyMasterPasswordAsync(string password, CancellationToken cancellation)
     {
         string wrapped;
+        bool allowV2;
+        if (_unlockKdf is not { } kdf) return false;
         lock (_state)
         {
-            if (_key is null || _unlockKdf is null) return false;
+            if (_key is null) return false;
             wrapped = _wrappedKey;
+            allowV2 = _v2Keys is not null;
         }
-        var secret = Encoding.UTF8.GetBytes(password);
-        byte[]? master = null;
-        byte[]? unwrapped = null;
+        var unwrapped = await TryUnwrapMasterPasswordAsync(password, wrapped, kdf, allowV2, cancellation).ConfigureAwait(false);
+        if (unwrapped is null) return false;
         byte[]? current = null;
         try
         {
-            master = await BitwardenCrypto.DeriveMasterKeyAsync(secret, _unlockKdf).ConfigureAwait(false);
-            cancellation.ThrowIfCancellationRequested();
-            unwrapped = BitwardenCrypto.UnwrapUserKey(wrapped, master, allowV2: _v2Keys is not null);
             current = ExportUnlockKey();
             return current is not null && CryptographicOperations.FixedTimeEquals(current, unwrapped);
         }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(unwrapped);
+            if (current is not null) CryptographicOperations.ZeroMemory(current);
+        }
+    }
+
+    private static async Task<byte[]?> TryUnwrapMasterPasswordAsync(string password, string wrapped, KdfParameters kdf,
+        bool allowV2, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var secret = Encoding.UTF8.GetBytes(password);
+        byte[]? master = null;
+        try
+        {
+            master = await BitwardenCrypto.DeriveMasterKeyAsync(secret, kdf).ConfigureAwait(false);
+            cancellation.ThrowIfCancellationRequested();
+            return BitwardenCrypto.UnwrapUserKey(wrapped, master, allowV2: allowV2);
+        }
         catch (Exception error) when (error is CryptographicException
             or BitwardenException { Problem: BitwardenProblem.UnsupportedEncryption })
-        { return false; }
+        { return null; }
         finally
         {
             CryptographicOperations.ZeroMemory(secret);
             if (master is not null) CryptographicOperations.ZeroMemory(master);
-            if (unwrapped is not null) CryptographicOperations.ZeroMemory(unwrapped);
-            if (current is not null) CryptographicOperations.ZeroMemory(current);
         }
+    }
+
+    public async Task<bool> UnlockWithMasterPasswordAsync(string password, CancellationToken cancellation)
+    {
+        string wrapped;
+        long epoch;
+        bool allowV2;
+        if (_unlockKdf is not { } kdf) return false;
+        lock (_state)
+        {
+            if (_disposed || _key is not null) return false;
+            wrapped = _wrappedKey;
+            epoch = _itemAccessEpoch;
+            allowV2 = _v2Keys is not null;
+        }
+
+        var unwrapped = await TryUnwrapMasterPasswordAsync(password, wrapped, kdf, allowV2, cancellation).ConfigureAwait(false);
+        if (unwrapped is null) return false;
+        try
+        {
+            lock (_state)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                return _key is null && _itemAccessEpoch == epoch && Unlock(unwrapped);
+            }
+        }
+        finally { CryptographicOperations.ZeroMemory(unwrapped); }
     }
 
     public bool Unlock(ReadOnlySpan<byte> key)
@@ -133,12 +182,20 @@ public sealed partial class VaultSession : IDisposable
         lock (_state)
         {
             if (_disposed || (_v2Keys is null) != (key.Length is 32 or 64)) return false;
-            if (_key is null && _v2Keys is not null)
+            if (_key is not null) return true;
+
+            // A validly padded legacy CBC envelope does not authenticate the unwrapped key.
+            Span<byte> digest = stackalloc byte[32];
+            SHA256.HashData(key, digest);
+            var matches = CryptographicOperations.FixedTimeEquals(digest, _unlockKeyDigest);
+            CryptographicOperations.ZeroMemory(digest);
+            if (!matches) return false;
+            if (_v2Keys is not null)
             {
                 try { _v2Keys.Verify(key, _accountSecurityVersion); }
                 catch (Exception error) when (error is CryptographicException or FormatException) { return false; }
             }
-            _key ??= ProcessProtectedKey.Seal(key);
+            _key = ProcessProtectedKey.Seal(key);
             return _key is not null;
         }
     }
@@ -149,6 +206,9 @@ public sealed partial class VaultSession : IDisposable
         {
             _key?.Dispose();
             _key = null;
+            _displayedItems = null;
+            _displayDelta = null;
+            _advancedSearchIndex = null;
             ClearOrganizationKeys();
             _itemGrants.Clear();
             _itemGrantCounts.Clear();
@@ -167,40 +227,57 @@ public sealed partial class VaultSession : IDisposable
             _refreshToken = null;
             _snapshot = new VaultSnapshot(_snapshot.UserId, default);
             _cipherIndex.Clear();
+            _updatedFolders = null;
+            _unindexedCiphers = [];
             _wrappedKey = "";
+            CryptographicOperations.ZeroMemory(_unlockKeyDigest);
         }
+    }
+
+    internal string? NotificationAccessToken()
+    {
+        lock (_state) return _key is null || _offline || _disposed ? null : _accessToken;
     }
 
     public async Task SyncAsync(CancellationToken cancellation)
     {
+        long epoch;
+        lock (_state) epoch = _itemAccessEpoch;
         try
         {
-            await WithAccessAsync(async token =>
-            {
-                var snapshot = await _client.FetchVaultAsync(_account, token, cancellation).ConfigureAwait(false);
-                var keys = _v2Keys is null ? null
-                    : await _client.FetchV2AccountKeysAsync(_account, token, cancellation).ConfigureAwait(false);
-                return (snapshot, keys);
-            }, cancellation, result => ApplySnapshot(result.snapshot, result.keys),
+            await WithAccessAsync(token => _client.FetchAuthenticatedVaultAsync(_account, token, _v2Keys is not null, cancellation),
+                cancellation, result => ApplySnapshot(result.Snapshot, result.Keys, epoch, cancellation),
                 allowOffline: true, allowV2: true).ConfigureAwait(false);
         }
         catch (HttpRequestException)
         {
-            lock (_state) { if (!_disposed && _key is not null) { _offline = true; _revision++; } }
+            MarkSyncOffline(epoch);
             throw;
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
-            lock (_state) { if (!_disposed && _key is not null) { _offline = true; _revision++; } }
+            MarkSyncOffline(epoch);
             throw;
         }
     }
 
-    private void ApplySnapshot(VaultSnapshot snapshot, V2AccountKeys? keys)
+    private void MarkSyncOffline(long epoch)
     {
         lock (_state)
         {
-            if (_disposed || _key is null) return;
+            if (_disposed || _key is null || epoch != _itemAccessEpoch) return;
+            _offline = true;
+            _advancedSearchIndex = null;
+            _revision++;
+        }
+    }
+
+    private void ApplySnapshot(VaultSnapshot snapshot, V2AccountKeys? keys, long epoch, CancellationToken cancellation)
+    {
+        lock (_state)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (_disposed || _key is null || epoch != _itemAccessEpoch) return;
             var latestKey = BitwardenClient.SnapshotWrappedKey(snapshot);
             if (snapshot.UserId != _snapshot.UserId || (latestKey is not null && latestKey != _wrappedKey))
             {
@@ -228,8 +305,14 @@ public sealed partial class VaultSession : IDisposable
                 finally { CryptographicOperations.ZeroMemory(userKey); }
             }
             _snapshot = snapshot;
+            RefreshSessionSecurityPolicy(_sessionSecurityPolicy.AllowsConfiguredPin);
+            RefreshGeneratorPolicy();
             ClearOrganizationKeys();
-            _cipherIndex = IndexCiphers(snapshot.Body);
+            (_cipherIndex, _unindexedCiphers) = IndexCiphers(snapshot.Body);
+            _cipherChangesSinceSync = 0;
+            _folderChangesSinceSync = 0;
+            _updatedFolders = null;
+            _advancedSearchIndex = null;
             _lastSynced = DateTimeOffset.UtcNow;
             _offline = false;
             _revision++;
@@ -281,88 +364,6 @@ public sealed partial class VaultSession : IDisposable
         finally { _syncGate.Release(); }
     }
 
-    public VaultItems ReadItems() => ReadItems(includeSearchFields: false);
-
-    internal VaultItems ReadItems(bool includeSearchFields)
-    {
-        lock (_state)
-        {
-            if (_key?.Open() is not { } vaultKey) return new([], [], 0);
-            try { return ReadItems(vaultKey, includeSearchFields); }
-            finally { CryptographicOperations.ZeroMemory(vaultKey); }
-        }
-    }
-
-    private VaultItems ReadItems(byte[] vaultKey, bool includeSearchFields)
-    {
-        EnsureOrganizationKeys(vaultKey);
-        var items = new List<VaultItem>();
-        var searchFields = new Dictionary<Guid, VaultSearchFields>();
-        var canShareItems = (vaultKey.Length == 64 || _v2Keys is not null) && ItemShareRules().Allowed;
-        var unavailable = 0;
-
-        foreach (var cipher in _snapshot.Body.Array("ciphers"))
-        {
-            try
-            {
-                if (cipher.Field("partialData").ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
-                { unavailable++; continue; }
-                if (!Guid.TryParse(cipher.Text("id"), out var id) || !_cipherIndex.ContainsKey(id))
-                { unavailable++; continue; }
-
-                var type = cipher.Number("type");
-                using var content = OpenCipherContent(cipher, vaultKey, type);
-                if (content.Properties.Text("name") is not { } name)
-                { unavailable++; continue; }
-                var login = type == 1 ? content.TypeData(type) : default;
-                var requireUriChecksum = _accountSecurityVersion >= 2 && !content.IsBlob;
-                var website = requireUriChecksum
-                    ? login.Array("uris").Select(entry => content.ReadUri(entry, requireChecksum: true)).FirstOrDefault(uri => uri is not null)
-                    : content.Read(login.Array("uris").FirstOrDefault().Text("uri") ?? login.Text("uri"));
-                var canLoadIcon = !requireUriChecksum || website is not null;
-                var canWrite = !_offline && SupportsItemManagement(cipher);
-                var canWriteContent = _v2Keys is null || content.IsBlob || content.HasAuthenticatedFieldKey;
-                var canRead = HasReadPermission(cipher);
-                var canViewSecrets = canRead && CanViewPasswords(cipher);
-                var organization = Guid.TryParse(cipher.Text("organizationId"), out var orgId) ? orgId : (Guid?)null;
-                var canDelete = canRead && AllowsMutation(cipher, VaultMutation.Trash);
-                var canRestore = canRead && AllowsMutation(cipher, VaultMutation.Restore);
-                items.Add(new VaultItem(id, content.Read(name) ?? "", type, content.Read(login.Text("username")),
-                    website, canViewSecrets && login.Text("password") is { Length: > 0 },
-                    canViewSecrets && login.Text("totp") is { Length: > 0 },
-                    cipher.Field("favorite").ValueKind == JsonValueKind.True,
-                    Guid.TryParse(cipher.Text("folderId"), out var folderId) ? folderId : null,
-                    cipher.Field("archivedDate").ValueKind == JsonValueKind.String,
-                    cipher.Field("deletedDate").ValueKind == JsonValueKind.String,
-                    !_offline && canViewSecrets && canWriteContent && CanEditVaultItem(cipher, type), canWrite && canRead,
-                    ItemDate(cipher.Text("revisionDate")), ItemDate(cipher.Text("creationDate")), canRead,
-                    canViewSecrets && content.Properties.Array("passwordHistory").Any(), ItemReprompt(cipher) == 1,
-                    organization, organization is { } owner ? _organizations.GetValueOrDefault(owner).Text("name") : null,
-                    CollectionIds(cipher), new(canWrite && canRead, canWrite && canRead && AllowsMutation(cipher, VaultMutation.Archive),
-                        canWrite && canDelete, canWrite && canRestore, canWrite && canViewSecrets && canWriteContent && SupportsAttachmentWrites(cipher), canViewSecrets),
-                    IsSupportedItemType(type) ? QuickCopyFields[type - 1].Where(field => canRead && (canViewSecrets || !IsSensitiveField(field))
-                        && content.Text(field == "notes" ? content.Properties : content.TypeData(type), field) is { Length: > 0 }).ToArray() : [],
-                    CanLoadWebsiteIcon: canLoadIcon, CanShare: canShareItems && CanShareCipher(cipher)));
-                // Search results must not reveal content protected by a per-item re-prompt.
-                if (includeSearchFields && canRead && ItemReprompt(cipher) == 0 && IsSupportedItemType(type))
-                    searchFields.Add(id, ReadSearchFields(content, type, canViewSecrets, requireUriChecksum, website));
-            }
-            catch (Exception error) when (error is CryptographicException or FormatException or BitwardenException or VaultInputException)
-            {
-                unavailable++;
-            }
-        }
-        return new(items.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToArray(),
-            ReadFolders(vaultKey), unavailable)
-        {
-            Organizations = _organizations.Select(pair => new VaultOrganization(pair.Key, pair.Value.Text("name") ?? ""))
-                .OrderBy(organization => organization.Name, StringComparer.CurrentCultureIgnoreCase).ToArray(),
-            Collections = ReadCollections(),
-            SearchFields = searchFields,
-        };
-    }
-
-
     public IReadOnlyList<VaultFolder> ReadFolders()
     {
         lock (_state)
@@ -376,7 +377,7 @@ public sealed partial class VaultSession : IDisposable
     private IReadOnlyList<VaultFolder> ReadFolders(byte[] vaultKey, Guid? only = null)
     {
         var folders = new List<VaultFolder>();
-        foreach (var folder in _snapshot.Body.Array("folders"))
+        foreach (var folder in CurrentFolderRecords)
         {
             try
             {
@@ -426,16 +427,23 @@ public sealed partial class VaultSession : IDisposable
 
     private JsonElement FindCipher(Guid id) => _cipherIndex.GetValueOrDefault(id);
 
-    private static Dictionary<Guid, JsonElement> IndexCiphers(JsonElement body)
+    private JsonElement[]? SnapshotCipherChanges() =>
+        _cipherChangesSinceSync == 0 ? null : [.. _cipherIndex.Values, .. _unindexedCiphers];
+
+    private static (Dictionary<Guid, JsonElement> Indexed, JsonElement[] Unindexed) IndexCiphers(JsonElement body)
     {
         var result = new Dictionary<Guid, JsonElement>();
         var duplicates = new HashSet<Guid>();
+        var count = 0;
         foreach (var cipher in body.Array("ciphers"))
         {
-            if (!Guid.TryParse(cipher.Text("id"), out var id) || duplicates.Contains(id)) continue;
+            count++;
+            if (!Guid.TryParse(cipher.Text("id"), out var id) || id == Guid.Empty || duplicates.Contains(id)) continue;
             if (!result.TryAdd(id, cipher)) { result.Remove(id); duplicates.Add(id); }
         }
-        return result;
+        JsonElement[] unindexed = count == result.Count ? [] : body.Array("ciphers")
+            .Where(cipher => !Guid.TryParse(cipher.Text("id"), out var id) || !result.ContainsKey(id)).ToArray();
+        return (result, unindexed);
     }
 
     private bool HasReadPermission(JsonElement cipher) => cipher.ValueKind == JsonValueKind.Object

@@ -20,8 +20,14 @@
   <data name="Accounts.AddAccountHint" xml:space="preserve">
     <value>Add a Bitwarden or self-hosted account to set up your vault connection.</value>
   </data>
+  <data name="Accounts.AuthenticatorApp" xml:space="preserve">
+    <value>Authenticator app</value>
+  </data>
   <data name="Accounts.AuthenticatorCode" xml:space="preserve">
     <value>Authenticator code</value>
+  </data>
+  <data name="Accounts.AuthenticatorHint" xml:space="preserve">
+    <value>Enter the code from your authenticator app.</value>
   </data>
   <data name="Accounts.AvatarReadFailed" xml:space="preserve">
     <value>Could not read the image. Choose a valid PNG or JPEG.</value>
@@ -31,6 +37,9 @@
   </data>
   <data name="Accounts.ChooseAvatar" xml:space="preserve">
     <value>Choose avatar</value>
+  </data>
+  <data name="Accounts.CouldNotProtectSignIn" xml:space="preserve">
+    <value>Could not protect this sign-in attempt. Enter your master password again.</value>
   </data>
   <data name="Accounts.CouldNotVerifyOrDecryptTheVaultKey" xml:space="preserve">
     <value>Could not verify or decrypt the vault key.</value>
@@ -44,8 +53,26 @@
   <data name="Accounts.DefaultEndpointHint" xml:space="preserve">
     <value>Leave a field blank to use the default endpoint for the server.</value>
   </data>
+  <data name="Accounts.DeviceSignIn" xml:space="preserve">
+    <value>Log in with device</value>
+  </data>
+  <data name="Accounts.DeviceSignInSending" xml:space="preserve">
+    <value>Sending a login request…</value>
+  </data>
+  <data name="Accounts.DeviceSignInWaiting" xml:space="preserve">
+    <value>Waiting for approval from another device</value>
+  </data>
+  <data name="Accounts.DeviceSignInFingerprintHint" xml:space="preserve">
+    <value>Open Bitwarden on a device where you are signed in. Approve the request only if its fingerprint phrase matches.</value>
+  </data>
+  <data name="Accounts.DeviceSignInUnknown" xml:space="preserve">
+    <value>Sign in with your master password on this device first.</value>
+  </data>
+  <data name="Accounts.DeviceSignInExpired" xml:space="preserve">
+    <value>This login request is no longer available. Send a new request or use your master password.</value>
+  </data>
   <data name="Accounts.DeviceVerificationRequired" xml:space="preserve">
-    <value>Verify this new device. Check your email, then enter the master password and code.</value>
+    <value>Check your email for the code to verify this new device.</value>
   </data>
   <data name="Accounts.EditAccountAppearance" xml:space="preserve">
     <value>Edit account appearance</value>
@@ -62,6 +89,12 @@
   <data name="Accounts.EnterMasterPassword" xml:space="preserve">
     <value>Enter master password</value>
   </data>
+  <data name="Accounts.EnterVerificationCode" xml:space="preserve">
+    <value>Enter the verification code.</value>
+  </data>
+  <data name="Accounts.NotificationsURL" xml:space="preserve">
+    <value>Notifications URL</value>
+  </data>
   <data name="Accounts.IconsURL" xml:space="preserve">
     <value>Icons URL</value>
   </data>
@@ -70,6 +103,15 @@
   </data>
   <data name="Accounts.InvalidCustomServiceUrls" xml:space="preserve">
     <value>Custom service URLs must use valid HTTPS addresses.</value>
+  </data>
+  <data name="Accounts.FingerprintPhrase" xml:space="preserve">
+    <value>Account fingerprint phrase</value>
+  </data>
+  <data name="Accounts.FingerprintHint" xml:space="preserve">
+    <value>Compare these five words over a separate, trusted channel to verify your Bitwarden account identity.</value>
+  </data>
+  <data name="Accounts.FingerprintUnavailable" xml:space="preserve">
+    <value>This account’s fingerprint phrase is unavailable.</value>
   </data>
   <data name="Accounts.ManageAction" xml:space="preserve">
     <value>Manage accounts</value>
@@ -80,6 +122,111 @@
   <data name="Accounts.OfflineOperationUnavailable" xml:space="preserve">
     <value>This operation is unavailable offline. Reconnect and sync.</value>
   </data>
+  <data name="Accounts.CouldNotRememberDevice" xml:space="preserve">
+    <value>Signed in. This device could not be remembered for two-step login.</value>
+  </data>
+  <data name="Accounts.CreateAccount" xml:space="preserve">
+    <value>Create account</value>
+  </data>
+  <data name="Accounts.RegistrationCheckEmail" xml:space="preserve">
+    <value>Check your email</value>
+  </data>
+  <data name="Accounts.RegistrationCheckEmailHint" xml:space="preserve">
+    <value>Open the verification link in your email to finish creating your account. Then return here to sign in.</value>
+  </data>
+  <data name="Accounts.RegistrationComplete" xml:space="preserve">
+    <value>Account created</value>
+  </data>
+  <data name="Accounts.RegistrationCompleteHint" xml:space="preserve">
+    <value>Sign in with the email and master password you just set.</value>
+  </data>
+  <data name="Accounts.RegistrationConfirmPassword" xml:space="preserve">
+    <value>Confirm master password</value>
+  </data>
+  <data name="Accounts.RegistrationCreating" xml:space="preserve">
+    <value>Creating account…</value>
+  </data>
+  <data name="Accounts.RegistrationFinishFailed" xml:space="preserve">
+    <value>The server did not confirm account creation. Check your details or restart registration.</value>
+  </data>
+  <data name="Accounts.RegistrationName" xml:space="preserve">
+    <value>Name (optional)</value>
+  </data>
+  <data name="Accounts.RegistrationOpenWeb" xml:space="preserve">
+    <value>Create account in web vault</value>
+  </data>
+  <data name="Accounts.RegistrationPasswordMinimum" xml:space="preserve">
+    <value>Use at least {0} characters for your master password.</value>
+  </data>
+  <data name="Accounts.RegistrationPasswordHint" xml:space="preserve">
+    <value>Master password hint (optional)</value>
+  </data>
+  <data name="Accounts.RegistrationHintContainsPassword" xml:space="preserve">
+    <value>The hint must not contain your master password.</value>
+  </data>
+  <data name="Accounts.RegistrationPasswordMismatch" xml:space="preserve">
+    <value>The master passwords do not match.</value>
+  </data>
+  <data name="Accounts.RegistrationPrivacy" xml:space="preserve">
+    <value>Privacy policy</value>
+  </data>
+  <data name="Accounts.RegistrationRateLimited" xml:space="preserve">
+    <value>Too many requests. Wait before trying again.</value>
+  </data>
+  <data name="Accounts.RegistrationResendEmail" xml:space="preserve">
+    <value>Resend verification email</value>
+  </data>
+  <data name="Accounts.RegistrationSending" xml:space="preserve">
+    <value>Requesting verification…</value>
+  </data>
+  <data name="Accounts.RegistrationServer" xml:space="preserve">
+    <value>Create your account on</value>
+  </data>
+  <data name="Accounts.RegistrationSetPassword" xml:space="preserve">
+    <value>Set your master password</value>
+  </data>
+  <data name="Accounts.RegistrationStartFailed" xml:space="preserve">
+    <value>Could not start registration. Check the server and its registration settings.</value>
+  </data>
+  <data name="Accounts.RegistrationTerms" xml:space="preserve">
+    <value>Terms of service</value>
+  </data>
+  <data name="Accounts.RegistrationWebHint" xml:space="preserve">
+    <value>Finish registration in this server’s web vault. If the server requires an invitation, use the link from your administrator.</value>
+  </data>
+  <data name="Accounts.RememberDeviceFor30Days" xml:space="preserve">
+    <value>Remember this device for 30 days</value>
+  </data>
+  <data name="Accounts.OpenWebVault" xml:space="preserve">
+    <value>Open web vault</value>
+  </data>
+  <data name="Accounts.PasswordHint" xml:space="preserve">
+    <value>Password hint</value>
+  </data>
+  <data name="Accounts.PasswordHintInstructions" xml:space="preserve">
+    <value>Enter your account email. Your server can send you the hint you saved when you set your master password.</value>
+  </data>
+  <data name="Accounts.PasswordHintRequested" xml:space="preserve">
+    <value>If a hint is available for this account, the server will send it by email.</value>
+  </data>
+  <data name="Accounts.PasswordHintRequestFailed" xml:space="preserve">
+    <value>Could not request a password hint. Check the connection and try again.</value>
+  </data>
+  <data name="Accounts.RequestPasswordHint" xml:space="preserve">
+    <value>Request password hint</value>
+  </data>
+  <data name="Accounts.SelectAnotherMethod" xml:space="preserve">
+    <value>Use another two-step login method</value>
+  </data>
+  <data name="Accounts.SelectVerificationMethod" xml:space="preserve">
+    <value>Select a two-step login method</value>
+  </data>
+  <data name="Accounts.UseRecoveryCode" xml:space="preserve">
+    <value>Use your recovery code</value>
+  </data>
+  <data name="Accounts.UseWebVaultForVerification" xml:space="preserve">
+    <value>Open the web vault to finish verification with a method this app does not support.</value>
+  </data>
   <data name="Accounts.RememberEmail" xml:space="preserve">
     <value>Remember email</value>
   </data>
@@ -89,8 +236,26 @@
   <data name="Accounts.SaveName" xml:space="preserve">
     <value>Save name</value>
   </data>
+  <data name="Accounts.SecurityKey" xml:space="preserve">
+    <value>Security key (WebAuthn)</value>
+  </data>
+  <data name="Accounts.SecurityKeyHint" xml:space="preserve">
+    <value>Use a security key or passkey registered for this account. Windows will ask you to verify.</value>
+  </data>
+  <data name="Accounts.SecurityKeyRejected" xml:space="preserve">
+    <value>The server rejected the security key response. Try again or choose another method.</value>
+  </data>
+  <data name="Accounts.SecurityKeyUnavailable" xml:space="preserve">
+    <value>Windows could not complete verification with this security key.</value>
+  </data>
   <data name="Accounts.SelfHosted" xml:space="preserve">
     <value>Self-hosted</value>
+  </data>
+  <data name="Accounts.SendVerificationCode" xml:space="preserve">
+    <value>Send email code</value>
+  </data>
+  <data name="Accounts.SendingVerificationCode" xml:space="preserve">
+    <value>Requesting a code…</value>
   </data>
   <data name="Accounts.ServerAddress" xml:space="preserve">
     <value>Server address</value>
@@ -102,7 +267,7 @@
     <value>The session expired or the vault key changed. Sign in again.</value>
   </data>
   <data name="Accounts.SignInCredentialsHint" xml:space="preserve">
-    <value>Enter your master password and any required verification code.</value>
+    <value>Enter your master password.</value>
   </data>
   <data name="Accounts.SignInRejected" xml:space="preserve">
     <value>The server rejected sign-in. Check the account, master password, or code.</value>
@@ -151,8 +316,32 @@
   <data name="Accounts.UseMasterPassword" xml:space="preserve">
     <value>Use master password</value>
   </data>
+  <data name="Accounts.UseSecurityKey" xml:space="preserve">
+    <value>Use security key</value>
+  </data>
   <data name="Accounts.VaultLocked" xml:space="preserve">
     <value>Vault locked</value>
+  </data>
+  <data name="Accounts.VerificationCodeRejected" xml:space="preserve">
+    <value>The verification code was rejected. Check it and try again.</value>
+  </data>
+  <data name="Accounts.VerificationEmailAddress" xml:space="preserve">
+    <value>Check {0} for your code.</value>
+  </data>
+  <data name="Accounts.VerificationEmailFailed" xml:space="preserve">
+    <value>Could not request an email code. Try again.</value>
+  </data>
+  <data name="Accounts.VerificationEmailHint" xml:space="preserve">
+    <value>Check your verification email for the code.</value>
+  </data>
+  <data name="Accounts.VerificationEmailRequested" xml:space="preserve">
+    <value>Verification code requested. Check your email.</value>
+  </data>
+  <data name="Accounts.VerificationMethod" xml:space="preserve">
+    <value>Verification method</value>
+  </data>
+  <data name="Accounts.VerifySignIn" xml:space="preserve">
+    <value>Verify sign-in</value>
   </data>
   <data name="Accounts.WebVaultURL" xml:space="preserve">
     <value>Web vault URL</value>
@@ -202,6 +391,12 @@
   </data>
   <data name="Browser.VerifyExtensionUnlock" xml:space="preserve">
     <value>Verify your identity to unlock the Bitwarden browser extension</value>
+  </data>
+  <data name="Accounts.YubiKeyOtp" xml:space="preserve">
+    <value>YubiKey OTP</value>
+  </data>
+  <data name="Accounts.YubiKeyOtpHint" xml:space="preserve">
+    <value>Insert your YubiKey, focus the code field, then touch the key.</value>
   </data>
   <data name="Common.Attachments" xml:space="preserve">
     <value>Attachments</value>
@@ -341,6 +536,120 @@
   </data>
   <data name="Editor.Checking" xml:space="preserve">
     <value>Checking</value>
+  </data>
+  <data name="DeviceLogin.ActivityUnavailable" xml:space="preserve">
+    <value>Unavailable</value>
+  </data>
+  <data name="DeviceLogin.CurrentSession" xml:space="preserve">
+    <value>Current session</value>
+  </data>
+  <data name="DeviceLogin.DeviceCli" xml:space="preserve">
+    <value>{0} CLI</value>
+  </data>
+  <data name="DeviceLogin.DeviceDesktop" xml:space="preserve">
+    <value>{0} desktop</value>
+  </data>
+  <data name="DeviceLogin.DeviceExtension" xml:space="preserve">
+    <value>{0} extension</value>
+  </data>
+  <data name="DeviceLogin.DeviceSdk" xml:space="preserve">
+    <value>SDK client</value>
+  </data>
+  <data name="DeviceLogin.DeviceServer" xml:space="preserve">
+    <value>Server</value>
+  </data>
+  <data name="DeviceLogin.DeviceWebVault" xml:space="preserve">
+    <value>{0} web vault</value>
+  </data>
+  <data name="DeviceLogin.Devices" xml:space="preserve">
+    <value>Devices</value>
+  </data>
+  <data name="DeviceLogin.DevicesLoadFailed" xml:space="preserve">
+    <value>Could not load devices. Try refreshing.</value>
+  </data>
+  <data name="DeviceLogin.FirstLogin" xml:space="preserve">
+    <value>First signed in {0}</value>
+  </data>
+  <data name="DeviceLogin.LastActive" xml:space="preserve">
+    <value>Last active {0}</value>
+  </data>
+  <data name="DeviceLogin.LoadingDevices" xml:space="preserve">
+    <value>Loading devices…</value>
+  </data>
+  <data name="DeviceLogin.NoDevices" xml:space="preserve">
+    <value>No devices are listed for this account.</value>
+  </data>
+  <data name="DeviceLogin.RequestPending" xml:space="preserve">
+    <value>Request pending</value>
+  </data>
+  <data name="DeviceLogin.SignedInDevices" xml:space="preserve">
+    <value>Sign-in history</value>
+  </data>
+  <data name="DeviceLogin.WebVault" xml:space="preserve">
+    <value>Web vault</value>
+  </data>
+  <data name="DeviceLogin.Approved" xml:space="preserve">
+    <value>Login approved.</value>
+  </data>
+  <data name="DeviceLogin.Back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="DeviceLogin.Checking" xml:space="preserve">
+    <value>Checking for login requests…</value>
+  </data>
+  <data name="DeviceLogin.Confirm" xml:space="preserve">
+    <value>Confirm login</value>
+  </data>
+  <data name="DeviceLogin.Denied" xml:space="preserve">
+    <value>Login request denied.</value>
+  </data>
+  <data name="DeviceLogin.Deny" xml:space="preserve">
+    <value>Deny</value>
+  </data>
+  <data name="DeviceLogin.Fingerprint" xml:space="preserve">
+    <value>Fingerprint phrase</value>
+  </data>
+  <data name="DeviceLogin.FingerprintHint" xml:space="preserve">
+    <value>Compare these words with the device where you selected Log in with device.</value>
+  </data>
+  <data name="DeviceLogin.FingerprintMatched" xml:space="preserve">
+    <value>The fingerprint phrase matches</value>
+  </data>
+  <data name="DeviceLogin.LoadFailed" xml:space="preserve">
+    <value>Could not load login requests. Try refreshing.</value>
+  </data>
+  <data name="DeviceLogin.NewRequest" xml:space="preserve">
+    <value>New login request. Review it in Settings → Security.</value>
+  </data>
+  <data name="DeviceLogin.None" xml:space="preserve">
+    <value>No pending login requests.</value>
+  </data>
+  <data name="DeviceLogin.NotificationApprove" xml:space="preserve">
+    <value>Confirm</value>
+  </data>
+  <data name="DeviceLogin.NotificationHint" xml:space="preserve">
+    <value>{0} · Confirm only if the fingerprint phrase matches.</value>
+  </data>
+  <data name="DeviceLogin.NotificationTitle" xml:space="preserve">
+    <value>Device login request</value>
+  </data>
+  <data name="DeviceLogin.RequestMetadata" xml:space="preserve">
+    <value>{0} · IP {1}</value>
+  </data>
+  <data name="DeviceLogin.ResponseUnconfirmed" xml:space="preserve">
+    <value>The response could not be confirmed. Check the request list before trying again.</value>
+  </data>
+  <data name="DeviceLogin.ReviewDevice" xml:space="preserve">
+    <value>Review login from {0}</value>
+  </data>
+  <data name="DeviceLogin.SettingsHint" xml:space="preserve">
+    <value>See where you have signed in and review login requests.</value>
+  </data>
+  <data name="DeviceLogin.Title" xml:space="preserve">
+    <value>Login requests</value>
+  </data>
+  <data name="DeviceLogin.UnknownDevice" xml:space="preserve">
+    <value>Unknown device</value>
   </data>
   <data name="Editor.Collections" xml:space="preserve">
     <value>Collections</value>
@@ -749,6 +1058,15 @@
   <data name="Generator.GeneratedValue" xml:space="preserve">
     <value>Generated value</value>
   </data>
+  <data name="Generator.ManagedOptions" xml:space="preserve">
+    <value>Your organization sets requirements for generated credentials.</value>
+  </data>
+  <data name="Generator.UnsupportedManagedOptions" xml:space="preserve">
+    <value>Your organization’s generator requirements exceed the supported limits.</value>
+  </data>
+  <data name="Generator.CharacterMinimumsExceedLength" xml:space="preserve">
+    <value>The character minimums require more than 128 characters. Reduce the minimums to generate a password.</value>
+  </data>
   <data name="Generator.Generator" xml:space="preserve">
     <value>Generator</value>
   </data>
@@ -888,6 +1206,39 @@
   <data name="ItemAuthorization.VerifyMasterPassword" xml:space="preserve">
     <value>Verify master password</value>
   </data>
+  <data name="Ownership.Assign" xml:space="preserve">
+    <value>Assign</value>
+  </data>
+  <data name="Ownership.AssignToCollections" xml:space="preserve">
+    <value>Assign to collections</value>
+  </data>
+  <data name="Ownership.BatchCollectionUpdateUnconfirmed" xml:space="preserve">
+    <value>Some collection changes may have been saved. Sync and review the assignments before trying again.</value>
+  </data>
+  <data name="Ownership.BatchCurrentCollection" xml:space="preserve">
+    <value>Clear the current collection to remove the selected projects from it. Other existing assignments are kept.</value>
+  </data>
+  <data name="Ownership.BatchKeepCollections" xml:space="preserve">
+    <value>Choose collections to add. Existing assignments are kept.</value>
+  </data>
+  <data name="Ownership.BatchLastCollectionWarning" xml:space="preserve">
+    <value>Removing the final collection may hide some of these projects from your vault.</value>
+  </data>
+  <data name="Ownership.BatchIncomplete" xml:space="preserve">
+    <value>Moved {0} of {1} items. Sync your vault before retrying the remaining items.</value>
+  </data>
+  <data name="Ownership.BatchOwnershipWarning" xml:space="preserve">
+    <value>The organization will own these items. They cannot be moved back to your personal vault. Attachments move with them.</value>
+  </data>
+  <data name="Ownership.BatchUnconfirmed" xml:space="preserve">
+    <value>Moved {0} of {1} items before losing confirmation for another item. Sync your vault to check what moved.</value>
+  </data>
+  <data name="Ownership.ItemsAssigned" xml:space="preserve">
+    <value>Items assigned to organization collections.</value>
+  </data>
+  <data name="Ownership.ItemsUnavailable" xml:space="preserve">
+    <value>Some selected items changed or are no longer available. Close this dialog and sync.</value>
+  </data>
   <data name="Ownership.EditCollections" xml:space="preserve">
     <value>Edit collections</value>
   </data>
@@ -896,6 +1247,9 @@
   </data>
   <data name="Ownership.LastCollectionWarning" xml:space="preserve">
     <value>Removing the final collection may remove your access to this item.</value>
+  </data>
+  <data name="Ownership.MixedOwnershipWarning" xml:space="preserve">
+    <value>Personal projects in this selection will become owned by the organization.</value>
   </data>
   <data name="Ownership.Move" xml:space="preserve">
     <value>Move</value>
@@ -1017,6 +1371,33 @@
   <data name="Send.Inactive" xml:space="preserve">
     <value>Inactive</value>
   </data>
+  <data name="Send.OfflineBrowsing" xml:space="preserve">
+    <value>You're viewing Sends from your last sync. Reconnect to create, edit, or revoke access.</value>
+  </data>
+  <data name="Send.CachedView" xml:space="preserve">
+    <value>This copy is from your last sync.</value>
+  </data>
+  <data name="Send.ViewSend" xml:space="preserve">
+    <value>View Send</value>
+  </data>
+  <data name="Send.PolicyRejected" xml:space="preserve">
+    <value>This Send does not meet your organization's restrictions. Check the type, access, privacy, and deletion settings.</value>
+  </data>
+  <data name="Send.PolicyReadOnly" xml:space="preserve">
+    <value>Your organization allows you to view or delete this Send.</value>
+  </data>
+  <data name="Send.PolicyAudience" xml:space="preserve">
+    <value>Who can view: {0}</value>
+  </data>
+  <data name="Send.PolicyDomains" xml:space="preserve">
+    <value>Allowed recipient email domains: {0}</value>
+  </data>
+  <data name="Send.PolicyShowsEmail" xml:space="preserve">
+    <value>Your email address will be visible to recipients under your organization's policy.</value>
+  </data>
+  <data name="Send.PolicyNoNewTextOrFile" xml:space="preserve">
+    <value>Your organization's policy restricts creating text and file Sends.</value>
+  </data>
   <data name="Send.InvalidSendInput" xml:space="preserve">
     <value>Check the content, access settings, and dates (expiration cannot follow deletion; maximum 31 days). If another client edited this Send, refresh and try again.</value>
   </data>
@@ -1037,6 +1418,9 @@
   </data>
   <data name="Send.NewAccessPassword" xml:space="preserve">
     <value>New access password</value>
+  </data>
+  <data name="Send.NoMatchingSends" xml:space="preserve">
+    <value>No sends match your search or filter.</value>
   </data>
   <data name="Send.NoSendsYet" xml:space="preserve">
     <value>No Sends yet.</value>
@@ -1154,7 +1538,7 @@
     <value>Archive</value>
   </data>
   <data name="Settings.AutoSyncHint" xml:space="preserve">
-    <value>The vault syncs after unlock and when the connection returns. This switch controls the 15-minute sync interval.</value>
+    <value>Syncs after unlock and reconnection. When enabled, changes arrive in real time and the vault syncs every 15 minutes. With Windows energy saver on, background sync runs every 30 minutes.</value>
   </data>
   <data name="Settings.AutomaticSync" xml:space="preserve">
     <value>Automatic sync</value>
@@ -1164,12 +1548,6 @@
   </data>
   <data name="Settings.BackgroundRunningHint" xml:space="preserve">
     <value>Keep Arcwarden running when its window closes.</value>
-  </data>
-  <data name="Settings.BitwardenAndroidReference" xml:space="preserve">
-    <value>Bitwarden Android · UI reference</value>
-  </data>
-  <data name="Settings.BitwardenDesktopReference" xml:space="preserve">
-    <value>Bitwarden Desktop · API reference</value>
   </data>
   <data name="Settings.BrowserHostConflictHint" xml:space="preserve">
     <value>Another desktop host is registered for this connection. You can switch it to Arcwarden.</value>
@@ -1184,7 +1562,7 @@
     <value>Connections</value>
   </data>
   <data name="Settings.Copyright" xml:space="preserve">
-    <value>© 2026 Arcwarden contributors · MIT</value>
+    <value>© 2026 TonyBlu · MIT</value>
   </data>
   <data name="Settings.CountsInactivityInArcwarden" xml:space="preserve">
     <value>Counts inactivity in Arcwarden.</value>
@@ -1276,9 +1654,6 @@
   <data name="Settings.OpenArcwardenWhenYouSignInToWindows" xml:space="preserve">
     <value>Open Arcwarden when you sign in to Windows.</value>
   </data>
-  <data name="Settings.OpenSourceProjectsAndReferences" xml:space="preserve">
-    <value>Open-source projects and references</value>
-  </data>
   <data name="Settings.PinRequirements" xml:space="preserve">
     <value>6–12 digits. The master password is required after five failed attempts.</value>
   </data>
@@ -1302,6 +1677,30 @@
   </data>
   <data name="Settings.Security" xml:space="preserve">
     <value>Security</value>
+  </data>
+  <data name="Settings.TimeoutSignsOutHint" xml:space="preserve">
+    <value>The encrypted offline copy is removed. After timeout or a full exit, sign in again.</value>
+  </data>
+  <data name="Settings.ManagedTimeoutMaximum" xml:space="preserve">
+    <value>Your organization allows up to {0}.</value>
+  </data>
+  <data name="Settings.ManagedTimeoutEvent" xml:space="preserve">
+    <value>Your organization limits which timeout options you can choose. The event limit is {0}.</value>
+  </data>
+  <data name="Settings.ManagedCustomTimeoutRange" xml:space="preserve">
+    <value>Enter 1 to {0} minutes.</value>
+  </data>
+  <data name="Settings.ManagedTimeoutAction" xml:space="preserve">
+    <value>Your organization requires locking the vault when the session times out.</value>
+  </data>
+  <data name="Settings.ManagedTimeoutSignsOut" xml:space="preserve">
+    <value>Your organization requires signing in again after timeout or a full exit.</value>
+  </data>
+  <data name="Settings.ManagedPinDisabled" xml:space="preserve">
+    <value>Your organization has turned off PIN unlock.</value>
+  </data>
+  <data name="Settings.ManagedPinExisting" xml:space="preserve">
+    <value>You can keep your existing PIN until you sign in again. If you turn it off, you cannot set another one.</value>
   </data>
   <data name="Settings.SessionTimeout" xml:space="preserve">
     <value>Session timeout</value>
@@ -1339,6 +1738,9 @@
   </data>
   <data name="Settings.StartupRegistrationConflict" xml:space="preserve">
     <value>The startup entry points to another Arcwarden installation.</value>
+  </data>
+  <data name="Settings.WindowsManagesStartup" xml:space="preserve">
+    <value>Manage this startup task in Windows Settings.</value>
   </data>
   <data name="Settings.TheWindowsStartupEntryIsUnavailable" xml:space="preserve">
     <value>The Windows startup entry is unavailable.</value>
@@ -1475,6 +1877,15 @@
   <data name="Transfer.BackupPasswordRequired" xml:space="preserve">
     <value>Enter the master password and confirm a backup password of at least 12 characters.</value>
   </data>
+  <data name="Transfer.ApplePasswordsCsv" xml:space="preserve">
+    <value>Apple Passwords / Safari (.csv)</value>
+  </data>
+  <data name="Transfer.LastPassImportHint" xml:space="preserve">
+    <value>Choose a LastPass vault or form-fill CSV. Recognized templates are imported as their matching item types.</value>
+  </data>
+  <data name="Transfer.ApplePasswordsImportHint" xml:space="preserve">
+    <value>If Safari exported a ZIP file, extract the passwords CSV first.</value>
+  </data>
   <data name="Transfer.BrowsersCsv" xml:space="preserve">
     <value>Browsers (.csv)</value>
   </data>
@@ -1570,6 +1981,9 @@
   <data name="Transfer.KeePassPassword" xml:space="preserve">
     <value>KeePass password</value>
   </data>
+  <data name="Transfer.KeeperImportHint" xml:space="preserve">
+    <value>Use a Keeper JSON export to preserve cards, documents, and SSH keys.</value>
+  </data>
   <data name="Transfer.DashlaneImportHint" xml:space="preserve">
     <value>Choose the Dashlane ZIP export to import all its CSV files at once, or choose a single CSV file.</value>
   </data>
@@ -1623,6 +2037,15 @@
   </data>
   <data name="Tray.TrayMenu" xml:space="preserve">
     <value>Tray menu</value>
+  </data>
+  <data name="Unlock.WithPasskey" xml:space="preserve">
+    <value>Unlock with a passkey</value>
+  </data>
+  <data name="Unlock.PasskeyFailed" xml:space="preserve">
+    <value>This passkey couldn't unlock the vault. Try a passkey set up for vault encryption.</value>
+  </data>
+  <data name="Unlock.LiveVaultUnlockHint" xml:space="preserve">
+    <value>Unlock the current session with your master password.</value>
   </data>
   <data name="Unlock.CachedVaultUnlockHint" xml:space="preserve">
     <value>Unlock the synced encrypted copy on this device. A network connection is not required.</value>
@@ -2021,11 +2444,17 @@
   <data name="Vault.SensitiveFieldsHidden" xml:space="preserve">
     <value>Passwords and sensitive fields are hidden by organization permissions.</value>
   </data>
+  <data name="Vault.SessionRevoked" xml:space="preserve">
+    <value>The server revoked this session. Sign in again.</value>
+  </data>
   <data name="Vault.SessionTimedOutSignedOut" xml:space="preserve">
     <value>Session timed out. Signed out.</value>
   </data>
   <data name="Vault.SessionTimedOutVaultLocked" xml:space="preserve">
     <value>Session timed out. Vault locked.</value>
+  </data>
+  <data name="Vault.Searching" xml:space="preserve">
+    <value>Searching…</value>
   </data>
   <data name="Vault.SearchIn" xml:space="preserve">
     <value>Search {0}</value>
@@ -2149,10 +2578,7 @@
     <value>Windows Hello verified your identity.</value>
   </data>
   <data name="Settings.BrowserHostRepairHint" xml:space="preserve">
-    <value>The browser registration is incomplete or no longer works. Repair it to use Arcwarden.</value>
-  </data>
-  <data name="Settings.RepairBrowserHost" xml:space="preserve">
-    <value>Repair connection</value>
+    <value>The connection is incomplete. Turn the switch off and back on to reconnect.</value>
   </data>
   <data name="Settings.SwitchBrowserHost" xml:space="preserve">
     <value>Switch to Arcwarden</value>
@@ -2165,5 +2591,171 @@
   </data>
   <data name="Settings.BrowserExtensionConnection" xml:space="preserve">
     <value>Browser extension connection</value>
+  </data>
+  <data name="FileTransfer.AwaitingServer" xml:space="preserve">
+    <value>Waiting for the server</value>
+  </data>
+  <data name="FileTransfer.Decrypting" xml:space="preserve">
+    <value>Decrypting</value>
+  </data>
+  <data name="FileTransfer.Downloading" xml:space="preserve">
+    <value>Downloading</value>
+  </data>
+  <data name="FileTransfer.Encrypting" xml:space="preserve">
+    <value>Encrypting</value>
+  </data>
+  <data name="FileTransfer.Percent" xml:space="preserve">
+    <value>{0} · {1:P0}</value>
+  </data>
+  <data name="FileTransfer.PreparingUpload" xml:space="preserve">
+    <value>Preparing upload</value>
+  </data>
+
+  <data name="FileTransfer.Status" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="FileTransfer.Uploading" xml:space="preserve">
+    <value>Uploading</value>
+  </data>
+  <data name="FileTransfer.Verifying" xml:space="preserve">
+    <value>Verifying file</value>
+  </data>
+  <data name="Ssh.GenerateKey" xml:space="preserve">
+    <value>Generate SSH key</value>
+  </data>
+  <data name="Ssh.ImportFromClipboard" xml:space="preserve">
+    <value>Import SSH key from clipboard</value>
+  </data>
+  <data name="Ssh.Passphrase" xml:space="preserve">
+    <value>Key passphrase</value>
+  </data>
+  <data name="Ssh.PassphraseRequired" xml:space="preserve">
+    <value>Enter the passphrase for this SSH private key.</value>
+  </data>
+  <data name="Ssh.WrongPassphrase" xml:space="preserve">
+    <value>The passphrase is incorrect or the private key is damaged.</value>
+  </data>
+  <data name="Ssh.UnsupportedKey" xml:space="preserve">
+    <value>Use an Ed25519 or RSA private key in OpenSSH or PKCS#8 format.</value>
+  </data>
+  <data name="Ssh.InvalidKey" xml:space="preserve">
+    <value>The clipboard does not contain a valid SSH private key.</value>
+  </data>
+  <data name="SshAgent.Enable" xml:space="preserve">
+    <value>SSH agent</value>
+  </data>
+  <data name="SshAgent.EnableHint" xml:space="preserve">
+    <value>Let OpenSSH use keys from the active unlocked vault.</value>
+  </data>
+  <data name="SshAgent.Unavailable" xml:space="preserve">
+    <value>Arcwarden could not start the SSH agent. Check whether OpenSSH Authentication Agent or another app is using it, then turn this setting off and on.</value>
+  </data>
+  <data name="SshAgent.Authorize" xml:space="preserve">
+    <value>Authorize SSH key use</value>
+  </data>
+  <data name="SshAgent.AllowRequest" xml:space="preserve">
+    <value>{0} requests a signature using {1}.</value>
+  </data>
+  <data name="SshAgent.AllowOnce" xml:space="preserve">
+    <value>Allow once</value>
+  </data>
+  <data name="SshAgent.Prompt" xml:space="preserve">
+    <value>SSH authorization</value>
+  </data>
+  <data name="SshAgent.Always" xml:space="preserve">
+    <value>Always ask</value>
+  </data>
+  <data name="SshAgent.UntilLocked" xml:space="preserve">
+    <value>Remember until locked</value>
+  </data>
+  <data name="SshAgent.Never" xml:space="preserve">
+    <value>Never for verified requests</value>
+  </data>
+  <data name="SshAgent.PromptHint" xml:space="preserve">
+    <value>Choose when to approve signing. Items that require the master password always ask.</value>
+  </data>
+  <data name="SshAgent.NeverHint" xml:space="preserve">
+    <value>Allow verified SSH and file-signing requests while unlocked. Other requests and protected items still ask.</value>
+  </data>
+  <data name="SshAgent.AllowUntilLocked" xml:space="preserve">
+    <value>Allow until locked</value>
+  </data>
+  <data name="SshAgent.Destination" xml:space="preserve">
+    <value>Host fingerprint: {0}</value>
+  </data>
+  <data name="SshAgent.Forwarded" xml:space="preserve">
+    <value>SSH agent forwarding</value>
+  </data>
+  <data name="SshAgent.SignatureNamespace" xml:space="preserve">
+    <value>Signing namespace: {0}</value>
+  </data>
+  <data name="Editor.HiddenByCollection" xml:space="preserve">
+    <value>Hidden by collection permissions</value>
+  </data>
+  <data name="Editor.CollectionEditHint" xml:space="preserve">
+    <value>You can edit the fields this collection lets you see. Saving preserves hidden values.</value>
+  </data>
+  <data name="Accounts.DuoVerification" xml:space="preserve">
+    <value>Verify with Duo</value>
+  </data>
+  <data name="Accounts.DuoHint" xml:space="preserve">
+    <value>Approve this sign-in using your Duo authentication method.</value>
+  </data>
+  <data name="Accounts.OrganizationDuo" xml:space="preserve">
+    <value>Organization Duo</value>
+  </data>
+  <data name="Accounts.LoadingDuo" xml:space="preserve">
+    <value>Loading Duo verification</value>
+  </data>
+  <data name="Accounts.DuoRejected" xml:space="preserve">
+    <value>Duo verification could not finish. Try again or select another verification method.</value>
+  </data>
+  <data name="Accounts.DuoUnavailable" xml:space="preserve">
+    <value>Duo verification could not open. Check that Microsoft Edge WebView2 Runtime is available, or select another verification method.</value>
+  </data>
+  <data name="Accounts.EnterpriseSso" xml:space="preserve">
+    <value>Enterprise single sign-on</value>
+  </data>
+  <data name="Accounts.WaitingForSso" xml:space="preserve">
+    <value>Waiting for browser sign-in</value>
+  </data>
+  <data name="Accounts.SsoUnlockHint" xml:space="preserve">
+    <value>Your organization verified your sign-in. Enter your master password to unlock the vault.</value>
+  </data>
+  <data name="Accounts.SsoExpired" xml:space="preserve">
+    <value>The sign-in expired. Start enterprise single sign-on again.</value>
+  </data>
+  <data name="Accounts.SsoAccountMismatch" xml:space="preserve">
+    <value>The browser signed in to a different account. Start again with the matching email address.</value>
+  </data>
+  <data name="Accounts.UnsupportedSsoUnlock" xml:space="preserve">
+    <value>This account needs another way to unlock, such as a trusted device, Key Connector, or initial master password setup. Continue in the web vault.</value>
+  </data>
+  <data name="Accounts.SsoDeclined" xml:space="preserve">
+    <value>The browser sign-in was cancelled or denied.</value>
+  </data>
+  <data name="Accounts.SsoBrowserFailed" xml:space="preserve">
+    <value>Could not start or receive the browser sign-in. Try again.</value>
+  </data>
+  <data name="Accounts.SsoBrowserReturn" xml:space="preserve">
+    <value>Return to Arcwarden to finish signing in.</value>
+  </data>
+  <data name="Accounts.PasskeySignIn" xml:space="preserve">
+    <value>Sign in with a passkey</value>
+  </data>
+  <data name="Accounts.WaitingForPasskey" xml:space="preserve">
+    <value>Waiting for Windows passkey</value>
+  </data>
+  <data name="Accounts.PasskeyUnlockHint" xml:space="preserve">
+    <value>The passkey verified your identity. Enter your master password to unlock this vault.</value>
+  </data>
+  <data name="Accounts.PasskeyUnavailable" xml:space="preserve">
+    <value>This server does not support passkey sign-in.</value>
+  </data>
+  <data name="Accounts.PasskeyAccountMismatch" xml:space="preserve">
+    <value>The passkey belongs to a different account. Check the email address and try again.</value>
+  </data>
+  <data name="Accounts.PasskeyExpired" xml:space="preserve">
+    <value>The sign-in expired. Sign in with your passkey again.</value>
   </data>
 </root>

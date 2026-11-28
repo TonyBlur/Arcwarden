@@ -96,7 +96,7 @@ public sealed partial class VaultSession
             }
             if (eligible.Count == 0) throw new VaultInputException();
             var items = new JsonArray();
-            foreach (var cipher in IndexCiphers(snapshot).Values)
+            foreach (var cipher in IndexCiphers(snapshot).Indexed.Values)
             {
                 cancellation.ThrowIfCancellationRequested();
                 var type = cipher.Number("type");

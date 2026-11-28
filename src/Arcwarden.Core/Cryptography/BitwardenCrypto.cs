@@ -39,8 +39,7 @@ internal static class BitwardenCrypto
         var stretched = new byte[64];
         try
         {
-            HKDF.Expand(HashAlgorithmName.SHA256, masterKey, stretched.AsSpan(0, 32), "enc"u8);
-            HKDF.Expand(HashAlgorithmName.SHA256, masterKey, stretched.AsSpan(32, 32), "mac"u8);
+            StretchMasterKey(masterKey, stretched);
             var key = Decrypt(encryptedKey, encryptedKey[0] == '0' ? masterKey : stretched);
             if (key.Length is 32 or 64) return key;
             try
@@ -52,6 +51,23 @@ internal static class BitwardenCrypto
             catch { CryptographicOperations.ZeroMemory(key); throw; }
         }
         finally { CryptographicOperations.ZeroMemory(stretched); }
+    }
+
+    internal static string WrapUserKey(ReadOnlySpan<byte> userKey, ReadOnlySpan<byte> masterKey)
+    {
+        Span<byte> stretched = stackalloc byte[64];
+        try
+        {
+            StretchMasterKey(masterKey, stretched);
+            return EncryptMessage(userKey, stretched);
+        }
+        finally { CryptographicOperations.ZeroMemory(stretched); }
+    }
+
+    internal static void StretchMasterKey(ReadOnlySpan<byte> masterKey, Span<byte> stretched)
+    {
+        HKDF.Expand(HashAlgorithmName.SHA256, masterKey, stretched[..32], "enc"u8);
+        HKDF.Expand(HashAlgorithmName.SHA256, masterKey, stretched[32..], "mac"u8);
     }
 
     public static byte[] Decrypt(string value, ReadOnlySpan<byte> key)
@@ -118,18 +134,26 @@ internal static class BitwardenCrypto
 
     public static string EncryptMessage(ReadOnlySpan<byte> clear, ReadOnlySpan<byte> key)
     {
+        var (iv, ciphertext, mac) = EncryptMessageParts(clear, key);
+        // Existing 32-byte user keys require the historical envelope. New item
+        // and attachment keys are always 64 bytes and use authenticated type 2.
+        return mac is null
+            ? $"0.{Convert.ToBase64String(iv)}|{Convert.ToBase64String(ciphertext)}"
+            : $"2.{Convert.ToBase64String(iv)}|{Convert.ToBase64String(ciphertext)}|{Convert.ToBase64String(mac)}";
+    }
+
+    internal static (byte[] Iv, byte[] Ciphertext, byte[]? Mac) EncryptMessageParts(ReadOnlySpan<byte> clear, ReadOnlySpan<byte> key)
+    {
         if (key.Length is not (32 or 64)) throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
         var iv = RandomNumberGenerator.GetBytes(16);
         using var aes = Aes.Create();
         aes.SetKey(key[..32]);
         var ciphertext = aes.EncryptCbc(clear, iv, PaddingMode.PKCS7);
-        // Existing 32-byte user keys require the historical envelope. New item
-        // and attachment keys are always 64 bytes and use authenticated type 2.
-        if (key.Length == 32) return $"0.{Convert.ToBase64String(iv)}|{Convert.ToBase64String(ciphertext)}";
+        if (key.Length == 32) return (iv, ciphertext, null);
         using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, key[32..]);
         hmac.AppendData(iv);
         hmac.AppendData(ciphertext);
-        return $"2.{Convert.ToBase64String(iv)}|{Convert.ToBase64String(ciphertext)}|{Convert.ToBase64String(hmac.GetHashAndReset())}";
+        return (iv, ciphertext, hmac.GetHashAndReset());
     }
 
     private static byte[] DecryptAes(ReadOnlySpan<byte> key, byte[] iv, byte[] ciphertext)

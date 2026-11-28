@@ -14,7 +14,7 @@ public sealed class SavedAliasSettings(string server, string domain, string apiK
 
 public sealed class AliasSettingsStore(string directory)
 {
-    private static readonly byte[] Purpose = "Bytewarden alias settings v1"u8.ToArray();
+    private static readonly byte[] Purpose = "Arcwarden alias settings v1"u8.ToArray();
     private readonly string _directory = Path.GetFullPath(directory);
     private readonly SemaphoreSlim _gate = new(1);
 

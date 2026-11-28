@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json.Nodes;
 using Arcwarden.Core;
 
@@ -12,7 +11,7 @@ internal static class AttachmentChecks
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "synthetic-upload.txt");
         var duplicate = Path.Combine(directory, "synthetic.txt");
-        var bytes = Encoding.UTF8.GetBytes("Synthetic attachment regression. No credentials.");
+        var bytes = RandomNumberGenerator.GetBytes(3 * 65536 + 339);
         try
         {
             await File.WriteAllBytesAsync(path, bytes, token);
@@ -24,7 +23,8 @@ internal static class AttachmentChecks
                 // Permission and duplicate checks must happen before opening the source file.
                 await Reject<VaultInputException>(() => session.AddAttachmentAsync(server.Personal, duplicate, token));
                 Check(server.Mutations == 0, "A duplicate name must not allocate storage or read the source file");
-                await session.AddAttachmentAsync(server.Personal, path, token);
+                var upload = new TransferProgressProbe();
+                await session.AddAttachmentAsync(server.Personal, path, token, upload);
                 await session.SyncAsync(token);
                 var uploaded = session.ReadAttachments(server.Personal).Single(file => file.Name == "synthetic-upload.txt");
                 var record = server.Source["attachments"]!.AsArray().Single(file => file!["id"]!.ToString() == uploaded.Id)!;
@@ -35,9 +35,31 @@ internal static class AttachmentChecks
                     Check(fileKey.Length == 64 && !fileKey.AsSpan().SequenceEqual(itemKey)
                         && !server.Files[uploaded.Id].AsSpan().SequenceEqual(bytes),
                         "Uploaded file content must use an independent authenticated key and ciphertext");
+                    var encrypted = server.Files[uploaded.Id];
+                    upload.Check(FileTransferStage.Encrypting, bytes.Length, intermediate: true);
+                    upload.Check(FileTransferStage.Uploading, encrypted.Length, intermediate: true);
+                    Check(upload.Reports.Select(value => value.Stage).Distinct().SequenceEqual([
+                        FileTransferStage.Encrypting, FileTransferStage.PreparingUpload, FileTransferStage.Uploading,
+                        FileTransferStage.AwaitingServer]), "An upload reports stages in encryption and server confirmation order");
+
+                    var download = new TransferProgressProbe();
                     using var output = new MemoryStream();
-                    await session.DownloadAttachmentAsync(server.Personal, uploaded.Id, output, token);
+                    await session.DownloadAttachmentAsync(server.Personal, uploaded.Id, output, token, download);
                     Check(output.ToArray().AsSpan().SequenceEqual(bytes), "Uploaded files must download and decrypt exactly");
+                    download.Check(FileTransferStage.Downloading, encrypted.Length, intermediate: true);
+                    download.Check(FileTransferStage.Verifying, encrypted.Length - 49, intermediate: true);
+                    download.Check(FileTransferStage.Decrypting, encrypted.Length - 49, intermediate: true);
+
+                    var damaged = encrypted.ToArray();
+                    damaged[^1] ^= 1;
+                    server.Files[uploaded.Id] = damaged;
+                    using var rejected = new MemoryStream();
+                    var failed = new TransferProgressProbe();
+                    await Reject<CryptographicException>(() => session.DownloadAttachmentAsync(server.Personal, uploaded.Id, rejected, token, failed));
+                    Check(rejected.Length == 0 && failed.Reports.Any(value => value.Stage == FileTransferStage.Verifying)
+                        && failed.Reports.All(value => value.Stage != FileTransferStage.Decrypting),
+                        "A corrupted download never enters the decryption stage or produces plaintext");
+                    server.Files[uploaded.Id] = encrypted;
                 }
                 finally { CryptographicOperations.ZeroMemory(fileKey); }
                 await session.RemoveAttachmentAsync(server.Personal, uploaded.Id, token);
@@ -45,6 +67,8 @@ internal static class AttachmentChecks
                 Check(session.ReadAttachments(server.Personal).Count == 1 && !server.Files.ContainsKey(uploaded.Id),
                     "Attachment deletion must retain the project's other files");
             }
+
+            await CheckInterruptedBytes(path);
 
             foreach (var fault in new[] { "cancel", "lock", "lock-unlock", "revoke-edit", "revoke-scope", "change-key", "upload" })
             {
@@ -135,7 +159,39 @@ internal static class AttachmentChecks
             File.Delete(path);
             Directory.Delete(directory);
         }
-        Console.WriteLine("PASS: attachment upload/download with 32/64-byte user keys; independent authenticated files; duplicate names; separate delete permissions; cancellation, lock/reunlock, access/key changes, malformed allocation IDs and failed-upload reservation cleanup.");
+        Console.WriteLine("PASS: attachment upload/download progress with 32/64-byte user keys; authenticated and chunked transfers; duplicate names; separate delete permissions; cancellation, lock/reunlock, access/key changes, malformed allocation IDs and failed-upload reservation cleanup.");
+    }
+
+    private static async Task CheckInterruptedBytes(string path)
+    {
+        using var server = new OwnershipChecks.OwnershipServer();
+        using var http = new HttpClient(server);
+        using var session = server.Open(http);
+        using var cancellation = new CancellationTokenSource();
+        var progress = new TransferProgressProbe(status =>
+        {
+            if (status.Stage == FileTransferStage.Uploading && status.BytesProcessed > 0)
+                cancellation.Cancel();
+        });
+        await RejectUpload(() => session.AddAttachmentAsync(server.Personal, path, cancellation.Token, progress));
+        Check(cancellation.IsCancellationRequested
+            && progress.Reports.Any(status => status.Stage == FileTransferStage.Uploading && status.BytesProcessed > 0)
+            && progress.Reports.All(status => status.Stage != FileTransferStage.AwaitingServer)
+            && server.Files.Count == 1 && server.Source["attachments"]!.AsArray().Count == 1,
+            "Cancellation while transmitting removes the reserved slot without showing server confirmation");
+
+        using var source = new MemoryStream(new byte[70000]);
+        using var output = new MemoryStream();
+        var unknown = new TransferProgressProbe();
+        await FileTransferStreams.CopyAsync(source, output, FileTransferStage.Downloading, null, 100000, unknown, CancellationToken.None);
+        Check(output.Length == 70000 && unknown.Reports.All(value => value.TotalBytes is null)
+            && unknown.Reports[^1].BytesProcessed == output.Length,
+            "A chunked transfer reports bytes without inventing a total");
+
+        source.Position = 0;
+        output.SetLength(0);
+        await Reject<IOException>(() => FileTransferStreams.CopyAsync(source, output, FileTransferStage.Downloading,
+            80000, 100000, null, CancellationToken.None));
     }
 
     private static void Check(bool value, string message) { if (!value) throw new Exception(message); }

@@ -118,6 +118,7 @@ public sealed partial class VaultSession
     private JsonObject ExportItems(long epoch, CancellationToken cancellation, bool accountRestricted = false)
     {
         JsonElement snapshot;
+        IEnumerable<JsonElement> ciphers, folderRecords;
         byte[] vaultKey;
         HashSet<int> restrictedTypes;
         bool requireVerifiedUris;
@@ -125,6 +126,8 @@ public sealed partial class VaultSession
         {
             EnsureExportAccess(epoch);
             snapshot = _snapshot.Body;
+            ciphers = SnapshotCipherChanges() ?? snapshot.Array("ciphers");
+            folderRecords = CurrentFolderRecords;
             restrictedTypes = RestrictedPersonalItemTypes();
             requireVerifiedUris = _v2Keys is not null;
             vaultKey = RequireVaultKey();
@@ -132,7 +135,7 @@ public sealed partial class VaultSession
         try
         {
             var folders = new JsonArray();
-            foreach (var folder in snapshot.Array("folders"))
+            foreach (var folder in folderRecords)
             {
                 cancellation.ThrowIfCancellationRequested();
                 var wrapped = folder.Text("name");
@@ -142,7 +145,7 @@ public sealed partial class VaultSession
                 folders.Add((JsonNode)new JsonObject { ["id"] = id.ToString(), ["name"] = name });
             }
             var items = new JsonArray();
-            foreach (var cipher in snapshot.Array("ciphers"))
+            foreach (var cipher in ciphers)
             {
                 cancellation.ThrowIfCancellationRequested();
                 var type = cipher.Number("type");

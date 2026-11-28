@@ -16,9 +16,9 @@ internal sealed partial class VaultWindow
     private static Element ItemPane(string title, Element content, Element? headerAction, Element? footer) =>
         Surface(Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star(), GridSize.Auto],
             Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                Subtitle(title).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                Subtitle(title).TextWrapping().VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 headerAction?.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1))
-                .MinHeight(36).Grid(row: 0, column: 0),
+                .Set(grid => grid.ColumnSpacing = 8).MinHeight(36).Grid(row: 0, column: 0),
             ScrollView(content).Margin(0, 10, 0, 0).Grid(row: 1, column: 0),
             footer?.Margin(0, 12, 0, 0).Grid(row: 2, column: 0)), 14);
 
@@ -36,6 +36,7 @@ internal sealed partial class VaultWindow
             var t = Props.Text;
             var window = UseWindow();
             var (attachments, setAttachments) = UseState(Array.Empty<StagedAttachment>());
+            var (transfer, setTransfer) = UseState<(string Name, FileTransferProgress Value)?>(null);
             var (savedId, setSavedId) = UseState<Guid?>(null);
             var (uncertain, setUncertain) = UseState(false);
             var (localBusy, setLocalBusy) = UseState(false);
@@ -45,12 +46,19 @@ internal sealed partial class VaultWindow
             UseEffect(() => () => pending.Current?.Cancel(), []);
             var busy = Props.Busy || localBusy;
             var inputBusy = busy || savedId is not null || uncertain;
-            var (values, setValues) = UseState(Props.Draft.Fields);
-            var latestValues = UseRef(Props.Draft.Fields);
+            var initialValues = UseMemo(() => Props.Draft is { Type: 5, Id: var id } && id == Guid.Empty
+                && string.IsNullOrEmpty(Props.Draft.Fields.GetValueOrDefault("privateKey"))
+                ? WithSshKey(Props.Draft.Fields, VaultSshKey.Generate()) : Props.Draft.Fields, []);
+            var (values, setValues) = UseState(initialValues);
+            var latestValues = UseRef(initialValues);
+            var (sshImport, setSshImport) = UseState<string?>(null);
+            var (sshError, setSshError) = UseState<string?>(null);
+            var sshPassphrase = UseRef<string?>(null);
             var (folder, setFolder) = UseState(Props.Draft.FolderId);
             var (favorite, setFavorite) = UseState(Props.Draft.Favorite ?? false);
             var (reprompt, setReprompt) = UseState(Props.Draft.RequireMasterPassword ?? false);
             var creating = Props.Draft.Id == Guid.Empty;
+            var secretsHidden = Props.Draft.SecretsHidden;
             var destinations = Props.Vault.Organizations.Where(owner => Props.Vault.Collections
                 .Any(collection => collection.OrganizationId == owner.Id && collection.CanAddItems)).ToArray();
             var (organization, setOrganization) = UseState(Props.Draft.OrganizationId
@@ -153,7 +161,10 @@ internal sealed partial class VaultWindow
                             file.Validate();
                             using var access = await Access(writtenId.Value, request.Token);
                             if (access is null) return;
-                            await Props.Session.AddAttachmentAsync(writtenId.Value, file.Path, request.Token);
+                            using var progress = window is null ? null
+                                : new FileTransferObserver(window.NativeWindow.DispatcherQueue, request.Token,
+                                    value => setTransfer((file.Name, value)));
+                            await Props.Session.AddAttachmentAsync(writtenId.Value, file.Path, request.Token, progress);
                             remaining.Remove(file);
                             setAttachments(remaining.ToArray());
                             await Props.Session.SyncAsync(request.Token);
@@ -181,7 +192,11 @@ internal sealed partial class VaultWindow
                 finally
                 {
                     pending.Current = null;
-                    if (!request.IsCancellationRequested) setLocalBusy(false);
+                    if (!request.IsCancellationRequested)
+                    {
+                        setTransfer(null);
+                        setLocalBusy(false);
+                    }
                 }
             }
 
@@ -223,6 +238,83 @@ internal sealed partial class VaultWindow
                 setValues(latestValues.Current);
             }
 
+            void ApplySshKey(VaultSshKey key)
+            {
+                latestValues.Current = WithSshKey(latestValues.Current, key);
+                setValues(latestValues.Current);
+            }
+
+            async void ImportSshKey(string? supplied = null, string? passphrase = null)
+            {
+                if (!creating || Props.Draft.Type != 5 || inputBusy || Props.ReadOnly || pending.Current is not null
+                    || !Props.Generator.IsCurrentUnlockedView()) return;
+                using var request = new CancellationTokenSource();
+                pending.Current = request;
+                setLocalBusy(true);
+                setSshError(null);
+                string? text = supplied;
+                try
+                {
+                    if (text is null)
+                    {
+                        var clipboard = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+                        if (clipboard.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
+                            text = await clipboard.GetTextAsync();
+                    }
+                    if (string.IsNullOrWhiteSpace(text)) throw new SshKeyImportException(SshKeyImportProblem.Invalid);
+                    var key = await Task.Run(() => VaultSshKey.Import(text, passphrase), request.Token);
+                    if (request.IsCancellationRequested || !Props.Generator.IsCurrentUnlockedView()) return;
+                    ApplySshKey(key);
+                    sshPassphrase.Current = null;
+                    setSshImport(null);
+                }
+                catch (Exception error) when (error is SshKeyImportException or OperationCanceledException
+                    or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+                {
+                    if (request.IsCancellationRequested || !Props.Generator.IsCurrentUnlockedView()) return;
+                    var message = error switch
+                    {
+                        SshKeyImportException { Problem: SshKeyImportProblem.PassphraseRequired } => "Ssh.PassphraseRequired",
+                        SshKeyImportException { Problem: SshKeyImportProblem.WrongPassphraseOrDamaged } => "Ssh.WrongPassphrase",
+                        SshKeyImportException { Problem: SshKeyImportProblem.Unsupported } => "Ssh.UnsupportedKey",
+                        _ => "Ssh.InvalidKey",
+                    };
+                    if (supplied is not null || message == "Ssh.PassphraseRequired")
+                    {
+                        setSshImport(text);
+                        setSshError(supplied is null ? null : t.Get(message));
+                    }
+                    else Props.Notify(t.Get(message), InfoBarSeverity.Error);
+                }
+                finally
+                {
+                    pending.Current = null;
+                    if (!request.IsCancellationRequested) setLocalBusy(false);
+                }
+            }
+
+            Element HiddenField(string label) => VStack(3, Caption(label), Description(t.Get("Editor.HiddenByCollection")));
+
+            Element SshKeyFields() => VStack(8,
+                secretsHidden ? HiddenField(FieldLabel(t, "privateKey"))
+                    : SecretBox(t, values.GetValueOrDefault("privateKey") ?? "", FieldLabel(t, "privateKey"),
+                    _ => { }, Save, inputBusy, multiline: true, readOnly: true),
+                TextBox(values.GetValueOrDefault("publicKey") ?? "", header: FieldLabel(t, "publicKey"))
+                    .AutomationName(FieldLabel(t, "publicKey")).CornerRadius(Radius).Set(control =>
+                    {
+                        control.IsReadOnly = true;
+                        control.TextWrapping = TextWrapping.Wrap;
+                    }),
+                TextBox(values.GetValueOrDefault("keyFingerprint") ?? "", header: FieldLabel(t, "keyFingerprint"))
+                    .AutomationName(FieldLabel(t, "keyFingerprint")).CornerRadius(Radius).Set(control => control.IsReadOnly = true),
+                creating ? WrapActions(
+                    IconButton(t.Get("Ssh.ImportFromClipboard"), "\uE77F", () => ImportSshKey()).IsEnabled(!inputBusy && !Props.ReadOnly),
+                    IconButton(t.Get("Ssh.GenerateKey"), "\uE72C", () =>
+                    {
+                        if (!Props.Generator.IsCurrentUnlockedView() || pending.Current is not null || Props.ReadOnly) return;
+                        ApplySshKey(VaultSshKey.Generate());
+                    }).IsEnabled(!inputBusy && !Props.ReadOnly)) : null);
+
             Element Field(string name)
             {
                 var value = values[name];
@@ -237,9 +329,10 @@ internal sealed partial class VaultWindow
                     return EditorChoice(label, choices.Select(choice => choice.Length == 0 ? t.Get("Editor.NotSpecified")
                         : DisplayField(t, name, choice)).ToArray(), choices.IndexOf(value), index => Change(choices[index]), inputBusy);
                 }
+                if (secretsHidden && VaultSession.IsSensitiveField(name)) return HiddenField(label);
                 if (VaultSession.IsSensitiveField(name))
                 {
-                    var secret = SecretBox(t, value, label, Change, Save, inputBusy, multiline: name == "privateKey",
+                    var secret = SecretBox(t, value, label, Change, Save, inputBusy,
                         maxLength: Props.Draft.Type >= 6 ? 1000 : 0);
                     return name == "password" ? VStack(6, secret.WithKey(generatorField == name ? "picker-open" : "picker-closed"),
                         IconButton(t.Get("Editor.GeneratePassword"), "\uE72C",
@@ -247,7 +340,7 @@ internal sealed partial class VaultWindow
                             .IsEnabled(!inputBusy)) : secret;
                 }
                 var field = EditBox(value, label, Change, Save, inputBusy,
-                    multiline: name is "notes" or "publicKey", maxLength: name == "name" ? 200
+                    multiline: name == "notes", maxLength: name == "name" ? 200
                         : Props.Draft.Type >= 6 && name != "notes" ? 1000 : 10000);
                 return Props.Draft.Type == 1 && name == "username" ? VStack(6, field,
                     IconButton(t.Get("Editor.GenerateUsername"), "\uE72C",
@@ -255,9 +348,16 @@ internal sealed partial class VaultWindow
             }
 
             var links = LinkedFields(Props.Draft.Type);
-            var fieldTypes = links.Length == 0
-                ? new[] { t.Get("Send.Text"), t.Get("Editor.Hidden"), t.Get("Editor.Checkbox") }
-                : [t.Get("Send.Text"), t.Get("Editor.Hidden"), t.Get("Editor.Checkbox"), t.Get("Editor.Linked")];
+            VaultFieldType[] fieldTypes = secretsHidden ? [VaultFieldType.Text, VaultFieldType.Boolean]
+                : links.Length == 0 ? [VaultFieldType.Text, VaultFieldType.Hidden, VaultFieldType.Boolean]
+                : [VaultFieldType.Text, VaultFieldType.Hidden, VaultFieldType.Boolean, VaultFieldType.Linked];
+            var fieldTypeLabels = fieldTypes.Select(type => t.Get(type switch
+            {
+                VaultFieldType.Text => "Send.Text",
+                VaultFieldType.Hidden => "Editor.Hidden",
+                VaultFieldType.Boolean => "Editor.Checkbox",
+                _ => "Editor.Linked",
+            })).ToArray();
             var remove = t.Get("Common.Remove");
             var websiteLabel = t.Get("Editor.WebsiteURI");
             var matchLabel = t.Get("Editor.MatchDetection");
@@ -288,6 +388,9 @@ internal sealed partial class VaultWindow
             Element CustomFieldRow(EditRow<VaultCustomField> row)
             {
                 var field = row.Value;
+                if (secretsHidden && VaultSession.IsProtectedCustomField(field.Type))
+                    return Surface(HiddenField(string.IsNullOrEmpty(field.Name) ? t.Get("Editor.Hidden") : field.Name), 12)
+                        .WithKey(row.Id.ToString("N"));
                 var valueLabel = t.Get("Editor.Value");
                 void Change(VaultCustomField value) => setCustomFields(UpdateRow(customFields, row, value));
                 var linkIndex = Array.FindIndex(links, entry => entry.Id == field.LinkedId);
@@ -304,9 +407,9 @@ internal sealed partial class VaultWindow
                 };
                 return Surface(VStack(8,
                     EditBox(field.Name, t.Get("Editor.FieldName"), name => Change(field with { Name = name }), Save, inputBusy),
-                    HStack(8, EditorChoice(t.Get("Editor.FieldType"), fieldTypes, (int)field.Type, index =>
+                    HStack(8, EditorChoice(t.Get("Editor.FieldType"), fieldTypeLabels, Array.IndexOf(fieldTypes, field.Type), index =>
                     {
-                        var type = (VaultFieldType)index;
+                        var type = fieldTypes[index];
                         if (type != field.Type)
                             Change(field with
                             {
@@ -339,9 +442,9 @@ internal sealed partial class VaultWindow
                     index => setFolder(folderIds[index]), inputBusy),
                 CheckBox(favorite, setFavorite, t.Get("Editor.Favorite")).IsEnabled(!inputBusy),
                 CheckBox(reprompt, setReprompt, t.Get("Editor.MasterPasswordRePrompt"))
-                    .IsEnabled(!inputBusy && Props.HasMasterPassword));
+                    .IsEnabled(!inputBusy && Props.HasMasterPassword && !secretsHidden));
             var passkeys = Props.Draft.Id == Guid.Empty ? null : Props.Draft.Passkeys;
-            var fields = values.Keys.Where(name => name is not ("name" or "notes" or "uri")).Select(name => Field(name).WithKey(name)).ToArray();
+            var fields = Props.Draft.Type == 5 ? Array.Empty<Element>() : values.Keys.Where(name => name is not ("name" or "notes" or "uri")).Select(name => Field(name).WithKey(name)).ToArray();
             var kind = ItemKind(t, Props.Draft.Type);
             var title = Props.Draft.Id == Guid.Empty
                 ? t.Format("Editor.NewItem", t.InSentence(kind))
@@ -364,8 +467,9 @@ internal sealed partial class VaultWindow
                     ? t.Get("Editor.UnconfirmedCreateHint")
                     : t.Get("Editor.PendingAttachmentsHint"))))
                     .IsVisible(savedId is not null || uncertain).WithKey("editor-save-status"),
+                secretsHidden ? Description(t.Get("Editor.CollectionEditHint")).TextWrapping() : null,
                 Field("name").WithKey("name"),
-                fields.Length == 0 ? null : VStack(12, fields),
+                Props.Draft.Type == 5 ? SshKeyFields() : fields.Length == 0 ? null : VStack(12, fields),
                 Props.Draft.Type == 1 ? VStack(8,
                     BodyStrong(t.Get("Editor.WebsitesAndApps")),
                     VStack(8, websites.Select(WebsiteRow).ToArray()),
@@ -394,6 +498,7 @@ internal sealed partial class VaultWindow
                     .IsEnabled(!busy && !Props.ReadOnly && savedId is null)
                     : VStack(8, BodyStrong(t.Get("Common.Attachments")),
                         Description(t.Get("Editor.StagedAttachmentsHint")),
+                        transfer is { } activeTransfer ? FileTransferStatus.View(t, activeTransfer.Value, activeTransfer.Name) : null,
                         VStack(6, attachmentRows),
                         IconButton(t.Get("Attachments.AddAttachment"), "\uE723", PickAttachment).IsEnabled(!busy && !Props.ReadOnly && !uncertain)));
             var saveLabel = savedId is null ? t.Get("Common.Save") : attachments.Length > 0
@@ -416,6 +521,27 @@ internal sealed partial class VaultWindow
                         ? websites.Select(row => WebsiteUri(row.Value.Address)).FirstOrDefault(uri => uri is not null) : null,
                     Close = () => setGeneratorField(null),
                 }).WithKey(generatorField),
+                sshImport is null ? null : DialogChrome.Create(t, t.Get("Ssh.ImportFromClipboard"),
+                    VStack(10, Description(t.Get("Ssh.PassphraseRequired")),
+                        PasswordBox(sshPassphrase.Current ?? "", value => sshPassphrase.Current = value)
+                            .AutomationName(t.Get("Ssh.Passphrase")).CornerRadius(Radius).IsEnabled(!localBusy)
+                            .Set(control =>
+                            {
+                                control.PasswordRevealMode = PasswordRevealMode.Hidden;
+                                control.MaxLength = 4096;
+                                EnterToSubmit.Bind(control, () => ImportSshKey(sshImport, sshPassphrase.Current));
+                            }),
+                        sshError is null ? null : Body(sshError).Foreground(Theme.Ref("SystemFillColorCriticalBrush")).TextWrapping(),
+                        localBusy ? BusyRing() : IconButton(t.Get("Settings.Import"), "\uE8B5",
+                            () => ImportSshKey(sshImport, sshPassphrase.Current)).AccentButton()),
+                    Props.Generator.Theme, canShow: Props.Generator.IsCurrentUnlockedView).Closed(_ =>
+                    {
+                        pending.Current?.Cancel();
+                        setLocalBusy(false);
+                        sshPassphrase.Current = null;
+                        setSshImport(null);
+                        setSshError(null);
+                    }).WithKey("ssh-import"),
                 authorization is null ? null : new ComponentElement(typeof(ItemAuthorizationDialog),
                     new ItemAuthorizationProps(t, Props.Session, authorization, Props.Generator.Theme, () =>
                     {
@@ -423,6 +549,14 @@ internal sealed partial class VaultWindow
                         setAuthorization(null);
                     })));
         }
+
+        private static IReadOnlyDictionary<string, string> WithSshKey(IReadOnlyDictionary<string, string> fields, VaultSshKey key) =>
+            new Dictionary<string, string>(fields)
+            {
+                ["privateKey"] = key.PrivateKey,
+                ["publicKey"] = key.PublicKey,
+                ["keyFingerprint"] = key.Fingerprint,
+            };
 
         private static EditRow<T>[] Rows<T>(IReadOnlyList<T>? entries) =>
             entries?.Select(entry => new EditRow<T>(Guid.NewGuid(), entry)).ToArray() ?? [];
@@ -450,7 +584,8 @@ internal sealed partial class VaultWindow
                 });
 
         private static Element SecretBox(UiText t, string value, string label, Action<string> change, Action save, bool busy,
-            bool multiline = false, int maxLength = 0) => new ComponentElement(typeof(SecretInput), new SecretInputProps(t, label, value, change, save, busy, multiline, maxLength))
+            bool multiline = false, int maxLength = 0, bool readOnly = false) =>
+            new ComponentElement(typeof(SecretInput), new SecretInputProps(t, label, value, change, save, busy, multiline, maxLength, readOnly))
                 .WithKey(label);
 
         public static (int Id, string Field)[] LinkedFields(int type) => type switch
@@ -486,7 +621,7 @@ internal sealed partial class VaultWindow
         ActionGlyph(visible ? t.Get("Common.Hide") : t.Get("Common.Show"), visible ? "\uED1A" : "\uE890", toggle);
 
     private sealed record SecretInputProps(UiText Text, string Label, string Value, Action<string> Change, Action Submit,
-        bool Busy, bool Multiline, int MaxLength = 0);
+        bool Busy, bool Multiline, int MaxLength = 0, bool ReadOnly = false);
 
     private sealed class SecretInput : Component<SecretInputProps>
     {
@@ -498,7 +633,7 @@ internal sealed partial class VaultWindow
                     .AutomationName(Props.Label).Padding(10, 5, 40, 5)
                     .Set(control =>
                     {
-                        control.IsReadOnly = !visible;
+                        control.IsReadOnly = !visible || Props.ReadOnly;
                         control.AcceptsReturn = visible;
                         control.TextWrapping = TextWrapping.Wrap;
                         control.MaxLength = Props.MaxLength;

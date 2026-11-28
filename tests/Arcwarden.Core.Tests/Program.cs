@@ -1,253 +1,89 @@
-using System.Net;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using Arcwarden.Core;
-
-// The handler rejects all destinations except a synthetic .invalid server.
-// These checks do not use live accounts or contact any external service.
-var passed = 0;
-foreach (var legacy in new[] { false, true })
+var suites = new (string Name, Func<Task> Run)[]
 {
-    using var server = new SendServer(legacy);
-    using var http = new HttpClient(server);
-    var account = new AccountProfile(Guid.NewGuid(), "fixture@example.invalid", AccountServer.SelfHosted, "https://fixture.invalid");
-    var client = new BitwardenClient(http);
-    using var snapshot = JsonDocument.Parse("{}");
-    using var session = new VaultSession(client, account, "fixture-token", null,
-        new VaultSnapshot(Guid.NewGuid(), snapshot.RootElement.Clone()), server.VaultKey.ToArray(), "fixture-wrapped-key");
-    var token = CancellationToken.None;
-    var expires = DateTimeOffset.UtcNow.AddHours(2);
-    var created = await session.CreateSendAsync(new("fixture private name", "fixture private text", null,
-        TimeSpan.FromDays(7), "fixture access password", 5, true, true, PrivateNote: "fixture private note", ExpiresAt: expires), token);
-    Assert(!server.LastWrite!["disabled"]!.GetValue<bool>(), "Create must send the required disabled field");
-    Assert(DateTimeOffset.Parse(server.LastWrite["expirationDate"]!.GetValue<string>()) == expires, "Create must send expiration");
-    Assert(!server.LastWrite.ToJsonString().Contains("fixture private"), "Send content must be encrypted on the wire");
-    var link = await session.SendLinkAsync(created.Id, token);
-    var draft = await session.ReadSendDraftAsync(created.Id, token);
-    Assert(draft.Text == "fixture private text" && draft.PrivateNote == "fixture private note"
-        && draft.Audience == SendAudience.Password && draft.MaxViews == 5 && draft.HideText, "Edit must read content and access settings");
-    var updated = await session.UpdateSendAsync(draft with { Name = "fixture changed name", Text = "fixture changed text",
-        PrivateNote = "fixture changed note", Disabled = true, HideEmail = false, MaxViews = 9 }, token);
-    Assert(updated.Disabled && updated.Inactive && updated.Name == "fixture changed name", "Saved Send must report disabled status");
-    Assert(!server.LastWrite!.ContainsKey("password"), "Editing must never re-hash the existing server password hash");
-    Assert(await session.SendLinkAsync(created.Id, token) == link, "Edit must preserve the link and encryption key");
-    var reread = await session.ReadSendDraftAsync(created.Id, token);
-    Assert(reread.Text == "fixture changed text" && reread.PrivateNote == "fixture changed note"
-        && reread.Audience == SendAudience.Password && !reread.HideEmail && reread.MaxViews == 9, "Saved content and protection must round-trip");
-    passed++;
+    (nameof(SendLifecycleChecks), SendLifecycleChecks.RunAsync),
+    (nameof(ItemAuthorizationChecks), ItemAuthorizationChecks.RunAsync),
+    (nameof(OrganizationChecks), OrganizationChecks.RunAsync),
+    (nameof(OwnershipChecks), OwnershipChecks.RunAsync),
+    Synchronous(nameof(SshKeyChecks), SshKeyChecks.Run),
+    (nameof(SshAgentChecks), SshAgentChecks.RunAsync),
+    (nameof(SshAgentBindingChecks), SshAgentBindingChecks.RunAsync),
+    (nameof(DeviceLoginChecks), DeviceLoginChecks.RunAsync),
+    Synchronous(nameof(AccountFingerprintChecks), AccountFingerprintChecks.Run),
+    Synchronous(nameof(TotpCompatibilityChecks), TotpCompatibilityChecks.Run),
+    (nameof(AttachmentChecks), AttachmentChecks.RunAsync),
+    Synchronous(nameof(WebAuthnTwoStepChecks), WebAuthnTwoStepChecks.Run),
+    (nameof(LoginVerificationChecks), LoginVerificationChecks.RunAsync),
+    (nameof(EnterpriseSsoChecks), EnterpriseSsoChecks.RunAsync),
+    (nameof(PasskeyLoginChecks), PasskeyLoginChecks.RunAsync),
+    (nameof(AccountRegistrationChecks), AccountRegistrationChecks.RunAsync),
+    (nameof(DeviceSignInChecks), DeviceSignInChecks.RunAsync),
+    (nameof(VaultNotificationChecks), VaultNotificationChecks.RunAsync),
+    (nameof(VaultSyncResponseChecks), VaultSyncResponseChecks.RunAsync),
+    (nameof(VaultIncrementalSyncChecks), VaultIncrementalSyncChecks.RunAsync),
+    (nameof(OfflineCacheChecks), OfflineCacheChecks.RunAsync),
+    Synchronous(nameof(SessionTimeoutChecks), SessionTimeoutChecks.Run),
+    (nameof(VaultTypeChecks), VaultTypeChecks.RunAsync),
+    (nameof(ProtonPassImportChecks), ProtonPassImportChecks.RunAsync),
+    (nameof(OnePasswordImportChecks), OnePasswordImportChecks.RunAsync),
+    (nameof(DashlaneImportChecks), DashlaneImportChecks.RunAsync),
+    (nameof(EnpassImportChecks), EnpassImportChecks.RunAsync),
+    (nameof(RoboFormImportChecks), RoboFormImportChecks.RunAsync),
+    (nameof(KeeperImportChecks), KeeperImportChecks.RunAsync),
+    (nameof(PasswordSafeImportChecks), PasswordSafeImportChecks.RunAsync),
+    (nameof(VendorCsvImportChecks), VendorCsvImportChecks.RunAsync),
+    (nameof(KeePassImportChecks), KeePassImportChecks.RunAsync),
+    Synchronous(nameof(UnlockSyncChecks), UnlockSyncChecks.Run),
+    Synchronous(nameof(VaultFolderHierarchyChecks), VaultFolderHierarchyChecks.Run),
+    (nameof(VaultSearchChecks), VaultSearchChecks.RunAsync),
+    (nameof(VaultCreationChecks), VaultCreationChecks.RunAsync),
+    (nameof(BrowserUnlockChecks), BrowserUnlockChecks.RunAsync),
+    (nameof(BrowserSdkChecks), BrowserSdkChecks.RunAsync),
+    (nameof(VaultCoseChecks), VaultCoseChecks.RunAsync),
+    Synchronous(nameof(V2AccountStateChecks), V2AccountStateChecks.Run),
+    (nameof(VaultBlobChecks), VaultBlobChecks.RunAsync),
+    (nameof(V2SignInChecks), V2SignInChecks.RunAsync),
+    ($"{nameof(V2SignInChecks)}.VerifyLegacyItemSendsAsync", V2SignInChecks.VerifyLegacyItemSendsAsync),
+    (nameof(AliasGeneratorChecks), AliasGeneratorChecks.RunAsync),
+    (nameof(GeneratorOptionsChecks), GeneratorOptionsChecks.RunAsync),
+};
 
-    var writes = server.Writes;
-    await Reject(() => session.UpdateSendAsync(reread with { ExpiresAt = reread.DeletesAt.AddHours(1) }, token));
-    await Reject(() => session.UpdateSendAsync(reread with { DeletesAt = DateTimeOffset.UtcNow.AddDays(32) }, token));
-    await Reject(() => session.UpdateSendAsync(reread with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) }, token));
-    await Reject(() => session.UpdateSendAsync(reread with { MaxViews = 0 }, token));
-    Assert(server.Writes == writes, "Invalid settings must not write to the server");
-    passed++;
-
-    server.AdvanceRevision();
-    await Reject(() => session.UpdateSendAsync(reread with { Name = "stale edit" }, token));
-    Assert(server.Writes == writes, "A stale edit must not overwrite another client's change");
-    passed++;
-
-    var latest = await session.ReadSendDraftAsync(created.Id, token);
-    await Reject(() => session.UpdateSendAsync(latest with { Audience = SendAudience.Anyone }, token));
-    Assert(server.Writes == writes, "Ordinary editing must not silently remove access protection");
-    await Reject(() => session.UpdateSendAsync(latest, new SendAccessUpdate(SendAudience.Email), token));
-    Assert(server.Writes == writes, "An email change without recipients is rejected before writing");
-    var oldHash = server.Current["password"]!.ToString();
-    var secret = System.Buffers.Text.Base64Url.DecodeFromChars(link.AsSpan(link.LastIndexOf('/') + 1));
-    try
-    {
-        const string replacement = "fixture replacement password";
-        await session.UpdateSendAsync(latest, new SendAccessUpdate(SendAudience.Password, NewPassword: replacement), token);
-        var expectedHash = Rfc2898DeriveBytes.Pbkdf2(replacement, secret, 100000, HashAlgorithmName.SHA256, 32);
-        Assert(!server.LastWrite!.ContainsKey("authType") && server.LastWrite["password"]!.ToString() == Convert.ToBase64String(expectedHash)
-            && server.Current["password"]!.ToString() != oldHash && await session.SendLinkAsync(created.Id, token) == link,
-            "Password replacement uses the compatible update, derives a fresh wire value, and preserves the link");
-    }
-    finally { CryptographicOperations.ZeroMemory(secret); }
-
-    await session.RemoveSendPasswordAsync(created.Id, token);
-    var open = await session.ReadSendDraftAsync(created.Id, token);
-    Assert(open.Audience == SendAudience.Anyone, "Explicit remove-password operation must work");
-    await Reject(() => session.UpdateSendAsync(open, new SendAccessUpdate(SendAudience.Password), token));
-    await session.UpdateSendAsync(open, new SendAccessUpdate(SendAudience.Password, NewPassword: "protect this link"), token);
-    var passwordProtected = await session.ReadSendDraftAsync(created.Id, token);
-    Assert(passwordProtected.Audience == SendAudience.Password, "An existing public Send can gain a password");
-    var beforePublish = server.Writes;
-    await session.UpdateSendAsync(passwordProtected, new SendAccessUpdate(SendAudience.Anyone), token);
-    Assert(server.Writes == beforePublish + (legacy ? 2 : 1)
-        && (await session.ReadSendDraftAsync(created.Id, token)).Audience == SendAudience.Anyone,
-        "Publishing removes the old password using the correct server-specific flow");
-
-    var published = await session.ReadSendDraftAsync(created.Id, token);
-    var emailAccess = new SendAccessUpdate(SendAudience.Email, "one@example.invalid; two@example.invalid; ONE@example.invalid");
-    if (legacy)
-    {
-        var beforeUnsupported = server.Writes;
-        try
-        {
-            await session.UpdateSendAsync(published, emailAccess, token);
-            throw new InvalidOperationException("The legacy server must reject email protection");
-        }
-        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.BadRequest) { }
-        Assert(server.Writes == beforeUnsupported, "An unsupported email change cannot write to the legacy server");
-    }
-    else
-    {
-        await session.UpdateSendAsync(published, new SendAccessUpdate(SendAudience.Password, NewPassword: "password before email"), token);
-        var beforeEmail = await session.ReadSendDraftAsync(created.Id, token);
-        await session.UpdateSendAsync(beforeEmail, emailAccess, token);
-        var email = await session.ReadSendDraftAsync(created.Id, token);
-        Assert(email.Audience == SendAudience.Email && email.Recipients == "one@example.invalid,two@example.invalid"
-            && server.Current["password"] is null, "Switching to email clears the password and deduplicates recipients");
-        await session.UpdateSendAsync(email, new SendAccessUpdate(SendAudience.Email, "replacement@example.invalid"), token);
-        var editedEmail = await session.ReadSendDraftAsync(created.Id, token);
-        Assert(editedEmail.Recipients == "replacement@example.invalid", "Editing the list replaces the authorized recipients");
-        await session.UpdateSendAsync(editedEmail, new SendAccessUpdate(SendAudience.Password, NewPassword: "password after email"), token);
-        var afterEmail = await session.ReadSendDraftAsync(created.Id, token);
-        Assert(afterEmail.Audience == SendAudience.Password && afterEmail.Recipients is null,
-            "Switching to password clears previous recipients");
-    }
-    Assert(await session.SendLinkAsync(created.Id, token) == link, "Every access change keeps the same URL");
-    passed++;
-
-    server.SeedFile();
-    var fileDraft = await session.ReadSendDraftAsync(server.Id, token);
-    var fileCiphertext = server.Current["file"]!.ToJsonString();
-    await session.UpdateSendAsync(fileDraft with { Name = "renamed file Send", Disabled = true }, token);
-    Assert(server.Current["file"]!.ToJsonString() == fileCiphertext, "Editing a file Send must not replace its file data");
-    Assert((await session.ReadSendDraftAsync(server.Id, token)).FileName == "fixture-file.txt", "Encrypted file metadata must remain readable");
-    passed++;
-
-    session.Lock();
-    try { await session.ReadSendDraftAsync(server.Id, token); throw new Exception("Locked session returned decrypted Send data"); }
-    catch (BitwardenException error) when (error.Problem == BitwardenProblem.SessionExpired) { }
-    passed++;
-}
-Console.WriteLine($"PASS: {passed} Send regression groups (current and legacy servers). Encrypted transport, stable links, access protection, dates, concurrency, file metadata, and lock behavior.");
-await ItemAuthorizationChecks.RunAsync();
-await OrganizationChecks.RunAsync();
-await OwnershipChecks.RunAsync();
-await AttachmentChecks.RunAsync();
-await OfflineCacheChecks.RunAsync();
-await VaultTypeChecks.RunAsync();
-await ProtonPassImportChecks.RunAsync();
-await OnePasswordImportChecks.RunAsync();
-await DashlaneImportChecks.RunAsync();
-await KeePassImportChecks.RunAsync();
-UnlockSyncChecks.Run();
-VaultFolderHierarchyChecks.Run();
-VaultSearchChecks.Run();
-await VaultCreationChecks.RunAsync();
-await BrowserUnlockChecks.RunAsync();
-await BrowserSdkChecks.RunAsync();
-await VaultCoseChecks.RunAsync();
-V2AccountStateChecks.Run();
-await VaultBlobChecks.RunAsync();
-await V2SignInChecks.RunAsync();
-await V2SignInChecks.VerifyLegacyItemSendsAsync();
-await AliasGeneratorChecks.RunAsync();
-await GeneratorOptionsChecks.RunAsync();
-
-static void Assert(bool condition, string message)
+if (args is ["--list"])
 {
-    if (!condition) throw new Exception(message);
+    foreach (var suite in suites) Console.WriteLine(suite.Name);
+    return 0;
 }
 
-static async Task Reject(Func<Task> action)
+if (args is ["--filter", var filter] && !string.IsNullOrWhiteSpace(filter))
 {
-    try { await action(); }
-    catch (SendInputException) { return; }
-    throw new Exception("Invalid Send edit was accepted");
-}
-
-sealed class SendServer(bool legacy) : HttpMessageHandler
-{
-    public readonly byte[] VaultKey = RandomNumberGenerator.GetBytes(64);
-    public readonly Guid Id = Guid.NewGuid();
-    public JsonObject Current = new();
-    public JsonObject? LastWrite;
-    public int Writes;
-    private int _revision;
-
-    public void AdvanceRevision() => Current["revisionDate"] = DateTimeOffset.UtcNow.AddSeconds(++_revision).ToString("O");
-
-    public void SeedFile()
+    suites = suites.Where(suite => suite.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToArray();
+    if (suites.Length == 0)
     {
-        var secret = RandomNumberGenerator.GetBytes(16);
-        var key = HKDF.DeriveKey(HashAlgorithmName.SHA256, secret, 64, "bitwarden-send"u8.ToArray(), "send"u8.ToArray());
-        try
-        {
-            Current = new JsonObject
-            {
-                ["type"] = 1, ["key"] = BitwardenCrypto.EncryptMessage(secret, VaultKey),
-                ["name"] = BitwardenCrypto.EncryptMessage("fixture file Send"u8, key),
-                ["file"] = new JsonObject { ["fileName"] = BitwardenCrypto.EncryptMessage("fixture-file.txt"u8, key), ["id"] = "file-id" },
-                ["deletionDate"] = DateTimeOffset.UtcNow.AddDays(7), ["disabled"] = false,
-            };
-            Enrich();
-        }
-        finally { CryptographicOperations.ZeroMemory(secret); CryptographicOperations.ZeroMemory(key); }
-    }
-
-    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
-    {
-        cancellation.ThrowIfCancellationRequested();
-        if (request.RequestUri?.Host != "fixture.invalid" || request.Headers.Authorization?.Parameter != "fixture-token")
-            throw new Exception("Unexpected test destination or token");
-        var path = request.RequestUri.AbsolutePath.TrimStart('/');
-        if (path.StartsWith("api/", StringComparison.Ordinal)) path = path[4..];
-        if (request.Method == HttpMethod.Get && path == $"sends/{Id}") return Reply(Current);
-        if (request.Method == HttpMethod.Put && path == $"sends/{Id}/remove-password")
-        {
-            Writes++;
-            Current.Remove("password");
-            if (!legacy) Current["authType"] = 2;
-            AdvanceRevision();
-            return Reply(Current);
-        }
-        if (request.Method == HttpMethod.Post && path == "sends"
-            || request.Method == HttpMethod.Put && path == $"sends/{Id}")
-        {
-            var raw = await request.Content!.ReadAsStringAsync(cancellation);
-            LastWrite = JsonNode.Parse(raw)!.AsObject();
-            if (!LastWrite.ContainsKey("disabled")) throw new Exception("Missing required disabled field");
-            if (legacy && LastWrite["emails"] is not null) return new(HttpStatusCode.BadRequest);
-            if (request.Method == HttpMethod.Post) Current = LastWrite.DeepClone().AsObject();
-            else
-            {
-                foreach (var pair in LastWrite)
-                    if (pair.Key is not ("authType" or "password" or "emails")) Current[pair.Key] = pair.Value?.DeepClone();
-            }
-            SendServerAuth.Apply(Current, LastWrite, legacy, _revision);
-            Writes++;
-            Enrich();
-            return Reply(Current);
-        }
-        throw new Exception($"Unexpected test request: {request.Method} {path}");
-    }
-
-    private void Enrich()
-    {
-        Current["id"] = Id.ToString();
-        Current["accessId"] = Convert.ToBase64String(Id.ToByteArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        Current["accessCount"] = 0;
-        if (legacy) Current.Remove("authType");
-        else if (!Current.ContainsKey("authType")) Current["authType"] = 2;
-        AdvanceRevision();
-    }
-
-    private static HttpResponseMessage Reply(JsonObject value) => new(HttpStatusCode.OK)
-    {
-        Content = new StringContent(value.ToJsonString(), Encoding.UTF8, "application/json"),
-    };
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) CryptographicOperations.ZeroMemory(VaultKey);
-        base.Dispose(disposing);
+        Console.Error.WriteLine($"No regression suites match '{filter}'. Use --list to see the available suites.");
+        return 2;
     }
 }
+else if (args.Length != 0)
+{
+    Console.Error.WriteLine("Usage: Arcwarden.Core.Tests [--list | --filter <suite name substring>]");
+    return 2;
+}
+
+var failures = 0;
+foreach (var suite in suites)
+{
+    try { await suite.Run(); }
+    catch (Exception error)
+    {
+        failures++;
+        Console.Error.WriteLine($"FAIL [{suite.Name}]{Environment.NewLine}{error}");
+    }
+}
+
+Console.WriteLine($"Regression suites: {suites.Length - failures} passed, {failures} failed, {suites.Length} run.");
+return failures == 0 ? 0 : 1;
+
+static (string Name, Func<Task> Run) Synchronous(string name, Action run) => (name, () =>
+{
+    run();
+    return Task.CompletedTask;
+});

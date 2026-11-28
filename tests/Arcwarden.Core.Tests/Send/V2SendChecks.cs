@@ -111,9 +111,13 @@ internal static partial class V2SignInChecks
                 var plaintext = "synthetic shared V2 file contents"u8.ToArray();
                 await File.WriteAllBytesAsync(path, plaintext, cancellation);
                 var fileDraft = new SendDraft("V2 file Send", "", path, TimeSpan.FromDays(7), "", null, false, true);
-                var file = await session.CreateSendAsync(fileDraft, cancellation);
+                var progress = new TransferProgressProbe();
+                var file = await session.CreateSendAsync(fileDraft, cancellation, progress);
                 var fileLink = await session.SendLinkAsync(file.Id, cancellation);
                 var uploaded = server.Uploads[file.Id];
+                progress.Check(FileTransferStage.Encrypting, plaintext.Length, intermediate: false);
+                progress.Check(FileTransferStage.Uploading, uploaded.Length, intermediate: false);
+                Assert(progress.Reports[^1].Stage == FileTransferStage.AwaitingServer, "File Send reports server confirmation after each byte is written.");
                 var fileRecord = server.Records[file.Id];
                 var storedFile = fileRecord["file"]!.DeepClone();
                 Assert(uploaded[0] == 2 && uploaded.AsSpan().IndexOf(plaintext) < 0
@@ -135,6 +139,18 @@ internal static partial class V2SignInChecks
                     "Editing a file Send retains its uploaded file and link");
 
                 var count = server.Records.Count;
+                using (var cancelled = new CancellationTokenSource())
+                {
+                    server.AfterAllocation = cancelled.Cancel;
+                    try
+                    {
+                        await session.CreateSendAsync(fileDraft, cancelled.Token);
+                        throw new InvalidOperationException("The file Send must be cancelled.");
+                    }
+                    catch (OperationCanceledException) when (cancelled.IsCancellationRequested) { }
+                    finally { server.AfterAllocation = null; }
+                    Assert(server.Records.Count == count, "Cancellation during reservation removes the unfinished Send.");
+                }
                 server.AfterAllocation = Relock;
                 await ExpectInput(() => session.CreateSendAsync(fileDraft, cancellation));
                 server.AfterAllocation = null;
@@ -173,11 +189,61 @@ internal static partial class V2SignInChecks
         Console.WriteLine("PASS: V2 Send owner and recipient encryption, official SDK fixture, access modes, edits, file upload, revocation, tamper and lock handling.");
     }
 
+    private static async Task VerifyOfflineSendsAsync(VaultSession session, V2Server server, BitwardenClient client, string password)
+    {
+        var cancellation = CancellationToken.None;
+        var online = (await session.ListSendsAsync(cancellation)).Single(entry => entry.Name == "Official SDK V2 Send");
+        server.Sends.Records[online.Id]["deletionDate"] = DateTimeOffset.UtcNow.AddDays(2);
+        server.Sends.Records[online.Id]["expirationDate"] = null;
+        await session.SyncAsync(cancellation);
+        var link = await session.SendLinkAsync(online.Id, cancellation);
+        using var cache = new MemoryStream();
+        await session.EncodeCache().WriteAsync(cache, cancellation);
+        var image = cache.ToArray();
+        Assert(!Encoding.UTF8.GetString(image).Contains("Official SDK private note", StringComparison.Ordinal),
+            "The cached Send note remains encrypted on disk.");
+        var before = server.Sends.Requests;
+        using var offline = (await VaultSession.DecodeCacheAsync(client, session.CacheAccount, password, image, cancellation))!;
+        var entry = (await offline.ListSendsAsync(cancellation)).Single(entry => entry.Id == online.Id);
+        var draft = await offline.ReadSendDraftAsync(entry.Id, cancellation);
+        Assert(offline.IsOffline && entry.PrivateNote == "Official SDK private note" && draft.Text == "Official SDK fixture text"
+            && draft.HideText && draft.MaxViews == 3, "The encrypted Send survives offline restart with its protections and details.");
+        Assert(!entry.Inactive && await offline.SendLinkAsync(entry.Id, cancellation) == link,
+            "An active cached Send preserves its recipient link without network access.");
+        await ExpectProblem(() => offline.UpdateSendAsync(draft with { DeletesAt = DateTimeOffset.UtcNow.AddDays(2), ExpiresAt = null },
+            cancellation), BitwardenProblem.Offline);
+        Assert(server.Sends.Requests == before, "Offline reads and rejected writes make no Send API requests.");
+
+        server.PolicyFixtures.Add(new JsonObject { ["type"] = 6, ["enabled"] = true });
+        await session.SyncAsync(cancellation);
+        using (var restrictedCache = new MemoryStream())
+        {
+            await session.EncodeCache().WriteAsync(restrictedCache, cancellation);
+            using var restricted = (await VaultSession.DecodeCacheAsync(client, session.CacheAccount, password,
+                restrictedCache.ToArray(), cancellation))!;
+            Assert((await restricted.ListSendsAsync(cancellation)).Any(send => send.Id == entry.Id),
+                "A cached organization policy preserves the owner view.");
+            await ExpectSendPolicy(() => restricted.SendLinkAsync(entry.Id, cancellation));
+        }
+        server.PolicyFixtures.Clear();
+        Assert(server.Sends.Requests == before, "Cached link policy rejects an operation without a server request.");
+
+        offline.Lock();
+        await ExpectProblem(() => offline.ListSendsAsync(cancellation), BitwardenProblem.SessionExpired);
+        Assert(await offline.UnlockWithMasterPasswordAsync(password, cancellation), "Local unlock restores the Send reader.");
+        server.Sends.Records.Remove(entry.Id);
+        await offline.SyncAsync(cancellation);
+        Assert(!offline.IsOffline && (await offline.ListSendsAsync(cancellation)).All(item => item.Id != entry.Id),
+            "Reconnection removes Send entries absent from the server.");
+        Console.WriteLine("PASS: encrypted V2 Send browsing after restart, offline access guards, lock and server reconciliation.");
+    }
+
     private sealed class V2SendServer
     {
         public Dictionary<Guid, JsonObject> Records { get; } = [];
         public Dictionary<Guid, byte[]> Uploads { get; } = [];
         public JsonObject? LastWrite { get; private set; }
+        public int Requests { get; private set; }
         public Action? AfterDetail { get; set; }
         public Action? AfterCreate { get; set; }
         public Action? AfterAllocation { get; set; }
@@ -189,6 +255,7 @@ internal static partial class V2SignInChecks
 
         public async Task<HttpResponseMessage> ReplyAsync(HttpRequestMessage request, CancellationToken cancellation)
         {
+            Requests++;
             var path = request.RequestUri!.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
             var method = request.Method;
             Assert(request.Headers.Authorization?.Parameter == "synthetic-access-token", "Send owner endpoints require the account token");

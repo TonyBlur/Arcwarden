@@ -161,7 +161,7 @@ public sealed partial class VaultSession
     {
         SetProperty(blob, "name", name.Trim());
         if (draft.Fields.TryGetValue("notes", out var notes)) SetChangedText(blob, "notes", notes);
-        foreach (var field in TypeFields[draft.Type - 1])
+        foreach (var field in draft is { Type: 5, Id: var id } && id != Guid.Empty ? Array.Empty<string>() : TypeFields[draft.Type - 1])
             if (draft.Fields.TryGetValue(field, out var value))
                 SetChangedText(type, field == "keyFingerprint" ? "fingerprint" : field, value);
         if (draft.CustomFields is { } fields) ApplyCustomFields(blob, fields, key: null);

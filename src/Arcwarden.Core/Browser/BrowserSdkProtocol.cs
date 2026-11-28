@@ -77,6 +77,7 @@ internal sealed class BrowserSdkProtocol(
         var request = rpc.Field("request");
         var hasUser = Guid.TryParseExact(request.Text("user_id"), "D", out var user) && user != Guid.Empty;
         var available = false;
+        var availability = BrowserUnlockProtocol.UnmatchedAccount;
         byte[]? key = null;
         try
         {
@@ -86,10 +87,10 @@ internal sealed class BrowserSdkProtocol(
                     available = await authenticate(cancellation).ConfigureAwait(false);
                     break;
                 case "GetBiometricsStatus" when hasUser:
-                    available = await status(user, cancellation).ConfigureAwait(false) == 0;
+                    availability = await status(user, cancellation).ConfigureAwait(false);
                     break;
                 case "UnlockBiometrics" when hasUser:
-                    if (await status(user, cancellation).ConfigureAwait(false) == 0)
+                    if (await status(user, cancellation).ConfigureAwait(false) == BrowserUnlockProtocol.Available)
                         key = await unlock(user, cancellation).ConfigureAwait(false);
                     break;
             }
@@ -107,7 +108,13 @@ internal sealed class BrowserSdkProtocol(
                         writer.WriteEndObject();
                         break;
                     case "GetBiometricsStatus" when hasUser:
-                        writer.WriteString("Ok", available ? "Available" : "NotEnabled");
+                        writer.WriteString("Ok", availability switch
+                        {
+                            BrowserUnlockProtocol.Available => "Available",
+                            BrowserUnlockProtocol.UnlockNeeded => "UnlockNeeded",
+                            BrowserUnlockProtocol.HardwareUnavailable => "HardwareUnavailable",
+                            _ => "NotEnabled",
+                        });
                         break;
                     case "AuthenticateBiometrics" when request.ValueKind == JsonValueKind.Null:
                         writer.WriteBoolean("Ok", available);

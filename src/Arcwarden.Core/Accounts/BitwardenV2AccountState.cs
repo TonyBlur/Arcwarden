@@ -1,5 +1,6 @@
 using System.Formats.Cbor;
 using System.Security.Cryptography;
+using System.Text.Json.Nodes;
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Signers;
@@ -16,6 +17,131 @@ internal static class BitwardenV2AccountState
     private const int CborContentType = 60;
     private const int MaxEnvelopeLength = 16 * 1024;
     private const ulong LatestSecurityVersion = 2;
+
+    public static JsonObject CreateRegistrationKeys(ReadOnlySpan<byte> userKey)
+    {
+        var seed = RandomNumberGenerator.GetBytes(32);
+        var signingId = RandomNumberGenerator.GetBytes(16);
+        try
+        {
+            var parameters = MLDsaParameters.ml_dsa_44;
+            var signingKey = MLDsaPrivateKeyParameters.FromSeed(parameters, seed);
+            var verifyingKey = signingKey.GetPublicKey().GetEncoded();
+            var wrappedSigningKey = WrapSigningKey(userKey, signingId, verifyingKey, seed);
+
+            using var rsa = RSA.Create(2048);
+            var privateKey = rsa.ExportPkcs8PrivateKey();
+            string wrappedPrivateKey;
+            try { wrappedPrivateKey = BitwardenCoseCrypto.WrapAccountKey(privateKey, userKey, signing: false); }
+            finally { CryptographicOperations.ZeroMemory(privateKey); }
+
+            var publicKey = rsa.ExportSubjectPublicKeyInfo();
+            var signer = new MLDsaSigner(parameters, deterministic: false);
+            signer.Init(true, signingKey);
+            var encryptionKey = new CborWriter();
+            encryptionKey.WriteStartMap(3);
+            encryptionKey.WriteTextString("algorithm");
+            encryptionKey.WriteInt32(0);
+            encryptionKey.WriteTextString("contentFormat");
+            encryptionKey.WriteInt32(0);
+            encryptionKey.WriteTextString("publicKey");
+            encryptionKey.WriteByteString(publicKey);
+            encryptionKey.WriteEndMap();
+            var security = new CborWriter();
+            security.WriteStartMap(1);
+            security.WriteTextString("version");
+            security.WriteUInt64(LatestSecurityVersion);
+            security.WriteEndMap();
+
+            var publicKeyBase64 = Convert.ToBase64String(publicKey);
+            return new JsonObject
+            {
+                ["userKeyEncryptedAccountPrivateKey"] = wrappedPrivateKey,
+                ["accountPublicKey"] = publicKeyBase64,
+                ["publicKeyEncryptionKeyPair"] = new JsonObject
+                {
+                    ["wrappedPrivateKey"] = wrappedPrivateKey,
+                    ["publicKey"] = publicKeyBase64,
+                    ["signedPublicKey"] = Sign(signer, signingId, PublicKeyNamespace, encryptionKey.Encode()),
+                },
+                ["signatureKeyPair"] = new JsonObject
+                {
+                    ["signatureAlgorithm"] = "mldsa44",
+                    ["wrappedSigningKey"] = wrappedSigningKey,
+                    ["verifyingKey"] = Convert.ToBase64String(EncodeMlDsaKey(signingId, verifyingKey)),
+                },
+                ["securityState"] = new JsonObject
+                {
+                    ["securityState"] = Sign(signer, signingId, SecurityStateNamespace, security.Encode()),
+                    ["securityVersion"] = LatestSecurityVersion,
+                },
+            };
+        }
+        finally { CryptographicOperations.ZeroMemory(seed); }
+    }
+
+    private static string WrapSigningKey(ReadOnlySpan<byte> userKey, byte[] id, byte[] verifyingKey, byte[] seed)
+    {
+        var encoded = EncodeMlDsaKey(id, verifyingKey, seed);
+        try { return BitwardenCoseCrypto.WrapAccountKey(encoded, userKey, signing: true); }
+        finally { CryptographicOperations.ZeroMemory(encoded); }
+    }
+
+    private static byte[] EncodeMlDsaKey(byte[] id, byte[] verifyingKey, byte[]? seed = null)
+    {
+        var writer = new CborWriter();
+        try
+        {
+            writer.WriteStartMap(seed is null ? 5 : 6);
+            writer.WriteInt32(1);
+            writer.WriteInt32(7); // COSE asymmetric key pair
+            writer.WriteInt32(2);
+            writer.WriteByteString(id);
+            writer.WriteInt32(3);
+            writer.WriteInt32(MlDsa44);
+            writer.WriteInt32(4);
+            writer.WriteStartArray(1);
+            writer.WriteInt32(seed is null ? 2 : 1); // Verify or sign
+            writer.WriteEndArray();
+            writer.WriteInt32(-1);
+            writer.WriteByteString(verifyingKey);
+            if (seed is not null)
+            {
+                writer.WriteInt32(-2);
+                writer.WriteByteString(seed);
+            }
+            writer.WriteEndMap();
+            return writer.Encode();
+        }
+        finally { writer.Reset(); }
+    }
+
+    private static string Sign(ISigner signer, byte[] keyId, int signingNamespace, byte[] payload)
+    {
+        var headers = new CborWriter();
+        headers.WriteStartMap(4);
+        headers.WriteInt32(1);
+        headers.WriteInt32(MlDsa44);
+        headers.WriteInt32(3);
+        headers.WriteInt32(CborContentType);
+        headers.WriteInt32(4);
+        headers.WriteByteString(keyId);
+        headers.WriteInt32(SigningNamespaceHeader);
+        headers.WriteInt32(signingNamespace);
+        headers.WriteEndMap();
+        var protectedHeader = headers.Encode();
+        signer.BlockUpdate(SignatureMessage(protectedHeader, payload));
+
+        var envelope = new CborWriter();
+        envelope.WriteStartArray(4);
+        envelope.WriteByteString(protectedHeader);
+        envelope.WriteStartMap(0);
+        envelope.WriteEndMap();
+        envelope.WriteByteString(payload);
+        envelope.WriteByteString(signer.GenerateSignature());
+        envelope.WriteEndArray();
+        return Convert.ToBase64String(envelope.Encode());
+    }
 
     public static ulong Verify(ReadOnlySpan<byte> userKey, string wrappedSigningKey, string wrappedPrivateKey,
         string signedPublicKey, string signedSecurityState, ulong minimumVersion)
@@ -142,6 +268,13 @@ internal static class BitwardenV2AccountState
         headers.ReadEndMap();
         if (headers.BytesRemaining != 0) throw Invalid();
 
+        key.Verifier.BlockUpdate(SignatureMessage(protectedHeader, payload));
+        if (!key.Verifier.VerifySignature(signature)) throw Invalid();
+        return payload;
+    }
+
+    private static byte[] SignatureMessage(byte[] protectedHeader, byte[] payload)
+    {
         var message = new CborWriter();
         message.WriteStartArray(4);
         message.WriteTextString("Signature1");
@@ -149,9 +282,7 @@ internal static class BitwardenV2AccountState
         message.WriteByteString([]);
         message.WriteByteString(payload);
         message.WriteEndArray();
-        key.Verifier.BlockUpdate(message.Encode());
-        if (!key.Verifier.VerifySignature(signature)) throw Invalid();
-        return payload;
+        return message.Encode();
     }
 
     private static RSA ReadEncryptionKey(byte[] payload)

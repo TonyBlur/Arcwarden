@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Arcwarden.Core;
+using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 
@@ -8,25 +9,16 @@ namespace Arcwarden;
 
 internal enum Appearance { System, Light, Dark }
 internal enum Material { Mica, Acrylic, Solid }
-internal enum TimeoutAction { Lock, SignOut }
-
 internal sealed record Preferences
 {
-    internal const int WhenSystemIdle = -1;
-    internal const int WhenSystemSleeps = -2;
-    internal const int WhenSystemLocks = -3;
-    internal const int WhenAppRestarts = -4;
-    internal const int CustomTimeout = -5;
-    internal static readonly int[] TimeoutOptions = [1, 5, 15, 30, 60, 240,
-        WhenSystemIdle, WhenSystemSleeps, WhenSystemLocks, WhenAppRestarts, 0, CustomTimeout];
     internal static readonly int[] ClipboardClearOptions = [0, 10, 20, 30, 60, 120, AccountProfile.DefaultClipboardClearSeconds];
     internal const int DefaultZoom = 100;
     internal const int ZoomStep = 10;
     internal static readonly int[] ZoomOptions = [80, 90, DefaultZoom, 110, 120, 130, 140];
-    private const int DefaultTimeout = 15;
+    private const int DefaultTimeout = SessionTimeoutSettings.DefaultMinutes;
     private static readonly string DirectoryPath = AppStorage.DirectoryPath;
     internal static string StorageDirectory => DirectoryPath;
-    private static readonly string FilePath = Path.Combine(DirectoryPath, "preferences.json");
+    private static readonly string FilePath = Path.Combine(DirectoryPath, AppStorage.PreferencesFileName);
 
     public Appearance Appearance { get; init; }
     public Material Material { get; init; }
@@ -40,15 +32,32 @@ internal sealed record Preferences
     public double? VaultPaneWidth { get; init; }
     public int ZoomPercent { get; init; } = DefaultZoom;
     public bool AutomaticSync { get; init; } = true;
+    public bool SshAgentEnabled { get; init; }
+    public SshAgentPrompt SshAgentPromptMode { get; init; }
     public bool AllowScreenCapture { get; init; }
+    // Older profiles store one timeout for all accounts. Load copies it to each existing account.
     public int SessionTimeoutMinutes { get; init; } = DefaultTimeout;
     public int CustomTimeoutMinutes { get; init; } = DefaultTimeout;
     public TimeoutAction SessionTimeoutAction { get; init; }
     public LockShortcut? QuickLockShortcut { get; init; }
     public string? RememberedEmail { get; init; }
+    public Dictionary<string, RememberedTwoFactorToken> RememberedTwoFactor { get; init; } = [];
     public Guid DeviceId { get; init; } = Guid.NewGuid();
     public AccountProfile[] Accounts { get; init; } = [];
+
     public Guid? ActiveAccountId { get; init; }
+
+    internal SessionTimeoutSettings TimeoutFor(AccountProfile? account) =>
+        (account?.SessionTimeout ?? new(SessionTimeoutMinutes, CustomTimeoutMinutes, SessionTimeoutAction)).Normalize();
+
+    internal Preferences WithRememberedTwoFactor(string key, RememberedTwoFactorToken? token)
+    {
+        if (RememberedTwoFactor.GetValueOrDefault(key) == token) return this;
+        var updated = new Dictionary<string, RememberedTwoFactorToken>(RememberedTwoFactor);
+        if (token is null) updated.Remove(key);
+        else updated[key] = token;
+        return this with { RememberedTwoFactor = updated };
+    }
 
     [JsonIgnore]
     public ElementTheme Theme => Appearance switch
@@ -56,6 +65,13 @@ internal sealed record Preferences
         Appearance.Light => ElementTheme.Light,
         Appearance.Dark => ElementTheme.Dark,
         _ => ElementTheme.Default,
+    };
+
+    internal BackdropKind WindowBackdrop => Material switch
+    {
+        Material.Mica => BackdropKind.Mica,
+        Material.Acrylic => BackdropKind.DesktopAcrylic,
+        _ => BackdropKind.None,
     };
 
     public SystemBackdrop? CreateBackdrop() => Material switch
@@ -69,27 +85,36 @@ internal sealed record Preferences
     {
         try
         {
-            if (File.Exists(FilePath) && JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FilePath)) is { } saved)
+            if (File.Exists(FilePath) && JsonSerializer.Deserialize(File.ReadAllText(FilePath), PreferencesJsonContext.Default.Preferences) is { } saved)
             {
                 var accounts = (saved.Accounts ?? []).Where(account => account is not null && account.IsValid())
                     .DistinctBy(account => account.Id)
-                    .Select(account => ClipboardClearOptions.Contains(account.ClipboardClearSeconds) ? account
-                        : account with { ClipboardClearSeconds = AccountProfile.DefaultClipboardClearSeconds }).ToArray();
+                    .Select(account => account with
+                    {
+                        ClipboardClearSeconds = ClipboardClearOptions.Contains(account.ClipboardClearSeconds)
+                            ? account.ClipboardClearSeconds : AccountProfile.DefaultClipboardClearSeconds,
+                        SessionTimeout = saved.TimeoutFor(account),
+                    }).ToArray();
+                var now = DateTimeOffset.UtcNow;
                 return saved with
                 {
+                    RememberedTwoFactor = (saved.RememberedTwoFactor ?? [])
+                        .Where(pair => pair.Value is { } token && token.ExpiresAt > now).ToDictionary(),
                     Appearance = Enum.IsDefined(saved.Appearance) ? saved.Appearance : Appearance.System,
                     Material = Enum.IsDefined(saved.Material) ? saved.Material : Material.Mica,
+                    SshAgentPromptMode = Enum.IsDefined(saved.SshAgentPromptMode) ? saved.SshAgentPromptMode : SshAgentPrompt.Always,
                     Language = AppLanguages.Normalize(saved.Language),
                     HiddenSidebarItems = NormalizeSidebarKeys(saved.HiddenSidebarItems),
                     CollapsedSidebarGroups = NormalizeSidebarKeys(saved.CollapsedSidebarGroups),
                     VaultPaneWidth = saved.VaultPaneWidth is > 0 and <= 8192 ? saved.VaultPaneWidth : null,
                     ZoomPercent = ZoomOptions.Contains(saved.ZoomPercent) ? saved.ZoomPercent : DefaultZoom,
-                    SessionTimeoutMinutes = TimeoutOptions.Contains(saved.SessionTimeoutMinutes) ? saved.SessionTimeoutMinutes : DefaultTimeout,
-                    CustomTimeoutMinutes = Math.Clamp(saved.CustomTimeoutMinutes, 1, 1440),
-                    SessionTimeoutAction = Enum.IsDefined(saved.SessionTimeoutAction) ? saved.SessionTimeoutAction : TimeoutAction.Lock,
+                    SessionTimeoutMinutes = DefaultTimeout,
+                    CustomTimeoutMinutes = DefaultTimeout,
+                    SessionTimeoutAction = TimeoutAction.Lock,
                     QuickLockShortcut = saved.QuickLockShortcut?.IsValid() == true ? saved.QuickLockShortcut : null,
                     DeviceId = saved.DeviceId == Guid.Empty ? Guid.NewGuid() : saved.DeviceId,
                     Accounts = accounts,
+
                     ActiveAccountId = accounts.Any(account => account.Id == saved.ActiveAccountId) ? saved.ActiveAccountId : null,
                 };
             }
@@ -113,7 +138,7 @@ internal sealed record Preferences
         try
         {
             Directory.CreateDirectory(DirectoryPath);
-            File.WriteAllText(temporary, JsonSerializer.Serialize(this));
+            File.WriteAllText(temporary, JsonSerializer.Serialize(this, PreferencesJsonContext.Default.Preferences));
             File.Move(temporary, FilePath, overwrite: true);
             return true;
         }
@@ -129,3 +154,6 @@ internal sealed record Preferences
         .Where(key => !string.IsNullOrWhiteSpace(key) && key.Length <= 128)
         .Distinct(StringComparer.Ordinal).Take(64).ToArray();
 }
+
+[JsonSerializable(typeof(Preferences))]
+internal sealed partial class PreferencesJsonContext : JsonSerializerContext;

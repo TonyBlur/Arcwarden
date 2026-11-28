@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Arcwarden.Core;
 using Microsoft.UI.Xaml;
 
 namespace Arcwarden;
@@ -20,6 +21,12 @@ internal sealed partial class WindowSignals : IDisposable
     private const uint PowerMessage = 0x0218;
     private const uint SessionLock = 7;
     private const uint PowerSuspend = 4;
+    private const uint PowerResumeFromSuspend = 7;
+    private const uint PowerResumeCritical = 6;
+    private const uint PowerResumeAutomatic = 18;
+    private const uint PowerStatusChange = 10;
+    private const uint PowerSettingChange = 0x8013;
+    private static readonly Guid PowerSavingStatus = new("E00958C0-C213-4ACE-AC77-FECCED2EEEA5");
     private const int FirstHotkey = 0x4257;
     private const uint NoRepeat = 0x4000;
     private const uint CaptureAllowed = 0;
@@ -29,17 +36,31 @@ internal sealed partial class WindowSignals : IDisposable
     private readonly nint _window;
     private readonly SubclassCallback _callback;
     private readonly bool _attached;
+    private readonly nint _powerNotification;
+    private readonly nint _suspendNotification;
     private int _hotkey;
     private LockShortcut? _shortcut;
     public event Action? HotkeyPressed;
     public event Action<int>? DeviceTimeout;
+    public event Action? Resumed;
+    public event Action? PowerStateChanged;
+    public bool IsSuspended { get; private set; }
+    public bool EnergySaverOn { get; private set; }
+    public bool HasSessionLockMonitor { get; }
+    public bool HasPowerMonitor => _attached;
 
     public WindowSignals(Window window)
     {
         _window = WinRT.Interop.WindowNative.GetWindowHandle(window);
         _callback = ProcessMessage;
         _attached = SetWindowSubclass(_window, _callback, SubclassId, 0);
-        if (_attached) _ = WTSRegisterSessionNotification(_window, 0);
+        HasSessionLockMonitor = _attached && WTSRegisterSessionNotification(_window, 0);
+        if (_attached)
+        {
+            _powerNotification = RegisterPowerSettingNotification(_window, in PowerSavingStatus, 0);
+            _suspendNotification = RegisterSuspendResumeNotification(_window, 0);
+        }
+        EnergySaverOn = ReadEnergySaver();
     }
 
     public bool TrySetScreenCaptureAllowed(bool allowed) =>
@@ -68,30 +89,91 @@ internal sealed partial class WindowSignals : IDisposable
         return true;
     }
 
-    public static bool SystemIdle(TimeSpan timeout)
+    public static TimeSpan TimeUntilSystemIdle(TimeSpan timeout)
     {
         var input = new LastInput { Size = 8 };
-        return GetLastInputInfo(ref input) && unchecked((uint)Environment.TickCount - input.Tick) >= timeout.TotalMilliseconds;
+        return GetLastInputInfo(ref input)
+            ? timeout - TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - input.Tick))
+            : TimeSpan.FromMinutes(1);
     }
+
+    private static bool ReadEnergySaver() => GetSystemPowerStatus(out var status) && status.EnergySaver == 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SystemPowerStatus
+    {
+        public byte ACLineStatus;
+        public byte BatteryFlag;
+        public byte BatteryLifePercent;
+        public byte EnergySaver;
+        public uint BatteryLifeTime;
+        public uint BatteryFullLifeTime;
+    }
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetSystemPowerStatus(out SystemPowerStatus status);
 
     private nint ProcessMessage(nint hwnd, uint message, nuint wparam, nint lparam, nuint id, nuint data)
     {
         if (message == HotkeyMessage && wparam == (nuint)_hotkey) HotkeyPressed?.Invoke();
-        if (message == SessionMessage && wparam == SessionLock) DeviceTimeout?.Invoke(Preferences.WhenSystemLocks);
-        if (message == PowerMessage && wparam == PowerSuspend) DeviceTimeout?.Invoke(Preferences.WhenSystemSleeps);
+        if (message == SessionMessage && wparam == SessionLock) DeviceTimeout?.Invoke(SessionTimeoutSettings.WhenSystemLocks);
+        if (message == PowerMessage) OnPowerMessage(wparam, lparam);
         return DefSubclassProc(hwnd, message, wparam, lparam);
+    }
+
+    private void OnPowerMessage(nuint reason, nint data)
+    {
+        switch (reason)
+        {
+            case PowerSuspend when !IsSuspended:
+                IsSuspended = true;
+                DeviceTimeout?.Invoke(SessionTimeoutSettings.WhenSystemSleeps);
+                break;
+            case PowerResumeFromSuspend when IsSuspended:
+            case PowerResumeCritical:
+            case PowerResumeAutomatic:
+                IsSuspended = false;
+                EnergySaverOn = ReadEnergySaver();
+                Resumed?.Invoke();
+                break;
+            case PowerSettingChange when data != 0 && Marshal.PtrToStructure<PowerSetting>(data) is
+                { DataLength: sizeof(int) } setting && setting.Setting == PowerSavingStatus:
+                EnergySaverOn = Marshal.ReadInt32(data, Marshal.SizeOf<PowerSetting>()) == 1;
+                break;
+            case PowerStatusChange when _powerNotification == 0:
+                EnergySaverOn = ReadEnergySaver();
+                break;
+            default:
+                return;
+        }
+        PowerStateChanged?.Invoke();
     }
 
     public void Dispose()
     {
         SetShortcut(null);
         if (!_attached) return;
-        _ = WTSUnRegisterSessionNotification(_window);
+        if (HasSessionLockMonitor) _ = WTSUnRegisterSessionNotification(_window);
+        if (_powerNotification != 0) _ = UnregisterPowerSettingNotification(_powerNotification);
+        if (_suspendNotification != 0) _ = UnregisterSuspendResumeNotification(_suspendNotification);
         _ = RemoveWindowSubclass(_window, _callback, SubclassId);
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct LastInput { public uint Size; public uint Tick; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PowerSetting { public Guid Setting; public uint DataLength; }
+
+    [LibraryImport("user32.dll")]
+    private static partial nint RegisterPowerSettingNotification(nint recipient, in Guid setting, uint flags);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool UnregisterPowerSettingNotification(nint handle);
+    [LibraryImport("user32.dll")]
+    private static partial nint RegisterSuspendResumeNotification(nint recipient, uint flags);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool UnregisterSuspendResumeNotification(nint handle);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate nint SubclassCallback(nint hwnd, uint message, nuint wparam, nint lparam, nuint id, nuint data);

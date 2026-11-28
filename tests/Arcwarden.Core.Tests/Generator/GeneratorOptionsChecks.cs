@@ -83,12 +83,12 @@ internal static class GeneratorOptionsChecks
                 && await restarted.LoadAsync(otherSession, cancellation) is not null,
                 "Signing out wins over queued writes and removes only that account's generator options");
 
-            // Provider keys written by earlier Arcwarden versions remain readable.
+            // Provider keys from the original app format remain readable.
             var aliasDirectory = Path.Combine(directory, "legacy-alias");
             Directory.CreateDirectory(aliasDirectory);
             var binding = VaultCacheStore.Binding(account);
             var priorKey = HKDF.DeriveKey(HashAlgorithmName.SHA256, key, 64,
-                "Bytewarden alias settings v1"u8.ToArray(), Encoding.UTF8.GetBytes($"{binding}:{user:D}:0"));
+                "Arcwarden alias settings v1"u8.ToArray(), Encoding.UTF8.GetBytes($"{binding}:{user:D}:0"));
             var legacyPath = Path.Combine(aliasDirectory, binding + "-0.alias");
             try
             {

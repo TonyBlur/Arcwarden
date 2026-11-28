@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using System.Security;
 using Microsoft.Win32;
+using Windows.ApplicationModel;
 
 namespace Arcwarden;
 
@@ -8,17 +10,55 @@ internal enum StartupState
     Off,
     On,
     OtherInstallation,
+    WindowsManagedOff,
+    WindowsManagedOn,
     Unavailable,
 }
 
 internal static class StartupRegistration
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    // Reuse the existing Windows startup entry when replacing an installation.
-    private const string EntryName = "Bytewarden.Desktop";
+    private const string EntryName = "Arcwarden.Desktop";
     private static readonly string Command = $"\"{Environment.ProcessPath}\"";
 
-    public static StartupState Read()
+    private const string StartupTaskId = "ArcwardenStartup";
+
+    public static Task<StartupState> ReadAsync() =>
+        AppStorage.IsPackaged ? ReadPackagedAsync(null) : Task.FromResult(ReadRegistry());
+
+    public static Task<StartupState> SetAsync(bool enabled) =>
+        AppStorage.IsPackaged ? ReadPackagedAsync(enabled) : Task.FromResult(SetRegistry(enabled));
+
+    private static async Task<StartupState> ReadPackagedAsync(bool? enabled)
+    {
+        try
+        {
+            var task = await StartupTask.GetAsync(StartupTaskId);
+            var state = task.State;
+            if (enabled == true && state == StartupTaskState.Disabled)
+                state = await task.RequestEnableAsync();
+            else if (enabled == false && state == StartupTaskState.Enabled)
+            {
+                task.Disable();
+                state = task.State;
+            }
+
+            return state switch
+            {
+                StartupTaskState.Disabled => StartupState.Off,
+                StartupTaskState.Enabled => StartupState.On,
+                StartupTaskState.DisabledByUser or StartupTaskState.DisabledByPolicy => StartupState.WindowsManagedOff,
+                StartupTaskState.EnabledByPolicy => StartupState.WindowsManagedOn,
+                _ => StartupState.Unavailable,
+            };
+        }
+        catch (Exception error) when (error is COMException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return StartupState.Unavailable;
+        }
+    }
+
+    private static StartupState ReadRegistry()
     {
         try
         {
@@ -31,7 +71,7 @@ internal static class StartupRegistration
         }
     }
 
-    public static StartupState Set(bool enabled)
+    private static StartupState SetRegistry(bool enabled)
     {
         try
         {

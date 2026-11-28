@@ -9,7 +9,7 @@ using Windows.System;
 
 namespace Arcwarden;
 
-internal sealed class VaultPaneSplitter : UserControl
+internal sealed partial class VaultPaneSplitter : UserControl
 {
     internal const double Gutter = 16;
     private const double MinimumList = 280;

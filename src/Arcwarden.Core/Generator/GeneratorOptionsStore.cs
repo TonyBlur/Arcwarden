@@ -5,7 +5,7 @@ namespace Arcwarden.Core;
 internal sealed class GeneratorOptionsStore(string directory)
 {
     private const string Slot = "generator";
-    private static readonly byte[] Purpose = "Bytewarden generator options v1"u8.ToArray();
+    private static readonly byte[] Purpose = "Arcwarden generator options v1"u8.ToArray();
     private readonly string _directory = Path.GetFullPath(directory);
     private readonly object _gate = new();
     private readonly Dictionary<string, PendingSave> _pending = new(StringComparer.Ordinal);

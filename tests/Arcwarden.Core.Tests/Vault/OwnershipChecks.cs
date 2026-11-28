@@ -178,25 +178,261 @@ internal static class OwnershipChecks
             if (failure is "corrupt" or "lock" or "stale") Check(server.Mutations == 0, "Authentication, lock and stale-state failures must not mutate data");
             if (failure == "share") Check(session.ReadPassword(source.Id) is null, "Ambiguous share failure must evict the stale local source");
         }
+        await CheckBulkTransfersAsync(token);
+        await CheckSharedCollectionAssignmentAsync(token);
+        Console.WriteLine("PASS: bulk collection assignment, preflight, partial outcomes, and local eviction.");
         Console.WriteLine("PASS: collection assignment and access loss; modern and legacy transfers with 32/64-byte user keys; history, passkeys and future fields; attachment authentication, migration ordering, rollback, stale edits, lock, upload/delete/share failures and post-commit sync failure.");
     }
 
-    private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
-    private static async Task RejectAsync<T>(Func<Task> operation) where T : Exception
+    private static async Task CheckSharedCollectionAssignmentAsync(CancellationToken token)
     {
-        try { await operation(); } catch (T) { return; }
+        using (var server = new OwnershipServer())
+        using (var http = new HttpClient(server))
+        using (var session = server.Open(http))
+        {
+            var targets = Targets(session, server.Personal, server.Shared);
+            server.BeforeBulkCollections = () => server.SharedSource["collectionIds"]!.AsArray().Add(server.ReadOnlyCollection.ToString());
+            await session.AssignItemsToCollectionsAsync(targets, server.Organization, [server.CollectionB], server.CollectionA, token);
+            var items = session.ReadItems().Items;
+            Check(items.Single(item => item.Id == server.Personal).CollectionIds!.SequenceEqual([server.CollectionB])
+                && items.Single(item => item.Id == server.Shared).CollectionIds!.ToHashSet().SetEquals([server.CollectionB, server.ReadOnlyCollection]),
+                "Mixed assignment must transfer only the personal project, preserve unrelated shared collections and remove only the scoped collection");
+            Check(server.ShareRequests == 1 && server.BulkCollectionRequests == 2 && server.SyncRequests == 2
+                && server.Events.Where(item => item.StartsWith("bulk-", StringComparison.Ordinal)).SequenceEqual(["bulk-add", "bulk-remove"]),
+                "Shared assignment must add before removing and use one preflight and final sync");
+            Check(session.ReadPassword(server.Shared) == "synthetic transfer password"
+                && session.ReadPassword(server.Personal) == "synthetic transfer password",
+                "Shared assignment must leave source content intact and preserve the personal project's encrypted content after transfer");
+        }
+
+        foreach (var failure in new[] { "foreign-organization", "read-only", "hidden", "foreign-default", "missing-scope", "archive", "deleted", "lock" })
+        {
+            using var server = new OwnershipServer();
+            using var http = new HttpClient(server);
+            using var session = server.Open(http);
+            var targets = Targets(session, server.Personal, server.Shared);
+            var organization = failure == "foreign-organization" ? Guid.NewGuid() : server.Organization;
+            var collection = failure switch
+            {
+                "read-only" => server.ReadOnlyCollection, "hidden" => server.HiddenCollection,
+                "foreign-default" => server.DefaultCollection, _ => server.CollectionB,
+            };
+            server.BeforeSync = failure switch
+            {
+                "archive" => () => server.SharedSource["archivedDate"] = "2026-11-20T01:12:00Z",
+                "deleted" => () => server.SharedSource["deletedDate"] = "2026-11-20T01:12:00Z",
+                "missing-scope" => () => server.SharedSource["collectionIds"] = new JsonArray(server.CollectionB.ToString()),
+                "lock" => session.Lock, _ => null,
+            };
+            await RejectAsync<VaultInputException>(() => session.AssignItemsToCollectionsAsync(targets, organization,
+                [collection], failure == "missing-scope" ? server.CollectionA : null, token));
+            Check(server.Mutations == 0, $"Preflight failure must stop before any personal or shared mutation: {failure}");
+        }
+
+        foreach (var failRemoval in new[] { false, true })
+        {
+            using var server = new OwnershipServer();
+            using var http = new HttpClient(server);
+            using var session = server.Open(http);
+            var personal = session.ReadItems().Items.Single(item => item.Id == server.Personal);
+            await session.MoveItemToOrganizationAsync(personal.Id, personal.Modified, server.Organization, [server.CollectionA], token);
+            server.FailBulkRemoval = failRemoval;
+            var targets = Targets(session, server.Personal, server.Shared);
+            Task Assign() => session.AssignItemsToCollectionsAsync(targets, server.Organization, [server.CollectionB], server.CollectionA, token);
+            if (failRemoval)
+            {
+                await RejectAsync<VaultCollectionAssignmentIncompleteException>(Assign);
+                Check(session.ReadItems().Items.Count == 0 && session.ReadPassword(server.Shared) is null,
+                    "A lost batch response must evict all attempted copies until their access is confirmed");
+                await session.SyncAsync(token);
+            }
+            else await Assign();
+            Check(server.BulkCollectionRequests == 2 && server.ShareRequests == 1,
+                "Once all targets are shared, only the two bulk operations should run");
+            var expected = failRemoval ? new[] { server.CollectionA, server.CollectionB } : [server.CollectionB];
+            Check(session.ReadItems().Items is { Count: 2 } items && items.All(item => item.CollectionIds!.ToHashSet().SetEquals(expected)),
+                "Synchronization must reconcile the actual server result after either success or a partial write");
+        }
+
+        using (var server = new OwnershipServer())
+        using (var http = new HttpClient(server))
+        using (var session = server.Open(http))
+        {
+            var first = session.ReadItems().Items.Single(item => item.Id == server.Personal);
+            await session.MoveItemToOrganizationAsync(first.Id, first.Modified, server.Organization, [server.CollectionA], token);
+            await session.AssignItemsToCollectionsAsync(Targets(session, server.Personal, server.Shared), server.Organization, [],
+                server.CollectionA, token);
+            Check(session.ReadItems().Items.Count == 0 && session.ReadPassword(server.Personal) is null
+                && server.BulkCollectionRequests == 1 && server.Events.Contains("bulk-remove"),
+                "Removing the last collection must evict both projects when authenticated sync no longer returns them");
+        }
+
+        using (var server = new OwnershipServer())
+        using (var http = new HttpClient(server))
+        using (var session = server.Open(http))
+        {
+            var item = session.ReadItems().Items.Single(item => item.Id == server.Shared);
+            server.BeforeSync = () => server.SharedSource["collectionIds"]!.AsArray().Add(server.ReadOnlyCollection.ToString());
+            await RejectAsync<VaultInputException>(() => session.UpdateItemCollectionsAsync(item.Id, item.Modified, [server.CollectionB], token));
+            Check(server.Mutations == 0, "Replacing one project's assignments must reject a stale collection list even without a new revision stamp");
+        }
+
+        using (var server = new OwnershipServer())
+        using (var http = new HttpClient(server))
+        using (var session = server.Open(http))
+        {
+            var item = session.ReadItems().Items.Single(value => value.Id == server.Personal);
+            await session.MoveItemToOrganizationAsync(item.Id, item.Modified, server.Organization, [server.CollectionA], token);
+            server.RejectBulkCollections = true;
+            await RejectAsync<HttpRequestException>(() => session.AssignItemsToCollectionsAsync(
+                Targets(session, server.Personal, server.Shared), server.Organization, [server.CollectionB], server.CollectionA, token));
+            Check(session.ReadItems().Items is { Count: 2 } items && items.All(value => value.CollectionIds!.SequenceEqual([server.CollectionA]))
+                && server.BulkCollectionRequests == 1,
+                "An explicit rejection must keep existing local access and stop the removal request");
+        }
+
+        Console.WriteLine("PASS: bulk same-organization and mixed assignment, delta preservation, permission and freshness checks, last-collection removal and partial-write reconciliation.");
+
+        static (Guid, DateTimeOffset?)[] Targets(VaultSession session, params Guid[] ids) =>
+            session.ReadItems().Items.Where(item => ids.Contains(item.Id)).OrderBy(item => item.OrganizationId is not null)
+                .Select(item => (item.Id, item.Modified)).ToArray();
+    }
+
+    private static async Task CheckBulkTransfersAsync(CancellationToken token)
+    {
+        using (var server = new OwnershipServer { SecondPersonalSource = true })
+        using (var http = new HttpClient(server))
+        using (var session = server.Open(http))
+        {
+            var targets = PersonalTargets(session);
+            await session.MoveItemsToOrganizationAsync(targets, server.Organization, [server.CollectionA, server.CollectionB], token);
+            Check(server.ShareRequests == 2 && server.SyncRequests == 2,
+                "Modern transfers must share once per target and use one preflight and one reconciliation sync");
+            var items = session.ReadItems().Items;
+            Check(items.Where(item => targets.Any(target => target.Id == item.Id)).Count(item =>
+                item.OrganizationId == server.Organization && item.CollectionIds!.SequenceEqual([server.CollectionA, server.CollectionB])) == 2,
+                "All selected personal items must have the chosen owner and collections");
+            Check(targets.All(item => session.ReadPassword(item.Id) == "synthetic transfer password"),
+                "Both items must decrypt with the destination ownership");
+            using var content = new MemoryStream();
+            await session.DownloadAttachmentAsync(server.Personal, "old-file", content, token);
+            Check(content.ToArray().AsSpan().SequenceEqual(OwnershipServer.PlainFile),
+                "The shared modern attachment must remain readable");
+            var firstKey = BitwardenCrypto.Decrypt(server.Source["key"]!.ToString(), server.OrganizationKey);
+            var secondKey = BitwardenCrypto.Decrypt(server.SecondSource["key"]!.ToString(), server.OrganizationKey);
+            try
+            {
+                Check(!CryptographicOperations.FixedTimeEquals(firstKey, secondKey),
+                    "Each destination item must use an independent key");
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(firstKey);
+                CryptographicOperations.ZeroMemory(secondKey);
+            }
+        }
+
+        foreach (var rejected in new[] { "revision", "permission", "prompt", "duplicate", "mixed", "collection" })
+        {
+            using var server = new OwnershipServer { SecondPersonalSource = true };
+            using var http = new HttpClient(server);
+            using var session = server.Open(http);
+            var targets = PersonalTargets(session);
+            var collection = server.CollectionA;
+            switch (rejected)
+            {
+                case "revision":
+                    server.BeforeSync = () => server.SecondSource["revisionDate"] = "2026-11-07T13:00:00Z";
+                    break;
+                case "permission":
+                    server.BeforeSync = () => server.SecondSource["edit"] = false;
+                    break;
+                case "prompt":
+                    server.BeforeSync = () => server.SecondSource["reprompt"] = 1;
+                    break;
+                case "duplicate":
+                    targets[1] = targets[0];
+                    break;
+                case "mixed":
+                    targets[1] = (server.Shared, targets[1].Revision);
+                    break;
+                case "collection":
+                    collection = server.ReadOnlyCollection;
+                    break;
+            }
+            await RejectAsync<VaultInputException>(() => session.MoveItemsToOrganizationAsync(targets, server.Organization, [collection], token));
+            Check(server.Mutations == 0, $"Rejected batch preflight must leave both items untouched ({rejected})");
+        }
+
+        foreach (var unconfirmed in new[] { false, true })
+        {
+            using var server = new OwnershipServer { SecondPersonalSource = true, SecondShareFailure = unconfirmed
+                ? HttpStatusCode.InternalServerError : HttpStatusCode.Forbidden };
+            using var http = new HttpClient(server);
+            using var session = server.Open(http);
+            var targets = PersonalTargets(session);
+            var failure = await RejectAsync<VaultOwnershipMoveIncompleteException>(() =>
+                session.MoveItemsToOrganizationAsync(targets, server.Organization, [server.CollectionA], token));
+            Check(failure.Moved == 1 && failure.Total == 2 && failure.Unconfirmed == unconfirmed && server.ShareRequests == 2,
+                "The result must report the confirmed count and distinguish a definite rejection from a lost reply");
+            Check(targets.All(target => session.ReadPassword(target.Id) is null),
+                "The old personal copies of submitted items must be evicted until server reconciliation");
+            await session.SyncAsync(token);
+            Check(session.ReadItems().Items.Single(item => item.Id == server.Personal).OrganizationId == server.Organization
+                && (session.ReadItems().Items.Single(item => item.Id == server.SecondPersonal).OrganizationId == server.Organization) == unconfirmed,
+                "The synchronized owners must match the actual server state after the partial response");
+        }
+
+        using (var server = new OwnershipServer { SecondPersonalSource = true, FailFinalSync = true })
+        using (var http = new HttpClient(server))
+        using (var session = server.Open(http))
+        {
+            var targets = PersonalTargets(session);
+            await RejectAsync<VaultOperationCommittedException>(() =>
+                session.MoveItemsToOrganizationAsync(targets, server.Organization, [server.CollectionA], token));
+            Check(server.ShareRequests == 2 && targets.All(target => session.ReadPassword(target.Id) is null),
+                "A failed final sync must never make the old personal records available after confirmation");
+        }
+
+        using (var server = new OwnershipServer { SecondPersonalSource = true })
+        using (var http = new HttpClient(server))
+        using (var session = server.Open(http))
+        {
+            var targets = PersonalTargets(session);
+            server.AfterFirstShare = session.Lock;
+            var failure = await RejectAsync<VaultOwnershipMoveIncompleteException>(() =>
+                session.MoveItemsToOrganizationAsync(targets, server.Organization, [server.CollectionA], token));
+            Check(failure.Moved == 1 && server.ShareRequests == 1 && server.SecondSource["organizationId"] is null,
+                "A lock between server writes must stop the remaining transfers");
+        }
+    }
+
+    private static (Guid Id, DateTimeOffset? Revision)[] PersonalTargets(VaultSession session) => session.ReadItems().Items
+        .Where(item => item.OrganizationId is null).Select(item => (item.Id, item.Modified)).ToArray();
+
+    private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+    private static async Task<T> RejectAsync<T>(Func<Task> operation) where T : Exception
+    {
+        try { await operation(); } catch (T error) { return error; }
         throw new Exception("Expected ownership operation to fail: " + typeof(T).Name);
     }
 
     internal sealed class OwnershipServer : HttpMessageHandler
     {
         internal static readonly byte[] PlainFile = Encoding.UTF8.GetBytes("Synthetic attachment content\nNo real credentials or personal data.");
-        internal readonly Guid Personal = Guid.NewGuid(), Shared = Guid.NewGuid(), Organization = Guid.NewGuid();
+        internal readonly Guid Personal = Guid.NewGuid(), SecondPersonal = Guid.NewGuid(), Shared = Guid.NewGuid(), Organization = Guid.NewGuid();
         internal readonly Guid CollectionA = Guid.NewGuid(), CollectionB = Guid.NewGuid(), ReadOnlyCollection = Guid.NewGuid(),
             HiddenCollection = Guid.NewGuid(), DefaultCollection = Guid.NewGuid();
         internal readonly byte[] UserKey, OrganizationKey = RandomNumberGenerator.GetBytes(64);
         internal readonly byte[]? SourceKey;
-        internal readonly JsonObject Source, SharedSource;
+        internal readonly JsonObject Source, SecondSource, SharedSource;
+        internal bool SecondPersonalSource;
+        internal int SyncRequests, ShareRequests, BulkCollectionRequests;
+        internal Action? BeforeBulkCollections;
+        internal bool FailBulkRemoval;
+        internal bool RejectBulkCollections;
+        internal HttpStatusCode? SecondShareFailure;
+        internal Action? AfterFirstShare;
         internal readonly Dictionary<string, byte[]> Files = [];
         internal readonly List<string> Events = [];
         internal int Mutations;
@@ -222,6 +458,8 @@ internal static class OwnershipChecks
             _organizationKey = "3." + Convert.ToBase64String(rsa.Encrypt(OrganizationKey, RSAEncryptionPadding.OaepSHA256));
             Source = Item(Personal, SourceKey ?? UserKey);
             Source["key"] = SourceKey is null ? null : Message(SourceKey, UserKey);
+            SecondSource = Item(SecondPersonal, UserKey);
+            SecondSource["name"] = Text("Synthetic source 2", UserKey);
             SharedSource = Item(Shared, OrganizationKey);
             SharedSource["organizationId"] = Organization.ToString();
             SharedSource["collectionIds"] = new JsonArray(CollectionA.ToString());
@@ -274,7 +512,11 @@ internal static class OwnershipChecks
                 collections.Add((JsonNode)new JsonObject { ["id"] = id.ToString(), ["organizationId"] = Organization.ToString(),
                     ["name"] = Text("Collection " + id.ToString("N")[..4], OrganizationKey), ["readOnly"] = id == ReadOnlyCollection,
                     ["hidePasswords"] = id == HiddenCollection, ["type"] = id == DefaultCollection ? 1 : 0 });
-            var ciphers = new JsonArray(Source.DeepClone()); if (_sharedVisible) ciphers.Add(SharedSource.DeepClone());
+            var ciphers = new JsonArray();
+            if (Source["organizationId"] is null || Source["collectionIds"]!.AsArray().Count > 0)
+                ciphers.Add(Source.DeepClone());
+            if (SecondPersonalSource) ciphers.Add(SecondSource.DeepClone());
+            if (_sharedVisible) ciphers.Add(SharedSource.DeepClone());
             using var document = JsonDocument.Parse(new JsonObject
             {
                 ["profile"] = new JsonObject { ["id"] = _user.ToString(), ["email"] = _account.Email, ["key"] = "synthetic envelope",
@@ -294,6 +536,7 @@ internal static class OwnershipChecks
             var path = request.RequestUri.AbsolutePath;
             if (path == "/api/sync")
             {
+                SyncRequests++;
                 var action = BeforeSync; BeforeSync = null; action?.Invoke();
                 if (FailFinalSync && _ownershipWritten) return Failure();
                 return new(HttpStatusCode.OK) { Content = new StringContent(Snapshot().GetRawText(), Encoding.UTF8, "application/json") };
@@ -301,6 +544,36 @@ internal static class OwnershipChecks
             if (path.StartsWith("/files/", StringComparison.Ordinal))
             {
                 OnDownload?.Invoke(); return new(HttpStatusCode.OK) { Content = new ByteArrayContent(Files[path[7..]]) };
+            }
+            if (path == "/api/ciphers/bulk-collections" && request.Method == HttpMethod.Post)
+            {
+                Mutations++;
+                BulkCollectionRequests++;
+                var hook = BeforeBulkCollections;
+                BeforeBulkCollections = null;
+                hook?.Invoke();
+                var raw = await request.Content!.ReadAsStringAsync(cancellation);
+                var payload = JsonNode.Parse(raw)!.AsObject();
+                Check(payload.Count == 4 && payload["organizationId"]!.ToString() == Organization.ToString()
+                    && !raw.Contains("synthetic", StringComparison.OrdinalIgnoreCase),
+                    "Bulk assignment must send only target IDs and the operation, with no encrypted item rewrite or vault fields");
+                var removal = payload["removeCollections"]!.GetValue<bool>();
+                Events.Add(removal ? "bulk-remove" : "bulk-add");
+                if (RejectBulkCollections) return new(HttpStatusCode.Forbidden);
+                if (removal && FailBulkRemoval) return Failure();
+                var collections = payload["collectionIds"]!.AsArray().Select(node => node!.ToString()).ToArray();
+                var objects = new[] { Source, SecondSource, SharedSource }.ToDictionary(item => item["id"]!.ToString());
+                foreach (var cipherId in payload["cipherIds"]!.AsArray().Select(node => node!.ToString()))
+                {
+                    var item = objects[cipherId];
+                    Check(item["organizationId"]!.ToString() == Organization.ToString(), "Expected a shared project in a bulk mutation");
+                    var current = item["collectionIds"]!.AsArray().Select(node => node!.ToString());
+                    item["collectionIds"] = new JsonArray((removal ? current.Except(collections) : current.Union(collections))
+                        .Select(id => (JsonNode?)JsonValue.Create(id)).ToArray());
+                }
+                _sharedVisible = SharedSource["collectionIds"]!.AsArray().Count > 0;
+                _ownershipWritten = true;
+                return Empty();
             }
             var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length < 4 || parts[1] != "ciphers") throw new Exception("Unexpected ownership API request");
@@ -315,20 +588,30 @@ internal static class OwnershipChecks
             }
             if (parts[3] == "share")
             {
-                Mutations++; ShareBody = await request.Content!.ReadAsStringAsync(cancellation);
+                Mutations++;
+                ShareRequests++;
+                ShareBody = await request.Content!.ReadAsStringAsync(cancellation);
                 if (FailShare) return Failure();
-                var envelope = JsonNode.Parse(ShareBody)!.AsObject(); var cipher = envelope["cipher"]!.AsObject();
-                Check(DateTimeOffset.Parse(cipher["lastKnownRevisionDate"]!.ToString()) == DateTimeOffset.Parse(Source["revisionDate"]!.ToString()),
+                var second = Guid.Parse(parts[2]) == SecondPersonal;
+                if (second && SecondShareFailure is HttpStatusCode.Forbidden) return new(HttpStatusCode.Forbidden);
+                var source = second ? SecondSource : Source;
+                var envelope = JsonNode.Parse(ShareBody)!.AsObject();
+                var cipher = envelope["cipher"]!.AsObject();
+                Check(DateTimeOffset.Parse(cipher["lastKnownRevisionDate"]!.ToString()) == DateTimeOffset.Parse(source["revisionDate"]!.ToString()),
                     "Transfer must send the latest post-migration revision");
-                foreach (var pair in cipher) if (pair.Key != "attachments2") Source[pair.Key] = pair.Value?.DeepClone();
+                foreach (var pair in cipher) if (pair.Key != "attachments2") source[pair.Key] = pair.Value?.DeepClone();
                 if (cipher["attachments2"] is JsonObject metadata)
-                    foreach (var record in Source["attachments"]!.AsArray().OfType<JsonObject>())
+                    foreach (var record in source["attachments"]!.AsArray().OfType<JsonObject>())
                     {
                         var update = metadata[record["id"]!.ToString()]!.AsObject();
                         record["fileName"] = update["fileName"]!.DeepClone(); record["key"] = update["key"]!.DeepClone();
                     }
-                Source["collectionIds"] = envelope["collectionIds"]!.DeepClone(); _ownershipWritten = true; Advance();
-                return FailShareResponseAfterCommit ? Failure() : Empty();
+                source["collectionIds"] = envelope["collectionIds"]!.DeepClone();
+                source["revisionDate"] = DateTimeOffset.UtcNow.ToString("O");
+                _ownershipWritten = true;
+                if (!second) AfterFirstShare?.Invoke();
+                return FailShareResponseAfterCommit || second && SecondShareFailure is HttpStatusCode.InternalServerError
+                    ? Failure() : Empty();
             }
             if (parts[3] != "attachment" || parts.Length != 5) throw new Exception("Unexpected attachment route");
             var attachment = parts[4]; var records = Source["attachments"]!.AsArray();

@@ -53,6 +53,17 @@ public sealed partial class VaultSession
         }
     }
 
+    private void InvalidateItemAccess(Guid id)
+    {
+        if (!_itemGrantCounts.Remove(id)) return;
+
+        // Remove the ID from existing leases so dismissing an old dialog cannot
+        // decrement a new authorization granted for this item.
+        foreach (var (lease, targets) in _itemGrants)
+            if (Array.IndexOf(targets, id) >= 0)
+                _itemGrants[lease] = targets.Where(target => target != id).ToArray();
+    }
+
     private VaultItemAccess GrantItemAccess(IReadOnlyCollection<Guid> ids)
     {
         var targets = ids.Where(id => ItemReprompt(FindCipher(id)) == 1).Distinct().ToArray();

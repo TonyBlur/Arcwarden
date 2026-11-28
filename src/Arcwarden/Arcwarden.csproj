@@ -7,15 +7,19 @@
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <WindowsAppSdkPackageVersion>2.2.0</WindowsAppSdkPackageVersion>
     <SelfContained>false</SelfContained>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationIcon>Assets/Arcwarden.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.UI.Reactor" Version="0.1.0-preview.16" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.2.0" />
+    <PackageReference Include="Microsoft.UI.Reactor" Version="0.1.0-preview.18" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="$(WindowsAppSdkPackageVersion)" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.0" />
+    <PackageReference Include="MessagePack" Version="2.5.303" />
     <ProjectReference Include="../Arcwarden.Core/Arcwarden.Core.csproj" />
     <None Update="Assets/Arcwarden.ico;Assets/Arcwarden.Locked.ico;Assets/EffWords.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Update="Assets/Arcwarden.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -23,8 +27,25 @@
     <EmbeddedResource Include="Strings/**/App.resw" WithCulture="false"
                       LogicalName="Arcwarden.Strings/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))App.resw" />
     <None Include="../../licenses/BouncyCastle.Cryptography.md" Link="licenses/BouncyCastle.Cryptography.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../licenses/LunrCore.txt" Link="licenses/LunrCore.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../licenses/SSH.NET.txt" Link="licenses/SSH.NET.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Windows App SDK #6774: notification activation in an unpackaged self-contained
+       app needs the signed runtime resource, which the NuGet copy targets omit. -->
+  <Target Name="IncludeNotificationRuntimeResource" BeforeTargets="AssignTargetPaths"
+          Condition="'$(WindowsAppSDKSelfContained)' == 'true' and '$(RuntimeIdentifier)' == 'win-x64' and '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <NotificationRuntimeResource>Microsoft.WindowsAppRuntime.Insights.Resource.dll</NotificationRuntimeResource>
+      <NotificationRuntimeResourcePath>$(IntermediateOutputPath)$(NotificationRuntimeResource)</NotificationRuntimeResourcePath>
+      <NotificationRuntimePackage>$(NuGetPackageRoot)/microsoft.windowsappsdk.runtime/$(WindowsAppSdkPackageVersion)/tools/MSIX/win10-x64/Microsoft.WindowsAppRuntime.2.msix</NotificationRuntimePackage>
+    </PropertyGroup>
+    <Exec Command="&quot;$(SystemRoot)\System32\WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\..\scripts\Copy-WindowsNotificationResource.ps1&quot; -Package &quot;$(NotificationRuntimePackage)&quot; -Destination &quot;$(NotificationRuntimeResourcePath)&quot;" />
+    <ItemGroup>
+      <None Include="$(NotificationRuntimeResourcePath)" Link="$(NotificationRuntimeResource)" Visible="false"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
   <!-- The SDK applies runtime-search options during publish. Apply the same
        SDK task to local build output when build.ps1 supplies a runtime link. -->
   <Target Name="ConfigureLocalRuntimeHost" AfterTargets="Build"

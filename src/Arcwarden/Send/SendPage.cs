@@ -14,7 +14,8 @@ namespace Arcwarden;
 internal sealed partial class VaultWindow
 {
     private sealed record SendProps(UiText Text, VaultSession Session, Action<string> Copy, Action<string, InfoBarSeverity> Notify,
-        ElementTheme Theme);
+        ElementTheme Theme, SendRestrictions Restrictions, int ServerRevision, PageScrollPosition ScrollPosition,
+        Action RefreshVault, Action Reconnect, bool Syncing);
 
     private sealed class SendPage : Component<SendProps>
     {
@@ -30,11 +31,13 @@ internal sealed partial class VaultWindow
             var (busy, setBusy) = UseState(false);
             var (creating, setCreating) = UseState(false);
             var (editing, setEditing) = UseState<SendEditDraft?>(null);
+            var (viewingCached, setViewingCached) = UseState(false);
             var (confirmingPublicAccess, setConfirmingPublicAccess) = UseState(false);
             var (deleting, confirmDelete) = UseState<Guid?>(null);
             var (name, setName) = UseState("");
             var (text, setText) = UseState("");
             var (file, setFile) = UseState<string?>(null);
+            var (transfer, setTransfer) = UseState<FileTransferProgress?>(null);
             var (type, setType) = UseState(0);
             var (duration, setDuration) = UseState(4);
             var (expiration, setExpiration) = UseState(0);
@@ -59,6 +62,19 @@ internal sealed partial class VaultWindow
             var password = this.UseElementRef<PasswordBox>();
             var lifetime = UseRef<CancellationTokenSource?>(null);
             var pending = UseRef(false);
+            var offline = props.Session.IsOffline;
+            var loadedFrom = (props.ServerRevision, props.Session.LastSynced, offline);
+            var observedServerRevision = UseRef(loadedFrom);
+            var restrictions = props.Restrictions;
+            var creatableTypes = new[] { 0, 1 }.Where(restrictions.AllowsType).ToArray();
+            var formType = editing?.Type ?? (restrictions.AllowsType(type) ? type : creatableTypes.FirstOrDefault());
+            var readOnly = offline || viewingCached || !restrictions.AllowsType(formType);
+            var audienceChoices = new[] { SendAudience.Anyone, SendAudience.Email, SendAudience.Password }
+                .Where(restrictions.AllowsAudience).ToArray();
+            var requestedAudience = (SendAudience)audience;
+            var chosenAudience = formType == 2 ? SendAudience.Email
+                : readOnly || restrictions.AllowsAudience(requestedAudience) ? requestedAudience : audienceChoices[0];
+            var policyHours = restrictions.DeletionHours;
 
             UseEffect(() =>
             {
@@ -73,31 +89,55 @@ internal sealed partial class VaultWindow
                 };
             }, []);
 
+            UseEffect(() =>
+            {
+                if (!busy && !pending.Current && editing is null && !creating
+                    && observedServerRevision.Current != loadedFrom)
+                {
+                    observedServerRevision.Current = loadedFrom;
+                    _ = Run(Load);
+                }
+            }, loadedFrom, busy, editing is null, creating);
+
+            UseEffect(() =>
+            {
+                if (!offline) return;
+                confirmDelete(null);
+                setConfirmingPublicAccess(false);
+                if (creating && editing is null) CloseEditor();
+            }, offline);
+
             async Task Run(Func<CancellationToken, Task> operation)
             {
                 if (pending.Current || lifetime.Current is not { } source) return;
                 var cancellation = source.Token;
+                var wasOffline = props.Session.IsOffline;
                 pending.Current = true;
                 setBusy(true);
                 try { await operation(cancellation); }
-                catch (Exception error) when (error is SendInputException or VaultInputException or BitwardenException or CryptographicException
+                catch (Exception error) when (error is SendInputException or SendPolicyException or VaultInputException or BitwardenException or CryptographicException
                     or HttpRequestException or IOException or UnauthorizedAccessException or FormatException or OperationCanceledException
                     or System.Runtime.InteropServices.COMException)
                 {
                     if (!cancellation.IsCancellationRequested)
-                        props.Notify(error is SendInputException
-                            ? t.Get("Send.InvalidSendInput")
-                            : error is BitwardenException { Problem: BitwardenProblem.UnsupportedSignIn }
-                                ? t.Get("Send.RecipientVerificationUnavailable")
-                            : error is BitwardenException { Problem: BitwardenProblem.SessionExpired }
-                                ? SignInError(t, error)
-                                : t.Get("Send.SendOperationFailed"),
-                            InfoBarSeverity.Error);
+                        props.Notify(error switch
+                        {
+                            SendPolicyException => t.Get("Send.PolicyRejected"),
+                            SendInputException => t.Get("Send.InvalidSendInput"),
+                            BitwardenException { Problem: BitwardenProblem.UnsupportedSignIn } => t.Get("Send.RecipientVerificationUnavailable"),
+                            BitwardenException { Problem: BitwardenProblem.SessionExpired } => SignInError(t, error),
+                            _ => t.Get("Send.SendOperationFailed"),
+                        }, InfoBarSeverity.Error);
                 }
                 finally
                 {
                     pending.Current = false;
-                    if (!cancellation.IsCancellationRequested) setBusy(false);
+                    if (!cancellation.IsCancellationRequested)
+                    {
+                        setTransfer(null);
+                        setBusy(false);
+                        if (props.Session.IsOffline != wasOffline) props.RefreshVault();
+                    }
                 }
             }
 
@@ -109,21 +149,23 @@ internal sealed partial class VaultWindow
 
             void StartNew()
             {
-                setEditing(null); setName(""); setText(""); setFile(null); setType(0); setDuration(4); setViews("");
+                if (props.Session.IsOffline || creatableTypes.Length == 0) return;
+                setEditing(null); setName(""); setText(""); setFile(null); setType(creatableTypes[0]); setDuration(4); setViews("");
                 setExpiration(0); setDisabled(false);
-                setHideText(false); setHideEmail(true); confirmDelete(null); setCreating(true);
-                setAudience(0); setRecipients(""); setPrivateNote("");
+                setHideText(false); setHideEmail(restrictions.CanHideEmail); confirmDelete(null); setCreating(true);
+                setAudience((int)(restrictions.RequiredAudience ?? SendAudience.Anyone)); setRecipients(""); setPrivateNote("");
             }
 
             async Task StartEdit(Guid id, CancellationToken cancellation)
             {
                 var draft = await props.Session.ReadSendDraftAsync(id, cancellation);
                 if (cancellation.IsCancellationRequested) return;
+                setViewingCached(props.Session.IsOffline);
                 setEditing(draft); setName(draft.Name); setText(draft.Text); setType(draft.Type);
                 setFile(draft.FileName); setViews(draft.MaxViews?.ToString() ?? "");
                 setHideText(draft.HideText); setHideEmail(draft.HideEmail); setDisabled(draft.Disabled);
                 setPrivateNote(draft.PrivateNote ?? ""); setRecipients(draft.Recipients ?? "");
-                setAudience(draft.Audience switch { SendAudience.Email => 1, SendAudience.Password => 2, _ => 0 });
+                setAudience((int)draft.Audience);
                 setDuration(Lifetimes.Length); setDeleteDate(draft.DeletesAt.ToLocalTime());
                 setDeleteTime(draft.DeletesAt.ToLocalTime().TimeOfDay);
                 setExpiration(draft.ExpiresAt is null ? 0 : Lifetimes.Length + 1);
@@ -136,15 +178,29 @@ internal sealed partial class VaultWindow
 
             void CloseEditor()
             {
-                setCreating(false); setEditing(null); setText(""); setFile(null); setPrivateNote(""); setRecipients("");
+                setCreating(false); setEditing(null); setViewingCached(false);
+                setText(""); setFile(null); setPrivateNote(""); setRecipients("");
                 if (password.Current is { } box) box.Password = "";
             }
+
+            string TypeLabel(int kind) => t.Get(kind switch { 0 => "Send.Text", 1 => "Send.File", _ => "Send.VaultItem" });
+
+            string AudienceLabel(SendAudience value) => t.Get(value switch
+            {
+                SendAudience.Email => "Send.SpecificPeople",
+                SendAudience.Password => "Send.AnyoneWithAPassword",
+                _ => "Send.AnyoneWithTheLink",
+            });
+
+            string PolicyLifetime(int hours) => hours % 24 == 0
+                ? hours == 24 ? t.Get("Sharing.LifetimeDaysOne") : t.Format("Sharing.LifetimeDays", hours / 24)
+                : hours == 1 ? t.Get("Sharing.LifetimeHoursOne") : t.Format("Sharing.LifetimeHours", hours);
 
             static DateTimeOffset CombineDate(DateTimeOffset date, TimeSpan time) =>
                 new(DateTime.SpecifyKind(date.Date + time, DateTimeKind.Local));
 
             Element DateAndTime(DateTimeOffset date, Action<DateTimeOffset> changeDate, TimeSpan time,
-                Action<TimeSpan> changeTime, string label) => HStack(8,
+                Action<TimeSpan> changeTime, string label) => WrapActions(
                 DatePicker(date, changeDate).AutomationName(label).IsEnabled(!busy),
                 TimePicker(time, changeTime).AutomationName(t.Get("Send.Time")).IsEnabled(!busy));
 
@@ -161,6 +217,7 @@ internal sealed partial class VaultWindow
 
             async Task SaveCore(CancellationToken cancellation, bool publicAccessConfirmed)
             {
+                if (readOnly || props.Session.IsOffline) return;
                 var sendName = nameInput.Current?.Text ?? name;
                 var sendText = textInput.Current?.Text ?? text;
                 var sendNote = noteInput.Current?.Text ?? privateNote;
@@ -173,10 +230,11 @@ internal sealed partial class VaultWindow
                     max = count;
                 }
                 var now = DateTimeOffset.UtcNow;
-                var deletion = duration == Lifetimes.Length ? CombineDate(deleteDate, deleteTime) : now + Lifetimes[duration];
+                var deletion = policyHours is { } hours ? editing?.DeletesAt ?? now.AddHours(hours)
+                    : duration == Lifetimes.Length ? CombineDate(deleteDate, deleteTime) : now + Lifetimes[duration];
                 DateTimeOffset? expires = expiration == 0 ? null : expiration == Lifetimes.Length + 1
                     ? CombineDate(expireDate, expireTime) : now + Lifetimes[expiration - 1];
-                var chosenAudience = audience switch { 1 => SendAudience.Email, 2 => SendAudience.Password, _ => SendAudience.Anyone };
+                var shouldHideEmail = hideEmail && restrictions.CanHideEmail;
                 var accessPassword = chosenAudience == SendAudience.Password ? password.Current?.Password ?? "" : "";
                 if (editing is { } original)
                 {
@@ -188,7 +246,7 @@ internal sealed partial class VaultWindow
                     var updated = await props.Session.UpdateSendAsync(original with
                     {
                         Name = sendName, Text = sendText, DeletesAt = deletion, ExpiresAt = expires, MaxViews = max,
-                        HideText = hideText, HideEmail = hideEmail, Disabled = disabled,
+                        HideText = hideText, HideEmail = shouldHideEmail, Disabled = disabled,
                         PrivateNote = sendNote,
                     }, new SendAccessUpdate(chosenAudience, chosenAudience == SendAudience.Email ? sendRecipients : null,
                         accessPassword), cancellation);
@@ -198,11 +256,14 @@ internal sealed partial class VaultWindow
                     props.Notify(t.Get("Send.SendSaved"), InfoBarSeverity.Success);
                     return;
                 }
-                if (type == 1 && file is null) throw new SendInputException();
-                if (audience == 2 && accessPassword.Length == 0) throw new SendInputException();
-                var draft = new SendDraft(sendName, sendText, type == 1 ? file : null, deletion - now, accessPassword,
-                    max, hideText, hideEmail, audience == 1 ? sendRecipients : null, sendNote, deletion, expires, disabled);
-                var created = await props.Session.CreateSendAsync(draft, cancellation);
+                if (formType == 1 && file is null) throw new SendInputException();
+                if (chosenAudience == SendAudience.Password && accessPassword.Length == 0) throw new SendInputException();
+                var draft = new SendDraft(sendName, sendText, formType == 1 ? file : null, deletion - now, accessPassword,
+                    max, hideText, shouldHideEmail, chosenAudience == SendAudience.Email ? sendRecipients : null,
+                    sendNote, deletion, expires, disabled);
+                using var progress = draft.FilePath is null || window is null ? null
+                    : new FileTransferObserver(window.NativeWindow.DispatcherQueue, cancellation, value => setTransfer(value));
+                var created = await props.Session.CreateSendAsync(draft, cancellation, progress);
                 if (cancellation.IsCancellationRequested) return;
                 setEntries([created, .. (entries ?? [])]);
                 CloseEditor();
@@ -224,32 +285,50 @@ internal sealed partial class VaultWindow
                 props.Notify(t.Get("Send.SendLinkRevoked"), InfoBarSeverity.Success);
             }
 
-            var form = creating ? Surface(VStack(12,
-                Subtitle(editing is null ? t.Get("Send.CreateSend") : t.Get("Send.EditSend")),
-                ComboBox(editing?.Type == 2
-                    ? new[] { t.Get("Send.Text"), t.Get("Send.File"), t.Get("Send.VaultItem") }
-                    : [t.Get("Send.Text"), t.Get("Send.File")], type,
-                    selected => { if (selected is 0 or 1) setType(selected); })
-                    .Header(t.Get("Common.Type")).IsEnabled(!busy && editing is null).CornerRadius(Radius),
+            Element ViewSend(SendEditDraft draft) => Surface(VStack(10,
+                Subtitle(t.Get("Send.ViewSend")),
+                Description(t.Get(offline || viewingCached ? "Send.CachedView" : "Send.PolicyReadOnly")).TextWrapping(),
+                BodyStrong(draft.Name).TextWrapping(),
+                Description(TypeLabel(draft.Type)),
+                draft.Type == 0 ? VStack(4, BodyStrong(t.Get("Send.TextToShare")),
+                    Description(draft.Text).TextWrapping().Set(control => control.IsTextSelectionEnabled = true))
+                    : draft.FileName is { } fileName ? Description(fileName).TextWrapping() : null,
+                Description(t.Format("Send.DeletesAt", draft.DeletesAt.ToLocalTime().ToString("g"))),
+                draft.ExpiresAt is { } expiry ? Description(t.Format("Send.ExpiresAt", expiry.ToLocalTime())) : null,
+                Description(t.Format("Send.PolicyAudience", AudienceLabel(draft.Audience))).TextWrapping(),
+                string.IsNullOrWhiteSpace(draft.Recipients) ? null : Description(draft.Recipients).TextWrapping(),
+                string.IsNullOrWhiteSpace(draft.PrivateNote) ? null : Expander(t.Get("Send.PrivateNote"), Description(draft.PrivateNote).TextWrapping()),
+                Button(t.Get("Common.Close"), CloseEditor).AutomationName(t.Get("Common.Close")).CornerRadius(Radius)));
+
+            var form = !creating || offline && editing is null ? null : readOnly && editing is { } viewed ? ViewSend(viewed) : Surface(VStack(12,
+                Subtitle(t.Get(editing is null ? "Send.CreateSend" : "Send.EditSend")),
+                editing is null
+                    ? ComboBox(creatableTypes.Select(TypeLabel).ToArray(), Array.IndexOf(creatableTypes, formType),
+                        selected => { if ((uint)selected < (uint)creatableTypes.Length) setType(creatableTypes[selected]); })
+                        .Header(t.Get("Common.Type")).IsEnabled(!busy && creatableTypes.Length > 1).CornerRadius(Radius)
+                    : Description(TypeLabel(formType)),
                 TextBox(name, setName, header: t.Get("Common.Name")).Ref(nameInput)
                     .Set(control => { control.MaxLength = 200; EnterToSubmit.Bind(control, () => _ = Run(Save)); }).CornerRadius(Radius).IsEnabled(!busy),
-                type == 0 ? VStack(8,
+                formType == 0 ? VStack(8,
                     TextBox(text, setText, header: t.Get("Send.TextToShare")).Ref(textInput)
                         .Set(control => { control.AcceptsReturn = true; control.TextWrapping = TextWrapping.Wrap; control.MaxLength = 700; EnterToSubmit.Bind(control, () => _ = Run(Save)); })
                         .MinHeight(88).CornerRadius(Radius).IsEnabled(!busy),
                     CheckBox(hideText, setHideText, t.Get("Send.HideTextByDefault")).IsEnabled(!busy))
-                    : type == 2
+                    : formType == 2
                         ? Description(t.Get("Send.RecipientsSeeTheItemAsItWasWhenShared"))
                         : VStack(8, editing is null ? IconButton(t.Get("Send.ChooseFile"), "\uE8B7", () => _ = Run(Pick)).IsEnabled(!busy) : null,
                             Description(file is null ? t.Get("Send.UpTo500MBWhenAllowedByTheServer")
                                 : Path.GetFileName(file))),
-                ComboBox([t.Get("Common.OneHour"), t.Get("Send.OneDay"), t.Get("Send.TwoDays"),
-                        t.Get("Send.ThreeDays"), t.Get("Send.SevenDays"), t.Get("Send.ThirtyDays"), t.Get("Send.Custom")],
-                    duration, selected => { if (selected >= 0 && selected <= Lifetimes.Length) setDuration(selected); })
-                    .Header(t.Get("Send.DeleteAfter")).IsEnabled(!busy).CornerRadius(Radius),
-                duration == Lifetimes.Length ? DateAndTime(deleteDate, setDeleteDate, deleteTime, setDeleteTime,
-                    t.Get("Send.DeletionDate")) : null,
-                Description(t.Get("Send.ASendCanBeKeptForUpTo31Days")),
+                policyHours is { } requiredHours
+                    ? Description(editing is { } saved ? t.Format("Send.DeletesAt", saved.DeletesAt.ToLocalTime().ToString("g"))
+                        : t.Format("Sharing.OrganizationLifetime", PolicyLifetime(requiredHours))).TextWrapping()
+                    : VStack(8, ComboBox([t.Get("Common.OneHour"), t.Get("Send.OneDay"), t.Get("Send.TwoDays"),
+                            t.Get("Send.ThreeDays"), t.Get("Send.SevenDays"), t.Get("Send.ThirtyDays"), t.Get("Send.Custom")],
+                        duration, selected => { if (selected >= 0 && selected <= Lifetimes.Length) setDuration(selected); })
+                        .Header(t.Get("Send.DeleteAfter")).IsEnabled(!busy).CornerRadius(Radius),
+                        duration == Lifetimes.Length ? DateAndTime(deleteDate, setDeleteDate, deleteTime, setDeleteTime,
+                            t.Get("Send.DeletionDate")) : null,
+                        Description(t.Get("Send.ASendCanBeKeptForUpTo31Days"))),
                 ComboBox([t.Get("Send.Never"), t.Get("Common.OneHour"), t.Get("Send.OneDay"),
                         t.Get("Send.TwoDays"), t.Get("Send.ThreeDays"), t.Get("Send.SevenDays"),
                         t.Get("Send.ThirtyDays"), t.Get("Send.Custom")],
@@ -258,15 +337,19 @@ internal sealed partial class VaultWindow
                 expiration == Lifetimes.Length + 1 ? DateAndTime(expireDate, setExpireDate, expireTime, setExpireTime,
                     t.Get("Send.ExpirationDate")) : null,
                 Description(t.Get("Send.ExpirationHint")),
-                type == 2
+                formType == 2
                     ? Description(t.Get("Send.VerifiedRecipientsHint"))
-                    : ComboBox([t.Get("Send.AnyoneWithTheLink"), t.Get("Send.SpecificPeople"),
-                            t.Get("Send.AnyoneWithAPassword")], audience,
-                        next => { if (next is >= 0 and <= 2) setAudience(next); })
-                        .Header(t.Get("Send.WhoCanView")).CornerRadius(Radius).IsEnabled(!busy),
-                audience == 1 ? TextBox(recipients, setRecipients, header: t.Get("Sharing.RecipientEmailsCommaSeparated")).Ref(recipientsInput)
+                    : restrictions.RequiredAudience is not null
+                        ? Description(t.Format("Send.PolicyAudience", AudienceLabel(chosenAudience))).TextWrapping()
+                        : ComboBox(audienceChoices.Select(AudienceLabel).ToArray(), Array.IndexOf(audienceChoices, chosenAudience),
+                            next => { if ((uint)next < (uint)audienceChoices.Length) setAudience((int)audienceChoices[next]); })
+                            .Header(t.Get("Send.WhoCanView")).CornerRadius(Radius).IsEnabled(!busy),
+                chosenAudience == SendAudience.Email ? TextBox(recipients, setRecipients, header: t.Get("Sharing.RecipientEmailsCommaSeparated"))
+                    .Ref(recipientsInput)
                     .Set(control => { control.MaxLength = 2500; EnterToSubmit.Bind(control, () => _ = Run(Save)); }).CornerRadius(Radius).IsEnabled(!busy) : null,
-                audience == 2 ? VStack(6,
+                chosenAudience == SendAudience.Email && restrictions.RecipientDomains is { Length: > 0 } domains
+                    ? Description(t.Format("Send.PolicyDomains", domains)).TextWrapping() : null,
+                chosenAudience == SendAudience.Password ? VStack(6,
                     PasswordBox().Header(editing?.Audience == SendAudience.Password
                         ? t.Get("Send.NewAccessPassword") : t.Get("Send.AccessPassword"))
                         .Ref(password).MaxLength(256).CornerRadius(Radius)
@@ -275,52 +358,60 @@ internal sealed partial class VaultWindow
                         ? Description(t.Get("Send.LeaveBlankToKeepTheCurrentPassword")) : null) : null,
                 TextBox(views, setViews, header: t.Get("Send.MaximumViewsOptional")).Ref(viewsInput)
                     .Set(control => { control.MaxLength = 9; EnterToSubmit.Bind(control, () => _ = Run(Save)); }).CornerRadius(Radius).IsEnabled(!busy),
-                CheckBox(hideEmail, setHideEmail, t.Get("Send.HideMyEmailFromRecipients")).IsEnabled(!busy),
+                restrictions.CanHideEmail
+                    ? CheckBox(hideEmail, setHideEmail, t.Get("Send.HideMyEmailFromRecipients")).IsEnabled(!busy)
+                    : Description(t.Get("Send.PolicyShowsEmail")).TextWrapping(),
                 TextBox(privateNote, setPrivateNote, header: t.Get("Send.PrivateNote")).Ref(noteInput)
                     .Set(control => { control.AcceptsReturn = true; control.TextWrapping = TextWrapping.Wrap; control.MaxLength = 700; EnterToSubmit.Bind(control, () => _ = Run(Save)); })
                     .MinHeight(64).CornerRadius(Radius).IsEnabled(!busy),
                 CheckBox(disabled, setDisabled, t.Get("Send.DeactivateThisSend")).IsEnabled(!busy),
-                HStack(8, IconButton(editing is null ? t.Get("Send.Create") : t.Get("Common.Save"), "\uE74E", () => _ = Run(Save))
-                        .AccentButton().IsEnabled(!busy && !string.IsNullOrWhiteSpace(name)),
-                    Button(t.Get("Common.Cancel"), CloseEditor)
-                        .AutomationName(t.Get("Common.Cancel"))
-                        .CornerRadius(Radius).IsEnabled(!busy)))) : null;
+                transfer is { } current && file is not null ? FileTransferStatus.View(t, current, Path.GetFileName(file)) : null,
+                WrapActions(IconButton(editing is null ? t.Get("Send.Create") : t.Get("Common.Save"), "\uE74E", () => _ = Run(Save))
+                        .AccentButton().IsEnabled(!busy && !readOnly && !string.IsNullOrWhiteSpace(name)),
+                    Button(t.Get("Common.Cancel"), CloseEditor).AutomationName(t.Get("Common.Cancel"))
+                        .CornerRadius(Radius).IsEnabled(!busy))));
 
             var rows = (entries ?? []).Where(entry => (filter == 0 || entry.Type == filter - 1)
                 && entry.Name.Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase)).Select(entry =>
             {
-                var typeName = entry.Type switch
-                {
-                    0 => t.Get("Send.Text"),
-                    1 => t.Get("Send.File"),
-                    _ => t.Get("Send.VaultItem"),
-                };
+                var canEdit = restrictions.AllowsType(entry.Type);
+                var typeName = TypeLabel(entry.Type);
                 var date = entry.DeletesAt?.ToLocalTime().ToString("g");
-                return Surface(VStack(8, BodyStrong(entry.Name).TextWrapping(),
-                    Description(t.Format("Send.ViewCount", typeName, entry.Views)),
+                var details = VStack(6, BodyStrong(entry.Name).TextWrapping(),
+                    Description(entry.Views < 0 ? typeName : t.Format("Send.ViewCount", typeName, entry.Views)),
                     entry.Disabled ? Description(t.Get("Send.Deactivated"))
                         : entry.Inactive ? Description(t.Get("Send.Inactive")) : null,
                     date is null ? null : Description(t.Format("Send.DeletesAt", date)),
                     entry.ExpiresAt is not { } expiry ? null : Description(t.Format("Send.ExpiresAt", expiry.ToLocalTime())),
                     string.IsNullOrWhiteSpace(entry.PrivateNote) ? null :
-                        Expander(t.Get("Send.PrivateNote"), Description(entry.PrivateNote)),
-                    deleting == entry.Id
-                        ? HStack(8, Button(t.Get("Send.ConfirmRevoke"), () => _ = Run(token => Delete(entry.Id, token)))
+                        Expander(t.Get("Send.PrivateNote"), Description(entry.PrivateNote)).CornerRadius(Radius));
+                var view = offline || !canEdit;
+                var copyLink = IconButton(t.Get("Sharing.CopyLink"), "\uE8C8", () => _ = Run(token => Copy(entry.Id, token)))
+                    .IsEnabled(!busy && !entry.Inactive && canEdit);
+                var open = IconButton(t.Get(view ? "Send.ViewSend" : "Common.Edit"), view ? "\uE890" : "\uE70F",
+                    () => _ = Run(token => StartEdit(entry.Id, token))).IsEnabled(!busy && !creating);
+                var actions = offline
+                        ? WrapActions(copyLink, open)
+                        : deleting == entry.Id
+                        ? WrapActions(Button(t.Get("Send.ConfirmRevoke"), () => _ = Run(token => Delete(entry.Id, token)))
                             .AutomationName(t.Get("Send.ConfirmRevoke"))
                             .CornerRadius(Radius).IsEnabled(!busy),
                             Button(t.Get("Common.Cancel"), () => confirmDelete(null))
                                 .AutomationName(t.Get("Common.Cancel")).CornerRadius(Radius).IsEnabled(!busy))
-                        : HStack(8, IconButton(t.Get("Sharing.CopyLink"), "\uE8C8", () => _ = Run(token => Copy(entry.Id, token)))
-                            .IsEnabled(!busy && !entry.Inactive),
-                            IconButton(t.Get("Common.Edit"), "\uE70F",
-                                () => _ = Run(token => StartEdit(entry.Id, token))).IsEnabled(!busy && !creating),
-                            IconButton(t.Get("Sharing.Revoke"), "\uE74D", () => confirmDelete(entry.Id)).IsEnabled(!busy))))
+                        : WrapActions(copyLink, open, IconButton(t.Get("Sharing.Revoke"), "\uE74D", () => confirmDelete(entry.Id)).IsEnabled(!busy));
+                return Surface(TrailingActionRow(null, details, actions, stackBelow: 600), 16)
                     .WithKey(entry.Id.ToString("N"));
             }).ToArray();
 
-            var page = ScrollView(VStack(16, HStack(12, Title(t.Get("Common.Send")), busy ? BusyRing() : null),
-                HStack(8, IconButton(t.Get("Send.New"), "\uE710", StartNew).AccentButton().IsEnabled(!busy && !creating),
-                    IconButton(t.Get("Common.Refresh"), "\uE72C", () => _ = Run(Load)).IsEnabled(!busy)),
+            var refresh = offline
+                ? IconButton(t.Get("Vault.ReconnectAndSync"), "\uE895", props.Reconnect).IsEnabled(!busy && !props.Syncing)
+                : IconButton(t.Get("Common.Refresh"), "\uE895", () => _ = Run(Load)).IsEnabled(!busy);
+            var header = TrailingActionRow(null, HStack(12, Title(t.Get("Common.Send")), busy || props.Syncing ? BusyRing() : null),
+                WrapActions(offline ? null : IconButton(t.Get("Send.New"), "\uE710", StartNew).AccentButton()
+                    .IsEnabled(!busy && !creating && creatableTypes.Length > 0), refresh), stackBelow: 320);
+            var page = ToolPage(VStack(16, header,
+                offline ? Description(t.Get("Send.OfflineBrowsing")).TextWrapping()
+                    : creatableTypes.Length == 0 ? Description(t.Get("Send.PolicyNoNewTextOrFile")).TextWrapping() : null,
                 creating ? null : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                     AutoSuggestBox(search, setSearch).PlaceholderText(t.Get("Send.SearchSends"))
                         .AutomationName(t.Get("Send.SearchSends")).QueryIcon(SymbolIcon("Find")).CornerRadius(Radius)
@@ -330,10 +421,14 @@ internal sealed partial class VaultWindow
                         next => { if (next is >= 0 and <= 3) setFilter(next); }).AutomationName(t.Get("Send.SendType"))
                         .CornerRadius(Radius).Margin(8, 0, 0, 0).Grid(row: 0, column: 1)),
                 form,
-                entries is { Length: 0 } && !busy && !creating ? Description(t.Get("Send.NoSendsYet")) : null,
-                VStack(10, rows)).MaxWidth(720).HAlign(HorizontalAlignment.Stretch).Padding(24));
+                entries is not null && rows.Length == 0 && !busy && !creating
+                    ? Surface(Description(t.Get(entries.Length == 0 ? "Send.NoSendsYet" : "Send.NoMatchingSends")))
+                    : null,
+                VStack(10, rows)))
+                .Set(control => props.ScrollPosition.Attach(control, ready: entries is not null && !creating
+                    && editing is null && filter == 0 && string.IsNullOrWhiteSpace(search)));
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()], page,
-                !confirmingPublicAccess ? null : (ContentDialog(t.Get("Send.AllowAccessByLink"),
+                offline || !confirmingPublicAccess ? null : (ContentDialog(t.Get("Send.AllowAccessByLink"),
                     Description(t.Get("Send.LinkAudienceHint")),
                     t.Get("Send.SaveAndAllowAccess")).Closed(result =>
                     {

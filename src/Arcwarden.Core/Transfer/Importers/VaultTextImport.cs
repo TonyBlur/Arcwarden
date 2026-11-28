@@ -106,8 +106,8 @@ public sealed partial class VaultSession
             var secret = Value("password");
             var notes = Value("notes", "note", "extra");
             var totp = Value("totp", "otpauth", "otp", "one-time password");
-            var type = format == VaultImportFormat.LastPassCsv && url is "http://sn" or "https://sn" ? 2 : 1;
-            if (type == 1 && url is null && user is null && secret is null && totp is null)
+            var type = 1;
+            if (url is null && user is null && secret is null && totp is null)
             {
                 if (notes is null) continue;
                 type = 2;

@@ -7,6 +7,17 @@ namespace Arcwarden.Core;
 
 public sealed class VaultOperationCommittedException(Exception inner) : Exception("The change was saved; synchronization failed.", inner);
 
+public sealed class VaultOwnershipMoveIncompleteException(int moved, int total, bool unconfirmed, Exception inner)
+    : Exception("The organization transfer did not complete.", inner)
+{
+    public int Moved { get; } = moved;
+    public int Total { get; } = total;
+    public bool Unconfirmed { get; } = unconfirmed;
+}
+
+public sealed class VaultCollectionAssignmentIncompleteException(Exception inner)
+    : Exception("The collection assignment may have been partially saved.", inner);
+
 public sealed partial class VaultSession
 {
     public Task UpdateItemCollectionsAsync(Guid id, DateTimeOffset? revision, IReadOnlyList<Guid> collections,
@@ -15,12 +26,15 @@ public sealed partial class VaultSession
         if (collections.Count > 500) throw new VaultInputException();
         collections = collections.ToArray();
         string fingerprint;
+        HashSet<Guid> originalCollections;
         long epoch;
         lock (_state)
         {
             var cipher = RequireOwnershipSource(id, personal: false);
             if (ItemDate(cipher.Text("revisionDate")) != revision) throw new VaultInputException();
-            fingerprint = EditFingerprint(cipher); epoch = _itemAccessEpoch;
+            fingerprint = EditFingerprint(cipher);
+            originalCollections = CollectionIds(cipher).ToHashSet();
+            epoch = _itemAccessEpoch;
         }
         return WithAccessAsync(async token =>
         {
@@ -29,7 +43,8 @@ public sealed partial class VaultSession
             lock (_state)
             {
                 var cipher = RequireOwnershipSource(id, personal: false);
-                if (epoch != _itemAccessEpoch || EditFingerprint(cipher) != fingerprint) throw new VaultInputException();
+                if (epoch != _itemAccessEpoch || EditFingerprint(cipher) != fingerprint
+                    || !originalCollections.SetEquals(CollectionIds(cipher))) throw new VaultInputException();
                 ValidateCollectionChanges(cipher, collections);
                 payload = new JsonObject { ["collectionIds"] = GuidArray(collections) };
             }
@@ -71,77 +86,303 @@ public sealed partial class VaultSession
         return WithAccessAsync(async token =>
         {
             await RefreshOwnershipSnapshotAsync(token, cancellation).ConfigureAwait(false);
-            ValidateTransferState(id, organization, collections, fingerprint, epoch);
-            var upgraded = new HashSet<string>(StringComparer.Ordinal);
-            while (true)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                string? legacy;
-                lock (_state)
-                    legacy = RequireOwnershipSource(id, personal: true).Array("attachments")
-                        .FirstOrDefault(attachment => string.IsNullOrEmpty(attachment.Text("key"))).Text("id");
-                if (legacy is null) break;
-                if (!upgraded.Add(legacy)) throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
-                await UpgradeLegacyAttachmentAsync(token, id, legacy, fingerprint, epoch, cancellation).ConfigureAwait(false);
-                await RefreshOwnershipSnapshotAsync(token, cancellation).ConfigureAwait(false);
-                ValidateTransferState(id, organization, collections, fingerprint, epoch);
-            }
-
-            JsonObject payload;
-            lock (_state)
-            {
-                var cipher = RequireOwnershipSource(id, personal: true);
-                var userKey = RequireVaultKey();
-                byte[]? sourceKey = null;
-                byte[]? destinationKey = null;
-                var itemKey = RandomNumberGenerator.GetBytes(64);
-                try
-                {
-                    destinationKey = OrganizationDestinationKey(organization, collections, userKey);
-                    sourceKey = ItemKey(cipher, userKey);
-                    payload = CopyProperties(cipher, EditableRequestFields);
-                    payload.Remove("collectionIds");
-                    ReencryptOwnershipFields(payload, sourceKey ?? userKey, itemKey);
-                    payload["key"] = BitwardenCrypto.WrapSymmetricKey(itemKey, destinationKey);
-                    payload["organizationId"] = organization.ToString();
-                    payload["lastKnownRevisionDate"] = cipher.Text("revisionDate");
-                    var attachments = new JsonObject();
-                    foreach (var attachment in cipher.Array("attachments"))
-                    {
-                        var attachmentId = attachment.Text("id");
-                        if (!ValidAttachmentId(attachmentId) || attachments.ContainsKey(attachmentId!)) throw new VaultInputException();
-                        var fileKey = BitwardenCrypto.UnwrapSymmetricKey(attachment.Text("key") ?? throw new VaultInputException(), sourceKey ?? userKey);
-                        try
-                        {
-                            if (fileKey.Length != 64) throw new VaultInputException();
-                            attachments[attachmentId!] = new JsonObject
-                            {
-                                ["fileName"] = EncryptVaultText(BitwardenCrypto.DecryptText(attachment.Text("fileName"), sourceKey ?? userKey)
-                                    ?? throw new VaultInputException(), itemKey),
-                                ["key"] = BitwardenCrypto.WrapSymmetricKey(fileKey, itemKey),
-                            };
-                        }
-                        finally { CryptographicOperations.ZeroMemory(fileKey); }
-                    }
-                    if (attachments.Count > 0) payload["attachments2"] = attachments;
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(userKey); CryptographicOperations.ZeroMemory(itemKey);
-                    if (sourceKey is not null) CryptographicOperations.ZeroMemory(sourceKey);
-                    if (destinationKey is not null) CryptographicOperations.ZeroMemory(destinationKey);
-                }
-            }
-            cancellation.ThrowIfCancellationRequested();
-            ValidateTransferState(id, organization, collections, fingerprint, epoch);
-            try { await _client.SendAsync(_account, token, HttpMethod.Put, $"ciphers/{id}/share", new JsonObject
-            {
-                ["cipher"] = payload, ["collectionIds"] = GuidArray(collections),
-            }, cancellation, expectJson: false).ConfigureAwait(false); }
-            finally { ForgetOwnershipSource(id); }
+            await TransferOwnershipAsync(token, id, organization, collections, fingerprint, epoch, cancellation).ConfigureAwait(false);
             await RefreshAfterOwnershipWriteAsync(token, cancellation).ConfigureAwait(false);
             return true;
         }, cancellation);
+    }
+
+    public Task MoveItemsToOrganizationAsync(IReadOnlyList<(Guid Id, DateTimeOffset? Revision)> items, Guid organization,
+        IReadOnlyList<Guid> collections, CancellationToken cancellation)
+    {
+        var targets = items.ToArray();
+        if (targets.Length is < 1 or > 500 || targets.Select(item => item.Id).Distinct().Count() != targets.Length
+            || collections.Count is < 1 or > 500) throw new VaultInputException();
+        if (targets.Length == 1)
+            return MoveItemToOrganizationAsync(targets[0].Id, targets[0].Revision, organization, collections, cancellation);
+
+        var destination = collections.ToArray();
+        var fingerprints = new Dictionary<Guid, string>(targets.Length);
+        long epoch;
+        lock (_state)
+        {
+            epoch = _itemAccessEpoch;
+            foreach (var (id, revision) in targets)
+            {
+                var cipher = RequireOwnershipSource(id, personal: true);
+                if (ItemDate(cipher.Text("revisionDate")) != revision) throw new VaultInputException();
+                fingerprints.Add(id, EditFingerprint(cipher));
+            }
+        }
+        return WithAccessAsync(async token =>
+        {
+            await RefreshOwnershipSnapshotAsync(token, cancellation).ConfigureAwait(false);
+            lock (_state)
+            {
+                if (epoch != _itemAccessEpoch) throw new VaultInputException();
+                var userKey = RequireVaultKey();
+                try { CryptographicOperations.ZeroMemory(OrganizationDestinationKey(organization, destination, userKey)); }
+                finally { CryptographicOperations.ZeroMemory(userKey); }
+                foreach (var target in targets) ValidateSource(target);
+            }
+
+            var moved = 0;
+            var attempted = false;
+            try
+            {
+                foreach (var target in targets)
+                {
+                    lock (_state) ValidateSource(target);
+                    await TransferOwnershipAsync(token, target.Id, organization, destination, fingerprints[target.Id], epoch,
+                        cancellation, () => attempted = true).ConfigureAwait(false);
+                    moved++;
+                    attempted = false;
+                }
+            }
+            catch (Exception error) when ((moved > 0 || attempted) && error is
+                (VaultInputException or BitwardenException or HttpRequestException or OperationCanceledException
+                or CryptographicException or FormatException or IOException or UnauthorizedAccessException))
+            {
+                // Never replay an ownership request after a lost response or a partial write.
+                var unconfirmed = attempted && error is not HttpRequestException { StatusCode: >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError };
+                throw new VaultOwnershipMoveIncompleteException(moved, targets.Length, unconfirmed, error);
+            }
+            await RefreshAfterOwnershipWriteAsync(token, cancellation).ConfigureAwait(false);
+            return true;
+
+            void ValidateSource((Guid Id, DateTimeOffset? Revision) target)
+            {
+                var cipher = RequireOwnershipSource(target.Id, personal: true);
+                if (epoch != _itemAccessEpoch || ItemDate(cipher.Text("revisionDate")) != target.Revision
+                    || EditFingerprint(cipher) != fingerprints[target.Id]) throw new VaultInputException();
+            }
+        }, cancellation, accessEpoch: epoch);
+    }
+
+    public Task AssignItemsToCollectionsAsync(IReadOnlyList<(Guid Id, DateTimeOffset? Revision)> items, Guid organization,
+        IReadOnlyList<Guid> addToCollections, Guid? removeFromCollection, CancellationToken cancellation)
+    {
+        var targets = items.ToArray();
+        var additions = addToCollections.ToArray();
+        if (targets.Length is < 2 or > 500 || targets.Select(target => target.Id).Distinct().Count() != targets.Length
+            || organization == Guid.Empty || additions.Length > 500 || additions.Distinct().Count() != additions.Length
+            || additions.Contains(Guid.Empty) || removeFromCollection == Guid.Empty
+            || (removeFromCollection is { } removed ? additions.Contains(removed) : additions.Length == 0))
+            throw new VaultInputException();
+
+        var fingerprints = new Dictionary<Guid, (bool Personal, string Content)>(targets.Length);
+        long epoch;
+        lock (_state)
+        {
+            epoch = _itemAccessEpoch;
+            foreach (var (id, revision) in targets)
+            {
+                var personal = FindCipher(id).Text("organizationId") is null;
+                var cipher = ReadSource(id, revision, personal);
+                fingerprints.Add(id, (personal, EditFingerprint(cipher)));
+            }
+        }
+
+        var personalTargets = targets.Where(target => fingerprints[target.Id].Personal).ToArray();
+        var sharedTargets = targets.Where(target => !fingerprints[target.Id].Personal).ToArray();
+        if (sharedTargets.Length == 0 || personalTargets.Length > 0 && additions.Length == 0)
+            throw new VaultInputException();
+
+        return WithAccessAsync(async token =>
+        {
+            await RefreshOwnershipSnapshotAsync(token, cancellation).ConfigureAwait(false);
+            lock (_state)
+            {
+                foreach (var target in personalTargets) _ = ValidateSource(target);
+                if (personalTargets.Length > 0)
+                {
+                    var userKey = RequireVaultKey();
+                    try { CryptographicOperations.ZeroMemory(OrganizationDestinationKey(organization, additions, userKey)); }
+                    finally { CryptographicOperations.ZeroMemory(userKey); }
+                }
+                ValidateSharedTargets();
+            }
+
+            var wrote = false;
+            var attempted = false;
+            var sharedNeedsRefresh = false;
+            try
+            {
+                foreach (var target in personalTargets)
+                {
+                    lock (_state) _ = ValidateSource(target);
+                    await TransferOwnershipAsync(token, target.Id, organization, additions, fingerprints[target.Id].Content, epoch,
+                        cancellation, () => attempted = true).ConfigureAwait(false);
+                    wrote = true;
+                    attempted = false;
+                }
+
+                if (additions.Length > 0) await WriteCollectionsAsync(additions, remove: false).ConfigureAwait(false);
+                if (removeFromCollection is { } collection)
+                    await WriteCollectionsAsync([collection], remove: true).ConfigureAwait(false);
+            }
+            catch (Exception error) when ((wrote || attempted && !WasRejected(error))
+                && error is (VaultInputException or BitwardenException or HttpRequestException or OperationCanceledException
+                    or CryptographicException or FormatException or IOException or UnauthorizedAccessException))
+            {
+                throw new VaultCollectionAssignmentIncompleteException(error);
+            }
+            finally
+            {
+                if (sharedNeedsRefresh)
+                    foreach (var target in sharedTargets) ForgetOwnershipSource(target.Id);
+            }
+
+            await RefreshAfterOwnershipWriteAsync(token, cancellation).ConfigureAwait(false);
+            return true;
+
+            async Task WriteCollectionsAsync(Guid[] collections, bool remove)
+            {
+                lock (_state) ValidateSharedTargets();
+                cancellation.ThrowIfCancellationRequested();
+                var payload = new JsonObject
+                {
+                    ["organizationId"] = organization,
+                    ["cipherIds"] = GuidArray(sharedTargets.Select(target => target.Id)),
+                    ["collectionIds"] = GuidArray(collections),
+                    ["removeCollections"] = remove,
+                };
+                attempted = true;
+                try
+                {
+                    await _client.SendAsync(_account, token, HttpMethod.Post, "ciphers/bulk-collections", payload, cancellation,
+                        expectJson: false).ConfigureAwait(false);
+                }
+                catch (Exception error) when (!WasRejected(error))
+                {
+                    sharedNeedsRefresh = true;
+                    throw;
+                }
+                sharedNeedsRefresh = wrote = true;
+                attempted = false;
+            }
+        }, cancellation, accessEpoch: epoch);
+
+        static bool WasRejected(Exception error) => error is BitwardenException { Problem: BitwardenProblem.SessionExpired }
+            or HttpRequestException { StatusCode: >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError };
+
+        JsonElement ReadSource(Guid id, DateTimeOffset? revision, bool personal)
+        {
+            var cipher = RequireOwnershipSource(id, personal);
+            if (ItemDate(cipher.Text("revisionDate")) != revision || cipher.Text("archivedDate") is not null
+                || !personal && (!Guid.TryParse(cipher.Text("organizationId"), out var owner) || owner != organization))
+                throw new VaultInputException();
+            return cipher;
+        }
+
+        JsonElement ValidateSource((Guid Id, DateTimeOffset? Revision) target)
+        {
+            if (epoch != _itemAccessEpoch) throw new VaultInputException();
+            var expected = fingerprints[target.Id];
+            var cipher = ReadSource(target.Id, target.Revision, expected.Personal);
+            if (EditFingerprint(cipher) != expected.Content) throw new VaultInputException();
+            return cipher;
+        }
+
+        void ValidateSharedTargets()
+        {
+            var collectionRecords = _snapshot.Body.Array("collections")
+                .Where(collection => Guid.TryParse(collection.Text("id"), out _))
+                .GroupBy(collection => Guid.Parse(collection.Text("id")!)).Where(group => group.Count() == 1)
+                .ToDictionary(group => group.Key, group => group.Single());
+            bool IsDefault(Guid id) => collectionRecords.GetValueOrDefault(id).Number("type") == 1;
+            var addsDefault = additions.Any(IsDefault);
+            foreach (var id in removeFromCollection is { } from ? additions.Append(from) : additions)
+            {
+                var collection = collectionRecords.GetValueOrDefault(id);
+                if (!CanReassignCollection(collection) || !Guid.TryParse(collection.Text("organizationId"), out var owner)
+                    || owner != organization) throw new VaultInputException();
+            }
+
+            foreach (var target in sharedTargets)
+            {
+                var cipher = ValidateSource(target);
+                var current = CollectionIds(cipher);
+                if (removeFromCollection is { } from && !current.Contains(from)
+                    || addsDefault && current.Length > 0 && !current.Any(IsDefault)
+                    || current.Union(additions).Count() > 500) throw new VaultInputException();
+            }
+        }
+    }
+
+    private async Task TransferOwnershipAsync(string token, Guid id, Guid organization, IReadOnlyList<Guid> collections,
+        string fingerprint, long epoch, CancellationToken cancellation, Action? beforeShare = null)
+    {
+        ValidateTransferState(id, organization, collections, fingerprint, epoch);
+        var upgraded = new HashSet<string>(StringComparer.Ordinal);
+        while (true)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            string? legacy;
+            lock (_state)
+                legacy = RequireOwnershipSource(id, personal: true).Array("attachments")
+                    .FirstOrDefault(attachment => string.IsNullOrEmpty(attachment.Text("key"))).Text("id");
+            if (legacy is null) break;
+            if (!upgraded.Add(legacy)) throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
+            await UpgradeLegacyAttachmentAsync(token, id, legacy, fingerprint, epoch, cancellation).ConfigureAwait(false);
+            await RefreshOwnershipSnapshotAsync(token, cancellation).ConfigureAwait(false);
+            ValidateTransferState(id, organization, collections, fingerprint, epoch);
+        }
+
+        JsonObject payload;
+        lock (_state)
+        {
+            var cipher = RequireOwnershipSource(id, personal: true);
+            var userKey = RequireVaultKey();
+            byte[]? sourceKey = null;
+            byte[]? destinationKey = null;
+            var itemKey = RandomNumberGenerator.GetBytes(64);
+            try
+            {
+                destinationKey = OrganizationDestinationKey(organization, collections, userKey);
+                sourceKey = ItemKey(cipher, userKey);
+                payload = CopyProperties(cipher, EditableRequestFields);
+                payload.Remove("collectionIds");
+                ReencryptOwnershipFields(payload, sourceKey ?? userKey, itemKey);
+                payload["key"] = BitwardenCrypto.WrapSymmetricKey(itemKey, destinationKey);
+                payload["organizationId"] = organization.ToString();
+                payload["encryptedFor"] = _snapshot.UserId;
+                payload["lastKnownRevisionDate"] = cipher.Text("revisionDate");
+                var attachments = new JsonObject();
+                foreach (var attachment in cipher.Array("attachments"))
+                {
+                    var attachmentId = attachment.Text("id");
+                    if (!ValidAttachmentId(attachmentId) || attachments.ContainsKey(attachmentId!)) throw new VaultInputException();
+                    var fileKey = BitwardenCrypto.UnwrapSymmetricKey(attachment.Text("key") ?? throw new VaultInputException(), sourceKey ?? userKey);
+                    try
+                    {
+                        if (fileKey.Length != 64) throw new VaultInputException();
+                        attachments[attachmentId!] = new JsonObject
+                        {
+                            ["fileName"] = EncryptVaultText(BitwardenCrypto.DecryptText(attachment.Text("fileName"), sourceKey ?? userKey)
+                                ?? throw new VaultInputException(), itemKey),
+                            ["key"] = BitwardenCrypto.WrapSymmetricKey(fileKey, itemKey),
+                        };
+                    }
+                    finally { CryptographicOperations.ZeroMemory(fileKey); }
+                }
+                if (attachments.Count > 0) payload["attachments2"] = attachments;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(userKey); CryptographicOperations.ZeroMemory(itemKey);
+                if (sourceKey is not null) CryptographicOperations.ZeroMemory(sourceKey);
+                if (destinationKey is not null) CryptographicOperations.ZeroMemory(destinationKey);
+            }
+        }
+        cancellation.ThrowIfCancellationRequested();
+        ValidateTransferState(id, organization, collections, fingerprint, epoch);
+        beforeShare?.Invoke();
+        try { await _client.SendAsync(_account, token, HttpMethod.Put, $"ciphers/{id}/share", new JsonObject
+        {
+            ["cipher"] = payload, ["collectionIds"] = GuidArray(collections),
+        }, cancellation, expectJson: false).ConfigureAwait(false); }
+        finally { ForgetOwnershipSource(id); }
     }
 
     private JsonElement RequireOwnershipSource(Guid id, bool personal)
@@ -152,8 +393,13 @@ public sealed partial class VaultSession
         return cipher;
     }
 
-    private async Task RefreshOwnershipSnapshotAsync(string token, CancellationToken cancellation) =>
-        ApplySnapshot(await _client.FetchVaultAsync(_account, token, cancellation).ConfigureAwait(false), keys: null);
+    private async Task RefreshOwnershipSnapshotAsync(string token, CancellationToken cancellation)
+    {
+        long epoch;
+        lock (_state) epoch = _itemAccessEpoch;
+        var snapshot = await _client.FetchVaultAsync(_account, token, cancellation).ConfigureAwait(false);
+        ApplySnapshot(snapshot, keys: null, epoch, cancellation);
+    }
 
     private async Task RefreshAfterOwnershipWriteAsync(string token, CancellationToken cancellation)
     {
@@ -166,17 +412,9 @@ public sealed partial class VaultSession
     {
         lock (_state)
         {
-            if (_snapshot.Body.ValueKind == JsonValueKind.Object)
-            {
-                var body = JsonNode.Parse(_snapshot.Body.GetRawText())!.AsObject();
-                if (body["ciphers"] is JsonArray ciphers)
-                    for (var index = ciphers.Count - 1; index >= 0; index--)
-                        if (Guid.TryParse(ciphers[index]?["id"]?.ToString(), out var existing) && existing == id) ciphers.RemoveAt(index);
-                using var document = JsonDocument.Parse(body.ToJsonString());
-                _snapshot = new VaultSnapshot(_snapshot.UserId, document.RootElement.Clone());
-            }
-            _cipherIndex.Remove(id);
-            _itemGrantCounts.Remove(id);
+            if (_cipherIndex.Remove(id)) _cipherChangesSinceSync++;
+            InvalidateItemAccess(id);
+            _advancedSearchIndex = null;
             _revision++;
         }
     }

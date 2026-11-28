@@ -19,7 +19,7 @@ internal static partial class BrowserBridge
     {
         using var user = WindowsIdentity.GetCurrent();
         using var process = Process.GetCurrentProcess();
-        return $"Arcwarden.Browser.{family}.{user.User!.Value}.{process.SessionId}";
+        return $"Arcwarden.Browser.{family}.v2.{user.User!.Value}.{process.SessionId}";
     }
 
     public static bool TryRunNativeHost(string[] args)
@@ -40,15 +40,18 @@ internal static partial class BrowserBridge
         else return false;
 
         if (Read(Target(family)) == BrowserRegistration.On)
-            try { RelayAsync(family).GetAwaiter().GetResult(); }
+            try { RelayAsync(family, BrowserHelloWindow.ParseParent(args)).GetAwaiter().GetResult(); }
             catch (Exception error) when (error is IOException or OperationCanceledException or TimeoutException or UnauthorizedAccessException) { }
         return true;
     }
 
-    private static async Task RelayAsync(BrowserFamily family)
+    private static async Task RelayAsync(BrowserFamily family, nint parent)
     {
         using var pipe = new NamedPipeClientStream(".", PipeName(family), PipeDirection.InOut, PipeOptions.Asynchronous);
         await pipe.ConnectAsync(1500).ConfigureAwait(false);
+        var owner = new byte[sizeof(long)];
+        BinaryPrimitives.WriteInt64LittleEndian(owner, parent.ToInt64());
+        await pipe.WriteAsync(owner).ConfigureAwait(false);
         using var input = Console.OpenStandardInput();
         using var output = Console.OpenStandardOutput();
         using var stop = new CancellationTokenSource();
@@ -72,10 +75,10 @@ internal static partial class BrowserBridge
             await WriteFrameAsync(to, body, cancellation).ConfigureAwait(false);
     }
 
-    public static Task ListenAsync(BrowserFamily family, Func<BrowserUnlockConnection> connect, CancellationToken cancellation) =>
+    public static Task ListenAsync(BrowserFamily family, Func<nint, BrowserUnlockConnection> connect, CancellationToken cancellation) =>
         Task.WhenAll(Enumerable.Range(0, MaxConnections).Select(_ => ListenOnPipeAsync(PipeName(family), connect, cancellation)));
 
-    private static async Task ListenOnPipeAsync(string name, Func<BrowserUnlockConnection> connect, CancellationToken cancellation)
+    private static async Task ListenOnPipeAsync(string name, Func<nint, BrowserUnlockConnection> connect, CancellationToken cancellation)
     {
         while (!cancellation.IsCancellationRequested)
         {
@@ -84,7 +87,13 @@ internal static partial class BrowserBridge
                 await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, MaxConnections,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(cancellation).ConfigureAwait(false);
-                using var protocol = connect();
+                var owner = new byte[sizeof(long)];
+                using (var hello = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+                {
+                    hello.CancelAfter(TimeSpan.FromSeconds(3));
+                    await pipe.ReadExactlyAsync(owner, hello.Token).ConfigureAwait(false);
+                }
+                using var protocol = connect((nint)BinaryPrimitives.ReadInt64LittleEndian(owner));
                 await RunConnectionAsync(pipe, protocol, cancellation).ConfigureAwait(false);
             }
             catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException

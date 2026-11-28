@@ -39,7 +39,12 @@ public sealed partial class VaultSession
     public Task DownloadAttachmentAsync(Guid item, string attachment, Stream destination, CancellationToken cancellation) =>
         DownloadAttachmentAsync(item, attachment, destination, cancellation, forExport: false);
 
-    private async Task DownloadAttachmentAsync(Guid item, string attachment, Stream destination, CancellationToken cancellation, bool forExport)
+    public Task DownloadAttachmentAsync(Guid item, string attachment, Stream destination, CancellationToken cancellation,
+        IProgress<FileTransferProgress>? progress) =>
+        DownloadAttachmentAsync(item, attachment, destination, cancellation, forExport: false, progress);
+
+    private async Task DownloadAttachmentAsync(Guid item, string attachment, Stream destination, CancellationToken cancellation,
+        bool forExport, IProgress<FileTransferProgress>? progress = null)
     {
         if (!ValidAttachmentId(attachment)) throw new VaultInputException();
         byte[] fileKey;
@@ -71,16 +76,29 @@ public sealed partial class VaultSession
                 $"ciphers/{item}/attachment/{attachment}", null, cancellation), cancellation,
                 allowV2: true, accessEpoch: epoch).ConfigureAwait(false);
             if (response.Text("id") != attachment) throw new VaultInputException();
-            await using var encrypted = await _client.FetchAttachmentFileAsync(_account, response.Text("url"), cancellation)
+            await using var encrypted = await _client.FetchAttachmentFileAsync(_account, response.Text("url"), cancellation, progress)
                 .ConfigureAwait(false);
-            lock (_state)
-                if (_key is null || epoch != _itemAccessEpoch) throw new BitwardenException(BitwardenProblem.SessionExpired);
-            await SendFile.DecryptAsync(encrypted, destination, fileKey, cancellation).ConfigureAwait(false);
+            EnsureAttachmentAccess();
+            await SendFile.DecryptAsync(encrypted, destination, fileKey, cancellation, progress).ConfigureAwait(false);
+            EnsureAttachmentAccess();
         }
         finally { CryptographicOperations.ZeroMemory(fileKey); }
+
+        void EnsureAttachmentAccess()
+        {
+            cancellation.ThrowIfCancellationRequested();
+            lock (_state)
+            {
+                if (_key is null || epoch != _itemAccessEpoch) throw new BitwardenException(BitwardenProblem.SessionExpired);
+                RequireAttachmentCipher(item, forExport: forExport);
+            }
+        }
     }
 
-    public async Task AddAttachmentAsync(Guid item, string path, CancellationToken cancellation)
+    public Task AddAttachmentAsync(Guid item, string path, CancellationToken cancellation) =>
+        AddAttachmentAsync(item, path, cancellation, progress: null);
+
+    public async Task AddAttachmentAsync(Guid item, string path, CancellationToken cancellation, IProgress<FileTransferProgress>? progress)
     {
         var fileName = Path.GetFileName(path);
         if (string.IsNullOrWhiteSpace(fileName) || fileName.Length > 255) throw new VaultInputException();
@@ -99,7 +117,7 @@ public sealed partial class VaultSession
         string? allocationToken = null;
         try
         {
-            await using var encrypted = await SendFile.EncryptAsync(path, fileKey, cancellation).ConfigureAwait(false);
+            await using var encrypted = await SendFile.EncryptAsync(path, fileKey, cancellation, progress).ConfigureAwait(false);
             JsonObject payload;
             string fingerprint;
             lock (_state)
@@ -157,7 +175,7 @@ public sealed partial class VaultSession
                     if (epoch != _itemAccessEpoch || EditFingerprint(RequireAttachmentCipher(item, write: true)) != fingerprint)
                         throw new VaultInputException();
                 cancellation.ThrowIfCancellationRequested();
-                return _client.UploadAttachmentFileAsync(_account, token, item, attachment!, allocation, encrypted, cancellation);
+                return _client.UploadAttachmentFileAsync(_account, token, item, attachment!, allocation, encrypted, cancellation, progress);
             }, cancellation, allowV2: true, accessEpoch: epoch).ConfigureAwait(false);
             attachment = null;
         }
@@ -232,11 +250,13 @@ public sealed partial class VaultSession
 
 public sealed partial class BitwardenClient
 {
-    internal async Task<FileStream> FetchAttachmentFileAsync(AccountProfile account, string? address, CancellationToken cancellation)
+    internal async Task<FileStream> FetchAttachmentFileAsync(AccountProfile account, string? address, CancellationToken cancellation,
+        IProgress<FileTransferProgress>? progress = null)
     {
         if (string.IsNullOrWhiteSpace(address) || !Uri.TryCreate(new Uri(account.ServerUrl + "/"), address, out var uri)
             || uri.Scheme != "https" || uri.UserInfo.Length > 0)
             throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
+        progress?.Report(new(FileTransferStage.Downloading));
         using var response = await (ReferenceEquals(_http, DefaultHttp) ? SendUploads : _http)
             .GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellation).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
@@ -253,13 +273,8 @@ public sealed partial class BitwardenClient
         try
         {
             await using var stream = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
-            var buffer = new byte[65536];
-            int count;
-            while ((count = await stream.ReadAsync(buffer, cancellation).ConfigureAwait(false)) != 0)
-            {
-                if (output.Length + count > limit) throw new VaultInputException();
-                await output.WriteAsync(buffer.AsMemory(0, count), cancellation).ConfigureAwait(false);
-            }
+            await FileTransferStreams.CopyAsync(stream, output, FileTransferStage.Downloading, size, limit, progress, cancellation)
+                .ConfigureAwait(false);
             output.Position = 0;
             return output;
         }
@@ -271,12 +286,11 @@ public sealed partial class BitwardenClient
     }
 
     internal async Task<bool> UploadAttachmentFileAsync(AccountProfile account, string token, Guid item, string attachment,
-        JsonElement allocation, Stream file, CancellationToken cancellation)
+        JsonElement allocation, Stream file, CancellationToken cancellation, IProgress<FileTransferProgress>? progress = null)
     {
         var kind = allocation.Number("fileUploadType");
         using var request = new HttpRequestMessage();
-        file.Position = 0;
-        var content = new StreamContent(new NonOwningSendStream(file));
+        var content = new EncryptedUploadContent(file, progress, cancellation);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         if (kind == 0)
         {

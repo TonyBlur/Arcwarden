@@ -4,15 +4,17 @@ namespace Arcwarden.Core;
 
 public enum AccountServer { UnitedStates, Europe, SelfHosted }
 
-public sealed record ServerOverrides(string? WebVault = null, string? Api = null, string? Identity = null, string? Icons = null)
+public sealed record ServerOverrides(string? WebVault = null, string? Api = null, string? Identity = null, string? Icons = null,
+    string? Notifications = null)
 {
     public bool TryNormalize(out ServerOverrides? normalized)
     {
         normalized = null;
         if (!Normalize(WebVault, out var web) || !Normalize(Api, out var api) ||
-            !Normalize(Identity, out var identity) || !Normalize(Icons, out var icons)) return false;
-        if (web is not null || api is not null || identity is not null || icons is not null)
-            normalized = new(web, api, identity, icons);
+            !Normalize(Identity, out var identity) || !Normalize(Icons, out var icons) ||
+            !Normalize(Notifications, out var notifications)) return false;
+        if (web is not null || api is not null || identity is not null || icons is not null || notifications is not null)
+            normalized = new(web, api, identity, icons, notifications);
         return true;
 
         static bool Normalize(string? input, out string? value)
@@ -28,6 +30,7 @@ public sealed record AccountProfile(Guid Id, string Email, AccountServer Server,
     public string? DisplayName { get; init; }
     public Guid? AvatarId { get; init; }
     public bool WindowsHelloEnabled { get; init; }
+    public SessionTimeoutSettings? SessionTimeout { get; init; }
     public const int DefaultClipboardClearSeconds = 300;
     public int ClipboardClearSeconds { get; init; } = DefaultClipboardClearSeconds;
     public bool MinimizeOnCopy { get; init; }

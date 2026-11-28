@@ -17,7 +17,16 @@ internal static partial class V2SignInChecks
         var client = new BitwardenClient(http);
         var account = new AccountProfile(Guid.NewGuid(), V2Server.Email, AccountServer.SelfHosted, "https://v2-sign-in.invalid");
         var password = unlock.RootElement.Text("password")!;
-        using var session = await client.SignInAsync(account, password, Guid.NewGuid(), null, CancellationToken.None);
+        var firstSync = server.PauseNextSync();
+        var login = client.SignInAsync(account, password, Guid.NewGuid(), null, CancellationToken.None);
+        try
+        {
+            await firstSync.Entered.WaitAsync(TimeSpan.FromSeconds(5));
+            await server.FirstKeyRequest.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert(!login.IsCompleted, "Login must await both the initial snapshot and the account keys");
+        }
+        finally { firstSync.Release(); }
+        using var session = await login;
         Assert(session.AccountSecurityVersion == 2 && !session.CanWriteLegacyActions && session.CanWriteFolders && !session.IsOffline,
             "Authenticated V2 account exposes encrypted folder operations");
         Assert(server.KeyRequests == 1 && session.ReadItems().Items.Count == 10, "Signed account state and SDK cipher sync");
@@ -31,32 +40,52 @@ internal static partial class V2SignInChecks
             && session.CanCreatePersonalBlobItems, "V2 account exposes supported personal item operations");
         Assert(await session.VerifyMasterPasswordAsync(password, CancellationToken.None)
             && !await session.VerifyMasterPasswordAsync(password + "wrong", CancellationToken.None), "V2 password re-prompt");
+        var words = AccountFingerprintChecks.Words;
+        var fingerprint = session.ReadAccountFingerprint(words);
+        Assert(fingerprint?.Split('-').Length == 5, "Authenticated V2 key state provides an account fingerprint");
         var raw = session.ExportUnlockKey()!;
         var wrong = raw.ToArray();
         wrong[^2] ^= 1;
         session.Lock();
+        Assert(session.ReadAccountFingerprint(words) is null, "Locked V2 accounts do not expose a fingerprint");
         Assert(!session.Unlock(wrong) && session.Unlock(raw) && session.ReadItems().Items.Count == 10,
             "Memory protection preserves the encoded key and rejects another key");
         CryptographicOperations.ZeroMemory(raw);
         CryptographicOperations.ZeroMemory(wrong);
 
-        var image = session.EncodeCache().Bytes;
+        using var buffer = new MemoryStream();
+        await session.EncodeCache().WriteAsync(buffer, CancellationToken.None);
+        var image = buffer.ToArray();
         Assert(!Encoding.UTF8.GetString(image).Contains("synthetic-not-a-secret", StringComparison.Ordinal),
             "Offline image carries no plaintext vault password");
         var remembered = account with { MinimumSecurityVersion = session.AccountSecurityVersion };
         using var restored = await VaultSession.DecodeCacheAsync(client, remembered, password, image, CancellationToken.None);
         Assert(restored is { IsOffline: true, AccountSecurityVersion: 2 } && restored.ReadPassword(item.Id) == "synthetic-not-a-secret",
             "Offline restart re-verifies signed V2 account state");
-        await ExpectProblem(() => restored!.ListSendsAsync(CancellationToken.None), BitwardenProblem.Offline);
-        await restored!.SyncAsync(CancellationToken.None);
+        Assert(restored!.ReadAccountFingerprint(words) == fingerprint && server.KeyRequests == 1,
+            "The V2 fingerprint is stable after offline restart and requires no key fetch");
+        Assert((await restored.ListSendsAsync(CancellationToken.None)).Length == 0, "Older caches without Sends still open offline.");
+        restored.Lock();
+        Assert(!await restored.UnlockWithMasterPasswordAsync("Wrong fixture password", CancellationToken.None)
+            && await restored.UnlockWithMasterPasswordAsync(password, CancellationToken.None)
+            && restored.ReadPassword(item.Id) == "synthetic-not-a-secret",
+            "The password can re-open the authenticated V2 session in memory");
+        await restored.SyncAsync(CancellationToken.None);
         Assert(!restored.IsOffline && server.KeyRequests == 2, "Reconnecting re-reads account keys");
 
         await VerifyWritesAsync(restored, server, item, Convert.FromBase64String(blob.RootElement.Text("userKey")!));
         await VerifyItemSendsAsync(restored, server, item.Id);
+        await VerifySendPoliciesAsync(restored, server, item.Id);
+        await VerifySessionPoliciesAsync(restored, server, client, password);
+        await VerifyGeneratorPoliciesAsync(restored, server, client, password);
         await VerifyManagementAsync(restored, server, item.Id);
         await VerifyExportsAsync(restored, server, item.Id, password);
         await VerifyMigrationsAsync(restored, server);
         await VerifySendsAsync(restored, server.Sends);
+        await VerifyOfflineSendsAsync(restored, server, client, password);
+        await VerifyVendorCsvImportsAsync(restored, server);
+        await VerifyPasswordSafeV2Async(restored, server);
+        await VerifyKeeperV2Async(restored, server);
         server.UseOldSignedState = true;
         await ExpectProblem(() => restored.SyncAsync(CancellationToken.None), BitwardenProblem.SessionExpired);
         Assert(!restored.IsUnlocked, "Replayed signed version closes the unlocked session");
@@ -380,6 +409,7 @@ internal static partial class V2SignInChecks
         private string? _attachmentKey;
         private string? _withUnknownField;
 
+        internal TaskCompletionSource FirstKeyRequest { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private (TaskCompletionSource Entered, TaskCompletionSource Release)? _pause;
 
         public (Task Entered, Action Release) PauseNextSync()
@@ -430,12 +460,14 @@ internal static partial class V2SignInChecks
                     ["userDecryption"] = new JsonObject { ["masterPasswordUnlock"] = UnlockOptions(),
                         ["userKeyId"] = MismatchKeyId ? "abcdef0123456789abcdef0123456789" : KeyId },
                     ["ciphers"] = Ciphers(),
+                    ["sends"] = new JsonArray(Sends.Records.Values.Select(send => send.DeepClone()).ToArray()),
                     ["folders"] = new JsonArray(Folders.Values.Select(folder => folder.DeepClone()).ToArray()),
                 });
             }
             if (request.Method == HttpMethod.Get && path.EndsWith("/accounts/keys"))
             {
                 KeyRequests++;
+                FirstKeyRequest.TrySetResult();
                 var account = fixture.GetProperty("accounts")[1];
                 var state = account.Object("state");
                 return Json(new V2AccountKeys(state.Text("signing_key")!, state.Text("private_key")!, state.Text("signed_public_key")!,

@@ -15,20 +15,36 @@ internal sealed partial class VaultWindow
     private const string HelloGlyph = "\uE928";
     private const double SettingsRowHeight = 72;
 
-    private sealed record SecuritySettings(bool HelloEnabled, bool PinEnabled, bool Idle, bool Unlocked,
+    private sealed record SecuritySettings(bool HelloEnabled, bool PinEnabled, bool PinEnrollmentBlocked, bool Idle, bool Unlocked,
         int Revision, Action<bool> ChangeHello, Action<bool> ChangePin, Action ChangeShortcut,
-        Action<Func<Preferences, Preferences>> Save,
-        bool CapturePolicyFailed, int CaptureRevision, Action<bool> ChangeScreenCapture);
+        SessionTimeoutSettings Timeout, SessionTimeoutPolicy TimeoutPolicy,
+        Action<Func<SessionTimeoutSettings, SessionTimeoutSettings>> SaveTimeout,
+        bool CapturePolicyFailed, int CaptureRevision, Action<bool> ChangeScreenCapture, Action ReviewDeviceLogins);
 
     private static Element SettingsPage(UiText t, Preferences preferences, Action<Preferences> save,
-        StartupState startup, Action<bool> changeStartup, BrowserRegistrations browsers, Action<bool> changeBrowser, Action requestBrowserSwitch,
-        SecuritySettings security, AccountProfile account, Action<Func<AccountProfile, AccountProfile>> saveAccount)
+        StartupState startup, Action<bool> changeStartup, BrowserRegistrations browsers, int browserToggleRevision, Action<bool> changeBrowser,
+        bool sshAgentUnavailable, Action<bool> changeSshAgent, Action<SshAgentPrompt> changeSshPrompt,
+        SecuritySettings security, AccountProfile account, PageScrollPosition scrollPosition, HashSet<string> expandedSections,
+        Action<Func<AccountProfile, AccountProfile>> saveAccount)
     {
         var canEditSecurity = security.Unlocked && security.Idle;
+        var timeout = security.Timeout;
+        var timeoutPolicy = security.TimeoutPolicy;
+        var timeoutOptions = SessionTimeoutSettings.Options.Where(timeoutPolicy.AllowsOption).ToArray();
+        var timeoutHelp = timeoutPolicy.Limit switch
+        {
+            > 0 and var limit => t.Format("Settings.ManagedTimeoutMaximum", TimeoutLabel(t, limit)),
+            < 0 and var trigger => t.Format("Settings.ManagedTimeoutEvent", TimeoutLabel(t, trigger)),
+            _ => TimeoutHelp(t, timeout.Option),
+        };
+        var timeoutActionHelp = timeoutPolicy.RequiredAction is not null ? t.Get(timeout.SignsOut
+            ? "Settings.ManagedTimeoutSignsOut" : "Settings.ManagedTimeoutAction")
+            : timeout.SignsOut ? t.Get("Settings.TimeoutSignsOutHint") : null;
         var startupHelp = startup switch
         {
             StartupState.OtherInstallation => t.Get("Settings.StartupRegistrationConflict"),
             StartupState.Unavailable => t.Get("Settings.TheWindowsStartupEntryIsUnavailable"),
+            StartupState.WindowsManagedOn or StartupState.WindowsManagedOff => t.Get("Settings.WindowsManagesStartup"),
             _ => t.Get("Settings.OpenArcwardenWhenYouSignInToWindows"),
         };
         var trayHelp = preferences.HideTrayIcon
@@ -41,26 +57,19 @@ internal sealed partial class VaultWindow
             var help = registration switch
             {
                 BrowserRegistration.Repair => t.Get("Settings.BrowserHostRepairHint"),
-                BrowserRegistration.Conflict => t.Get("Settings.BrowserHostConflictHint"),
                 BrowserRegistration.Unavailable => t.Get("Settings.BrowserHostSettingsUnavailable"),
                 _ => t.Get("Settings.BrowserIntegrationHint"),
             };
-            Element action = registration switch
-            {
-                BrowserRegistration.Repair => Button(t.Get("Settings.RepairBrowserHost"), () => changeBrowser(true))
-                    .AutomationName(t.Get("Settings.RepairBrowserHost")).CornerRadius(Radius).IsEnabled(canEditSecurity),
-                BrowserRegistration.Conflict => Button(t.Get("Settings.SwitchBrowserHost"), requestBrowserSwitch)
-                    .AutomationName(t.Get("Settings.SwitchBrowserHost")).CornerRadius(Radius).IsEnabled(canEditSecurity),
-                _ => Switch(label, registration == BrowserRegistration.On, changeBrowser)
-                    .IsEnabled(canEditSecurity && registration is BrowserRegistration.On or BrowserRegistration.Off),
-            };
-            return Row("\uE774", label, help, action);
+            var toggle = Switch(label, registration is BrowserRegistration.On or BrowserRegistration.Repair, changeBrowser)
+                .IsEnabled(canEditSecurity && registration != BrowserRegistration.Unavailable)
+                .WithKey("browser-integration:" + browserToggleRevision);
+            return Row("\uE774", label, help, toggle);
         }
 
-        return ScrollView(VStack(22, Title(t.Get("Common.Settings")),
+        return ToolPage(VStack(22, Title(t.Get("Common.Settings")),
             Section(t.Get("Settings.StartupAndBackground"),
                 Row("\uE7E8", t.Get("Settings.LaunchAtStartup"), startupHelp,
-                    Switch(t.Get("Settings.LaunchAtStartup"), startup == StartupState.On, changeStartup)
+                    Switch(t.Get("Settings.LaunchAtStartup"), startup is StartupState.On or StartupState.WindowsManagedOn, changeStartup)
                         .IsEnabled(startup is StartupState.On or StartupState.Off)),
                 Row("\uE7F4", t.Get("Settings.RunInTheBackground"),
                     t.Get("Settings.BackgroundRunningHint"),
@@ -72,7 +81,7 @@ internal sealed partial class VaultWindow
             Section(t.Get("Settings.LanguageAndAppearance"),
                 Row("\uE775", t.Get("Settings.DisplayLanguage"), null,
                     LanguageChoice(t, preferences, save)),
-                ExpandableSettings("\uE790", t.Get("Settings.Appearance"),
+                RememberExpansion(ExpandableSettings("\uE790", t.Get("Settings.Appearance"),
                     t.Get("Settings.ThemeBackgroundAndZoom"),
                 Row("\uE790", t.Get("Settings.Theme"), null,
                     Choice(t.Get("Settings.Theme"), [t.Get("Common.FollowSystem"), t.Get("Settings.Light"), t.Get("Settings.Dark")],
@@ -84,30 +93,39 @@ internal sealed partial class VaultWindow
                 Row("\uE71E", t.Get("Settings.DisplayZoom"), null,
                     Choice(t.Get("Settings.DisplayZoom"), Preferences.ZoomOptions.Select(percent => t.Format("Settings.ZoomPercent", percent)).ToArray(),
                         Array.IndexOf(Preferences.ZoomOptions, preferences.ZoomPercent),
-                        index => save(preferences with { ZoomPercent = Preferences.ZoomOptions[index] }))))),
-            Section(t.Get("Settings.Sidebar"), SidebarSettings(t, preferences, save)),
+                        index => save(preferences with { ZoomPercent = Preferences.ZoomOptions[index] })))), expandedSections, "appearance")),
+            Section(t.Get("Settings.Sidebar"), RememberExpansion(SidebarSettings(t, preferences, save), expandedSections, "sidebar")),
             Section(t.Get("Settings.Security"),
                 security.Unlocked ? null : Description(t.Get("Settings.UnlockToChangeSecurityHint")),
-                Row("\uE917", t.Get("Settings.SessionTimeout"), TimeoutHelp(t, preferences.SessionTimeoutMinutes),
-                    Choice(t.Get("Settings.SessionTimeout"), Preferences.TimeoutOptions.Select(minutes => TimeoutLabel(t, minutes)).ToArray(),
-                        Array.IndexOf(Preferences.TimeoutOptions, preferences.SessionTimeoutMinutes),
-                        index => security.Save(current => current with { SessionTimeoutMinutes = Preferences.TimeoutOptions[index] }))
-                        .IsEnabled(canEditSecurity)),
-                preferences.SessionTimeoutMinutes != Preferences.CustomTimeout ? null :
-                    Row("\uE916", t.Get("Settings.CustomDuration"), t.Get("Settings.CustomTimeoutRange"),
-                        NumberBox(preferences.CustomTimeoutMinutes, value =>
+                Row("\uE917", t.Get("Settings.SessionTimeout"), timeoutHelp,
+                    Choice(t.Get("Settings.SessionTimeout"), timeoutOptions.Select(minutes => TimeoutLabel(t, minutes)).ToArray(),
+                        Array.IndexOf(timeoutOptions, timeout.Option),
+                        index => security.SaveTimeout(current => current with { Option = timeoutOptions[index] }))
+                        .IsEnabled(canEditSecurity && timeoutOptions.Length > 1)),
+                timeout.Option != SessionTimeoutSettings.CustomTimeout ? null :
+                    Row("\uE916", t.Get("Settings.CustomDuration"), timeoutPolicy.Limit is > 0
+                        ? t.Format("Settings.ManagedCustomTimeoutRange", timeoutPolicy.CustomMaximum) : t.Get("Settings.CustomTimeoutRange"),
+                        NumberBox(timeout.CustomMinutes, value =>
                         {
-                            if (value is >= 1 and <= 1440) security.Save(current => current with { CustomTimeoutMinutes = (int)value });
-                        }).Set(control => { control.Minimum = 1; control.Maximum = 1440; control.SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline; })
-                            .AutomationName(t.Get("Settings.CustomMinutes")).Width(160).IsEnabled(canEditSecurity)),
-                Row("\uE72E", t.Get("Settings.TimeoutAction"), null,
+                            if (value >= 1 && value <= timeoutPolicy.CustomMaximum)
+                                security.SaveTimeout(current => current with { CustomMinutes = (int)value });
+                        }).Set(control =>
+                        {
+                            control.Minimum = 1;
+                            control.Maximum = timeoutPolicy.CustomMaximum;
+                            control.SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline;
+                        }).CornerRadius(Radius).AutomationName(t.Get("Settings.CustomMinutes")).Width(160).IsEnabled(canEditSecurity)),
+                Row("\uE72E", t.Get("Settings.TimeoutAction"), timeoutActionHelp,
                     Choice(t.Get("Settings.TimeoutAction"), [t.Get("Settings.LockVault"), t.Get("Settings.SignOut")],
-                        (int)preferences.SessionTimeoutAction, index => security.Save(current => current with { SessionTimeoutAction = (TimeoutAction)index }))
-                        .IsEnabled(canEditSecurity && preferences.SessionTimeoutMinutes != 0)),
+                        (int)timeout.Action, index => security.SaveTimeout(current => current with { Action = (TimeoutAction)index }))
+                        .IsEnabled(canEditSecurity && timeout.Option != SessionTimeoutSettings.Never && timeoutPolicy.RequiredAction is null)),
                 Row(PinGlyph, t.Get("Accounts.UnlockWithPIN"),
-                    t.Get("Settings.PinRequirements"),
+                    t.Get(security.PinEnrollmentBlocked
+                        ? security.PinEnabled ? "Settings.ManagedPinExisting" : "Settings.ManagedPinDisabled"
+                        : "Settings.PinRequirements"),
                     Switch(t.Get("Accounts.UnlockWithPIN"), security.PinEnabled, security.ChangePin)
-                        .IsEnabled(canEditSecurity).WithKey($"pin-{security.Revision}")),
+                        .IsEnabled(canEditSecurity && (!security.PinEnrollmentBlocked || security.PinEnabled))
+                        .WithKey($"pin-{security.Revision}")),
                 Row(HelloGlyph, t.Get("Accounts.UnlockWithWindowsHello"),
                     t.Get("Settings.WindowsHelloStartupHint"),
                     Switch(t.Get("Accounts.UnlockWithWindowsHello"), security.HelloEnabled, security.ChangeHello)
@@ -117,7 +135,9 @@ internal sealed partial class VaultWindow
                         ? t.Get("Settings.ScreenCaptureSettingFailed")
                         : t.Get("Settings.ScreenCaptureHint"),
                     Switch(t.Get("Settings.AllowScreenCapture"), preferences.AllowScreenCapture,
-                        security.ChangeScreenCapture).IsEnabled(canEditSecurity).WithKey($"screen-capture-{security.CaptureRevision}"))),
+                        security.ChangeScreenCapture).IsEnabled(canEditSecurity).WithKey($"screen-capture-{security.CaptureRevision}")),
+                SettingsLinkRow("\uE7F4", t.Get("DeviceLogin.Devices"), t.Get("DeviceLogin.SettingsHint"),
+                    t.Get("DeviceLogin.Devices"), security.ReviewDeviceLogins).IsEnabled(canEditSecurity)),
             Section(t.Get("Settings.AccountPreferences"),
                 Row("\uE77F", t.Get("Settings.ClearClipboard"), t.Get("Settings.ClearClipboardHint"),
                     Choice(t.Get("Settings.ClearClipboard"), Preferences.ClipboardClearOptions.Select(seconds => ClipboardDelay(t, seconds)).ToArray(),
@@ -137,9 +157,17 @@ internal sealed partial class VaultWindow
                     t.Get("Settings.AutoSyncHint"),
                     Switch(t.Get("Settings.AutomaticSync"), preferences.AutomaticSync,
                         enabled => save(preferences with { AutomaticSync = enabled }))),
-                BrowserRow()),
-            Section(t.Get("Settings.About"), AboutCard(t)))
-            .Padding(24));
+                BrowserRow(),
+                Row("\uE8D7", t.Get("SshAgent.Enable"),
+                    t.Get(preferences.SshAgentEnabled && sshAgentUnavailable ? "SshAgent.Unavailable" : "SshAgent.EnableHint"),
+                    Switch(t.Get("SshAgent.Enable"), preferences.SshAgentEnabled, changeSshAgent).IsEnabled(canEditSecurity)),
+                Row("\uE72E", t.Get("SshAgent.Prompt"),
+                    t.Get(preferences.SshAgentPromptMode == SshAgentPrompt.Never ? "SshAgent.NeverHint" : "SshAgent.PromptHint"),
+                    Choice(t.Get("SshAgent.Prompt"), [t.Get("SshAgent.Always"), t.Get("SshAgent.UntilLocked"), t.Get("SshAgent.Never")],
+                        (int)preferences.SshAgentPromptMode, index => changeSshPrompt((SshAgentPrompt)index))
+                        .Width(225).IsEnabled(canEditSecurity && preferences.SshAgentEnabled))),
+            Section(t.Get("Settings.About"), RememberExpansion(AboutCard(t), expandedSections, "about"))))
+            .Set(control => scrollPosition.Attach(control));
     }
 
     private static Element LanguageChoice(UiText t, Preferences preferences, Action<Preferences> save)
@@ -151,7 +179,7 @@ internal sealed partial class VaultWindow
             index => save(preferences with { Language = tags[index] }));
     }
 
-    private static Element AboutCard(UiText t)
+    private static ExpanderElement AboutCard(UiText t)
     {
         var assembly = typeof(VaultWindow).Assembly;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
@@ -162,22 +190,13 @@ internal sealed partial class VaultWindow
         return Expander("Arcwarden", VStack(6,
                 Description(t.Get("Settings.Copyright")),
                 Link(t.Get("Settings.SourceCode"), "https://github.com/TonyBlur/Arcwarden"),
-                Link(t.Get("Settings.MITLicense"), "https://github.com/TonyBlur/Arcwarden/blob/main/LICENSE"),
-                BodyStrong(t.Get("Settings.OpenSourceProjectsAndReferences")).Margin(0, 10, 0, 0),
-                Link("Microsoft UI Reactor · MIT", "https://github.com/microsoft/microsoft-ui-reactor"),
-                Link("WinUI / Windows App SDK · Microsoft", "https://github.com/microsoft/WindowsAppSDK"),
-                Link("Konscious.Security.Cryptography · MIT", "https://github.com/kmaragon/Konscious.Security.Cryptography"),
-                Link("BouncyCastle.Cryptography · MIT", "https://www.bouncycastle.org/csharp/"),
-                Link("System.Formats.Cbor · MIT", "https://www.nuget.org/packages/System.Formats.Cbor"),
-                Link("EFF Long Wordlist · CC BY 4.0", "https://www.eff.org/dice"),
-                Link(t.Get("Settings.BitwardenDesktopReference"), "https://github.com/bitwarden/clients"),
-                Link(t.Get("Settings.BitwardenAndroidReference"), "https://github.com/bitwarden/android"))
+                Link(t.Get("Settings.MITLicense"), "https://github.com/TonyBlur/Arcwarden/blob/main/LICENSE"))
                 .HAlign(HorizontalAlignment.Left).Margin(48, 0, 0, 0))
-            .HeaderTemplate(header).CornerRadius(Radius).MinHeight(SettingsRowHeight).HAlign(HorizontalAlignment.Stretch)
+            .HeaderContent(header).CornerRadius(Radius).MinHeight(SettingsRowHeight).HAlign(HorizontalAlignment.Stretch)
             .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);
     }
 
-    private static Element SidebarSettings(UiText t, Preferences preferences, Action<Preferences> save)
+    private static ExpanderElement SidebarSettings(UiText t, Preferences preferences, Action<Preferences> save)
     {
         Element Visibility(string label, string glyph, string tag) => Row(glyph, label, null,
             Switch(t.Format("Settings.ShowSidebarItem", label), ShowSidebarItem(preferences, tag), enabled =>
@@ -209,22 +228,41 @@ internal sealed partial class VaultWindow
                     .CornerRadius(Radius).HAlign(HorizontalAlignment.Left)));
     }
 
+    private static ExpanderElement RememberExpansion(ExpanderElement expander, HashSet<string> sections, string name) =>
+        (expander with { IsExpanded = sections.Contains(name) }).IsExpandedChanged(expanded =>
+        {
+            if (expanded) sections.Add(name);
+            else sections.Remove(name);
+        });
+
     private static Element Section(string title, params Element?[] rows) => VStack(8, BodyStrong(title), VStack(5, rows));
 
-    private static Element ExpandableSettings(string glyph, string title, string description, params Element[] rows) =>
+    private static ExpanderElement ExpandableSettings(string glyph, string title, string description, params Element[] rows) =>
         Expander(title, VStack(5, rows))
-            .HeaderTemplate(HStack(16, Glyph(glyph, 20).VAlign(VerticalAlignment.Center),
+            .HeaderContent(HStack(12, Glyph(glyph, 20).VAlign(VerticalAlignment.Center),
                 VStack(3, BodyStrong(title), Description(description))).Margin(0, 8))
             .CornerRadius(Radius).MinHeight(SettingsRowHeight).HAlign(HorizontalAlignment.Stretch)
             .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);
 
     private static Element Row(string glyph, string title, string? help, Element action) =>
-        Surface(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-            Glyph(glyph, 20).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
-            VStack(3, BodyStrong(title).TextWrapping(), help is null ? null : Description(help))
-                .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
-            action.HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2))
-            .VAlign(VerticalAlignment.Center) with { ColumnSpacing = 16 }, 16).MinHeight(SettingsRowHeight);
+        Surface(SettingsRowContent(glyph, title, help, action, stackBelow: action is ToggleSwitchElement ? 0 : 440), 16)
+            .MinHeight(SettingsRowHeight);
+
+    private static ButtonElement SettingsLinkRow(string glyph, string title, string? help, string automationName, Action open,
+        Element? badge = null)
+    {
+        var chevron = Glyph("\uE76C", 12).AccessibilityHidden().VAlign(VerticalAlignment.Center);
+        return Button(SettingsRowContent(glyph, title, help, badge is null ? chevron : HStack(8, badge, chevron)), open)
+            .AutomationName(automationName).SubtleButton().CornerRadius(Radius)
+            .MinHeight(SettingsRowHeight).Padding(16).HAlign(HorizontalAlignment.Stretch)
+            .HorizontalContentAlignment(HorizontalAlignment.Stretch)
+            .Background(Theme.Ref("CardBackgroundFillColorDefaultBrush"))
+            .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"));
+    }
+
+    private static Element SettingsRowContent(string glyph, string title, string? help, Element action, double stackBelow = 0) =>
+        TrailingActionRow(Glyph(glyph, 20), VStack(3, BodyStrong(title).TextWrapping(), help is null ? null : Description(help)),
+            action, stackBelow).VAlign(VerticalAlignment.Center);
 
     private static Element Link(string label, string address) =>
         HyperlinkButton(new Command { Label = label }).NavigateUri(new Uri(address))
@@ -248,12 +286,13 @@ internal sealed partial class VaultWindow
 
     private static string TimeoutLabel(UiText t, int minutes) => minutes switch
     {
-        Preferences.WhenSystemIdle => t.Get("Settings.OnSystemIdle"),
-        Preferences.WhenSystemSleeps => t.Get("Settings.OnSystemSleep"),
-        Preferences.WhenSystemLocks => t.Get("Settings.OnSystemLock"),
-        Preferences.WhenAppRestarts => t.Get("Settings.OnAppRestart"),
-        Preferences.CustomTimeout => t.Get("Send.Custom"),
+        SessionTimeoutSettings.WhenSystemIdle => t.Get("Settings.OnSystemIdle"),
+        SessionTimeoutSettings.WhenSystemSleeps => t.Get("Settings.OnSystemSleep"),
+        SessionTimeoutSettings.WhenSystemLocks => t.Get("Settings.OnSystemLock"),
+        SessionTimeoutSettings.WhenAppRestarts => t.Get("Settings.OnAppRestart"),
+        SessionTimeoutSettings.CustomTimeout => t.Get("Send.Custom"),
         0 => t.Get("Send.Never"),
+        1 => t.Get("Settings.ClipboardOneMinute"),
         60 => t.Get("Common.OneHour"),
         240 => t.Get("Settings.FourHours"),
         _ => t.Format("Settings.TimeoutMinutes", minutes),
@@ -261,10 +300,10 @@ internal sealed partial class VaultWindow
 
     private static string TimeoutHelp(UiText t, int minutes) => minutes switch
     {
-        Preferences.WhenSystemIdle => t.Get("Settings.IdleTimeoutHint"),
-        Preferences.WhenAppRestarts => t.Get("Settings.EndsTheSessionWhenArcwardenFullyExits"),
-        Preferences.WhenSystemSleeps => t.Get("Settings.SleepTimeoutHint"),
-        Preferences.WhenSystemLocks => t.Get("Settings.LockTimeoutHint"),
+        SessionTimeoutSettings.WhenSystemIdle => t.Get("Settings.IdleTimeoutHint"),
+        SessionTimeoutSettings.WhenAppRestarts => t.Get("Settings.EndsTheSessionWhenArcwardenFullyExits"),
+        SessionTimeoutSettings.WhenSystemSleeps => t.Get("Settings.SleepTimeoutHint"),
+        SessionTimeoutSettings.WhenSystemLocks => t.Get("Settings.LockTimeoutHint"),
         0 => t.Get("Settings.NeverTimeoutHint"),
         _ => t.Get("Settings.CountsInactivityInArcwarden"),
     };

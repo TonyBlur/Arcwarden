@@ -9,29 +9,23 @@ internal static class SendFile
     private const int BufferSize = 65536;
     private const int HeaderSize = 49;
 
-    public static async Task<FileStream> EncryptAsync(string filePath, byte[] key, CancellationToken cancellation)
+    public static async Task<FileStream> EncryptAsync(string filePath, byte[] key, CancellationToken cancellation,
+        IProgress<FileTransferProgress>? progress = null)
     {
         await using var source = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read,
             BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        if (source.Length is <= 0 or > MaxBytes) throw new SendInputException();
-        return await EncryptTemporaryAsync(source.Length, key, async output =>
-        {
-            var buffer = new byte[BufferSize];
-            try
-            {
-                int length;
-                while ((length = await source.ReadAsync(buffer, cancellation).ConfigureAwait(false)) > 0)
-                    await output.WriteAsync(buffer.AsMemory(0, length), cancellation).ConfigureAwait(false);
-            }
-            finally { CryptographicOperations.ZeroMemory(buffer); }
-        }, cancellation).ConfigureAwait(false);
+        var length = source.Length;
+        if (length is <= 0 or > MaxBytes) throw new SendInputException();
+        return await EncryptTemporaryAsync(length, key, output =>
+            FileTransferStreams.CopyAsync(source, output, FileTransferStage.Encrypting, length, MaxBytes, progress, cancellation),
+            cancellation, progress).ConfigureAwait(false);
     }
 
     internal static Task<FileStream> ReencryptAsync(Stream encrypted, byte[] oldKey, byte[] newKey, CancellationToken cancellation) =>
         EncryptTemporaryAsync(encrypted.Length, newKey, output => DecryptAsync(encrypted, output, oldKey, cancellation), cancellation);
 
     private static async Task<FileStream> EncryptTemporaryAsync(long maximumSize, byte[] key,
-        Func<Stream, Task> writePlaintext, CancellationToken cancellation)
+        Func<Stream, Task> writePlaintext, CancellationToken cancellation, IProgress<FileTransferProgress>? progress = null)
     {
         if (key.Length != 64 || maximumSize is < 0 or > MaxBytes + HeaderSize + 16) throw new VaultInputException();
         var folder = Path.GetTempPath();
@@ -59,6 +53,7 @@ internal static class SendFile
                 await crypto.FlushFinalBlockAsync(cancellation).ConfigureAwait(false);
             }
 
+            progress?.Report(new(FileTransferStage.PreparingUpload));
             output.Position = HeaderSize;
             hmac.AppendData(header.AsSpan(1, 16));
             int read;
@@ -77,7 +72,8 @@ internal static class SendFile
         finally { CryptographicOperations.ZeroMemory(buffer); }
     }
 
-    public static async Task DecryptAsync(Stream input, Stream output, byte[] key, CancellationToken cancellation)
+    public static async Task DecryptAsync(Stream input, Stream output, byte[] key, CancellationToken cancellation,
+        IProgress<FileTransferProgress>? progress = null)
     {
         if (!input.CanSeek || input.Length is < 33 or > MaxBytes + HeaderSize + 16)
             throw new VaultInputException();
@@ -98,12 +94,17 @@ internal static class SendFile
         try
         {
             int length;
+            var encryptedLength = input.Length - headerLength;
             if (header[0] == 2)
             {
                 using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, key.AsSpan(32));
                 hmac.AppendData(header.AsSpan(1, 16));
+                progress?.Report(new(FileTransferStage.Verifying, 0, encryptedLength));
                 while ((length = await input.ReadAsync(buffer, cancellation).ConfigureAwait(false)) > 0)
+                {
                     hmac.AppendData(buffer.AsSpan(0, length));
+                    progress?.Report(new(FileTransferStage.Verifying, input.Position - headerLength, encryptedLength));
+                }
                 if (!CryptographicOperations.FixedTimeEquals(hmac.GetHashAndReset(), header.AsSpan(17)))
                     throw new CryptographicException("Attachment authentication failed.");
             }
@@ -113,27 +114,13 @@ internal static class SendFile
             aes.IV = header.AsSpan(1, 16).ToArray();
             input.Position = headerLength;
             await using var decrypt = new CryptoStream(input, aes.CreateDecryptor(), CryptoStreamMode.Read, leaveOpen: true);
+            progress?.Report(new(FileTransferStage.Decrypting, 0, encryptedLength));
             while ((length = await decrypt.ReadAsync(buffer, cancellation).ConfigureAwait(false)) > 0)
+            {
                 await output.WriteAsync(buffer.AsMemory(0, length), cancellation).ConfigureAwait(false);
+                progress?.Report(new(FileTransferStage.Decrypting, input.Position - headerLength, encryptedLength));
+            }
         }
         finally { CryptographicOperations.ZeroMemory(buffer); }
     }
-}
-
-internal sealed class NonOwningSendStream(Stream source) : Stream
-{
-    public override bool CanRead => source.CanRead;
-    public override bool CanSeek => source.CanSeek;
-    public override bool CanWrite => false;
-    public override long Length => source.Length;
-    public override long Position { get => source.Position; set => source.Position = value; }
-    public override long Seek(long offset, SeekOrigin origin) => source.Seek(offset, origin);
-    public override int Read(byte[] buffer, int offset, int count) => source.Read(buffer, offset, count);
-    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-        source.ReadAsync(buffer, cancellationToken);
-    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-        source.ReadAsync(buffer, offset, count, cancellationToken);
-    public override void Flush() => throw new NotSupportedException();
-    public override void SetLength(long value) => throw new NotSupportedException();
-    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }

@@ -58,7 +58,8 @@ public sealed partial class VaultSession
             return !requireChecksum || IsBlob || HasAuthenticatedUriChecksum(this, uri, entry.Text("uriChecksum")) ? uri : null;
         }
 
-        public string? Read(string? value) => IsBlob ? value : BitwardenCrypto.DecryptText(value, itemKey ?? vaultKey);
+        public string? Read(string? value) => IsBlob ? value : ReadEncrypted(value);
+        public string? ReadEncrypted(string? value) => BitwardenCrypto.DecryptText(value, itemKey ?? vaultKey);
 
         public void Dispose()
         {

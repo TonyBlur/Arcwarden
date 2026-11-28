@@ -13,12 +13,13 @@ namespace Arcwarden;
 
 internal sealed partial class TrayContextMenu : IDisposable
 {
-    private const int Width = 220;
-    private const int Height = 124;
+    private const int MinimumWidth = 216;
+    private const int MaximumWidth = 320;
+    private const int ScreenGap = 4;
     private const int CornerPreferenceAttribute = 33;
     private const int BorderColorAttribute = 34;
     private const int NoBorderColor = unchecked((int)0xFFFFFFFE);
-    private const int SmallRoundedCorners = 3;
+    private const int DoNotRound = 1;
     private const int NonClientRenderingPolicy = 2;
     private const int DisableNonClientRendering = 1;
     private const int WindowStyleIndex = -16;
@@ -38,30 +39,42 @@ internal sealed partial class TrayContextMenu : IDisposable
 
     public void Show(Preferences preferences, Action open, bool unlocked, Action vaultAction, Action exit)
     {
-        if (_showing || !GetCursorPos(out var point)) return;
+        if (GetCursorPos(out var point))
+            ShowAt(new PointInt32(point.X, point.Y), preferences, open, unlocked, vaultAction, exit);
+    }
 
+    internal void ShowAt(PointInt32 cursor, Preferences preferences, Action open, bool unlocked, Action vaultAction, Action exit)
+    {
+        if (_showing) return;
         var window = _window ??= CreateWindow();
         var appWindow = window.AppWindow;
         var t = new UiText(preferences.Language);
         var menu = new StackPanel
         {
             RequestedTheme = preferences.Theme,
-            Padding = new Thickness(4, 5, 4, 5),
+            Padding = new Thickness(8),
+            Spacing = 2,
             TabFocusNavigation = KeyboardNavigationMode.Cycle,
             KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden,
         };
         AutomationProperties.SetName(menu, t.Get("Tray.TrayMenu"));
         menu.AddHandler(UIElement.PointerWheelChangedEvent,
             new PointerEventHandler((_, args) => args.Handled = true), handledEventsToo: true);
-        menu.Children.Add(Item(t.Get("Tray.OpenArcwarden"), "\uE8A7", open));
-        menu.Children.Add(Item(unlocked ? t.Get("Settings.LockVault") : t.Get("Unlock.UnlockVault"),
-            unlocked ? "\uE72E" : "\uE785", vaultAction));
-        menu.Children.Add(Item(t.Get("Tray.ExitArcwarden"), "\uF3B1", exit));
+        Button[] commands =
+        [
+            Item(t.Get("Tray.OpenArcwarden"), "\uE8A7", open),
+            Item(unlocked ? t.Get("Settings.LockVault") : t.Get("Unlock.UnlockVault"),
+                unlocked ? "\uE72E" : "\uE785", vaultAction),
+            Item(t.Get("Tray.ExitArcwarden"), "\uF3B1", exit),
+        ];
+        menu.Children.Add(commands[0]);
+        menu.Children.Add(commands[1]);
+        menu.Children.Add(new MenuFlyoutSeparator { IsHitTestVisible = false, IsTabStop = false, Margin = new Thickness(6, 0, 6, 0) });
+        menu.Children.Add(commands[2]);
         menu.KeyDown += (_, args) =>
         {
-            var count = menu.Children.Count;
-            var focused = FocusManager.GetFocusedElement(menu.XamlRoot) as UIElement;
-            var current = focused is null ? -1 : menu.Children.IndexOf(focused);
+            var count = commands.Length;
+            var current = Array.IndexOf(commands, FocusManager.GetFocusedElement(menu.XamlRoot) as Button);
             var target = args.Key switch
             {
                 VirtualKey.Up => current <= 0 ? count - 1 : current - 1,
@@ -71,7 +84,7 @@ internal sealed partial class TrayContextMenu : IDisposable
                 _ => -1,
             };
             if (target < 0) return;
-            ((Button)menu.Children[target]).Focus(FocusState.Keyboard);
+            commands[target].Focus(FocusState.Keyboard);
             args.Handled = true;
         };
 
@@ -82,14 +95,23 @@ internal sealed partial class TrayContextMenu : IDisposable
             Dismiss();
         };
         menu.KeyboardAccelerators.Add(escape);
-        menu.Loaded += (_, _) => ((Button)menu.Children[0]).Focus(FocusState.Programmatic);
-
-        if (_material != preferences.Material)
+        menu.Loaded += (_, _) =>
         {
-            window.SystemBackdrop = preferences.CreateBackdrop();
-            _material = preferences.Material;
+            // The menu separator and theme resources can change the desired size on first layout.
+            menu.InvalidateMeasure();
+            PositionAtCursor(window, menu, cursor, moveToDisplay: false);
+            ClipWindowEdge();
+            commands[0].Focus(FocusState.Pointer);
+        };
+        menu.SizeChanged += (_, _) => ClipWindowEdge();
+
+        var material = new AccessibilitySettings().HighContrast ? Material.Solid : preferences.Material;
+        if (_material != material)
+        {
+            window.SystemBackdrop = material == Material.Solid ? null : preferences.CreateBackdrop();
+            _material = material;
         }
-        if (preferences.Material == Material.Solid)
+        if (material == Material.Solid)
         {
             menu.ActualThemeChanged += (_, _) => SetSolidBackground(menu);
             SetSolidBackground(menu);
@@ -97,15 +119,15 @@ internal sealed partial class TrayContextMenu : IDisposable
 
         window.Title = t.Get("Tray.ArcwardenTrayMenu");
         window.Content = menu;
-        PositionAtCursor(window, new PointInt32(point.X, point.Y));
+        PositionAtCursor(window, menu, cursor, moveToDisplay: true);
+        RemoveNativeFrame();
+        ClipWindowEdge();
         _showing = true;
         // Keep light dismissal working when the shell cannot give this window foreground focus.
         _mouseHook ??= OnMouseInput;
         _outsideClickHook = SetWindowsHookEx(LowLevelMouse, Marshal.GetFunctionPointerForDelegate(_mouseHook),
             GetModuleHandle(0), 0);
         window.Activate();
-        RemoveNativeFrame();
-        ClipWindowEdge();
         _ = SetForegroundWindow(_handle);
     }
 
@@ -138,7 +160,13 @@ internal sealed partial class TrayContextMenu : IDisposable
             // The native hook structure begins with the screen point. Forward every click to Windows.
             var point = Marshal.PtrToStructure<CursorPoint>(data);
             if (point.X < bounds.Left || point.X >= bounds.Right || point.Y < bounds.Top || point.Y >= bounds.Bottom)
-                window.DispatcherQueue.TryEnqueue(Dismiss);
+            {
+                var menu = window.Content;
+                window.DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (ReferenceEquals(window.Content, menu)) Dismiss();
+                });
+            }
         }
         return CallNextHookEx(0, code, message, data);
     }
@@ -155,7 +183,8 @@ internal sealed partial class TrayContextMenu : IDisposable
         presenter.IsAlwaysOnTop = true;
         window.AppWindow.SetPresenter(presenter);
 
-        var corner = SmallRoundedCorners;
+        // The menu region already rounds the corners. System rounding adds a shadow outside that region.
+        var corner = DoNotRound;
         _handle = WinRT.Interop.WindowNative.GetWindowHandle(window);
         _ = DwmSetWindowAttribute(_handle,
             CornerPreferenceAttribute, in corner, sizeof(int));
@@ -183,49 +212,84 @@ internal sealed partial class TrayContextMenu : IDisposable
 
     private void ClipWindowEdge()
     {
-        if (!GetWindowRect(_handle, out var bounds)) return;
+        CursorPoint clientOrigin = default;
+        if (!GetWindowRect(_handle, out var bounds) || !GetClientRect(_handle, out var client)
+            || !ClientToScreen(_handle, ref clientOrigin)) return;
         var scale = Math.Max(96u, GetDpiForWindow(_handle)) / 96.0;
         var inset = (int)Math.Ceiling(2 * scale);
         var diameter = (int)Math.Round(14 * scale);
-        // WinUI's compositor leaves a thin bright outline on some Windows builds.
-        var region = CreateRoundRectRgn(inset, inset, bounds.Right - bounds.Left - inset,
-            bounds.Bottom - bounds.Top - inset, diameter, diameter);
+        if (client.Right <= 2 * inset || client.Bottom <= 2 * inset) return;
+
+        // The region uses window coordinates. Inset from the client edges, where WinUI draws the menu.
+        var left = clientOrigin.X - bounds.Left;
+        var top = clientOrigin.Y - bounds.Top;
+        // The GDI rounded region omits one pixel at its right and bottom endpoints.
+        var region = CreateRoundRectRgn(left + inset, top + inset, left + client.Right - inset + 1,
+            top + client.Bottom - inset + 1, diameter, diameter);
         if (region != 0 && SetWindowRgn(_handle, region, true) == 0)
             _ = DeleteObject(region);
     }
 
-    private static void PositionAtCursor(Window window, PointInt32 cursor)
+    private static void PositionAtCursor(Window window, FrameworkElement menu, PointInt32 cursor, bool moveToDisplay)
     {
         var area = DisplayArea.GetFromPoint(cursor, DisplayAreaFallback.Nearest).WorkArea;
         var appWindow = window.AppWindow;
         // Move the hidden window first so its DPI matches the cursor's monitor.
-        appWindow.Move(cursor);
+        if (moveToDisplay) appWindow.Move(cursor);
         var scale = Math.Max(96u, GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(window))) / 96.0;
-        var width = Math.Min((int)Math.Ceiling(Width * scale), area.Width);
-        var height = Math.Min((int)Math.Ceiling(Height * scale), area.Height);
-        var x = Math.Clamp(cursor.X - width + 8, area.X, area.X + area.Width - width);
-        var y = Math.Clamp(cursor.Y - height, area.Y, area.Y + area.Height - height);
-        if (cursor.Y - height < area.Y)
-            y = Math.Clamp(cursor.Y, area.Y, area.Y + area.Height - height);
-        appWindow.MoveAndResize(new RectInt32(x, y, width, height));
+        var availableWidth = Math.Min(MaximumWidth, area.Width / scale);
+        menu.MinWidth = Math.Min(MinimumWidth, availableWidth);
+        menu.Measure(new Windows.Foundation.Size(availableWidth, double.PositiveInfinity));
+        var width = (int)Math.Ceiling(menu.DesiredSize.Width * scale);
+        var height = (int)Math.Ceiling(menu.DesiredSize.Height * scale);
+        var gap = (int)Math.Ceiling(ScreenGap * scale);
+        var clientSize = new SizeInt32(Math.Min(width, area.Width), Math.Min(height, area.Height));
+        var currentClient = appWindow.ClientSize;
+        if (currentClient.Width != clientSize.Width || currentClient.Height != clientSize.Height)
+            appWindow.ResizeClient(clientSize);
+        var size = appWindow.Size;
+        var placement = MenuBounds(area, cursor, size.Width, size.Height, gap);
+        if (placement.Width != size.Width || placement.Height != size.Height)
+            appWindow.MoveAndResize(placement);
+        else
+            appWindow.Move(new PointInt32(placement.X, placement.Y));
+    }
+
+    internal static RectInt32 MenuBounds(RectInt32 area, PointInt32 cursor, int width, int height, int gap)
+    {
+        width = Math.Clamp(width, 1, area.Width);
+        height = Math.Clamp(height, 1, area.Height);
+        var right = area.X + area.Width;
+        var bottom = area.Y + area.Height;
+        var x = cursor.X < area.X ? area.X + gap : Math.Min(cursor.X + gap, right - gap) - width;
+        var below = Math.Max(cursor.Y, area.Y) + gap;
+        var y = below + height <= bottom ? below : Math.Min(cursor.Y, bottom) - height - gap;
+        return new RectInt32(Math.Clamp(x, area.X, right - width), Math.Clamp(y, area.Y, bottom - height), width, height);
     }
 
     private Button Item(string title, string glyph, Action action)
     {
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        content.Children.Add(WindowsIcons.Create(glyph));
-        content.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center });
+        var content = new Grid { ColumnSpacing = 10 };
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var icon = WindowsIcons.Create(glyph);
+        AutomationProperties.SetAccessibilityView(icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        content.Children.Add(icon);
+        var label = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(label, 1);
+        content.Children.Add(label);
         var item = new Button
         {
             Content = content,
-            Height = 38,
-            Padding = new Thickness(10, 0, 10, 0),
+            MinHeight = 34,
+            Padding = new Thickness(10, 5, 10, 5),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(4),
         };
+        if (Application.Current.Resources.TryGetValue("SubtleButtonStyle", out var resource) && resource is Style style)
+            item.Style = style;
         AutomationProperties.SetName(item, title);
         item.Click += (_, _) =>
         {
@@ -293,6 +357,14 @@ internal sealed partial class TrayContextMenu : IDisposable
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetWindowRect(nint window, out WindowRect rectangle);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetClientRect(nint window, out WindowRect rectangle);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ClientToScreen(nint window, ref CursorPoint point);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -34,7 +34,8 @@ internal static class BrowserSdkChecks
         var denied = true;
         byte[]? issued = null;
         using var cancelled = new CancellationTokenSource();
-        Task<int> Status(Guid id, CancellationToken _) => Task.FromResult(id == user ? 0 : -1);
+        var availability = 0;
+        Task<int> Status(Guid id, CancellationToken _) => Task.FromResult(id == user ? availability : -1);
         Task<bool> Authenticate(CancellationToken _) => Task.FromResult(true);
         Task<byte[]?> Unlock(Guid id, CancellationToken token)
         {
@@ -69,6 +70,12 @@ internal static class BrowserSdkChecks
         Assert((await Call("DiscoverRequest", null)).GetProperty("version").GetString() == "1.2.3", "Discover version");
         Assert((await Call("GetBiometricsStatus", new { user_id = user })).GetString() == "Available", "Matching account");
         Assert((await Call("GetBiometricsStatus", new { user_id = other })).GetString() == "NotEnabled", "Unknown account");
+        availability = 1;
+        Assert((await Call("GetBiometricsStatus", new { user_id = user })).GetString() == "UnlockNeeded",
+            "An SDK client can fall back immediately when the desktop vault is locked");
+        Assert((await Call("UnlockBiometrics", new { user_id = user })).GetProperty("user_key").ValueKind == JsonValueKind.Null
+            && calls == 0, "A locked SDK session cannot initiate Hello or return a key");
+        availability = 0;
         Assert((await Call("AuthenticateBiometrics", null)).GetBoolean(), "UV returns a boolean");
         Assert((await Call("UnlockBiometrics", new { user_id = other })).GetProperty("user_key").ValueKind == JsonValueKind.Null
             && calls == 0, "Wrong account cannot initiate the unlock prompt");
