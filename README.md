@@ -10,7 +10,7 @@
   <a href="#build-from-source"><img src="https://img.shields.io/badge/Windows-11%20x64-0078D4" alt="Windows 11 x64" height="20"></a>
   <a href="#build-from-source"><img src="https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet" alt=".NET 11" height="20"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT license" height="20"></a>
-  <a href="https://crowdin.com/project/arcwarden"><img src="https://img.shields.io/badge/Crowdin-Translate-2e8555" alt="Translate Arcwarden on Crowdin" height="20"></a>
+  <a href="https://crowdin.com/project/arcwarden"><img src="https://badges.crowdin.net/arcwarden/localized.svg" alt="Crowdin translation progress" height="20"></a>
 </p>
 
 <p align="center">
@@ -36,11 +36,11 @@ Arcwarden is an independent client built with .NET, WinUI 3, and Microsoft UI Re
 
 Native Windows UI, shown with synthetic demonstration data. Click an image to view it at full size.
 
-[![Vault with website icons and item actions](docs/screenshots/vault.jpg)](docs/screenshots/vault.jpg)
+[![Vault list and item details](docs/screenshots/en-US/vault.png)](docs/screenshots/en-US/vault.png)
 
 | Generator | Settings |
 | --- | --- |
-| [![Password generator and options](docs/screenshots/generator.jpg)](docs/screenshots/generator.jpg) | [![Startup, background operation, language and appearance settings](docs/screenshots/settings.jpg)](docs/screenshots/settings.jpg) |
+| [![Password generator and options](docs/screenshots/en-US/generator.png)](docs/screenshots/en-US/generator.png) | [![Startup, background operation, language and appearance settings](docs/screenshots/en-US/settings.png)](docs/screenshots/en-US/settings.png) |
 
 ## Build from source
 

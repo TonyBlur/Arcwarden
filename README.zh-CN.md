@@ -10,7 +10,7 @@
   <a href="#从源码构建"><img src="https://img.shields.io/badge/Windows-11%20x64-0078D4" alt="Windows 11 x64" height="20"></a>
   <a href="#从源码构建"><img src="https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet" alt=".NET 11" height="20"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT 许可证" height="20"></a>
-  <a href="https://crowdin.com/project/arcwarden"><img src="https://img.shields.io/badge/Crowdin-Translate-2e8555" alt="在 Crowdin 翻译 Arcwarden" height="20"></a>
+  <a href="https://crowdin.com/project/arcwarden"><img src="https://badges.crowdin.net/arcwarden/localized.svg" alt="Crowdin 翻译进度" height="20"></a>
 </p>
 
 <p align="center">
@@ -36,11 +36,11 @@ Arcwarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 
 以下为使用合成演示数据的 Windows 原生界面。点击图片可查看原图。
 
-[![密码库、网站图标与项目操作](docs/screenshots/vault.jpg)](docs/screenshots/vault.jpg)
+[![密码库列表与项目详情](docs/screenshots/zh-CN/vault.png)](docs/screenshots/zh-CN/vault.png)
 
 | 生成器 | 设置 |
 | --- | --- |
-| [![密码生成器与选项](docs/screenshots/generator.jpg)](docs/screenshots/generator.jpg) | [![启动、后台运行、语言与外观设置](docs/screenshots/settings.jpg)](docs/screenshots/settings.jpg) |
+| [![密码生成器与选项](docs/screenshots/zh-CN/generator.png)](docs/screenshots/zh-CN/generator.png) | [![启动、后台运行、语言与外观设置](docs/screenshots/zh-CN/settings.png)](docs/screenshots/zh-CN/settings.png) |
 
 ## 从源码构建
 
