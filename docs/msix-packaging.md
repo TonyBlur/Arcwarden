@@ -38,7 +38,7 @@ Store candidates use the Partner Center package name, publisher, and display nam
 
 MSIX installs keep preferences and encrypted vault caches in the package's Windows-managed local data directory. The packaged startup switch uses a native Windows startup task and is disabled by default. Windows can manage this switch independently of Arcwarden.
 
-The initial x64 candidates with package version 1.0.0.0 matched the Partner Center package family. Windows App Certification Kit 10.0.26100.9457 returned PASS for the managed and Native AOT candidates with PerMonitorV2 manifests. Both reports list two optional failures in bundled metadata validation and process-launch detection. These runs used a Windows Insider installation.
+Both rebuilt x64 candidates with package version 1.0.0.0 matched the Partner Center package family. Windows App Certification Kit 10.0.26100.9457 returned PASS for the managed and Native AOT candidates with PerMonitorV2 manifests. Both reports list two optional failures in bundled metadata validation and process-launch detection. These runs used a Windows Insider installation.
 
 An isolated Native AOT package test installed and launched versions 1.0.0.0 and 1.0.1.0 under a separate package identity on the same Windows Insider installation. Both versions exited normally. Windows retained the synthetic account preferences and encrypted vault cache byte for byte after the update, and the production cache decoder opened the test note without a network request.
 

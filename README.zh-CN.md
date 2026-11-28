@@ -10,7 +10,7 @@
   <a href="#从源码构建"><img src="https://img.shields.io/badge/Windows-11%20x64-0078D4" alt="Windows 11 x64" height="20"></a>
   <a href="#从源码构建"><img src="https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet" alt=".NET 11" height="20"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT 许可证" height="20"></a>
-  <a href="https://crowdin.com/project/bytewarden"><img src="https://badges.crowdin.net/bytewarden/localized.svg" alt="Crowdin 翻译进度" height="20"></a>
+  <a href="https://crowdin.com/project/arcwarden"><img src="https://img.shields.io/badge/Crowdin-Translate-2e8555" alt="在 Crowdin 翻译 Arcwarden" height="20"></a>
 </p>
 
 <p align="center">
@@ -103,7 +103,7 @@ Windows CI 会在拉取请求和推送到 main 时构建 x64 解决方案、运�
 
 - **反馈问题或建议功能：** 在 [Issues](https://github.com/TonyBlur/Arcwarden/issues) 中提供复现步骤、应用与 Windows 版本、服务器类型和预期行为。截图与日志应先脱敏，不要提交密码、验证码、会话令牌或真实密码库导出文件。发现疑似安全漏洞时，请先私下联系维护者，再决定如何披露技术细节。
 - **提交改进：** 先查看[功能覆盖清单](docs/feature-coverage.md)，较大改动先通过 Issue 讨论，每个 PR 聚焦一个问题。使用系统 .NET SDK 构建，运行相关[回归验证](#回归验证)，并说明行为变化及验证方式。自动化测试使用合成账户和数据。
-- **参与本地化。** 前往 [Arcwarden 的 Crowdin 项目](https://crowdin.com/project/bytewarden)，选择目标语言并提交翻译建议。也可以通过 GitHub 修改或新增语言资源，步骤见[本地化指南](docs/localization.zh-CN.md)。
+- **参与本地化。** 前往 [Arcwarden 的 Crowdin 项目](https://crowdin.com/project/arcwarden)，选择目标语言并提交翻译建议。也可以通过 GitHub 修改或新增语言资源，步骤见[本地化指南](docs/localization.zh-CN.md)。
 - **同步维护文档：** 修改共用说明或功能描述时，请同步更新[英文 README](README.md) 与本文件，默认 README 保持英文。贡献适用项目的 [MIT 许可证](LICENSE)，并须保留第三方许可证和署名。
 
 ## 许可证与致谢
