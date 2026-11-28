@@ -1,6 +1,6 @@
 # 本地化
 
-要在线贡献翻译，请登录 [Arcwarden 的 Crowdin 项目](https://crowdin.com/project/bytewarden)，选择目标语言，打开应用资源文件并提交译文。编辑器的用法见 [Crowdin 译者指南](https://support.crowdin.com/for-translators/)。
+要在线贡献翻译，请登录 [Arcwarden 的 Crowdin 项目](https://crowdin.com/project/arcwarden)，选择目标语言，打开应用资源文件并提交译文。编辑器的用法见 [Crowdin 译者指南](https://support.crowdin.com/for-translators/)。
 
 Arcwarden 将 Windows 界面文案集中在[英文](../src/Arcwarden/Strings/en-US/App.resw)和[简体中文](../src/Arcwarden/Strings/zh-CN/App.resw)资源中。英文是源文案，也是缺少翻译时的回退语言。语言资源随应用打包。
 

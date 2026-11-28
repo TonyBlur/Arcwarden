@@ -10,7 +10,7 @@
   <a href="#build-from-source"><img src="https://img.shields.io/badge/Windows-11%20x64-0078D4" alt="Windows 11 x64" height="20"></a>
   <a href="#build-from-source"><img src="https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet" alt=".NET 11" height="20"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT license" height="20"></a>
-  <a href="https://crowdin.com/project/bytewarden"><img src="https://badges.crowdin.net/bytewarden/localized.svg" alt="Crowdin translation progress" height="20"></a>
+  <a href="https://crowdin.com/project/arcwarden"><img src="https://img.shields.io/badge/Crowdin-Translate-2e8555" alt="Translate Arcwarden on Crowdin" height="20"></a>
 </p>
 
 <p align="center">
@@ -105,7 +105,7 @@ Contributions to code, native Windows design, accessibility, documentation, and 
 
 - **Report a problem or suggest a feature:** open an [issue](https://github.com/TonyBlur/Arcwarden/issues) with reproduction steps, the app and Windows versions, server type, and expected behavior. Redact screenshots and logs; never include passwords, verification codes, session tokens, or real vault exports. For a suspected vulnerability, contact a maintainer privately before sharing technical details in an issue.
 - **Contribute a change:** check the [feature coverage checklist](docs/feature-coverage.md), discuss larger changes in an issue, and keep each pull request focused. Build with the system .NET SDK, run the relevant [regression checks](#regression-checks), and describe the behavior changed and how it was verified. Use synthetic accounts and records for automated tests.
-- **Improve localization:** Choose a language and suggest translations on the [Arcwarden Crowdin project](https://crowdin.com/project/bytewarden). The [localization guide](docs/localization.md) also explains how to edit or add language resources through GitHub.
+- **Improve localization:** Choose a language and suggest translations on the [Arcwarden Crowdin project](https://crowdin.com/project/arcwarden). The [localization guide](docs/localization.md) also explains how to edit or add language resources through GitHub.
 - **Keep documentation aligned:** update both this English README and [简体中文](README.zh-CN.md) when changing shared instructions or feature descriptions. The default README remains English. Contributions are covered by the project's [MIT license](LICENSE); preserve third-party licenses and attribution.
 
 ## License and credits

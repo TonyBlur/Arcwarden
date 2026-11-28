@@ -1,6 +1,6 @@
 # Localization
 
-To translate online, sign in to the [Arcwarden Crowdin project](https://crowdin.com/project/bytewarden), select a target language, and open the app resource file to suggest translations. The [Crowdin translator guide](https://support.crowdin.com/for-translators/) explains how to use the editor.
+To translate online, sign in to the [Arcwarden Crowdin project](https://crowdin.com/project/arcwarden), select a target language, and open the app resource file to suggest translations. The [Crowdin translator guide](https://support.crowdin.com/for-translators/) explains how to use the editor.
 
 Arcwarden stores Windows interface text in [English](../src/Arcwarden/Strings/en-US/App.resw) and [Simplified Chinese](../src/Arcwarden/Strings/zh-CN/App.resw) resource files. English is the source and fallback for untranslated strings. Each language is packaged with the application.
 
