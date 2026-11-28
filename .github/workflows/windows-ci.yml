@@ -1,0 +1,40 @@
+name: Windows CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Build the x64 solution
+        run: dotnet build Arcwarden.slnx --configuration Release -p:Platform=x64
+
+      - name: Run core regression checks
+        run: dotnet run --project tests/Arcwarden.Core.Tests --configuration Release -p:Platform=x64 --no-build
+
+      - name: Validate localization catalogs
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/Test-Localization.ps1
