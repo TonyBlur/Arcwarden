@@ -4,7 +4,6 @@ artifacts/
 .vs/
 *.user
 .arcwarden-build.local.json
-.bytewarden-build.local.json
 /vaults/
 /avatars/
 /preferences.json

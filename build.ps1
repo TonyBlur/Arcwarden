@@ -8,9 +8,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $localConfigPath = Join-Path $PSScriptRoot '.arcwarden-build.local.json'
-if (!(Test-Path -LiteralPath $localConfigPath -PathType Leaf)) {
-    $localConfigPath = Join-Path $PSScriptRoot '.bytewarden-build.local.json'
-}
 $localConfig = if (Test-Path -LiteralPath $localConfigPath -PathType Leaf) {
     Get-Content -LiteralPath $localConfigPath -Raw | ConvertFrom-Json
 } else { $null }
