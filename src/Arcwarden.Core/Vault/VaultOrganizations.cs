@@ -23,7 +23,7 @@ public sealed partial class VaultSession
         }
     }
 
-    private bool PolicyApplies(JsonElement policy)
+    private bool PolicyApplies(JsonElement policy, bool exemptOwners = true, bool exemptAdmins = true)
     {
         if (policy.Field("enabled").ValueKind != JsonValueKind.True) return false;
         if (!Guid.TryParse(policy.Text("organizationId"), out var organizationId)) return true;
@@ -36,8 +36,9 @@ public sealed partial class VaultSession
         var status = organization.Field("status");
         if (status.ValueKind == JsonValueKind.Number && status.TryGetInt32(out var membership) && membership is not (1 or 2)) return false;
         var role = organization.Field("type");
-        return !(role.ValueKind == JsonValueKind.Number && role.TryGetInt32(out var value) && value is 0 or 1)
-            && !Guid.TryParse(organization.Text("providerId"), out _);
+        var roleExempt = role.ValueKind == JsonValueKind.Number && role.TryGetInt32(out var value)
+            && (value == 0 && exemptOwners || value == 1 && exemptAdmins);
+        return !roleExempt && !Guid.TryParse(organization.Text("providerId"), out _);
     }
 
     private void ClearOrganizationKeys()
@@ -59,17 +60,10 @@ public sealed partial class VaultSession
             .GroupBy(entry => Guid.Parse(entry.Text("id")!)).Where(group => group.Count() == 1)
             .Select(group => group.Single()).ToArray();
         if (entries.Length == 0) return;
-        byte[]? privateKey = null;
         try
         {
-            var wrapped = _v2Keys?.WrappedPrivateKey ?? profile.Object("accountKeys").Object("publicKeyEncryptionKeyPair").Text("wrappedPrivateKey")
-                ?? profile.Text("privateKey");
-            if (string.IsNullOrEmpty(wrapped)) return;
-            privateKey = _v2Keys is null ? BitwardenCrypto.Decrypt(wrapped, userKey)
-                : BitwardenCoseCrypto.UnwrapAccountKey(wrapped, userKey, signing: false);
-            using var rsa = RSA.Create();
-            rsa.ImportPkcs8PrivateKey(privateKey, out var consumed);
-            if (consumed != privateKey.Length || rsa.KeySize != 2048) return;
+            using var rsa = OpenAccountPrivateKey(userKey);
+            if (rsa is null || rsa.KeySize != 2048) return;
             foreach (var entry in entries)
             {
                 var status = entry.Field("status");
@@ -100,7 +94,6 @@ public sealed partial class VaultSession
             }
         }
         catch (Exception error) when (error is CryptographicException or FormatException or BitwardenException) { }
-        finally { if (privateKey is not null) CryptographicOperations.ZeroMemory(privateKey); }
     }
 
     private bool HasOrganizationAccess(JsonElement cipher)

@@ -22,13 +22,15 @@ Arcwarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 
 ## 功能
 
-- **密码库** — 登录 bitwarden.com、bitwarden.eu 或可自定义服务地址的自托管 HTTPS 服务器。支持新增、克隆和编辑登录、支付卡、身份、安全笔记、SSH 密钥、银行账户、驾照和护照；管理附件，从项目菜单复制字段，按名称或日期排序，以及批量归档和删除。解锁时可自动同步。较新的项目类型需要服务器版本支持。
+- **密码库** — 登录 bitwarden.com、bitwarden.eu 或可自定义服务地址的自托管 HTTPS 服务器。企业单点登录在默认浏览器中完成身份验证，随后使用主密码解锁受支持的密码库。兼容服务器上的已注册通行密钥可以通过 Windows WebAuthn 登录，为密码库加密配置的通行密钥，在同步加密密钥后也能在本机解锁已登录的会话。两步验证可在账户已启用的 WebAuthn 安全密钥、身份验证器、邮件验证码、YubiKey 一次性密码或 Duo Universal Prompt 中选择。支持新增、克隆和编辑登录、支付卡、身份、安全笔记、SSH 密钥、银行账户、驾照和护照；管理附件，从项目菜单复制字段，按名称或日期排序，以及批量归档和删除。解锁时可自动同步。较新的项目类型需要服务器版本支持。
+- **SSH 代理** — 在「设置 → 连接」中为 Windows OpenSSH 启用 SSH 代理。当前密码库解锁后，可运行 `ssh-add -L` 列出可用密钥。客户端请求 Ed25519 或 RSA SHA-2 签名时，Arcwarden 默认弹窗确认。可在「SSH 授权」中记住指定密钥和范围的授权直到锁定，也可自动允许已验证的请求。启用主密码复验的项目始终要求验证。
+- **密码库搜索** — 在当前分类内按名称、ID、用户名、主机名或备注搜索。以 `>` 开头可使用高级语法，例如 `>login.uris:9443` 或 `>+name:work -name:old`，支持通配符和模糊匹配。
 - **Windows 集成** — 支持云母、亚克力和纯色背景。保存窗口位置和大小，支持开机自启动、后台运行及系统托盘菜单。侧栏的密码库与工具为同级独立折叠分组，可在设置中选择显示的分类和工具；记住折叠状态，并区分可滚动菜单与固定的账户和设置入口。
 - **安全** — 自定义会话超时条件和锁定或退出登录动作。PIN 和 Windows Hello 按账户保存。应用重启后首次解锁需要主密码。项目可开启再次验证主密码，在查看、编辑或复制前进行验证，关闭访问范围或锁定后撤销授权。
 - **离线访问** — 无需连接服务器，即可用主密码解锁上次同步的密码库。本地主密码、PIN 或 Windows Hello 解锁后均会立即尝试同步一次，不受定时同步开关影响。连接失败时仍可用只读副本查看、搜索、复制和生成验证码，联网后通过同步恢复连接。本地密码库和会话令牌采用认证加密，密码解锁元数据由 Windows 保护。注销时删除本地缓存。
 - **生成器与 TOTP** — 生成密码、密码短语、用户名和电子邮箱地址。支持通过 SimpleLogin、Addy.io、Firefox Relay、Fastmail、Forward Email 和 DuckDuckGo 创建转发别名。编辑登录项目时可直接使用同一套用户名和密码生成器。附加地址和 Catch-all 地址支持随机标识，也可以在编辑项目时使用登录网址的主机名。独立生成器和项目编辑器共享该账户记住的生成选项。从已有 TOTP 密钥的登录项目复制动态验证码。
-- **Send** — 通过限时链接分享加密文本或文件。支持搜索、按类型筛选、编辑、停用、私密备注，以及独立的自定义到期和删除日期。编辑已有 Send 时可更换访问方式、密码或接收者，原链接继续有效。将受限 Send 改为任何持有链接的人可访问时需要确认。可从项目菜单或详情窗格分享符合条件的密码库项目，设置链接有效期和仅一次访问，并管理有效链接。接收者验证邮箱后即可查看加密快照。
-- **导入与导出** — 导入 Bitwarden JSON 和 CSV、浏览器 CSV、LastPass CSV、Dashlane 的 CSV、ZIP 或旧版 JSON、带列标题的 1Password CSV、1Password 8 的 .1pux 或 export.data、KeePass 2 XML 或加密 KDBX，以及 Proton Pass JSON 或 ZIP。验证主密码后，可将个人项目导出为 JSON、CSV、两种 Bitwarden 加密 JSON 格式，或含附件的 ZIP。同步后，可将有权管理的集合中符合条件的项目导出为 JSON 或 CSV。CSV 包含登录和安全笔记。
+- **Send** — 通过限时链接分享加密文本或文件。支持搜索、按类型筛选、编辑、停用、私密备注，以及独立的自定义到期和删除日期。离线时可查看已同步的 Send，并复制仍有效的链接。编辑已有 Send 时可更换访问方式、密码或接收者，原链接继续有效。将受限 Send 改为任何持有链接的人可访问时需要确认。可从项目菜单或详情窗格分享符合条件的密码库项目，设置链接有效期和仅一次访问，并管理有效链接。接收者验证邮箱后即可查看加密快照。
+- **导入与导出** — 导入 Bitwarden JSON 和 CSV、浏览器 CSV、Apple 密码／Safari CSV、NordPass CSV、LastPass 密码库和旧版表单资料 CSV、Dashlane 的 CSV、ZIP 或旧版 JSON、Enpass JSON 或 CSV、Keeper JSON 或 CSV、RoboForm CSV、带列标题的 1Password CSV、1Password 8 的 .1pux 或 export.data、KeePass 2 XML 或加密 KDBX、Password Safe XML，以及 Proton Pass JSON 或 ZIP。验证主密码后，可将个人项目导出为 JSON、CSV、两种 Bitwarden 加密 JSON 格式，或含附件的 ZIP。同步后，可将有权管理的集合中符合条件的项目导出为 JSON 或 CSV。CSV 包含登录和安全笔记。
 
 ## 界面截图
 
@@ -62,9 +64,9 @@ Arcwarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 
 ## 兼容范围
 
-目前支持使用旧版 AES-CBC 加密、PBKDF2 或 Argon2id 的个人密码库。这些账户也可以查看和编辑使用 XAES-256-GCM COSE 密钥的字段加密项目，并读取支持的整项加密项目。组织密码库已支持部分 RSA 密钥格式、集合筛选，以及带权限校验的创建、克隆、编辑和集合调整。支持将个人项目及其附件转移到组织。V2 账户支持主密码登录、加密离线解锁、同步，以及个人整项加密项目的新增、编辑、克隆和加密附件。个人密码库也支持收藏、归档、回收站、恢复、永久删除和加密文件夹。在 V2 账户中编辑并保存有完整性校验的旧版个人项目时，该项目会升级为整项加密，并保留原有附件。没有完整性校验的旧项目内容仍为只读。V2 个人密码库可导出为账户限制或密码保护的加密 JSON、明文 JSON 或 CSV，以及含附件的 ZIP。个人导入支持明文、账户限制和密码保护的 Bitwarden JSON、Bitwarden CSV，以及已支持的浏览器和密码管理器格式。导入和导出均遵守组织策略，包括所有权和项目类型限制。V2 账户也可以创建、编辑和撤销文本、文件和密码库项目 Send。V2 组织项目写入、整个账户从 V1 升级到 V2，以及 SSO 和通行密钥登录仍在开发中。Send 文件上传和接收者验证取决于服务器版本与账户策略。
+目前支持使用旧版 AES-CBC 加密、PBKDF2 或 Argon2id 的个人密码库。这些账户也可以查看和编辑使用 XAES-256-GCM COSE 密钥的字段加密项目，并读取支持的整项加密项目。组织密码库已支持部分 RSA 密钥格式、集合筛选，以及带权限校验的创建、克隆、编辑和集合调整。支持将个人项目及其附件转移到组织。V2 账户支持主密码登录、加密离线解锁、同步，以及个人整项加密项目的新增、编辑、克隆和加密附件。个人密码库也支持收藏、归档、回收站、恢复、永久删除和加密文件夹。在 V2 账户中编辑并保存有完整性校验的旧版个人项目时，该项目会升级为整项加密，并保留原有附件。没有完整性校验的旧项目内容仍为只读。V2 个人密码库可导出为账户限制或密码保护的加密 JSON、明文 JSON 或 CSV，以及含附件的 ZIP。个人导入支持明文、账户限制和密码保护的 Bitwarden JSON、Bitwarden CSV，以及已支持的浏览器和密码管理器格式。导入和导出均遵守组织策略，包括所有权和项目类型限制。V2 账户也可以创建、编辑和撤销文本、文件和密码库项目 Send。V2 组织项目写入、整个账户从 V1 升级到 V2，以及企业 SSO 的受信任设备解锁、密钥连接器、首次开户和通行密钥管理仍在开发中。Send 文件上传和接收者验证取决于服务器版本与账户策略。
 
-Chrome、Edge 和 Firefox 的浏览器连接支持旧版原生消息协议，以及 Bitwarden SDK IPC 使用的 P-256 Noise 通道。Firefox 在「设置 → 连接」中有独立开关。解锁请求支持旧版和 V2 账户，需要同一账户并经 Windows Hello 确认。现有 Bitwarden 宿主注册在对应浏览器组中优先。新版 Bitwarden 桌面端在启动时会自动注册连接。每个浏览器同一时间只能连接一个桌面端。已用合成账户和密钥测试官方 SDK 与 Windows 宿主互通。真实浏览器扩展与 Windows Hello 联调仍待验证。
+Chrome、Edge 和 Firefox 的浏览器连接支持旧版原生消息协议，以及 Bitwarden SDK IPC 使用的 P-256 Noise 通道。在「设置 → 连接」中用一个开关管理这三个浏览器。解锁请求支持旧版和 V2 账户，需要同一账户并经 Windows Hello 确认。替换其他桌面客户端正在使用的注册前，Arcwarden 会先让你确认。新版 Bitwarden 桌面端在启动时会自动注册连接。每个浏览器同一时间只能连接一个桌面端。已用合成账户和密钥测试官方 SDK 与 Windows 宿主互通。真实浏览器扩展与 Windows Hello 联调仍待验证。
 
 [功能覆盖清单](docs/feature-coverage.md)记录了当前实现与官方客户端的剩余差距。目前尚未实现全部功能对齐。
 
@@ -75,6 +77,8 @@ Chrome、Edge 和 Firefox 的浏览器连接支持旧版原生消息协议，以
 ```powershell
 dotnet run --project tests/Arcwarden.Core.Tests --artifacts-path artifacts/checks
 ```
+
+Windows CI 会在拉取请求和推送到 main 时构建 x64 解决方案、运行核心回归套件并验证本地化资源。可用 `-- --list` 列出套件，或用 `-- --filter Browser` 运行匹配的套件。运行器结束前会汇总所有失败。
 
 测试使用合成 HTTP 处理器，不连接真实服务器。覆盖当前和旧版 Send 格式、加密请求、链接与密码保护、日期、并发编辑、文件元数据、项目主密码复验范围、组织密钥与集合权限、加密创建与克隆、所有权策略、取消和锁定行为。新增检查覆盖银行账户、驾照和护照的全部字段、证件日期加密、快捷复制权限，以及两种受支持用户密钥下的 JSON/ZIP 导出与重新导入，并输出大型合成密码库的索引查询耗时。真实服务器兼容性需要另外验证。
 
@@ -104,6 +108,6 @@ dotnet run --project tests/Arcwarden.Core.Tests --artifacts-path artifacts/check
 
 ## 许可证与致谢
 
-Arcwarden 采用 [MIT 许可证](LICENSE)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[Konscious.Security.Cryptography](https://github.com/kmaragon/Konscious.Security.Cryptography)、[BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md) 和 [System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+Arcwarden 采用 [MIT 许可证](LICENSE)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[Konscious.Security.Cryptography](https://github.com/kmaragon/Konscious.Security.Cryptography)、[BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md)、[LunrCore](licenses/LunrCore.txt)、[SSH.NET](licenses/SSH.NET.txt)、[System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor)、[ASP.NET Core SignalR](https://github.com/dotnet/aspnetcore) 和 [MessagePack for C#](https://github.com/MessagePack-CSharp/MessagePack-CSharp)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 
 协议和设计参考了 [Bitwarden 桌面客户端](https://github.com/bitwarden/clients)和 [Bitwarden Android](https://github.com/bitwarden/android)。

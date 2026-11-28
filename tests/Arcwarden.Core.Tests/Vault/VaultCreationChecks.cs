@@ -23,6 +23,8 @@ internal static class VaultCreationChecks
                     CustomFields = [new("Synthetic custom field", Value: "synthetic custom value")] };
                 var id = await session.CreateItemWithIdAsync(draft, CancellationToken.None);
                 Check(id == server.Created && id != Guid.Empty, "Creation must use the server ID, never a name lookup");
+                Check(server.LastWrite!["encryptedFor"]?.ToString() == session.UserId.ToString(),
+                    "The encrypted record must be bound to the authenticated user.");
                 Check(!server.LastWrite!.ToJsonString().Contains("synthetic new project notes"), "Created fields must stay encrypted");
                 await session.SyncAsync(CancellationToken.None);
                 var saved = session.ReadEditDraft(id)!;
@@ -37,6 +39,8 @@ internal static class VaultCreationChecks
                 Fields = new Dictionary<string, string>(organizationDraft.Fields) { ["name"] = "Synthetic organization staged project" },
             }, CancellationToken.None);
             Check(owned == server.Created && server.LastPath!.EndsWith("/ciphers/create"), "Organization creation must return its own ID");
+            Check(server.LastWrite!["encryptedFor"]?.ToString() == session.UserId.ToString(),
+                "Organization creation must be bound to the authenticated member.");
         }
 
         foreach (var mode in new[] { "missing-id", "empty-id", "existing-id", "wrong-type", "wrong-key", "invalid-json", "server-error", "lost-response", "cancelled-response" })

@@ -1,9 +1,11 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Arcwarden.Core;
 
@@ -11,15 +13,29 @@ public enum BitwardenProblem
 {
     SignInRejected, TwoFactorRequired, NewDeviceRequired, UnsupportedSignIn, UnsupportedKdf,
     UnsupportedEncryption, SessionExpired, InvalidServerResponse, Offline,
+    UnknownLoginDevice, DeviceLoginExpired, SsoExpired, SsoAccountMismatch, UnsupportedSsoUnlock,
+    PasskeyUnavailable, PasskeyAccountMismatch, PasskeyExpired,
 }
 
 public sealed class BitwardenException(BitwardenProblem problem, int? provider = null) : Exception(problem.ToString())
 {
     public BitwardenProblem Problem { get; } = problem;
     public int? Provider { get; } = provider;
+    public IReadOnlyList<TwoFactorMethod> TwoFactorMethods { get; init; } = [];
+    public string? ObscuredEmail { get; init; }
+    internal string? SsoEmailSessionToken { get; init; }
+    internal WebAuthnRequest? WebAuthn { get; init; }
+    internal DuoTwoStep? Duo { get; init; }
+    internal DuoTwoStep? OrganizationDuo { get; init; }
+    internal bool IsUnsupportedTwoFactorChallenge { get; init; }
 }
 
-public sealed record VerificationCode(string Value, int? Provider);
+public enum TwoFactorMethod { Authenticator = 0, Email = 1, Duo = 2, YubiKeyOtp = 3, OrganizationDuo = 6, WebAuthn = 7 }
+
+public sealed record VerificationCode(string Value, int? Provider)
+{
+    public bool RememberDevice { get; init; }
+}
 
 public sealed partial class BitwardenClient
 {
@@ -34,7 +50,12 @@ public sealed partial class BitwardenClient
     internal BitwardenClient(HttpClient http) => _http = http;
 
     public async Task<VaultSession> SignInAsync(AccountProfile account, string masterPassword, Guid device,
-        VerificationCode? code, CancellationToken cancellation)
+        VerificationCode? code, CancellationToken cancellation) =>
+        (await SignInWithRememberedDeviceAsync(account, masterPassword, device, code, cancellation).ConfigureAwait(false)).Session;
+
+    internal async Task<(VaultSession Session, RememberedTwoFactorToken? DeviceToken, bool RememberDeviceFailed)>
+        SignInWithRememberedDeviceAsync(AccountProfile account, string masterPassword, Guid device,
+            VerificationCode? code, CancellationToken cancellation, RememberedTwoFactorToken? rememberedToken = null)
     {
         if (!account.IsValid()) throw new ArgumentException(nameof(account));
         var email = account.Email.Trim().ToLowerInvariant();
@@ -56,18 +77,25 @@ public sealed partial class BitwardenClient
                 ["deviceIdentifier"] = device.ToString(),
                 ["deviceName"] = "Arcwarden for Windows",
             };
-            var hash = Rfc2898DeriveBytes.Pbkdf2(masterKey, password, 1, HashAlgorithmName.SHA256, 32);
-            try { form["password"] = Convert.ToBase64String(hash); }
-            finally { CryptographicOperations.ZeroMemory(hash); }
-            if (code?.Provider is { } provider)
+            form["password"] = PasswordAuthenticationHash(masterKey, password);
+            var savedToken = code is null
+                ? RememberedDevice.Open(rememberedToken, account, device, masterKey, DateTimeOffset.UtcNow)
+                : null;
+            var response = savedToken is null ? code : new VerificationCode(savedToken, RememberedDevice.Provider);
+            var rememberDevice = response is { RememberDevice: true, Provider: { } mode }
+                && SupportedTwoFactorMethods.Contains((TwoFactorMethod)mode);
+            if (response?.Provider is { } provider)
             {
                 form["twoFactorProvider"] = provider.ToString(CultureInfo.InvariantCulture);
-                form["twoFactorToken"] = code.Value;
-                form["twoFactorRemember"] = "0";
+                form["twoFactorToken"] = response.Value;
+                form["twoFactorRemember"] = rememberDevice ? "1" : "0";
             }
-            else if (code is not null) form["newDeviceOtp"] = code.Value;
+            else if (response is not null) form["newDeviceOtp"] = response.Value;
 
             var tokens = await TokenAsync(account, form, email, cancellation).ConfigureAwait(false);
+            var protectedToken = rememberDevice
+                ? RememberedDevice.Protect(tokens.Text("twoFactorToken"), account, device, masterKey, DateTimeOffset.UtcNow)
+                : savedToken is null ? null : rememberedToken;
             var unlock = tokens.Object("userDecryptionOptions").Object("masterPasswordUnlock");
             var wrapped = unlock.Text("masterKeyEncryptedUserKey") ?? tokens.Text("key");
             if (wrapped is null || tokens.Field("forcePasswordReset").ValueKind == JsonValueKind.True)
@@ -81,23 +109,20 @@ public sealed partial class BitwardenClient
             userKey = BitwardenCrypto.UnwrapUserKey(wrapped, masterKey, allowV2: true);
 
             var accessToken = tokens.Text("access_token") ?? throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
-            var snapshot = await FetchVaultAsync(account, accessToken, cancellation).ConfigureAwait(false);
+            var requiresAccountKeys = userKey.Length > 64;
+            if (requiresAccountKeys) VerifyV2KeyId(unlock, "containedKeyId", userKey);
+            var (snapshot, v2Keys) = await FetchAuthenticatedVaultAsync(account, accessToken, requiresAccountKeys, cancellation).ConfigureAwait(false);
             var snapshotKey = SnapshotWrappedKey(snapshot);
             if (snapshotKey is not null && snapshotKey != wrapped)
                 throw new BitwardenException(BitwardenProblem.SessionExpired);
 
-            V2AccountKeys? v2Keys = null;
-            if (userKey.Length > 64)
-            {
-                VerifyV2KeyId(unlock, "containedKeyId", userKey);
+            if (requiresAccountKeys)
                 VerifyV2KeyId(snapshot.Body.Object("userDecryption"), "userKeyId", userKey);
-                v2Keys = await FetchV2AccountKeysAsync(account, accessToken, cancellation).ConfigureAwait(false);
-            }
             cancellation.ThrowIfCancellationRequested();
             var session = new VaultSession(this, account, accessToken, tokens.Text("refresh_token"), snapshot, userKey,
                 wrapped, unlockKdf, v2Keys);
             userKey = null;
-            return session;
+            return (session, protectedToken, rememberDevice && protectedToken is null);
         }
         finally
         {
@@ -105,6 +130,63 @@ public sealed partial class BitwardenClient
             if (masterKey is not null) CryptographicOperations.ZeroMemory(masterKey);
             if (userKey is not null) CryptographicOperations.ZeroMemory(userKey);
         }
+    }
+
+    internal async Task RequestPasswordHintAsync(AccountProfile account, CancellationToken cancellation)
+    {
+        if (!account.IsValid()) throw new ArgumentException(nameof(account));
+        var body = new JsonObject { ["email"] = account.Email.Trim().ToLowerInvariant() };
+        using var request = new HttpRequestMessage(HttpMethod.Post, Api(account, "accounts/password-hint"))
+        {
+            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
+        };
+        request.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
+        using var response = await _http.SendAsync(request, cancellation).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+    }
+
+    internal async Task RequestVerificationEmailAsync(AccountProfile account, string masterPassword, Guid device,
+        bool newDevice, CancellationToken cancellation)
+    {
+        if (!account.IsValid()) throw new ArgumentException(nameof(account));
+        var email = account.Email.Trim().ToLowerInvariant();
+        var kdf = await PreloginAsync(account, email, cancellation).ConfigureAwait(false);
+        var password = Encoding.UTF8.GetBytes(masterPassword);
+        byte[]? key = null;
+        try
+        {
+            key = await BitwardenCrypto.DeriveMasterKeyAsync(password, kdf).ConfigureAwait(false);
+            cancellation.ThrowIfCancellationRequested();
+            var deviceIdentifier = device.ToString();
+            var body = new JsonObject
+            {
+                ["email"] = email,
+                ["masterPasswordHash"] = PasswordAuthenticationHash(key, password),
+                ["deviceIdentifier"] = deviceIdentifier,
+            };
+            var route = newDevice ? "accounts/resend-new-device-otp" : "two-factor/send-email-login";
+            using var request = new HttpRequestMessage(HttpMethod.Post, Api(account, route))
+            {
+                Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
+            };
+            request.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
+            request.Headers.TryAddWithoutValidation("Device-Type", "6");
+            request.Headers.TryAddWithoutValidation("Device-Identifier", deviceIdentifier);
+            using var response = await _http.SendAsync(request, cancellation).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(password);
+            if (key is not null) CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    private static string PasswordAuthenticationHash(byte[] masterKey, byte[] password)
+    {
+        var hash = Rfc2898DeriveBytes.Pbkdf2(masterKey, password, 1, HashAlgorithmName.SHA256, 32);
+        try { return Convert.ToBase64String(hash); }
+        finally { CryptographicOperations.ZeroMemory(hash); }
     }
 
     private async Task<KdfParameters> PreloginAsync(AccountProfile account, string email, CancellationToken cancellation)
@@ -187,45 +269,194 @@ public sealed partial class BitwardenClient
         var body = await ReadAsync(response, cancellation, allowTokenError: true).ConfigureAwait(false);
         if (response.IsSuccessStatusCode) return body;
         if (email is null) throw new BitwardenException(BitwardenProblem.SessionExpired);
-        var providers = body.Field("twoFactorProviders2");
-        if (providers.ValueKind == JsonValueKind.Object && providers.EnumerateObject().Any())
-        {
-            int? provider = providers.TryGetProperty("0", out _) ? 0 : providers.TryGetProperty("1", out _) ? 1 : null;
-            throw new BitwardenException(provider is null ? BitwardenProblem.UnsupportedSignIn : BitwardenProblem.TwoFactorRequired, provider);
-        }
+        if (ReadTwoFactorChallenge(account, body) is { } challenge) throw challenge;
         if (body.Text("error_description") == "new_device_verification_required"
             || string.Equals(body.Object("errorModel").Text("message"), "new device verification required", StringComparison.OrdinalIgnoreCase))
             throw new BitwardenException(BitwardenProblem.NewDeviceRequired);
         throw new BitwardenException(BitwardenProblem.SignInRejected);
     }
 
-    internal async Task<VaultSnapshot> FetchVaultAsync(AccountProfile account, string token, CancellationToken cancellation)
+    private static readonly TwoFactorMethod[] SupportedTwoFactorMethods =
+        [TwoFactorMethod.WebAuthn, TwoFactorMethod.OrganizationDuo, TwoFactorMethod.Duo, TwoFactorMethod.YubiKeyOtp,
+            TwoFactorMethod.Authenticator, TwoFactorMethod.Email];
+
+    private static BitwardenException? ReadTwoFactorChallenge(AccountProfile account, JsonElement body)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, Api(account, "sync?excludeDomains=true"));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        using var response = await _http.SendAsync(request, cancellation).ConfigureAwait(false);
-        if (response.StatusCode == HttpStatusCode.Unauthorized) throw new BitwardenException(BitwardenProblem.SessionExpired);
-        var body = await ReadAsync(response, cancellation).ConfigureAwait(false);
+        var providerDetails = body.Object("twoFactorProviders2");
+        var ids = new HashSet<int>();
+        if (providerDetails.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in providerDetails.EnumerateObject())
+                if (int.TryParse(property.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var id)) ids.Add(id);
+        }
+        if (ids.Count == 0)
+        {
+            foreach (var entry in body.Array("twoFactorProviders"))
+            {
+                if (entry.ValueKind == JsonValueKind.Number && entry.TryGetInt32(out var id)) ids.Add(id);
+                else if (entry.ValueKind == JsonValueKind.String
+                    && int.TryParse(entry.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out id)) ids.Add(id);
+            }
+        }
+        if (ids.Count == 0) return null;
+        var webAuthn = ids.Contains((int)TwoFactorMethod.WebAuthn)
+            ? WebAuthnRequest.Parse(account, providerDetails.Object("7")) : null;
+        var duo = DuoTwoStep.Parse(account, providerDetails.Object("2").Text("AuthUrl"));
+        var organizationDuo = DuoTwoStep.Parse(account, providerDetails.Object("6").Text("AuthUrl"));
+        var methods = SupportedTwoFactorMethods.Where(method => ids.Contains((int)method) && (method switch
+        {
+            TwoFactorMethod.WebAuthn => webAuthn is not null,
+            TwoFactorMethod.Duo => duo is not null,
+            TwoFactorMethod.OrganizationDuo => organizationDuo is not null,
+            _ => true,
+        })).ToArray();
+        if (methods.Length == 0) return new(BitwardenProblem.UnsupportedSignIn) { IsUnsupportedTwoFactorChallenge = true };
+        var obscured = providerDetails.Object("1").Text("email");
+        return new(BitwardenProblem.TwoFactorRequired, (int)methods[0])
+        {
+            TwoFactorMethods = Array.AsReadOnly(methods),
+            WebAuthn = webAuthn,
+            Duo = duo,
+            OrganizationDuo = organizationDuo,
+            SsoEmailSessionToken = body.Text("ssoEmail2FaSessionToken"),
+            ObscuredEmail = obscured is { Length: > 0 and <= 254 } && !obscured.Any(char.IsControl) ? obscured : null,
+        };
+    }
+
+    internal async Task<(VaultSnapshot Snapshot, V2AccountKeys? Keys)> FetchAuthenticatedVaultAsync(AccountProfile account,
+        string token, bool requiresAccountKeys, CancellationToken cancellation,
+        BitwardenProblem emailMismatch = BitwardenProblem.InvalidServerResponse)
+    {
+        var snapshot = FetchVaultAsync(account, token, cancellation, emailMismatch);
+        if (!requiresAccountKeys) return (await snapshot.ConfigureAwait(false), null);
+
+        var keys = FetchV2AccountKeysAsync(account, token, cancellation);
+        await Task.WhenAll(snapshot, keys).ConfigureAwait(false);
+        return (await snapshot.ConfigureAwait(false), await keys.ConfigureAwait(false));
+    }
+
+    internal async Task<VaultSnapshot> FetchVaultAsync(AccountProfile account, string token, CancellationToken cancellation,
+        BitwardenProblem emailMismatch = BitwardenProblem.InvalidServerResponse)
+    {
+        var body = await ReadAuthorizedApiAsync(account, token, "sync?excludeDomains=true",
+            _http.MaxResponseContentBufferSize, cancellation, compress: true,
+            compatibilityVersion: account.Server == AccountServer.SelfHosted ? "2024.12.0" : null).ConfigureAwait(false);
         var profile = body.Object("profile");
-        if (!Guid.TryParse(profile.Text("id"), out var userId) ||
-            !StringComparer.OrdinalIgnoreCase.Equals(profile.Text("email"), account.Email) ||
-            body.Field("ciphers").ValueKind != JsonValueKind.Array)
+        if (!Guid.TryParse(profile.Text("id"), out var userId) || profile.Text("email") is not { } authenticatedEmail
+            || body.Field("ciphers").ValueKind != JsonValueKind.Array)
             throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
+        if (!StringComparer.OrdinalIgnoreCase.Equals(authenticatedEmail, account.Email))
+            throw new BitwardenException(emailMismatch);
         return new VaultSnapshot(userId, body);
     }
 
+    internal Task<JsonElement> FetchCipherDetailsAsync(AccountProfile account, string token, Guid id, CancellationToken cancellation) =>
+        ReadAuthorizedApiAsync(account, token, $"ciphers/{id:D}/details",
+            Math.Min(1024 * 1024, _http.MaxResponseContentBufferSize), cancellation);
+
+    internal Task<JsonElement> FetchFolderDetailsAsync(AccountProfile account, string token, Guid id, CancellationToken cancellation) =>
+        ReadAuthorizedApiAsync(account, token, $"folders/{id:D}",
+            Math.Min(32 * 1024, _http.MaxResponseContentBufferSize), cancellation);
+
+    private async Task<JsonElement> ReadAuthorizedApiAsync(AccountProfile account, string token, string path,
+        long maximumBytes, CancellationToken cancellation, bool compress = false, string? compatibilityVersion = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, Api(account, path));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (compress) request.Headers.AcceptEncoding.ParseAdd("br, gzip");
+        // Vaultwarden uses this protocol level to decide whether sync includes SSH keys.
+        if (compatibilityVersion is not null) request.Headers.Add("Bitwarden-Client-Version", compatibilityVersion);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(_http.Timeout);
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.Unauthorized) throw new BitwardenException(BitwardenProblem.SessionExpired);
+        return await ReadAsync(response, deadline.Token, maximumBytes: maximumBytes, decompress: compress).ConfigureAwait(false);
+    }
+
     private static async Task<JsonElement> ReadAsync(HttpResponseMessage response, CancellationToken cancellation,
-        bool allowTokenError = false)
+        bool allowTokenError = false, long? maximumBytes = null, bool decompress = false)
     {
         if (!response.IsSuccessStatusCode && (!allowTokenError || (int)response.StatusCode >= 500))
             throw new HttpRequestException("Bitwarden endpoint request failed.", null, response.StatusCode);
+        if (maximumBytes is { } limit && response.Content.Headers.ContentLength > limit)
+            throw new HttpRequestException("Bitwarden response exceeds the size limit.");
         try
         {
             using var stream = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
-            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellation).ConfigureAwait(false);
+            using var decoder = decompress ? OpenCompressedResponse(response.Content.Headers, stream) : null;
+            // Content-Length is the compressed size. Count the expanded bytes during parsing.
+            if (decoder is null && maximumBytes is not null && response.Content.Headers.ContentLength is { } contentLength)
+            {
+                var json = GC.AllocateUninitializedArray<byte>(checked((int)contentLength));
+                await stream.ReadExactlyAsync(json, cancellation).ConfigureAwait(false);
+                if (await stream.ReadAsync(new byte[1], cancellation).ConfigureAwait(false) != 0)
+                    throw new HttpRequestException("Bitwarden response exceeds its declared length.");
+
+                // Parse the existing bytes directly and retain only the snapshot's DOM.
+                var utf8 = json.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? json.AsMemory(Encoding.UTF8.Preamble.Length) : json.AsMemory();
+                using var sizedDocument = JsonDocument.Parse(utf8);
+                return sizedDocument.RootElement.Clone();
+            }
+            var body = decoder ?? stream;
+            using var limited = maximumBytes is { } max ? new LimitedResponseStream(body, max) : null;
+            using var document = await JsonDocument.ParseAsync(limited ?? body, cancellationToken: cancellation).ConfigureAwait(false);
             return document.RootElement.Clone();
         }
         catch (JsonException) { throw new BitwardenException(BitwardenProblem.InvalidServerResponse); }
+        catch (Exception error) when (maximumBytes is not null &&
+            (error is IOException or InvalidDataException || decompress && error is InvalidOperationException))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            throw new HttpRequestException("Bitwarden response could not be read.", error);
+        }
+    }
+
+    private static Stream? OpenCompressedResponse(HttpContentHeaders headers, Stream stream)
+    {
+        if (headers.ContentEncoding.Count == 0) return null;
+        if (headers.ContentEncoding.Count != 1)
+            throw new HttpRequestException("Unsupported Bitwarden response encoding.");
+
+        return headers.ContentEncoding.Single().ToLowerInvariant() switch
+        {
+            "identity" => null,
+            "gzip" => new GZipStream(stream, CompressionMode.Decompress, leaveOpen: true),
+            "br" => new BrotliStream(stream, CompressionMode.Decompress, leaveOpen: true),
+            _ => throw new HttpRequestException("Unsupported Bitwarden response encoding."),
+        };
+    }
+
+    // ResponseHeadersRead omits the HttpClient buffer limit. Count bytes
+    // during parsing so the same limit also applies to chunked responses.
+    private sealed class LimitedResponseStream(Stream source, long maximumBytes) : Stream
+    {
+        private long _remaining = maximumBytes;
+
+        public override bool CanRead => source.CanRead;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override int Read(Span<byte> buffer) => Count(source.Read(buffer[..ReadLength(buffer.Length)]));
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellation = default) =>
+            Count(await source.ReadAsync(buffer[..ReadLength(buffer.Length)], cancellation).ConfigureAwait(false));
+
+        private int ReadLength(int requested) => (int)Math.Min(requested, _remaining + 1);
+
+        private int Count(int read)
+        {
+            _remaining -= read;
+            if (_remaining < 0) throw new HttpRequestException("Bitwarden response exceeds the size limit.");
+            return read;
+        }
+
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private static string Identity(AccountProfile account, string path) => account.Server switch

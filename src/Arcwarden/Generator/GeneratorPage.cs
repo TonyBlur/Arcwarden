@@ -17,22 +17,20 @@ internal sealed partial class VaultWindow
 {
     private sealed record GeneratorProps(UiText Text, Action<string> Copy, Action<string, InfoBarSeverity> Notify,
         GeneratorHistory History, ElementTheme Theme, VaultSession Session, Func<bool> IsCurrentUnlockedView,
+        PasswordGeneratorPolicy Policy,
         Action<string>? UsePassword = null, Action? Close = null, AliasSettingsStore? AliasSettings = null,
         Action<string>? UseUsername = null, Uri? Website = null,
-        GeneratorOptionsStore? OptionsStore = null);
+        GeneratorOptionsStore? OptionsStore = null, PageScrollPosition? ScrollPosition = null);
+
+    private static readonly Lazy<string[]> EffWords = new(() => File.ReadLines(Program.AssetPath("EffWords.txt"))
+        .Where(line => line.Length > 0 && !line.StartsWith('#')).ToArray());
 
     private sealed class GeneratorPage : Component<GeneratorProps>
     {
-        private const string Uppercase = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        private const string Lowercase = "abcdefghijklmnopqrstuvwxyz";
-        private const string Numbers = "0123456789";
-        private const string Symbols = "!@#$%^&*()-_=+[]{}:,.?";
-        private const string Similar = "Il1O0o|";
-        private static readonly Lazy<string[]> Words = new(() => File.ReadLines(Program.AssetPath("EffWords.txt"))
-            .Where(line => line.Length > 0 && !line.StartsWith('#')).ToArray());
         private static readonly EmailAliasClient Aliases = new();
         private static readonly string[] AliasProviderNames = ["SimpleLogin", "Addy.io", "Firefox Relay", "Fastmail", "Forward Email", "DuckDuckGo"];
         private sealed record AliasSettingsSummary(AliasProvider Provider, string Endpoint, bool Trusted);
+        private sealed record CredentialPreview(object Recipe, string Value);
         private readonly record struct AddressRecipe(bool PlusAddress, string Target, string? Website);
 
         public override Element Render()
@@ -42,8 +40,10 @@ internal sealed partial class VaultWindow
             var picker = Props.UsePassword is not null || usernamePicker;
             var session = Props.Session;
             var optionsStore = Props.OptionsStore;
-            var (options, setOptions) = UseState(GeneratorOptions.Default);
-            var latestOptions = UseRef(options);
+            var (preferredOptions, setOptions) = UseState(GeneratorOptions.Default);
+            var latestOptions = UseRef(preferredOptions);
+            var policy = Props.Policy;
+            var options = policy.Apply(preferredOptions);
             var (optionsReady, setOptionsReady) = UseState(optionsStore is null);
             var alive = UseRef(true);
             UseEffect(() => () => { alive.Current = false; }, []);
@@ -97,7 +97,8 @@ internal sealed partial class VaultWindow
                 }
             }
 
-            var mode = usernamePicker ? 2 : picker ? options.PasswordTab : options.StandaloneTab;
+            var mode = policy.ModeFor(usernamePicker ? 2 : picker ? options.PasswordTab : options.StandaloneTab);
+            var canGenerate = policy.SupportsMode(mode) && (mode != 0 || options.PasswordLength <= GeneratorOptions.MaximumPasswordLength);
             var usernameMode = options.UsernameType;
             var provider = options.AliasProvider;
             var accountEmail = session.CacheAccount.Email;
@@ -105,9 +106,12 @@ internal sealed partial class VaultWindow
             var email = options.PlusEmail ?? accountEmail;
             var domain = options.CatchAllDomain ?? accountDomain;
 
-            void SelectTab(int index) => UpdateOptions(current => index == 2
-                ? current with { StandaloneTab = index }
-                : current with { PasswordTab = index, StandaloneTab = picker && current.StandaloneTab == 2 ? 2 : index });
+            void SelectTab(int index)
+            {
+                if (session.GeneratorPolicy.ModeFor(index) != index) return;
+                UpdateOptions(current => index == 2 ? current with { StandaloneTab = index }
+                    : current with { PasswordTab = index, StandaloneTab = picker && current.StandaloneTab == 2 ? 2 : index });
+            }
             void SetEmail(string value) => UpdateOptions(current => value == (current.PlusEmail ?? accountEmail)
                 ? current : current with { PlusEmail = value });
             void SetDomain(string value) => UpdateOptions(current => value == (current.CatchAllDomain ?? accountDomain)
@@ -125,6 +129,7 @@ internal sealed partial class VaultWindow
             var aliasServerInput = this.UseElementRef<TextBox>();
             var aliasDomainInput = this.UseElementRef<TextBox>();
             var (value, setValue) = UseState("");
+            var (credential, setCredential) = UseState<CredentialPreview?>(null);
             var (history, showHistory) = UseState(false);
             var (historyRevision, refreshHistory) = UseState(0);
             var (busy, setBusy) = UseState(false);
@@ -174,15 +179,16 @@ internal sealed partial class VaultWindow
                 (usernameMode == 1 ? options.PlusWebsite : options.CatchAllWebsite) ? websiteLabel : null);
             object recipe = mode switch
             {
-                0 => (mode, options.PasswordLength, options.Uppercase, options.Lowercase, options.Digits, options.Symbols,
+                0 => (mode, policy, options.PasswordLength, options.Uppercase, options.Lowercase, options.Digits, options.Symbols,
                     options.MinimumDigits, options.MinimumSymbols, options.AvoidSimilar),
-                1 => (mode, options.WordCount, options.Separator, options.CapitalizeWords, options.IncludePhraseNumber),
+                1 => (mode, policy, options.WordCount, options.Separator, options.CapitalizeWords, options.IncludePhraseNumber),
                 2 when localAddress => (mode, address),
                 _ => (mode, usernameMode, options.CapitalizeUsername, options.IncludeUsernameNumber, provider),
             };
             UseEffect(() =>
             {
                 if (!optionsReady || !CanUseGenerator()) return () => { };
+                if (mode == 2) setCredential(null);
                 if (!localAddress)
                 {
                     generatedFor.Current = null;
@@ -231,34 +237,37 @@ internal sealed partial class VaultWindow
             {
                 Target = (address.PlusAddress ? emailInput.Current : domainInput.Current)?.Text ?? address.Target,
             };
-            var shownValue = localAddress && generatedFor.Current != address ? "" : value;
-            string ValueForUse() => !CanUseGenerator() || (localAddress && generatedFor.Current != CurrentAddress()) ? "" : shownValue;
+            var shownValue = mode < 2
+                ? canGenerate && credential is { } preview && Equals(preview.Recipe, recipe) ? preview.Value : ""
+                : localAddress && generatedFor.Current != address ? "" : value;
+            bool IsCurrentCredential() => mode == 2 || (session.GeneratorPolicy == policy && latestOptions.Current == preferredOptions);
+            string ValueForUse() => !CanUseGenerator() || !IsCurrentCredential()
+                || localAddress && generatedFor.Current != CurrentAddress() ? "" : shownValue;
 
             void Store(string generated)
             {
-                if (!CanUseGenerator()) return;
+                if (!CanUseGenerator() || !IsCurrentCredential()) return;
                 Props.History.Add(generated);
-                setValue(generated);
+                if (mode < 2) setCredential(new(recipe, generated));
+                else setValue(generated);
             }
 
             void Generate()
             {
-                if (!CanUseGenerator() || request.Current is not null || loadingAlias) return;
+                if (!CanUseGenerator() || !canGenerate || !IsCurrentCredential()
+                    || request.Current is not null || loadingAlias) return;
                 try
                 {
                     switch (mode)
                     {
                         case 0:
-                            Store(RandomPassword(options.PasswordLength, options.Uppercase, options.Lowercase, options.Digits,
-                                options.Symbols, options.MinimumDigits, options.MinimumSymbols, options.AvoidSimilar));
+                            Store(CredentialGenerator.Password(options));
                             break;
                         case 1:
-                            var words = Enumerable.Range(0, options.WordCount).Select(_ => FormatWord(RandomWord(), options.CapitalizeWords)).ToArray();
-                            if (options.IncludePhraseNumber) words[RandomNumberGenerator.GetInt32(words.Length)] += RandomNumberGenerator.GetInt32(10);
-                            Store(string.Join(separatorInput.Current?.Text ?? options.Separator, words));
+                            Store(CredentialGenerator.Passphrase(EffWords.Value, options, separatorInput.Current?.Text ?? options.Separator));
                             break;
                         case 2 when usernameMode == 0:
-                            var word = FormatWord(RandomWord(), options.CapitalizeUsername);
+                            var word = CredentialGenerator.RandomWord(EffWords.Value, options.CapitalizeUsername);
                             Store(options.IncludeUsernameNumber ? word + RandomNumberGenerator.GetInt32(10000).ToString("D4") : word);
                             break;
                         case 2 when localAddress:
@@ -275,7 +284,8 @@ internal sealed partial class VaultWindow
                 }
                 catch (Exception error) when (error is VaultInputException or IOException or UnauthorizedAccessException)
                 {
-                    setValue("");
+                    if (mode < 2) setCredential(null);
+                    else setValue("");
                     Props.Notify(t.Get("Generator.CheckTheGeneratorOptionsAndAddress"), InfoBarSeverity.Error);
                 }
             }
@@ -397,17 +407,23 @@ internal sealed partial class VaultWindow
             if (!optionsReady) return picker ? Border(null) : CenteredPage(BusyRing());
 
             var types = new[] { t.Get("Common.Password"), t.Get("Generator.Passphrase"), t.Get("Generator.Username") };
-            if (picker) types = types[..2];
-            GridSize[] columns = picker ? [GridSize.Star(), GridSize.Star()] : [GridSize.Star(), GridSize.Star(), GridSize.Star()];
-            var tabs = Grid(columns: columns, rows: [GridSize.Auto],
-                types.Select((name, index) =>
+            var modes = Enumerable.Range(0, picker ? 2 : types.Length).Where(index => policy.ModeFor(index) == index).ToArray();
+            var tabs = modes.Length > 1 ? Grid(columns: modes.Select(_ => GridSize.Star()).ToArray(), rows: [GridSize.Auto],
+                modes.Select((index, column) =>
                 {
+                    var name = types[index];
                     var active = mode == index;
                     return Button(name, () => SelectTab(index)).AutomationName(name).CornerRadius(Radius).SubtleButton()
                         .Background(Theme.Ref(active ? "SubtleFillColorSecondaryBrush" : "SubtleFillColorTransparentBrush"))
                         .WithBorder(Theme.Ref(active ? "AccentFillColorDefaultBrush" : "CardStrokeColorDefaultBrush"))
-                        .HAlign(HorizontalAlignment.Stretch).IsEnabled(!busy).Grid(row: 0, column: index).WithKey(index.ToString());
-                }).ToArray()) with { ColumnSpacing = 4 };
+                        .HAlign(HorizontalAlignment.Stretch).IsEnabled(!busy).Grid(row: 0, column: column).WithKey(index.ToString());
+                }).ToArray()) with { ColumnSpacing = 4 } : null;
+            var managed = policy.AffectsMode(mode)
+                ? Surface(Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
+                    Glyph("\uE72E", 16).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                    Description(t.Get("Generator.ManagedOptions")).TextWrapping()
+                        .Margin(10, 0, 0, 0).Grid(row: 0, column: 1)), 12)
+                : null;
             var result = Surface(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto, GridSize.Auto],
                 TextBox(shownValue).Set(control =>
                 {
@@ -416,7 +432,8 @@ internal sealed partial class VaultWindow
                     control.FontFamily = new FontFamily("Cascadia Mono, Consolas");
                 }).CornerRadius(Radius).AutomationName(t.Get("Generator.GeneratedValue")).Grid(row: 0, column: 0),
                 HStack(8, busy || loadingAlias ? BusyRing() : ActionGlyph(usingAlias
-                        ? t.Get("Generator.GenerateAlias") : t.Get("Generator.Regenerate"), "\uE895", Generate),
+                        ? t.Get("Generator.GenerateAlias") : t.Get("Generator.Regenerate"), "\uE895", Generate)
+                        .IsEnabled(canGenerate),
                         ActionGlyph(t.Get("Common.Copy"), "\uE8C8", () =>
                         {
                             if (ValueForUse() is { Length: > 0 } generated) Props.Copy(generated);
@@ -437,29 +454,46 @@ internal sealed partial class VaultWindow
                     .OnMountAdd(element => ((TextBox)element).Text = target)
                     .WithKey(key);
 
-            Element controls = mode switch
+            var length = Math.Min(options.PasswordLength, GeneratorOptions.MaximumPasswordLength);
+            var minimumLength = Math.Min(policy.RequiredLength(options), GeneratorOptions.MaximumPasswordLength);
+            Element controls = !policy.SupportsMode(mode)
+                ? Description(t.Get("Generator.UnsupportedManagedOptions")).TextWrapping()
+                : mode switch
             {
-                0 => VStack(12, Number(t.Get("Generator.Length"), options.PasswordLength, 5, 128,
+                0 => VStack(12, Number(t.Get("Generator.Length"), length, minimumLength, GeneratorOptions.MaximumPasswordLength,
                         next => UpdateOptions(current => current with { PasswordLength = next })),
-                    Description(t.Get("Generator.RecommendedPasswordLength")),
-                    CheckBox(options.Uppercase, next => UpdateOptions(current => current with { Uppercase = next }), t.Get("Generator.UppercaseAZ")),
-                    CheckBox(options.Lowercase, next => UpdateOptions(current => current with { Lowercase = next }), t.Get("Generator.LowercaseAZ")),
-                    CheckBox(options.Digits, next => UpdateOptions(current => current with { Digits = next }), t.Get("Generator.Numbers09")),
-                    CheckBox(options.Symbols, next => UpdateOptions(current => current with { Symbols = next }), t.Get("Generator.Symbols")),
-                    HStack(10, Number(t.Get("Generator.MinimumDigits"), options.MinimumDigits, 0, options.PasswordLength,
-                            next => UpdateOptions(current => current with { MinimumDigits = next })).IsEnabled(options.Digits),
-                        Number(t.Get("Generator.MinimumSymbols"), options.MinimumSymbols, 0, options.PasswordLength,
-                            next => UpdateOptions(current => current with { MinimumSymbols = next })).IsEnabled(options.Symbols)),
+                    Description(t.Get(canGenerate ? "Generator.RecommendedPasswordLength" : "Generator.CharacterMinimumsExceedLength")),
+                    CheckBox(options.Uppercase, next => UpdateOptions(current => current with { Uppercase = next }),
+                        t.Get("Generator.UppercaseAZ")).IsEnabled(!policy.RequiresUppercase),
+                    CheckBox(options.Lowercase, next => UpdateOptions(current => current with { Lowercase = next }),
+                        t.Get("Generator.LowercaseAZ")).IsEnabled(!policy.RequiresLowercase),
+                    CheckBox(options.Digits, next => UpdateOptions(current => current with { Digits = next }),
+                        t.Get("Generator.Numbers09")).IsEnabled(policy.MinimumDigits == 0),
+                    CheckBox(options.Symbols, next => UpdateOptions(current => current with { Symbols = next }),
+                        t.Get("Generator.Symbols")).IsEnabled(policy.MinimumSymbols == 0),
+                    HStack(10, Number(t.Get("Generator.MinimumDigits"), options.MinimumDigits, policy.MinimumDigits, length,
+                            next => UpdateOptions(current => current with
+                            {
+                                MinimumDigits = next,
+                                PasswordLength = Math.Max(current.PasswordLength, next),
+                            })).IsEnabled(options.Digits),
+                        Number(t.Get("Generator.MinimumSymbols"), options.MinimumSymbols, policy.MinimumSymbols, length,
+                            next => UpdateOptions(current => current with
+                            {
+                                MinimumSymbols = next,
+                                PasswordLength = Math.Max(current.PasswordLength, next),
+                            })).IsEnabled(options.Symbols)),
                     CheckBox(options.AvoidSimilar, next => UpdateOptions(current => current with { AvoidSimilar = next }),
                         t.Get("Generator.AvoidAmbiguousCharacters"))),
-                1 => VStack(12, Number(t.Get("Generator.NumberOfWords"), options.WordCount, 3, 20,
+                1 => VStack(12, Number(t.Get("Generator.NumberOfWords"), options.WordCount,
+                        Math.Max(GeneratorOptions.MinimumWordCount, policy.MinimumWords), GeneratorOptions.MaximumWordCount,
                         next => UpdateOptions(current => current with { WordCount = next })),
                     GeneratorTextField(t.Get("Generator.WordSeparator"), options.Separator,
                         next => UpdateOptions(current => current with { Separator = next }), separatorInput, "phrase-separator", 4),
                     CheckBox(options.CapitalizeWords, next => UpdateOptions(current => current with { CapitalizeWords = next }),
-                        t.Get("Generator.CapitalizeWords")),
+                        t.Get("Generator.CapitalizeWords")).IsEnabled(!policy.RequiresCapitalization),
                     CheckBox(options.IncludePhraseNumber, next => UpdateOptions(current => current with { IncludePhraseNumber = next }),
-                        t.Get("Generator.IncludeNumber"))),
+                        t.Get("Generator.IncludeNumber")).IsEnabled(!policy.RequiresPhraseNumber)),
                 _ => VStack(12,
                     ComboBox([t.Get("Generator.RandomWord"), t.Get("Generator.PlusAddressedEmail"),
                             t.Get("Generator.CatchAllEmail"), t.Get("Generator.ForwardedEmailAlias")],
@@ -557,7 +591,7 @@ internal sealed partial class VaultWindow
                     .AutomationName(clearHistoryLabel).HAlign(HorizontalAlignment.Left).Margin(0, 8, 0, 0));
             if (picker)
             {
-                var content = ScrollView(VStack(14, usernamePicker ? null : tabs, result, Subtitle(t.Get("Common.Options")), optionsCard))
+                var content = ScrollView(VStack(14, usernamePicker ? null : tabs, managed, result, Subtitle(t.Get("Common.Options")), optionsCard))
                     .MaxHeight(420);
                 var useLabel = !usernamePicker ? t.Get("Generator.UseThisPassword")
                     : usernameMode == 0 ? t.Get("Generator.UseThisUsername") : t.Get("Generator.UseThisEmail");
@@ -575,7 +609,7 @@ internal sealed partial class VaultWindow
                     }).IsPrimaryButtonEnabled(shownValue.Length > 0 && !busy);
             }
 
-            return ScrollView(VStack(16, Title(t.Get("Generator.Generator")), tabs, result,
+            return ToolPage(VStack(16, Title(t.Get("Generator.Generator")), tabs, managed, result,
                 Subtitle(t.Get("Common.Options")), optionsCard,
                 Button(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         HStack(7, Glyph("\uE81C"), ActionLabel(historyTitle)).Grid(row: 0, column: 0),
@@ -587,44 +621,12 @@ internal sealed partial class VaultWindow
                 historyOpen ? DialogChrome.Create(t, historyTitle, historyContent, Props.Theme, canShow: CanUseGenerator).Closed(_ =>
                 {
                     if (CanUseGenerator()) showHistory(false);
-                }) : null)
-                .MaxWidth(660).HAlign(HorizontalAlignment.Stretch).Padding(24));
+                }) : null)).Set(control => Props.ScrollPosition?.Attach(control));
         }
 
         private static NumberBoxElement Number(string label, int value, int min, int max, Action<int> change) =>
             NumberBox(value, next => { if (next >= min && next <= max) change((int)next); }, label)
                 .Set(control => { control.Minimum = min; control.Maximum = max; control.SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline; })
-                .AutomationName(label);
-
-        private static string FormatWord(string word, bool uppercase) => uppercase ? char.ToUpperInvariant(word[0]) + word[1..] : word;
-        private static string RandomWord()
-        {
-            var words = Words.Value;
-            if (words.Length != 7776) throw new InvalidDataException();
-            return words[RandomNumberGenerator.GetInt32(words.Length)];
-        }
-
-        private static string RandomPassword(int length, bool upper, bool lower, bool digits, bool symbols, int minDigits,
-            int minSymbols, bool avoidSimilar)
-        {
-            string Allowed(string group) => avoidSimilar ? string.Concat(group.Where(character => !Similar.Contains(character))) : group;
-            var groups = new[] { (upper, Uppercase, 1), (lower, Lowercase, 1), (digits, Numbers, minDigits), (symbols, Symbols, minSymbols) }
-                .Where(group => group.Item1).Select(group => (Alphabet: Allowed(group.Item2), Minimum: group.Item3)).ToArray();
-            if (groups.Length == 0 || groups.Sum(group => group.Minimum) > length) throw new VaultInputException();
-
-            var result = new char[length];
-            var offset = 0;
-            foreach (var group in groups)
-                for (var count = 0; count < group.Minimum; count++)
-                    result[offset++] = group.Alphabet[RandomNumberGenerator.GetInt32(group.Alphabet.Length)];
-            var alphabet = string.Concat(groups.Select(group => group.Alphabet));
-            while (offset < length) result[offset++] = alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)];
-            for (var index = length - 1; index > 0; index--)
-            {
-                var other = RandomNumberGenerator.GetInt32(index + 1);
-                (result[index], result[other]) = (result[other], result[index]);
-            }
-            return new string(result);
-        }
+                .CornerRadius(Radius).AutomationName(label);
     }
 }

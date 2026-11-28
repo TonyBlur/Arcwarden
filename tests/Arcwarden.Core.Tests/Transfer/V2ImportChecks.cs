@@ -114,6 +114,34 @@ internal static partial class V2SignInChecks
         Assert(session.ReadPassword(server.LastImportedIds.Single()) == " dashlane fixture password ",
             "Dashlane credentials retain their exact value after V2 sync");
 
+        foreach (var (content, format, count, title, secret) in new[]
+        {
+            (EnpassImportChecks.JsonExport, VaultImportFormat.EnpassJson, 3, "Enpass login", " enpass fixture password "),
+            (EnpassImportChecks.CsvExport, VaultImportFormat.EnpassCsv, 4, "CSV login", " sample, fixture "),
+        })
+        {
+            Assert(await session.ImportBackupAsync(Encoding.UTF8.GetBytes(content), format, null, cancellation) == count,
+                "Enpass creates all items through the V2 import endpoint");
+            Assert(!server.LastImport!.ToJsonString().Contains(secret.Trim(), StringComparison.Ordinal),
+                "The V2 upload contains encrypted Enpass fields");
+            await session.SyncAsync(cancellation);
+            var imported = session.ReadItems().Items.Single(item => server.LastImportedIds.Contains(item.Id) && item.Name == title);
+            Assert(session.ReadPassword(imported.Id) == secret && session.ReadTotp(imported.Id, DateTimeOffset.UtcNow) is not null,
+                "Password whitespace and TOTP survive the V2 Enpass import and sync");
+        }
+
+        Assert(await session.ImportBackupAsync(Encoding.UTF8.GetBytes(RoboFormImportChecks.Export),
+            VaultImportFormat.RoboFormCsv, null, cancellation) == 3, "RoboForm reaches the V2 importer");
+        Assert(!server.LastImport!.ToJsonString().Contains("private fixture password", StringComparison.Ordinal),
+            "RoboForm V2 uploads use encrypted records");
+        await session.SyncAsync(cancellation);
+        var roboForm = session.ReadItems().Items.Single(item => server.LastImportedIds.Contains(item.Id) && item.Name == "RoboForm login");
+        Assert(session.ReadPassword(roboForm.Id) == " private fixture password "
+            && session.ReadTotp(roboForm.Id, DateTimeOffset.UtcNow) is not null
+            && roboForm.FolderId is { } roboFormFolder
+            && session.ReadFolders().Any(folder => folder.Id == roboFormFolder && folder.Name == "Work/Accounts"),
+            "RoboForm credentials, TOTP and their folder survive V2 sync");
+
         Assert(await session.ImportKeePassDatabaseAsync(KeePassImportChecks.Fixture("synthetic-4-argon2d.kdbx"), null,
             KeePassImportChecks.Fixture("synthetic.keyx"), null, cancellation) == 1,
             "KeePass key-file import reaches the V2 endpoint");

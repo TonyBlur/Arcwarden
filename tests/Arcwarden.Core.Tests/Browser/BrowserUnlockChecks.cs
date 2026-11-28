@@ -70,9 +70,9 @@ internal static class BrowserUnlockChecks
         async Task<JsonObject> Reply(JsonObject request, CancellationToken token = default) =>
             JsonNode.Parse(await protocol.ReplyAsync(JsonSerializer.SerializeToUtf8Bytes(request), token))!.AsObject();
 
-        async Task<byte[]> Handshake()
+        async Task<byte[]> Handshake(Guid? account = null)
         {
-            var reply = await Reply(Setup(user));
+            var reply = await Reply(Setup(account ?? user));
             Assert((string?)reply["appId"] == AppId && (string?)reply["command"] == "setupEncryption"
                 && (int?)reply["messageId"] == -1, "Browser-compatible handshake metadata");
             var secret = rsa.Decrypt(Convert.FromBase64String((string)reply["sharedSecret"]!), RSAEncryptionPadding.OaepSHA1);
@@ -80,10 +80,10 @@ internal static class BrowserUnlockChecks
             return secret;
         }
 
-        var wrongUser = await Reply(Setup(other));
+        var wrongUser = await Reply(Setup(Guid.Empty));
         Assert((string?)wrongUser["command"] == "wrongUserId" && wrongUser["sharedSecret"] is null,
-            "Unknown accounts cannot establish a secure channel");
-        var secret = await Handshake();
+            "A malformed account cannot establish a secure channel");
+        var secret = await Handshake(other);
         var nextId = 0;
         JsonObject Request(string command, Guid id, bool asObject = true, long? stamp = null)
         {
@@ -139,7 +139,18 @@ internal static class BrowserUnlockChecks
             return result;
         }
 
-        Assert((int?)((await Command(StatusCommand, user))["response"]) == 0, "Matching account is available");
+        Assert((int?)((await Command(StatusCommand, other))["response"]) == 8
+            && !(bool)(await Command(UnlockCommand, other))["response"]! && unlockCalls == 0,
+            "A cold desktop or an unmatched account can finish setup and reply without granting access");
+        CryptographicOperations.ZeroMemory(secret);
+        availability = 1;
+        secret = await Handshake();
+        Assert((int?)((await Command(StatusCommand, user))["response"]) == 1
+            && !(bool)(await Command(UnlockCommand, user))["response"]! && unlockCalls == 0
+            && !(bool)(await Command(AuthenticateCommand, user))["response"]! && authenticationCalls == 0,
+            "A locked desktop finishes a fresh handshake and returns UnlockNeeded without opening Hello");
+        availability = 0;
+        Assert((int?)((await Command(StatusCommand, user))["response"]) == 0, "Unlocking the matching desktop account makes Hello available on the same connection");
         Assert((int?)((await Command(StatusCommand, user, asObject: false))["response"]) == 0,
             "String-envelope compatibility is preserved");
         Assert((int?)((await Command(StatusCommand, other))["response"]) == 8, "Wrong account cannot read the target status");

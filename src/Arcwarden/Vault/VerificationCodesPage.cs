@@ -1,8 +1,10 @@
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using Arcwarden.Core;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using static Arcwarden.UiStyle;
 using static Microsoft.UI.Reactor.Factories;
@@ -11,7 +13,8 @@ namespace Arcwarden;
 
 internal sealed partial class VaultWindow
 {
-    private static Element CodesPage(UiText t, VaultSession session, AccountProfile account, VaultItems vault, Action<string> copy,
+    private static Element CodesPage(UiText t, VaultSession session, AccountProfile account, VaultItems vault, PageScrollPosition scrollPosition,
+        Action<string> copy,
         Action<Guid> open)
     {
         var items = vault.Items.Where(item => item.HasTotp && !item.IsDeleted).ToArray();
@@ -20,9 +23,9 @@ internal sealed partial class VaultWindow
                 Title(t.Get("Settings.VerificationCodes")),
                 Description(t.Get("VerificationCodes.VerificationCodesHint")))
                 .Grid(row: 0, column: 0),
-            LazyVStack(items, item => item.Id.ToString("N"),
-                (item, _) => VerificationCodeCard(t, session, item, copy, account, () => open(item.Id)))
-                .Margin(0, 16, 0, 0).Grid(row: 1, column: 0)).Padding(24);
+            VaultListViewport(LazyVStack(items, item => item.Id.ToString("N"),
+                (item, _) => VerificationCodeCard(t, session, item, copy, account, () => open(item.Id))), scrollPosition)
+                .Margin(0, 16, 0, 0).Grid(row: 1, column: 0)).Padding(PagePadding);
     }
 
     private static Element VerificationCodeCard(UiText t, VaultSession session, VaultItem item, Action<string> copy,
@@ -40,27 +43,10 @@ internal sealed partial class VaultWindow
             var props = Props;
             var t = props.Text;
             var (now, setNow) = UseState(DateTimeOffset.UtcNow);
-            var (hovered, setHovered) = UseState(false);
             var current = UseRef<(int Revision, long Expires, TotpCode Code)?>(null);
-            UseEffect(() =>
-            {
-                var timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
-                timer.IsRepeating = false;
-                void Schedule(DateTimeOffset time)
-                {
-                    var untilNextSecond = 1000 - time.ToUnixTimeMilliseconds() % 1000;
-                    timer.Interval = TimeSpan.FromMilliseconds(Math.Max(15, untilNextSecond));
-                    timer.Start();
-                }
-                timer.Tick += (_, _) =>
-                {
-                    var time = DateTimeOffset.UtcNow;
-                    setNow(time);
-                    Schedule(time);
-                };
-                Schedule(DateTimeOffset.UtcNow);
-                return timer.Stop;
-            });
+            var window = UseWindow();
+            UseEffect(() => window is null ? () => { } : TotpClock.For(window.NativeWindow).Subscribe(setNow),
+                window ?? (object)"no-window");
 
             TotpCode? Read(DateTimeOffset time)
             {
@@ -82,7 +68,7 @@ internal sealed partial class VaultWindow
             var label = props.Account is null ? t.Get("VerificationCodes.Code") : props.Item.Name;
             var tooltip = props.Account is not null && props.Item.UserName is { Length: > 0 } user
                 ? $"{label}\n{user}" : label;
-            var name = BodyStrong(label).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(tooltip);
+            var name = BodyStrong(label).TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(tooltip);
             var title = props.Open is null ? (Element)name : RowLabel(Button(name, props.Open)
                 .CornerRadius(Radius).Padding(4, 5).AutomationName(label).HAlign(HorizontalAlignment.Stretch)
                 .HorizontalContentAlignment(HorizontalAlignment.Left));
@@ -94,7 +80,7 @@ internal sealed partial class VaultWindow
                         ? t.Get("VerificationCodes.RePromptForCode")
                         : t.Get("Vault.VerificationCodeIsUnavailable")) : null)
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
-                active is { } countdown ? CountdownRing(t, (int)(countdown.Expires - seconds), countdown.Code.Period)
+                active is { } countdown ? CountdownRing(t, (uint)(countdown.Expires - seconds), countdown.Code.Period)
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2) : null,
                 active is { } value ? BodyStrong(value.Code.Value).FontSize(18).Set(control =>
                         control.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"))
@@ -103,14 +89,70 @@ internal sealed partial class VaultWindow
                 {
                     if (Read(DateTimeOffset.UtcNow) is { } code) props.Copy(code.Value);
                 }).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 4)) with { ColumnSpacing = 8 };
-            var card = Surface(Border(row).Padding(14).CornerRadius(Radius).Background(hovered
-                    ? Theme.Ref("SubtleFillColorSecondaryBrush") : Theme.Ref("SubtleFillColorTransparentBrush")), 0)
-                .OnPointerEntered((_, _) => setHovered(true)).OnPointerExited((_, _) => setHovered(false));
+            var card = Surface(HighlightVaultRow(Border(row).Padding(14).CornerRadius(Radius)), 0);
             return props.Account is null ? card : card.Margin(0, 0, 4, 8);
         }
     }
 
-    private static Element CountdownRing(UiText t, int remaining, int period)
+    private sealed class TotpClock
+    {
+        private static readonly ConditionalWeakTable<Window, TotpClock> Clocks = new();
+        private readonly AppWindow _window;
+        private readonly DispatcherQueueTimer _timer;
+        private Action<DateTimeOffset>? _tick;
+
+        private TotpClock(Window window)
+        {
+            _window = window.AppWindow;
+            _timer = window.DispatcherQueue.CreateTimer();
+            _timer.IsRepeating = false;
+            _timer.Tick += (_, _) => PublishAndSchedule();
+        }
+
+        internal static TotpClock For(Window window) => Clocks.GetValue(window, static item => new(item));
+
+        internal Action Subscribe(Action<DateTimeOffset> tick)
+        {
+            if (_tick is null) _window.Changed += OnWindowChanged;
+            _tick += tick;
+            var now = DateTimeOffset.UtcNow;
+            tick(now);
+            if (!_timer.IsRunning && IsVisible) Schedule(now);
+            return () =>
+            {
+                _tick -= tick;
+                if (_tick is not null) return;
+                _window.Changed -= OnWindowChanged;
+                _timer.Stop();
+            };
+        }
+
+        private bool IsVisible => _window.IsVisible
+            && _window.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+
+        private void OnWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+        {
+            if (!IsVisible) _timer.Stop();
+            else if (!_timer.IsRunning) PublishAndSchedule();
+        }
+
+        private void PublishAndSchedule()
+        {
+            if (_tick is null || !IsVisible) return;
+            var now = DateTimeOffset.UtcNow;
+            _tick(now);
+            if (_tick is not null) Schedule(now);
+        }
+
+        private void Schedule(DateTimeOffset now)
+        {
+            var untilNextSecond = 1000 - now.ToUnixTimeMilliseconds() % 1000;
+            _timer.Interval = TimeSpan.FromMilliseconds(Math.Max(15, untilNextSecond));
+            _timer.Start();
+        }
+    }
+
+    private static Element CountdownRing(UiText t, uint remaining, uint period)
     {
         const double size = 32;
         var label = t.Format("VerificationCodes.SecondsRemaining", remaining);
@@ -120,7 +162,7 @@ internal sealed partial class VaultWindow
                 .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center).AccessibilityHidden(),
             ProgressRing(100d * remaining / period).IsActive(true).Width(size).Height(size)
                 .AccessibilityHidden(),
-            Caption(remaining.ToString()).HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center)
+            Caption(remaining.ToString()).TextTrimming(TextTrimming.CharacterEllipsis).HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center)
                 .AutomationName(label)).Width(size).Height(size).ToolTip(label);
     }
 }

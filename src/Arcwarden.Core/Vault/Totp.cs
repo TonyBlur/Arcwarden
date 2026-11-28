@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 
 namespace Arcwarden.Core;
 
-public readonly record struct TotpCode(string Value, int SecondsRemaining, int Period);
+public readonly record struct TotpCode(string Value, uint SecondsRemaining, uint Period);
 
 internal static class Totp
 {
@@ -14,11 +14,12 @@ internal static class Totp
     public static TotpCode? Generate(string input, DateTimeOffset now)
     {
         var secret = input.Trim();
-        if (secret.Length is 0 or > 4096 || now.ToUnixTimeSeconds() < 0) return null;
+        var seconds = now.ToUnixTimeSeconds();
+        if (secret.Length is 0 or > 4096 || seconds < 0) return null;
         var steam = secret.StartsWith("steam://", StringComparison.OrdinalIgnoreCase);
-        var period = 30;
-        var digits = steam ? 5 : 6;
-        var algorithm = "SHA1";
+        uint period = 30;
+        var digits = 6;
+        var algorithm = "";
         if (steam) secret = secret[8..];
         else if (secret.StartsWith("otpauth://", StringComparison.OrdinalIgnoreCase))
         {
@@ -27,19 +28,17 @@ internal static class Totp
             foreach (var part in uri.Query.TrimStart('?').Split('&'))
             {
                 var pair = part.Split('=', 2);
-                if (pair.Length != 2) continue;
-                var value = Uri.UnescapeDataString(pair[1]);
-                switch (pair[0].ToLowerInvariant())
+                var name = Uri.UnescapeDataString(pair[0]).ToLowerInvariant();
+                var value = pair.Length == 2 ? Uri.UnescapeDataString(pair[1].Replace('+', ' ')) : "";
+                switch (name)
                 {
                     case "secret": secret = value; break;
                     case "algorithm": algorithm = value.ToUpperInvariant(); break;
                     case "period":
-                        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out period) || period <= 0)
-                            return null;
+                        period = ParseUnsigned(value) is { } step ? Math.Max(1, step) : 30;
                         break;
                     case "digits":
-                        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out digits) || digits is < 5 or > 10)
-                            return null;
+                        digits = ParseUnsigned(value) is { } length ? (int)Math.Min(10, length) : 6;
                         break;
                 }
             }
@@ -51,27 +50,31 @@ internal static class Totp
         {
             var bytes = DecodeBase32(secret, key);
             if (bytes == 0) return null;
-            var seconds = now.ToUnixTimeSeconds();
             Span<byte> counter = stackalloc byte[8];
             BinaryPrimitives.WriteInt64BigEndian(counter, seconds / period);
             var size = algorithm switch
             {
-                "SHA1" => HMACSHA1.HashData(key[..bytes], counter, digest),
                 "SHA256" => HMACSHA256.HashData(key[..bytes], counter, digest),
                 "SHA512" => HMACSHA512.HashData(key[..bytes], counter, digest),
-                _ => 0,
+                _ => HMACSHA1.HashData(key[..bytes], counter, digest),
             };
-            if (size == 0) return null;
             var offset = digest[size - 1] & 0x0f;
             var value = BinaryPrimitives.ReadUInt32BigEndian(digest[offset..]) & 0x7fffffff;
             var code = steam ? SteamCode(value) : (value % (ulong)Math.Pow(10, digits)).ToString($"D{digits}", CultureInfo.InvariantCulture);
-            return new(code, period - (int)(seconds % period), period);
+            return new(code, period - (uint)(seconds % period), period);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(key);
             CryptographicOperations.ZeroMemory(digest);
         }
+    }
+
+    private static uint? ParseUnsigned(string text)
+    {
+        var digits = text.AsSpan();
+        if (digits.StartsWith("+", StringComparison.Ordinal)) digits = digits[1..];
+        return uint.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null;
     }
 
     internal static string EncodeBase32(byte[] data) =>

@@ -5,7 +5,12 @@ using System.Text.Json.Nodes;
 
 namespace Arcwarden.Core;
 
-public enum VaultImportFormat { BitwardenJson, BitwardenCsv, BrowserCsv, LastPassCsv, OnePasswordCsv, KeePassXml, ProtonPassJson, OnePassword1Pux, DashlaneCsv, DashlaneJson, KeePassKdbx }
+public enum VaultImportFormat
+{
+    BitwardenJson, BitwardenCsv, BrowserCsv, LastPassCsv, OnePasswordCsv, KeePassXml, ProtonPassJson,
+    OnePassword1Pux, DashlaneCsv, DashlaneJson, KeePassKdbx, ApplePasswordsCsv, NordPassCsv, EnpassJson,
+    EnpassCsv, RoboFormCsv, KeeperCsv, KeeperJson, PasswordSafeXml,
+}
 
 public sealed class VaultImportUnconfirmedException(Exception inner)
     : Exception("The server may have imported the backup. Sync and check the vault before importing again.", inner);
@@ -80,11 +85,17 @@ public sealed partial class VaultSession
             {
                 VaultImportFormat.BitwardenJson => ParseJson(data),
                 VaultImportFormat.BitwardenCsv => ParseCsv(data),
-                VaultImportFormat.BrowserCsv or VaultImportFormat.LastPassCsv or VaultImportFormat.OnePasswordCsv =>
-                    ParseExternalCsv(data, format),
+                VaultImportFormat.BrowserCsv or VaultImportFormat.OnePasswordCsv => ParseExternalCsv(data, format),
+                VaultImportFormat.ApplePasswordsCsv or VaultImportFormat.NordPassCsv or VaultImportFormat.LastPassCsv or VaultImportFormat.RoboFormCsv =>
+                    ParseVendorCsv(data, format, cancellation),
+                VaultImportFormat.KeeperCsv => ParseKeeperCsv(data, cancellation),
+                VaultImportFormat.KeeperJson => ParseKeeperJson(data, cancellation),
                 VaultImportFormat.KeePassXml => ParseKeePassXml(data, cancellation),
+                VaultImportFormat.PasswordSafeXml => ParsePasswordSafeXml(data, cancellation),
                 VaultImportFormat.KeePassKdbx => ParseKeePassKdbx(data, password, keyFile, cancellation),
                 VaultImportFormat.ProtonPassJson => ParseProtonPass(data, cancellation),
+                VaultImportFormat.EnpassJson => ParseEnpassJson(data, cancellation),
+                VaultImportFormat.EnpassCsv => ParseEnpassCsv(data, cancellation),
                 VaultImportFormat.OnePassword1Pux => ParseOnePassword(data, cancellation),
                 VaultImportFormat.DashlaneCsv or VaultImportFormat.DashlaneJson =>
                     ParseDashlane(data, legacyJson: format == VaultImportFormat.DashlaneJson, cancellation),
@@ -172,7 +183,7 @@ public sealed partial class VaultSession
 
     private string? ImportFolderName(Guid id)
     {
-        foreach (var folder in _snapshot.Body.Array("folders"))
+        foreach (var folder in CurrentFolderRecords)
             if (Guid.TryParse(folder.Text("id"), out var candidate) && candidate == id)
                 return folder.Text("name");
         return null;
@@ -258,6 +269,7 @@ public sealed partial class VaultSession
                 if (type == 2 && content["secureNote"] is null) content["secureNote"] = new JsonObject { ["type"] = 0 };
                 if (content[TypeNames[type - 1]] is not JsonObject) throw new VaultInputException();
                 TransformItem(content, itemKey, encrypt: true);
+                content["encryptedFor"] = userId;
                 content["key"] = BitwardenCrypto.WrapSymmetricKey(itemKey, userKey);
                 return content;
             }

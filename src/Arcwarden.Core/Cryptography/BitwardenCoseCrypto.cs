@@ -35,6 +35,48 @@ internal static class BitwardenCoseCrypto
         public void Dispose() => CryptographicOperations.ZeroMemory(Secret);
     }
 
+    public static byte[] CreateAccountKey()
+    {
+        Span<byte> secret = stackalloc byte[KeySize];
+        RandomNumberGenerator.Fill(secret);
+        var writer = new CborWriter();
+        try
+        {
+            writer.WriteStartMap(5);
+            writer.WriteInt32(1);
+            writer.WriteInt32(4);
+            writer.WriteInt32(2);
+            writer.WriteByteString(RandomNumberGenerator.GetBytes(KeyIdSize));
+            writer.WriteInt32(3);
+            writer.WriteInt32(XaesAlgorithm);
+            writer.WriteInt32(4);
+            writer.WriteStartArray(4);
+            writer.WriteInt32((int)Operation.Encrypt);
+            writer.WriteInt32((int)Operation.Decrypt);
+            writer.WriteInt32((int)Operation.WrapKey);
+            writer.WriteInt32((int)Operation.UnwrapKey);
+            writer.WriteEndArray();
+            writer.WriteInt32(-1);
+            writer.WriteByteString(secret);
+            writer.WriteEndMap();
+            var encoded = writer.Encode();
+            try { return Pad(encoded, Math.Max(65, encoded.Length + 1)); }
+            finally { CryptographicOperations.ZeroMemory(encoded); }
+        }
+        finally
+        {
+            writer.Reset();
+            CryptographicOperations.ZeroMemory(secret);
+        }
+    }
+
+    public static string WrapAccountKey(ReadOnlySpan<byte> inner, ReadOnlySpan<byte> encoded, bool signing)
+    {
+        using var key = ReadPaddedKey(encoded);
+        key.Require(Operation.WrapKey);
+        return Seal(inner, key, signing ? Content.Cose : Content.PrivateKey);
+    }
+
     public static void ValidateKey(ReadOnlySpan<byte> encoded)
     {
         using var key = ReadPaddedKey(encoded);
@@ -438,6 +480,7 @@ internal static class BitwardenCoseCrypto
             case Content.Binary: protectedHeader.WriteInt32(OctetStream); break;
             case Content.Legacy: protectedHeader.WriteTextString(LegacyKey); break;
             case Content.Cose: protectedHeader.WriteInt32(CoseKey); break;
+            case Content.PrivateKey: protectedHeader.WriteInt32(Pkcs8); break;
             default: throw Invalid();
         }
         protectedHeader.WriteInt32(4);

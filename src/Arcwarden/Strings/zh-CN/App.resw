@@ -20,8 +20,14 @@
   <data name="Accounts.AddAccountHint" xml:space="preserve">
     <value>添加一个 Bitwarden 或自托管账户以设置密码库连接。</value>
   </data>
+  <data name="Accounts.AuthenticatorApp" xml:space="preserve">
+    <value>身份验证器应用</value>
+  </data>
   <data name="Accounts.AuthenticatorCode" xml:space="preserve">
     <value>身份验证器验证码</value>
+  </data>
+  <data name="Accounts.AuthenticatorHint" xml:space="preserve">
+    <value>请输入身份验证器应用中的验证码。</value>
   </data>
   <data name="Accounts.AvatarReadFailed" xml:space="preserve">
     <value>无法读取该图片，请选择有效的 PNG 或 JPEG。</value>
@@ -31,6 +37,9 @@
   </data>
   <data name="Accounts.ChooseAvatar" xml:space="preserve">
     <value>选择头像</value>
+  </data>
+  <data name="Accounts.CouldNotProtectSignIn" xml:space="preserve">
+    <value>无法保护本次登录。请重新输入主密码。</value>
   </data>
   <data name="Accounts.CouldNotVerifyOrDecryptTheVaultKey" xml:space="preserve">
     <value>无法验证或解密密码库密钥。</value>
@@ -44,8 +53,26 @@
   <data name="Accounts.DefaultEndpointHint" xml:space="preserve">
     <value>留空时使用服务器地址对应的默认服务。</value>
   </data>
+  <data name="Accounts.DeviceSignIn" xml:space="preserve">
+    <value>使用设备登录</value>
+  </data>
+  <data name="Accounts.DeviceSignInSending" xml:space="preserve">
+    <value>正在发送登录请求…</value>
+  </data>
+  <data name="Accounts.DeviceSignInWaiting" xml:space="preserve">
+    <value>正在等待另一台设备批准</value>
+  </data>
+  <data name="Accounts.DeviceSignInFingerprintHint" xml:space="preserve">
+    <value>在已登录的设备上打开 Bitwarden。确认两台设备的指纹短语一致后，再批准请求。</value>
+  </data>
+  <data name="Accounts.DeviceSignInUnknown" xml:space="preserve">
+    <value>请先在此设备上使用主密码完成一次登录。</value>
+  </data>
+  <data name="Accounts.DeviceSignInExpired" xml:space="preserve">
+    <value>此登录请求已失效。请重新发送请求，或使用主密码登录。</value>
+  </data>
   <data name="Accounts.DeviceVerificationRequired" xml:space="preserve">
-    <value>这是新设备。请检查邮件，并输入主密码和验证码。</value>
+    <value>请查看邮件中的验证码，以验证这台新设备。</value>
   </data>
   <data name="Accounts.EditAccountAppearance" xml:space="preserve">
     <value>编辑账户外观</value>
@@ -62,6 +89,12 @@
   <data name="Accounts.EnterMasterPassword" xml:space="preserve">
     <value>输入主密码</value>
   </data>
+  <data name="Accounts.EnterVerificationCode" xml:space="preserve">
+    <value>请输入验证码。</value>
+  </data>
+  <data name="Accounts.NotificationsURL" xml:space="preserve">
+    <value>通知服务地址</value>
+  </data>
   <data name="Accounts.IconsURL" xml:space="preserve">
     <value>图标服务地址</value>
   </data>
@@ -70,6 +103,15 @@
   </data>
   <data name="Accounts.InvalidCustomServiceUrls" xml:space="preserve">
     <value>自定义服务地址必须是有效的 HTTPS 地址。</value>
+  </data>
+  <data name="Accounts.FingerprintPhrase" xml:space="preserve">
+    <value>账户指纹短语</value>
+  </data>
+  <data name="Accounts.FingerprintHint" xml:space="preserve">
+    <value>通过独立可信的沟通渠道核对这五个单词，即可确认你的 Bitwarden 账户身份。</value>
+  </data>
+  <data name="Accounts.FingerprintUnavailable" xml:space="preserve">
+    <value>无法读取此账户的指纹短语。</value>
   </data>
   <data name="Accounts.ManageAction" xml:space="preserve">
     <value>管理账户</value>
@@ -80,6 +122,111 @@
   <data name="Accounts.OfflineOperationUnavailable" xml:space="preserve">
     <value>离线模式下无法执行此操作，请连接服务器后同步。</value>
   </data>
+  <data name="Accounts.CouldNotRememberDevice" xml:space="preserve">
+    <value>已登录。无法为此设备保存两步验证的信任状态。</value>
+  </data>
+  <data name="Accounts.CreateAccount" xml:space="preserve">
+    <value>创建账户</value>
+  </data>
+  <data name="Accounts.RegistrationCheckEmail" xml:space="preserve">
+    <value>查收验证邮件</value>
+  </data>
+  <data name="Accounts.RegistrationCheckEmailHint" xml:space="preserve">
+    <value>请打开邮件中的验证链接完成注册，然后返回此处登录。</value>
+  </data>
+  <data name="Accounts.RegistrationComplete" xml:space="preserve">
+    <value>账户已创建</value>
+  </data>
+  <data name="Accounts.RegistrationCompleteHint" xml:space="preserve">
+    <value>请使用刚注册的邮箱和主密码登录。</value>
+  </data>
+  <data name="Accounts.RegistrationConfirmPassword" xml:space="preserve">
+    <value>确认主密码</value>
+  </data>
+  <data name="Accounts.RegistrationCreating" xml:space="preserve">
+    <value>正在创建账户…</value>
+  </data>
+  <data name="Accounts.RegistrationFinishFailed" xml:space="preserve">
+    <value>服务器未确认账户创建。请检查填写的信息，或重新开始注册。</value>
+  </data>
+  <data name="Accounts.RegistrationName" xml:space="preserve">
+    <value>姓名（选填）</value>
+  </data>
+  <data name="Accounts.RegistrationOpenWeb" xml:space="preserve">
+    <value>在网页密码库创建账户</value>
+  </data>
+  <data name="Accounts.RegistrationPasswordMinimum" xml:space="preserve">
+    <value>主密码至少需要 {0} 个字符。</value>
+  </data>
+  <data name="Accounts.RegistrationPasswordHint" xml:space="preserve">
+    <value>主密码提示（可选）</value>
+  </data>
+  <data name="Accounts.RegistrationHintContainsPassword" xml:space="preserve">
+    <value>提示不能包含主密码。</value>
+  </data>
+  <data name="Accounts.RegistrationPasswordMismatch" xml:space="preserve">
+    <value>两次输入的主密码不一致。</value>
+  </data>
+  <data name="Accounts.RegistrationPrivacy" xml:space="preserve">
+    <value>隐私政策</value>
+  </data>
+  <data name="Accounts.RegistrationRateLimited" xml:space="preserve">
+    <value>请求过于频繁，请稍后再试。</value>
+  </data>
+  <data name="Accounts.RegistrationResendEmail" xml:space="preserve">
+    <value>重新发送验证邮件</value>
+  </data>
+  <data name="Accounts.RegistrationSending" xml:space="preserve">
+    <value>正在请求验证…</value>
+  </data>
+  <data name="Accounts.RegistrationServer" xml:space="preserve">
+    <value>注册服务器</value>
+  </data>
+  <data name="Accounts.RegistrationSetPassword" xml:space="preserve">
+    <value>设置主密码</value>
+  </data>
+  <data name="Accounts.RegistrationStartFailed" xml:space="preserve">
+    <value>无法开始注册。请检查服务器地址和注册设置。</value>
+  </data>
+  <data name="Accounts.RegistrationTerms" xml:space="preserve">
+    <value>服务条款</value>
+  </data>
+  <data name="Accounts.RegistrationWebHint" xml:space="preserve">
+    <value>请在此服务器的网页密码库完成注册。如果服务器要求邀请，请使用管理员发送的链接。</value>
+  </data>
+  <data name="Accounts.RememberDeviceFor30Days" xml:space="preserve">
+    <value>记住此设备 30 天</value>
+  </data>
+  <data name="Accounts.OpenWebVault" xml:space="preserve">
+    <value>打开网页密码库</value>
+  </data>
+  <data name="Accounts.PasswordHint" xml:space="preserve">
+    <value>密码提示</value>
+  </data>
+  <data name="Accounts.PasswordHintInstructions" xml:space="preserve">
+    <value>输入账户邮箱。服务器可以通过邮件发送你设置主密码时保存的提示。</value>
+  </data>
+  <data name="Accounts.PasswordHintRequested" xml:space="preserve">
+    <value>如果此账户有可用的密码提示，服务器会通过邮件发送。</value>
+  </data>
+  <data name="Accounts.PasswordHintRequestFailed" xml:space="preserve">
+    <value>无法请求密码提示。请检查连接后重试。</value>
+  </data>
+  <data name="Accounts.RequestPasswordHint" xml:space="preserve">
+    <value>请求密码提示</value>
+  </data>
+  <data name="Accounts.SelectAnotherMethod" xml:space="preserve">
+    <value>使用其他两步验证方式</value>
+  </data>
+  <data name="Accounts.SelectVerificationMethod" xml:space="preserve">
+    <value>选择两步验证方式</value>
+  </data>
+  <data name="Accounts.UseRecoveryCode" xml:space="preserve">
+    <value>使用两步验证恢复码</value>
+  </data>
+  <data name="Accounts.UseWebVaultForVerification" xml:space="preserve">
+    <value>请打开网页密码库，使用当前客户端尚未支持的方式完成验证。</value>
+  </data>
   <data name="Accounts.RememberEmail" xml:space="preserve">
     <value>记住电子邮箱</value>
   </data>
@@ -89,8 +236,26 @@
   <data name="Accounts.SaveName" xml:space="preserve">
     <value>保存名称</value>
   </data>
+  <data name="Accounts.SecurityKey" xml:space="preserve">
+    <value>安全密钥（WebAuthn）</value>
+  </data>
+  <data name="Accounts.SecurityKeyHint" xml:space="preserve">
+    <value>使用已为此账户注册的安全密钥或通行密钥。Windows 会提示你完成验证。</value>
+  </data>
+  <data name="Accounts.SecurityKeyRejected" xml:space="preserve">
+    <value>服务器拒绝了安全密钥的响应。请重试或选择其他验证方式。</value>
+  </data>
+  <data name="Accounts.SecurityKeyUnavailable" xml:space="preserve">
+    <value>Windows 无法使用此安全密钥完成验证。</value>
+  </data>
   <data name="Accounts.SelfHosted" xml:space="preserve">
     <value>自托管</value>
+  </data>
+  <data name="Accounts.SendVerificationCode" xml:space="preserve">
+    <value>发送邮件验证码</value>
+  </data>
+  <data name="Accounts.SendingVerificationCode" xml:space="preserve">
+    <value>正在请求验证码…</value>
   </data>
   <data name="Accounts.ServerAddress" xml:space="preserve">
     <value>服务器地址</value>
@@ -102,7 +267,7 @@
     <value>会话已过期或密码库密钥已更新，请重新登录。</value>
   </data>
   <data name="Accounts.SignInCredentialsHint" xml:space="preserve">
-    <value>请填写主密码及所需的验证码。</value>
+    <value>请输入主密码。</value>
   </data>
   <data name="Accounts.SignInRejected" xml:space="preserve">
     <value>服务器拒绝了登录。请检查账户、主密码或验证码。</value>
@@ -149,8 +314,32 @@
   <data name="Accounts.UseMasterPassword" xml:space="preserve">
     <value>使用主密码</value>
   </data>
+  <data name="Accounts.UseSecurityKey" xml:space="preserve">
+    <value>使用安全密钥</value>
+  </data>
   <data name="Accounts.VaultLocked" xml:space="preserve">
     <value>密码库已锁定</value>
+  </data>
+  <data name="Accounts.VerificationCodeRejected" xml:space="preserve">
+    <value>验证码无效。请检查后重试。</value>
+  </data>
+  <data name="Accounts.VerificationEmailAddress" xml:space="preserve">
+    <value>请查看 {0} 收到的验证码。</value>
+  </data>
+  <data name="Accounts.VerificationEmailFailed" xml:space="preserve">
+    <value>无法请求邮件验证码，请重试。</value>
+  </data>
+  <data name="Accounts.VerificationEmailHint" xml:space="preserve">
+    <value>请查看验证邮件中的验证码。</value>
+  </data>
+  <data name="Accounts.VerificationEmailRequested" xml:space="preserve">
+    <value>已请求验证码，请查看邮件。</value>
+  </data>
+  <data name="Accounts.VerificationMethod" xml:space="preserve">
+    <value>验证方式</value>
+  </data>
+  <data name="Accounts.VerifySignIn" xml:space="preserve">
+    <value>验证登录</value>
   </data>
   <data name="Accounts.WebVaultURL" xml:space="preserve">
     <value>网页密码库地址</value>
@@ -199,6 +388,12 @@
   </data>
   <data name="Browser.VerifyExtensionUnlock" xml:space="preserve">
     <value>验证身份以解锁 Bitwarden 浏览器扩展</value>
+  </data>
+  <data name="Accounts.YubiKeyOtp" xml:space="preserve">
+    <value>YubiKey 一次性密码</value>
+  </data>
+  <data name="Accounts.YubiKeyOtpHint" xml:space="preserve">
+    <value>插入 YubiKey，选中验证码输入框，再触碰密钥。</value>
   </data>
   <data name="Common.Attachments" xml:space="preserve">
     <value>附件</value>
@@ -337,6 +532,120 @@
   </data>
   <data name="Editor.Checking" xml:space="preserve">
     <value>支票账户</value>
+  </data>
+  <data name="DeviceLogin.ActivityUnavailable" xml:space="preserve">
+    <value>暂无数据</value>
+  </data>
+  <data name="DeviceLogin.CurrentSession" xml:space="preserve">
+    <value>当前会话</value>
+  </data>
+  <data name="DeviceLogin.DeviceCli" xml:space="preserve">
+    <value>{0} 命令行</value>
+  </data>
+  <data name="DeviceLogin.DeviceDesktop" xml:space="preserve">
+    <value>{0} 桌面端</value>
+  </data>
+  <data name="DeviceLogin.DeviceExtension" xml:space="preserve">
+    <value>{0} 扩展</value>
+  </data>
+  <data name="DeviceLogin.DeviceSdk" xml:space="preserve">
+    <value>SDK 客户端</value>
+  </data>
+  <data name="DeviceLogin.DeviceServer" xml:space="preserve">
+    <value>服务器</value>
+  </data>
+  <data name="DeviceLogin.DeviceWebVault" xml:space="preserve">
+    <value>{0} 网页密码库</value>
+  </data>
+  <data name="DeviceLogin.Devices" xml:space="preserve">
+    <value>设备</value>
+  </data>
+  <data name="DeviceLogin.DevicesLoadFailed" xml:space="preserve">
+    <value>无法加载设备列表。请尝试刷新。</value>
+  </data>
+  <data name="DeviceLogin.FirstLogin" xml:space="preserve">
+    <value>首次登录 {0}</value>
+  </data>
+  <data name="DeviceLogin.LastActive" xml:space="preserve">
+    <value>最近活动 {0}</value>
+  </data>
+  <data name="DeviceLogin.LoadingDevices" xml:space="preserve">
+    <value>正在加载设备…</value>
+  </data>
+  <data name="DeviceLogin.NoDevices" xml:space="preserve">
+    <value>此账号暂无设备记录。</value>
+  </data>
+  <data name="DeviceLogin.RequestPending" xml:space="preserve">
+    <value>有待处理的请求</value>
+  </data>
+  <data name="DeviceLogin.SignedInDevices" xml:space="preserve">
+    <value>登录过的设备</value>
+  </data>
+  <data name="DeviceLogin.WebVault" xml:space="preserve">
+    <value>网页密码库</value>
+  </data>
+  <data name="DeviceLogin.Approved" xml:space="preserve">
+    <value>已批准登录。</value>
+  </data>
+  <data name="DeviceLogin.Back" xml:space="preserve">
+    <value>返回</value>
+  </data>
+  <data name="DeviceLogin.Checking" xml:space="preserve">
+    <value>正在检查登录请求…</value>
+  </data>
+  <data name="DeviceLogin.Confirm" xml:space="preserve">
+    <value>确认登录</value>
+  </data>
+  <data name="DeviceLogin.Denied" xml:space="preserve">
+    <value>已拒绝登录请求。</value>
+  </data>
+  <data name="DeviceLogin.Deny" xml:space="preserve">
+    <value>拒绝</value>
+  </data>
+  <data name="DeviceLogin.Fingerprint" xml:space="preserve">
+    <value>指纹短语</value>
+  </data>
+  <data name="DeviceLogin.FingerprintHint" xml:space="preserve">
+    <value>请与选择「使用设备登录」的设备上显示的短语逐字核对。</value>
+  </data>
+  <data name="DeviceLogin.FingerprintMatched" xml:space="preserve">
+    <value>指纹短语一致</value>
+  </data>
+  <data name="DeviceLogin.LoadFailed" xml:space="preserve">
+    <value>无法加载登录请求。请刷新后重试。</value>
+  </data>
+  <data name="DeviceLogin.NewRequest" xml:space="preserve">
+    <value>收到登录请求。可在「设置 → 安全」中查看。</value>
+  </data>
+  <data name="DeviceLogin.None" xml:space="preserve">
+    <value>没有待处理的登录请求。</value>
+  </data>
+  <data name="DeviceLogin.NotificationApprove" xml:space="preserve">
+    <value>确认</value>
+  </data>
+  <data name="DeviceLogin.NotificationHint" xml:space="preserve">
+    <value>{0} · 请先核对指纹短语。</value>
+  </data>
+  <data name="DeviceLogin.NotificationTitle" xml:space="preserve">
+    <value>设备登录请求</value>
+  </data>
+  <data name="DeviceLogin.RequestMetadata" xml:space="preserve">
+    <value>{0} · IP {1}</value>
+  </data>
+  <data name="DeviceLogin.ResponseUnconfirmed" xml:space="preserve">
+    <value>无法确认处理结果。请先查看请求列表，再决定是否重试。</value>
+  </data>
+  <data name="DeviceLogin.ReviewDevice" xml:space="preserve">
+    <value>查看来自 {0} 的登录请求</value>
+  </data>
+  <data name="DeviceLogin.SettingsHint" xml:space="preserve">
+    <value>查看登录过的设备，并处理登录请求。</value>
+  </data>
+  <data name="DeviceLogin.Title" xml:space="preserve">
+    <value>登录请求</value>
+  </data>
+  <data name="DeviceLogin.UnknownDevice" xml:space="preserve">
+    <value>未知设备</value>
   </data>
   <data name="Editor.Collections" xml:space="preserve">
     <value>集合</value>
@@ -740,6 +1049,15 @@
   <data name="Generator.GeneratedValue" xml:space="preserve">
     <value>生成结果</value>
   </data>
+  <data name="Generator.ManagedOptions" xml:space="preserve">
+    <value>生成选项受你所在组织的策略约束。</value>
+  </data>
+  <data name="Generator.UnsupportedManagedOptions" xml:space="preserve">
+    <value>组织的生成要求超出了此客户端支持的范围。</value>
+  </data>
+  <data name="Generator.CharacterMinimumsExceedLength" xml:space="preserve">
+    <value>各类字符的最少数量之和超过了 128。请降低最少数量后再生成密码。</value>
+  </data>
   <data name="Generator.Generator" xml:space="preserve">
     <value>生成器</value>
   </data>
@@ -878,6 +1196,39 @@
   <data name="ItemAuthorization.VerifyMasterPassword" xml:space="preserve">
     <value>验证主密码</value>
   </data>
+  <data name="Ownership.Assign" xml:space="preserve">
+    <value>分配</value>
+  </data>
+  <data name="Ownership.AssignToCollections" xml:space="preserve">
+    <value>分配到集合</value>
+  </data>
+  <data name="Ownership.BatchCollectionUpdateUnconfirmed" xml:space="preserve">
+    <value>部分集合变更可能已保存。请同步并检查集合分配后再试。</value>
+  </data>
+  <data name="Ownership.BatchCurrentCollection" xml:space="preserve">
+    <value>取消勾选当前集合可将所选项目从中移除。其他已有集合会保留。</value>
+  </data>
+  <data name="Ownership.BatchKeepCollections" xml:space="preserve">
+    <value>选择要添加的集合。已有集合会保留。</value>
+  </data>
+  <data name="Ownership.BatchLastCollectionWarning" xml:space="preserve">
+    <value>移除最后一个集合后，部分项目可能从你的密码库中消失。</value>
+  </data>
+  <data name="Ownership.BatchIncomplete" xml:space="preserve">
+    <value>已移动 {0}/{1} 个项目。请同步密码库后再重试剩余项目。</value>
+  </data>
+  <data name="Ownership.BatchOwnershipWarning" xml:space="preserve">
+    <value>这些项目及其附件将归组织所有，无法移回个人密码库。</value>
+  </data>
+  <data name="Ownership.BatchUnconfirmed" xml:space="preserve">
+    <value>已确认移动 {0}/{1} 个项目，另一个项目的结果尚未确认。请同步密码库查看。</value>
+  </data>
+  <data name="Ownership.ItemsAssigned" xml:space="preserve">
+    <value>已将项目分配到组织集合。</value>
+  </data>
+  <data name="Ownership.ItemsUnavailable" xml:space="preserve">
+    <value>部分所选项目已变化或不可用。请关闭此窗口并同步。</value>
+  </data>
   <data name="Ownership.EditCollections" xml:space="preserve">
     <value>编辑集合</value>
   </data>
@@ -886,6 +1237,9 @@
   </data>
   <data name="Ownership.LastCollectionWarning" xml:space="preserve">
     <value>移除最后一个集合后，你可能无法再访问此项目。</value>
+  </data>
+  <data name="Ownership.MixedOwnershipWarning" xml:space="preserve">
+    <value>所选的个人项目将由该组织拥有。</value>
   </data>
   <data name="Ownership.Move" xml:space="preserve">
     <value>转移</value>
@@ -1004,6 +1358,33 @@
   <data name="Send.Inactive" xml:space="preserve">
     <value>已失效</value>
   </data>
+  <data name="Send.OfflineBrowsing" xml:space="preserve">
+    <value>正在查看上次同步的 Send。重新连接后可创建、编辑或撤销访问。</value>
+  </data>
+  <data name="Send.CachedView" xml:space="preserve">
+    <value>此记录来自上次同步。</value>
+  </data>
+  <data name="Send.ViewSend" xml:space="preserve">
+    <value>查看 Send</value>
+  </data>
+  <data name="Send.PolicyRejected" xml:space="preserve">
+    <value>此 Send 不符合组织策略。请检查类型、访问权限、隐私和删除设置。</value>
+  </data>
+  <data name="Send.PolicyReadOnly" xml:space="preserve">
+    <value>组织策略仅允许查看或删除此 Send。</value>
+  </data>
+  <data name="Send.PolicyAudience" xml:space="preserve">
+    <value>谁可以查看：{0}</value>
+  </data>
+  <data name="Send.PolicyDomains" xml:space="preserve">
+    <value>允许的收件人邮箱域名：{0}</value>
+  </data>
+  <data name="Send.PolicyShowsEmail" xml:space="preserve">
+    <value>根据组织策略，收件人将能看到你的电子邮箱地址。</value>
+  </data>
+  <data name="Send.PolicyNoNewTextOrFile" xml:space="preserve">
+    <value>组织策略限制创建文本和文件 Send。</value>
+  </data>
   <data name="Send.InvalidSendInput" xml:space="preserve">
     <value>请检查内容、访问设置和日期（到期时间不可晚于删除时间，最多保留 31 天）。项目可能已被其他客户端修改，请刷新后重试。</value>
   </data>
@@ -1024,6 +1405,9 @@
   </data>
   <data name="Send.NewAccessPassword" xml:space="preserve">
     <value>新访问密码</value>
+  </data>
+  <data name="Send.NoMatchingSends" xml:space="preserve">
+    <value>没有符合搜索条件或筛选条件的 Send。</value>
   </data>
   <data name="Send.NoSendsYet" xml:space="preserve">
     <value>还没有 Send。</value>
@@ -1140,7 +1524,7 @@
     <value>归档</value>
   </data>
   <data name="Settings.AutoSyncHint" xml:space="preserve">
-    <value>解锁和网络恢复后会自动同步。此开关仅控制每 15 分钟的定时同步。</value>
+    <value>解锁和网络恢复后会自动同步。开启后，密码库会实时接收更新，并每 15 分钟同步一次。Windows 节能模式下，后台定时同步间隔为 30 分钟。</value>
   </data>
   <data name="Settings.AutomaticSync" xml:space="preserve">
     <value>自动同步</value>
@@ -1150,12 +1534,6 @@
   </data>
   <data name="Settings.BackgroundRunningHint" xml:space="preserve">
     <value>关闭窗口时保留 Arcwarden 进程。</value>
-  </data>
-  <data name="Settings.BitwardenAndroidReference" xml:space="preserve">
-    <value>Bitwarden Android · 界面参考</value>
-  </data>
-  <data name="Settings.BitwardenDesktopReference" xml:space="preserve">
-    <value>Bitwarden 桌面版 · API 参考</value>
   </data>
   <data name="Settings.BrowserHostConflictHint" xml:space="preserve">
     <value>此连接已注册到其他桌面客户端，可以切换到 Arcwarden。</value>
@@ -1170,7 +1548,7 @@
     <value>连接</value>
   </data>
   <data name="Settings.Copyright" xml:space="preserve">
-    <value>© 2026 Arcwarden 贡献者 · MIT</value>
+    <value>© 2026 TonyBlu · MIT</value>
   </data>
   <data name="Settings.CountsInactivityInArcwarden" xml:space="preserve">
     <value>按 Arcwarden 内无操作的时间计时。</value>
@@ -1262,9 +1640,6 @@
   <data name="Settings.OpenArcwardenWhenYouSignInToWindows" xml:space="preserve">
     <value>登录 Windows 时自动打开 Arcwarden。</value>
   </data>
-  <data name="Settings.OpenSourceProjectsAndReferences" xml:space="preserve">
-    <value>开源项目与资料</value>
-  </data>
   <data name="Settings.PinRequirements" xml:space="preserve">
     <value>6–12 位数字。连续输错五次后需要主密码。</value>
   </data>
@@ -1288,6 +1663,30 @@
   </data>
   <data name="Settings.Security" xml:space="preserve">
     <value>安全</value>
+  </data>
+  <data name="Settings.TimeoutSignsOutHint" xml:space="preserve">
+    <value>此账户的加密离线副本会被移除。会话超时或完全退出后需要重新登录。</value>
+  </data>
+  <data name="Settings.ManagedTimeoutMaximum" xml:space="preserve">
+    <value>组织允许的最长时限为 {0}。</value>
+  </data>
+  <data name="Settings.ManagedTimeoutEvent" xml:space="preserve">
+    <value>组织限制可选的超时条件，指定的事件为「{0}」。</value>
+  </data>
+  <data name="Settings.ManagedCustomTimeoutRange" xml:space="preserve">
+    <value>请输入 1 至 {0} 分钟。</value>
+  </data>
+  <data name="Settings.ManagedTimeoutAction" xml:space="preserve">
+    <value>组织要求会话超时后锁定密码库。</value>
+  </data>
+  <data name="Settings.ManagedTimeoutSignsOut" xml:space="preserve">
+    <value>组织要求会话超时或完全退出后重新登录。</value>
+  </data>
+  <data name="Settings.ManagedPinDisabled" xml:space="preserve">
+    <value>组织已停用 PIN 解锁。</value>
+  </data>
+  <data name="Settings.ManagedPinExisting" xml:space="preserve">
+    <value>现有 PIN 可以用到下次登录。关闭后将无法重新设置。</value>
   </data>
   <data name="Settings.SessionTimeout" xml:space="preserve">
     <value>会话超时时间</value>
@@ -1324,6 +1723,9 @@
   </data>
   <data name="Settings.StartupRegistrationConflict" xml:space="preserve">
     <value>Windows 启动项指向另一份 Arcwarden。</value>
+  </data>
+  <data name="Settings.WindowsManagesStartup" xml:space="preserve">
+    <value>请在 Windows 设置中管理此启动项。</value>
   </data>
   <data name="Settings.TheWindowsStartupEntryIsUnavailable" xml:space="preserve">
     <value>无法访问 Windows 启动项。</value>
@@ -1454,6 +1856,15 @@
   <data name="Transfer.BackupPasswordRequired" xml:space="preserve">
     <value>请填写主密码并确认至少 12 个字符的备份密码。</value>
   </data>
+  <data name="Transfer.ApplePasswordsCsv" xml:space="preserve">
+    <value>Apple 密码／Safari（.csv）</value>
+  </data>
+  <data name="Transfer.LastPassImportHint" xml:space="preserve">
+    <value>请选择 LastPass 密码库或表单资料的 CSV 文件。可识别的模板会导入为对应的项目类型。</value>
+  </data>
+  <data name="Transfer.ApplePasswordsImportHint" xml:space="preserve">
+    <value>如果 Safari 导出的是 ZIP 文件，请先解压出密码 CSV。</value>
+  </data>
   <data name="Transfer.BrowsersCsv" xml:space="preserve">
     <value>浏览器 (.csv)</value>
   </data>
@@ -1547,6 +1958,9 @@
   <data name="Transfer.KeePassPassword" xml:space="preserve">
     <value>KeePass 密码</value>
   </data>
+  <data name="Transfer.KeeperImportHint" xml:space="preserve">
+    <value>导入银行卡、证件和 SSH 密钥时，请使用 Keeper 的 JSON 导出文件。</value>
+  </data>
   <data name="Transfer.DashlaneImportHint" xml:space="preserve">
     <value>选择 Dashlane 导出的 ZIP 一次导入其中所有 CSV，也可以选择单个 CSV 文件。</value>
   </data>
@@ -1600,6 +2014,15 @@
   </data>
   <data name="Tray.TrayMenu" xml:space="preserve">
     <value>托盘菜单</value>
+  </data>
+  <data name="Unlock.WithPasskey" xml:space="preserve">
+    <value>使用通行密钥解锁</value>
+  </data>
+  <data name="Unlock.PasskeyFailed" xml:space="preserve">
+    <value>此通行密钥无法解锁密码库。请尝试已设置用于加密密码库的通行密钥。</value>
+  </data>
+  <data name="Unlock.LiveVaultUnlockHint" xml:space="preserve">
+    <value>使用主密码解锁当前会话。</value>
   </data>
   <data name="Unlock.CachedVaultUnlockHint" xml:space="preserve">
     <value>在此设备解锁已同步的加密副本，无需网络连接。</value>
@@ -1985,11 +2408,17 @@
   <data name="Vault.SensitiveFieldsHidden" xml:space="preserve">
     <value>组织权限已隐藏密码和敏感字段。</value>
   </data>
+  <data name="Vault.SessionRevoked" xml:space="preserve">
+    <value>服务器已撤销当前会话。请重新登录。</value>
+  </data>
   <data name="Vault.SessionTimedOutSignedOut" xml:space="preserve">
     <value>会话超时，已退出登录。</value>
   </data>
   <data name="Vault.SessionTimedOutVaultLocked" xml:space="preserve">
     <value>会话超时，已锁定密码库。</value>
+  </data>
+  <data name="Vault.Searching" xml:space="preserve">
+    <value>正在搜索…</value>
   </data>
   <data name="Vault.SearchIn" xml:space="preserve">
     <value>搜索{0}</value>
@@ -2109,10 +2538,7 @@
     <value>Windows Hello 验证通过。</value>
   </data>
   <data name="Settings.BrowserHostRepairHint" xml:space="preserve">
-    <value>浏览器注册不完整或已失效。修复后即可使用 Arcwarden。</value>
-  </data>
-  <data name="Settings.RepairBrowserHost" xml:space="preserve">
-    <value>修复连接</value>
+    <value>连接不完整。关闭开关后重新开启即可连接。</value>
   </data>
   <data name="Settings.SwitchBrowserHost" xml:space="preserve">
     <value>切换到 Arcwarden</value>
@@ -2125,5 +2551,171 @@
   </data>
   <data name="Settings.BrowserExtensionConnection" xml:space="preserve">
     <value>浏览器扩展连接</value>
+  </data>
+  <data name="FileTransfer.AwaitingServer" xml:space="preserve">
+    <value>等待服务器确认</value>
+  </data>
+  <data name="FileTransfer.Decrypting" xml:space="preserve">
+    <value>正在解密</value>
+  </data>
+  <data name="FileTransfer.Downloading" xml:space="preserve">
+    <value>正在下载</value>
+  </data>
+  <data name="FileTransfer.Encrypting" xml:space="preserve">
+    <value>正在加密</value>
+  </data>
+  <data name="FileTransfer.Percent" xml:space="preserve">
+    <value>{0} · {1:P0}</value>
+  </data>
+  <data name="FileTransfer.PreparingUpload" xml:space="preserve">
+    <value>正在准备上传</value>
+  </data>
+
+  <data name="FileTransfer.Status" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="FileTransfer.Uploading" xml:space="preserve">
+    <value>正在上传</value>
+  </data>
+  <data name="FileTransfer.Verifying" xml:space="preserve">
+    <value>正在校验文件</value>
+  </data>
+  <data name="Ssh.GenerateKey" xml:space="preserve">
+    <value>生成 SSH 密钥</value>
+  </data>
+  <data name="Ssh.ImportFromClipboard" xml:space="preserve">
+    <value>从剪贴板导入 SSH 密钥</value>
+  </data>
+  <data name="Ssh.Passphrase" xml:space="preserve">
+    <value>密钥密码</value>
+  </data>
+  <data name="Ssh.PassphraseRequired" xml:space="preserve">
+    <value>请输入此 SSH 私钥的密码。</value>
+  </data>
+  <data name="Ssh.WrongPassphrase" xml:space="preserve">
+    <value>密钥密码错误，或私钥已损坏。</value>
+  </data>
+  <data name="Ssh.UnsupportedKey" xml:space="preserve">
+    <value>请使用 OpenSSH 或 PKCS#8 格式的 Ed25519 或 RSA 私钥。</value>
+  </data>
+  <data name="Ssh.InvalidKey" xml:space="preserve">
+    <value>剪贴板中没有有效的 SSH 私钥。</value>
+  </data>
+  <data name="SshAgent.Enable" xml:space="preserve">
+    <value>SSH 代理</value>
+  </data>
+  <data name="SshAgent.EnableHint" xml:space="preserve">
+    <value>允许 OpenSSH 使用当前已解锁密码库中的密钥。</value>
+  </data>
+  <data name="SshAgent.Unavailable" xml:space="preserve">
+    <value>无法启动 SSH 代理。请检查 Windows OpenSSH 身份验证代理或其他应用是否占用连接，再关闭并重新开启此设置。</value>
+  </data>
+  <data name="SshAgent.Authorize" xml:space="preserve">
+    <value>授权使用 SSH 密钥</value>
+  </data>
+  <data name="SshAgent.AllowRequest" xml:space="preserve">
+    <value>{0} 请求使用「{1}」签名。</value>
+  </data>
+  <data name="SshAgent.AllowOnce" xml:space="preserve">
+    <value>允许一次</value>
+  </data>
+  <data name="SshAgent.Prompt" xml:space="preserve">
+    <value>SSH 授权</value>
+  </data>
+  <data name="SshAgent.Always" xml:space="preserve">
+    <value>每次询问</value>
+  </data>
+  <data name="SshAgent.UntilLocked" xml:space="preserve">
+    <value>记住直到锁定</value>
+  </data>
+  <data name="SshAgent.Never" xml:space="preserve">
+    <value>已验证的请求不询问</value>
+  </data>
+  <data name="SshAgent.PromptHint" xml:space="preserve">
+    <value>选择何时确认签名。需要复验主密码的项目始终询问。</value>
+  </data>
+  <data name="SshAgent.NeverHint" xml:space="preserve">
+    <value>密码库解锁时自动允许已验证的 SSH 和文件签名请求。其他请求及受保护项目仍会询问。</value>
+  </data>
+  <data name="SshAgent.AllowUntilLocked" xml:space="preserve">
+    <value>允许直到锁定</value>
+  </data>
+  <data name="SshAgent.Destination" xml:space="preserve">
+    <value>主机指纹：{0}</value>
+  </data>
+  <data name="SshAgent.Forwarded" xml:space="preserve">
+    <value>SSH 代理转发</value>
+  </data>
+  <data name="SshAgent.SignatureNamespace" xml:space="preserve">
+    <value>签名命名空间：{0}</value>
+  </data>
+  <data name="Editor.HiddenByCollection" xml:space="preserve">
+    <value>由集合权限隐藏</value>
+  </data>
+  <data name="Editor.CollectionEditHint" xml:space="preserve">
+    <value>可以编辑集合允许查看的字段，保存时会保留隐藏值。</value>
+  </data>
+  <data name="Accounts.DuoVerification" xml:space="preserve">
+    <value>使用 Duo 验证</value>
+  </data>
+  <data name="Accounts.DuoHint" xml:space="preserve">
+    <value>使用你的 Duo 验证方式批准此次登录。</value>
+  </data>
+  <data name="Accounts.OrganizationDuo" xml:space="preserve">
+    <value>组织 Duo</value>
+  </data>
+  <data name="Accounts.LoadingDuo" xml:space="preserve">
+    <value>正在载入 Duo 验证</value>
+  </data>
+  <data name="Accounts.DuoRejected" xml:space="preserve">
+    <value>未能完成 Duo 验证。请重试或选择其他验证方式。</value>
+  </data>
+  <data name="Accounts.DuoUnavailable" xml:space="preserve">
+    <value>无法打开 Duo 验证。请确认 Microsoft Edge WebView2 运行时可用，或选择其他验证方式。</value>
+  </data>
+  <data name="Accounts.EnterpriseSso" xml:space="preserve">
+    <value>企业单点登录</value>
+  </data>
+  <data name="Accounts.WaitingForSso" xml:space="preserve">
+    <value>正在等待浏览器登录</value>
+  </data>
+  <data name="Accounts.SsoUnlockHint" xml:space="preserve">
+    <value>组织已验证你的身份。请输入主密码解锁密码库。</value>
+  </data>
+  <data name="Accounts.SsoExpired" xml:space="preserve">
+    <value>登录已过期。请重新发起企业单点登录。</value>
+  </data>
+  <data name="Accounts.SsoAccountMismatch" xml:space="preserve">
+    <value>浏览器登录了其他账户。请使用匹配的电子邮箱重新登录。</value>
+  </data>
+  <data name="Accounts.UnsupportedSsoUnlock" xml:space="preserve">
+    <value>此账户需要受信任设备、密钥连接器或首次设置主密码等其他解锁方式。请在网页密码库中继续。</value>
+  </data>
+  <data name="Accounts.SsoDeclined" xml:space="preserve">
+    <value>浏览器登录已取消或被拒绝。</value>
+  </data>
+  <data name="Accounts.SsoBrowserFailed" xml:space="preserve">
+    <value>无法开始或接收浏览器登录。请重试。</value>
+  </data>
+  <data name="Accounts.SsoBrowserReturn" xml:space="preserve">
+    <value>请返回 Arcwarden 完成登录。</value>
+  </data>
+  <data name="Accounts.PasskeySignIn" xml:space="preserve">
+    <value>使用通行密钥登录</value>
+  </data>
+  <data name="Accounts.WaitingForPasskey" xml:space="preserve">
+    <value>正在等待 Windows 通行密钥</value>
+  </data>
+  <data name="Accounts.PasskeyUnlockHint" xml:space="preserve">
+    <value>通行密钥已验证你的身份。请输入主密码解锁此密码库。</value>
+  </data>
+  <data name="Accounts.PasskeyUnavailable" xml:space="preserve">
+    <value>此服务器不支持通行密钥登录。</value>
+  </data>
+  <data name="Accounts.PasskeyAccountMismatch" xml:space="preserve">
+    <value>此通行密钥属于其他账户。请检查电子邮箱后重试。</value>
+  </data>
+  <data name="Accounts.PasskeyExpired" xml:space="preserve">
+    <value>登录已过期。请重新使用通行密钥登录。</value>
   </data>
 </root>

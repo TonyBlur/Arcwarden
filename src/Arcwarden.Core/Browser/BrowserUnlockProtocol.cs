@@ -9,6 +9,12 @@ public sealed class BrowserUnlockProtocol(
     Func<Guid, CancellationToken, Task<bool>> authenticate,
     Func<Guid, CancellationToken, Task<byte[]?>> unlock) : IDisposable
 {
+    internal const int Available = 0;
+    internal const int UnlockNeeded = 1;
+    internal const int HardwareUnavailable = 2;
+    internal const int NotEnabled = 8;
+    internal const int UnmatchedAccount = -1;
+
     private byte[]? _secret;
     private string? _appId;
     private Guid _userId;
@@ -27,7 +33,7 @@ public sealed class BrowserUnlockProtocol(
         if (string.IsNullOrWhiteSpace(appId) || appId.Length > 128) throw new InvalidDataException();
         var message = envelope.Field("message");
         if (message.Text("command") == "setupEncryption")
-            return await SetUpAsync(appId, message, cancellation).ConfigureAwait(false);
+            return SetUp(appId, message, cancellation);
         var secret = _secret;
         var encrypted = ReadEncryptedMessage(message);
         if (secret is null || appId != _appId || encrypted is null) return Invalidate(appId);
@@ -56,7 +62,8 @@ public sealed class BrowserUnlockProtocol(
             _seen.Add(id, stamp);
 
             var matchingUser = Guid.TryParse(root.Text("userId"), out var requestedUser) && requestedUser == _userId;
-            var availability = await status(_userId, cancellation).ConfigureAwait(false);
+            var availability = matchingUser
+                ? await status(_userId, cancellation).ConfigureAwait(false) : UnmatchedAccount;
             byte[]? vaultKey = null;
             try
             {
@@ -65,17 +72,22 @@ public sealed class BrowserUnlockProtocol(
                 switch (command)
                 {
                     case "getBiometricsStatus":
-                        state = availability < 0 ? 2 : 0;
+                        state = availability switch
+                        {
+                            UnmatchedAccount => HardwareUnavailable,
+                            UnlockNeeded => UnlockNeeded,
+                            _ => Available,
+                        };
                         break;
                     case "getBiometricsStatusForUser":
-                        state = matchingUser && availability >= 0 ? availability : 8;
+                        state = availability == UnmatchedAccount ? NotEnabled : availability;
                         break;
                     case "authenticateWithBiometrics":
-                        if (matchingUser && availability == 0)
+                        if (availability == Available)
                             accepted = await authenticate(_userId, cancellation).ConfigureAwait(false);
                         break;
                     case "unlockWithBiometricsForUser":
-                        if (matchingUser && availability == 0)
+                        if (availability == Available)
                             vaultKey = await unlock(_userId, cancellation).ConfigureAwait(false);
                         accepted = IsSupportedUserKey(vaultKey);
                         break;
@@ -146,12 +158,14 @@ public sealed class BrowserUnlockProtocol(
         return Command(appId, "invalidateEncryption");
     }
 
-    private async Task<byte[]> SetUpAsync(string appId, JsonElement message, CancellationToken cancellation)
+    private byte[] SetUp(string appId, JsonElement message, CancellationToken cancellation)
     {
         Dispose();
-        if (!Guid.TryParse(message.Text("userId"), out var userId)
-            || await status(userId, cancellation).ConfigureAwait(false) < 0)
+        if (!Guid.TryParse(message.Text("userId"), out var userId) || userId == Guid.Empty)
             return Command(appId, "wrongUserId");
+
+        // An ephemeral transport key lets even a locked or signed-out desktop
+        // return a status reply. Every authentication or unlock still checks the bound account.
         cancellation.ThrowIfCancellationRequested();
         if (message.Text("publicKey") is not { Length: > 0 and <= 4096 } publicKey) throw new InvalidDataException();
         var der = Convert.FromBase64String(publicKey);

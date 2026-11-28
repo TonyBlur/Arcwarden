@@ -9,9 +9,15 @@ internal sealed class SessionActivity : IDisposable
     private UIElement? _element;
     private long _lastInput = Stopwatch.GetTimestamp();
 
-    public void Mark() => _lastInput = Stopwatch.GetTimestamp();
+    internal event Action? InputReceived;
 
-    public bool HasElapsed(TimeSpan limit) => Stopwatch.GetElapsedTime(_lastInput) >= limit;
+    public void Mark()
+    {
+        _lastInput = Stopwatch.GetTimestamp();
+        InputReceived?.Invoke();
+    }
+
+    public TimeSpan Inactivity => Stopwatch.GetElapsedTime(_lastInput);
 
     public void Attach(UIElement element)
     {

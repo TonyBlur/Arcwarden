@@ -30,13 +30,14 @@ public sealed partial class VaultSession
                 lock (_state)
                 {
                     EnsureSendAccess(epoch);
-                    var rules = ItemShareRules();
+                    var restrictions = ReadSendRestrictions();
                     var cipher = FindCipher(itemId);
-                    if (!rules.Allowed || !CanShareCipher(cipher) || !CanReadSecrets(cipher)
-                        || ItemDate(cipher.Text("revisionDate")) != expectedRevision)
+                    if (!restrictions.AllowsType(2) || !HasItemShareEntitlement() || !CanShareCipher(cipher)
+                        || !CanReadSecrets(cipher) || ItemDate(cipher.Text("revisionDate")) != expectedRevision)
                         throw new VaultInputException();
 
-                    var duration = rules.Hours is { } hours ? TimeSpan.FromHours(hours) : lifetime;
+                    restrictions.CheckRecipients(addresses);
+                    var duration = restrictions.DeletionHours is { } hours ? TimeSpan.FromHours(hours) : lifetime;
                     if (duration <= TimeSpan.FromMinutes(1) || duration > TimeSpan.FromDays(31)) throw new SendInputException();
                     expires = DateTimeOffset.UtcNow + duration;
                     payload = CreateItemSendPayload(itemId, cipher, userKey, sendKey);
@@ -113,25 +114,15 @@ public sealed partial class VaultSession
 
     private (bool Allowed, int? Hours) ItemShareRules()
     {
-        var profile = _snapshot.Body.Object("profile");
-        if (_key is null || _offline || (profile.Field("premium").ValueKind != JsonValueKind.True
-            && profile.Field("premiumFromOrganization").ValueKind != JsonValueKind.True))
-            return (false, null);
+        var restrictions = ReadSendRestrictions();
+        return restrictions.AllowsType(2) && HasItemShareEntitlement() ? (true, restrictions.DeletionHours) : (false, null);
+    }
 
-        int? hours = null;
-        foreach (var policy in _snapshot.Body.Array("policies").Where(policy => policy.Number("type") is 6 or 21 && PolicyApplies(policy)))
-        {
-            var data = policy.Object("data");
-            var allowedTypes = data.Field("allowedSendTypes");
-            if (policy.Number("type") == 6 || data.Field("disableSend").ValueKind == JsonValueKind.True
-                || data.Number("whoCanAccess") == 1 || (allowedTypes.ValueKind == JsonValueKind.Array
-                    && !allowedTypes.EnumerateArray().Any(type => type.ValueKind == JsonValueKind.Number
-                        && type.TryGetInt32(out var number) && number == 2)))
-                return (false, null);
-            if (data.Number("deletionHours") is > 0 and <= 744 and var limit)
-                hours = Math.Min(hours ?? limit, limit);
-        }
-        return (true, hours);
+    private bool HasItemShareEntitlement()
+    {
+        var profile = _snapshot.Body.Object("profile");
+        return profile.Field("premium").ValueKind == JsonValueKind.True
+            || profile.Field("premiumFromOrganization").ValueKind == JsonValueKind.True;
     }
 
     private bool CanShareCipher(JsonElement cipher)

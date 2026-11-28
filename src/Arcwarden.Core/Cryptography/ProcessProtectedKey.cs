@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace Arcwarden.Core;
 
@@ -23,10 +24,22 @@ internal sealed partial class ProcessProtectedKey : IDisposable
             catch (CryptographicException) { return null; }
         }
 
-        // Windows protects only complete 16-byte blocks. Preserve the actual encoded key length.
-        var copy = new byte[(key.Length + 15) & ~15];
-        key.CopyTo(copy);
-        if (CryptProtectMemory(copy, (uint)copy.Length, SameProcess)) return new(copy, key.Length);
+        return Protect(key);
+    }
+
+    internal static ProcessProtectedKey? SealPassword(string password)
+    {
+        var data = Encoding.UTF8.GetBytes(password);
+        try { return data.Length == 0 ? null : Protect(data); }
+        finally { CryptographicOperations.ZeroMemory(data); }
+    }
+
+    private static ProcessProtectedKey? Protect(ReadOnlySpan<byte> data)
+    {
+        // Windows protects only complete 16-byte blocks.
+        var copy = new byte[(data.Length + 15) & ~15];
+        data.CopyTo(copy);
+        if (CryptProtectMemory(copy, (uint)copy.Length, SameProcess)) return new(copy, data.Length);
         CryptographicOperations.ZeroMemory(copy);
         return null;
     }

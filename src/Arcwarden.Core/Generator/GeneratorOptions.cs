@@ -6,6 +6,10 @@ namespace Arcwarden.Core;
 internal sealed record GeneratorOptions
 {
     internal static readonly GeneratorOptions Default = new();
+    internal const int MinimumPasswordLength = 5;
+    internal const int MaximumPasswordLength = 128;
+    internal const int MinimumWordCount = 3;
+    internal const int MaximumWordCount = 20;
 
     public int Version { get; init; } = 1;
     public int StandaloneTab { get; init; }
@@ -34,7 +38,7 @@ internal sealed record GeneratorOptions
     internal GeneratorOptions Normalize()
     {
         if (Version != 1) throw new JsonException("Unsupported generator settings version.");
-        var length = Math.Clamp(PasswordLength, 5, 128);
+        var length = Math.Clamp(PasswordLength, MinimumPasswordLength, MaximumPasswordLength);
         return this with
         {
             StandaloneTab = StandaloneTab is >= 0 and <= 2 ? StandaloneTab : 0,
@@ -42,7 +46,7 @@ internal sealed record GeneratorOptions
             PasswordLength = length,
             MinimumDigits = Math.Clamp(MinimumDigits, 0, length),
             MinimumSymbols = Math.Clamp(MinimumSymbols, 0, length),
-            WordCount = Math.Clamp(WordCount, 3, 20),
+            WordCount = Math.Clamp(WordCount, MinimumWordCount, MaximumWordCount),
             Separator = ValidText(Separator, 4) ?? "-",
             UsernameType = UsernameType is >= 0 and <= 3 ? UsernameType : 0,
             PlusEmail = ValidText(PlusEmail, 254),

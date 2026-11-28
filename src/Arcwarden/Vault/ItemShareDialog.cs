@@ -53,12 +53,13 @@ internal sealed partial class VaultWindow
                 pending.Current = true;
                 setBusy(true);
                 try { await operation(cancellation); }
-                catch (Exception error) when (error is SendInputException or VaultInputException or BitwardenException or CryptographicException
+                catch (Exception error) when (error is SendInputException or SendPolicyException or VaultInputException or BitwardenException or CryptographicException
                     or HttpRequestException or FormatException or OperationCanceledException)
                 {
                     if (!cancellation.IsCancellationRequested)
-                        vault.Notify(error is SendInputException
-                            ? t.Get("Sharing.InvalidShareInput")
+                        vault.Notify(error is SendPolicyException
+                            ? t.Get("Send.PolicyRejected")
+                            : error is SendInputException ? t.Get("Sharing.InvalidShareInput")
                             : t.Get("Sharing.SharingFailed"), InfoBarSeverity.Error);
                 }
                 finally
@@ -106,6 +107,7 @@ internal sealed partial class VaultWindow
                 ? (hours / 24 == 1 ? t.Get("Sharing.LifetimeDaysOne") : t.Format("Sharing.LifetimeDays", hours / 24))
                 : (hours == 1 ? t.Get("Sharing.LifetimeHoursOne") : t.Format("Sharing.LifetimeHours", hours));
 
+            var policy = vault.Session.GetSendRestrictions();
             var policyHours = vault.Session.ItemSharePolicyHours;
             var activeLinks = (links ?? []).Select(link =>
             {
@@ -118,7 +120,7 @@ internal sealed partial class VaultWindow
                             Button(t.Get("Common.Cancel"), () => setRevoke(null))
                                 .AutomationName(t.Get("Common.Cancel")).CornerRadius(Radius).IsEnabled(!busy))
                         : HStack(8, IconButton(t.Get("Sharing.CopyLink"), "\uE8C8", () => _ = Run(token => CopyLink(link.Id, token)))
-                                .IsEnabled(!busy),
+                                .IsEnabled(!busy && policy.AllowsType(2)),
                             IconButton(t.Get("Sharing.Revoke"), "\uE74D", () => setRevoke(link.Id)).IsEnabled(!busy))))
                     .WithKey(link.Id.ToString("N"));
             }).ToArray();
@@ -128,6 +130,8 @@ internal sealed partial class VaultWindow
                 TextBox(recipients, setRecipients, header: t.Get("Sharing.RecipientEmailsCommaSeparated"))
                     .Ref(recipientsInput).CornerRadius(Radius).IsEnabled(!busy)
                     .Set(control => { control.MaxLength = 2500; EnterToSubmit.Bind(control, () => _ = Run(Create)); }),
+                policy.RecipientDomains is { Length: > 0 } domains
+                    ? Description(t.Format("Send.PolicyDomains", domains)).TextWrapping() : null,
                 policyHours is { } hours
                     ? Description(t.Format("Sharing.OrganizationLifetime", FormatHours(hours)))
                     : ComboBox(ExpiryHours.Select(FormatHours).ToArray(), expiry, value =>
@@ -135,7 +139,8 @@ internal sealed partial class VaultWindow
                         .Header(t.Get("Sharing.LinkExpiresAfter")).CornerRadius(Radius).IsEnabled(!busy),
                 CheckBox(oneTime, setOneTime, t.Get("Sharing.OneTimeShare")).IsEnabled(!busy),
                 HStack(8, IconButton(t.Get("Sharing.CopyShareLink"), "\uE8C8", () => _ = Run(Create))
-                        .AccentButton().IsEnabled(!busy && !string.IsNullOrWhiteSpace(recipients)), busy ? BusyRing() : null),
+                        .AccentButton().IsEnabled(!busy && policy.AllowsType(2) && !string.IsNullOrWhiteSpace(recipients)),
+                    busy ? BusyRing() : null),
                 HStack(8, Subtitle(t.Get("Sharing.ActiveLinks")).VAlign(VerticalAlignment.Center),
                     ActionGlyph(t.Get("Sharing.RefreshLinks"), "\uE72C", () => _ = Run(Refresh)).IsEnabled(!busy)),
                 links is { Length: 0 } ? Description(t.Get("Sharing.ThisItemHasNoActiveLinks")) : null,

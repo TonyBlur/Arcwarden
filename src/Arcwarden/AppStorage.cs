@@ -1,26 +1,31 @@
+using System.Runtime.InteropServices;
+using Windows.Storage;
+
 namespace Arcwarden;
 
-internal static class AppStorage
+internal static partial class AppStorage
 {
-    internal static string DefaultDirectory { get; } = ResolveDefaultDirectory();
-    internal static string DirectoryPath { get; } = ResolveOverride() ?? DefaultDirectory;
+    internal const string PreferencesFileName = "preferences.json";
+    private const int ErrorInsufficientBuffer = 122;
 
-    private static string ResolveDefaultDirectory()
+    internal static bool IsPackaged { get; } = HasPackageIdentity();
+    internal static string DefaultDirectory { get; } = IsPackaged
+        ? ApplicationData.Current.LocalFolder.Path
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arcwarden");
+    internal static string DirectoryPath { get; } = ResolveDirectory();
+
+    private static bool HasPackageIdentity()
     {
-        var localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var current = Path.Combine(localData, "Arcwarden");
-        var legacy = Path.Combine(localData, "Bytewarden");
-        // Use an existing profile in place to keep its encrypted data and browser registration.
-        return !Directory.Exists(current) && Directory.Exists(legacy) ? legacy : current;
+        uint length = 0;
+        return GetCurrentPackageFullName(ref length, 0) == ErrorInsufficientBuffer;
     }
 
-    private static string? ResolveOverride()
+    [LibraryImport("kernel32.dll")]
+    private static partial int GetCurrentPackageFullName(ref uint length, nint packageFullName);
+
+    private static string ResolveDirectory()
     {
-        foreach (var name in new[] { "ARCWARDEN_APPDATA_DIR", "BYTEWARDEN_APPDATA_DIR" })
-        {
-            var path = Environment.GetEnvironmentVariable(name);
-            if (path is not null && Path.IsPathFullyQualified(path)) return Path.GetFullPath(path);
-        }
-        return null;
+        var path = Environment.GetEnvironmentVariable("ARCWARDEN_APPDATA_DIR");
+        return path is not null && Path.IsPathFullyQualified(path) ? Path.GetFullPath(path) : DefaultDirectory;
     }
 }

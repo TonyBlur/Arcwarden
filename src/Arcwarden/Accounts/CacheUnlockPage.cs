@@ -12,7 +12,8 @@ namespace Arcwarden;
 internal sealed partial class VaultWindow
 {
     private sealed record CacheUnlockProps(UiText Text, AccountProfile Account, Func<string, CancellationToken, Task> Unlock,
-        Action SignIn, bool Busy, Action? Hello, Action? Pin);
+        Action SignIn, bool Busy, bool HasPassword, bool LiveSession, Action? Hello, Action? Pin,
+        Func<CancellationToken, Task>? Passkey);
 
     private sealed class CacheUnlockPage : Component<CacheUnlockProps>
     {
@@ -21,28 +22,60 @@ internal sealed partial class VaultWindow
             var t = Props.Text;
             var password = this.UseElementRef<PasswordBox>();
             var pending = UseRef<CancellationTokenSource?>(null);
+            var passkeyPending = UseRef(false);
             UseEffect(() => () => pending.Current?.Cancel(), []);
-            async void Unlock()
+            async Task RunAsync(Func<CancellationToken, Task> action, bool passkey = false)
             {
-                if (pending.Current is not null || Props.Busy || password.Current is not { Password.Length: > 0 } field) return;
+                if (pending.Current is not null || Props.Busy) return;
                 using var request = new CancellationTokenSource();
                 pending.Current = request;
-                var secret = field.Password;
-                field.Password = "";
-                try { await Props.Unlock(secret, request.Token); }
-                catch (OperationCanceledException) { }
-                finally { pending.Current = null; secret = ""; }
+                passkeyPending.Current = passkey;
+                try { await action(request.Token); }
+                catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+                finally
+                {
+                    pending.Current = null;
+                    passkeyPending.Current = false;
+                }
             }
+
+            async void Unlock()
+            {
+                if (password.Current is not { Password.Length: > 0 } field) return;
+                await RunAsync(cancellation =>
+                {
+                    var secret = field.Password;
+                    field.Password = "";
+                    return Props.Unlock(secret, cancellation);
+                });
+            }
+
+            async void UnlockWithPasskey()
+            {
+                if (Props.Passkey is { } unlock) await RunAsync(unlock, passkey: true);
+            }
+            ButtonElement? passkeyButton = null;
+            if (Props.Passkey is not null)
+            {
+                var label = t.Get("Unlock.WithPasskey");
+                passkeyButton = Button(HStack(8, Props.Busy && passkeyPending.Current ? BusyRing() : Glyph("\uE192"), Body(label)), UnlockWithPasskey)
+                    .AutomationName(label).CornerRadius(Radius).Height(42)
+                    .HorizontalContentAlignment(HorizontalAlignment.Center).HAlign(HorizontalAlignment.Stretch).IsEnabled(!Props.Busy);
+                if (!Props.HasPassword) passkeyButton = passkeyButton.AccentButton();
+            }
+
             return CenteredPage(Surface(VStack(16,
                 Tile("\uE72E", 44).HAlign(HorizontalAlignment.Left),
                 Title(t.Get("Unlock.UnlockVault")),
                 VStack(4, BodyStrong(ProfileName(Props.Account)).TextWrapping(), Description(ServerLabel(t, Props.Account))),
-                PasswordBox().Header(t.Get("Common.MasterPassword")).AutomationName(t.Get("Common.MasterPassword"))
-                    .MaxLength(1024).CornerRadius(Radius).Ref(password).Set(control => EnterToSubmit.Bind(control, Unlock)).IsEnabled(!Props.Busy),
-                Description(t.Get("Unlock.CachedVaultUnlockHint")),
-                Button(HStack(8, Props.Busy ? BusyRing() : null, Body(t.Get("Common.Unlock"))), Unlock)
-                    .AutomationName(t.Get("Common.Unlock")).AccentButton().CornerRadius(Radius).Height(42)
-                    .HorizontalContentAlignment(HorizontalAlignment.Center).HAlign(HorizontalAlignment.Stretch).IsEnabled(!Props.Busy),
+                !Props.HasPassword ? null : VStack(16,
+                    PasswordBox().Header(t.Get("Common.MasterPassword")).AutomationName(t.Get("Common.MasterPassword"))
+                        .MaxLength(1024).CornerRadius(Radius).Ref(password).Set(control => EnterToSubmit.Bind(control, Unlock)).IsEnabled(!Props.Busy),
+                    Description(t.Get(Props.LiveSession ? "Unlock.LiveVaultUnlockHint" : "Unlock.CachedVaultUnlockHint")),
+                    Button(HStack(8, Props.Busy && !passkeyPending.Current ? BusyRing() : null, Body(t.Get("Common.Unlock"))), Unlock)
+                        .AutomationName(t.Get("Common.Unlock")).AccentButton().CornerRadius(Radius).Height(42)
+                        .HorizontalContentAlignment(HorizontalAlignment.Center).HAlign(HorizontalAlignment.Stretch).IsEnabled(!Props.Busy)),
+                passkeyButton,
                 Props.Hello is null ? null : UnlockOption(t.Get("Accounts.UnlockWithWindowsHello"),
                     HelloGlyph, Props.Hello, Props.Busy),
                 Props.Pin is null ? null : UnlockOption(t.Get("Accounts.UnlockWithPIN"),

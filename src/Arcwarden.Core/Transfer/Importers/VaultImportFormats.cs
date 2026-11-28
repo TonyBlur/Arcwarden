@@ -2,11 +2,23 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace Arcwarden.Core;
 
 public sealed partial class VaultSession
 {
+    private static XDocument ReadImportXml(byte[] data, LoadOptions options = LoadOptions.None)
+    {
+        using var input = new MemoryStream(data, writable: false);
+        using var reader = XmlReader.Create(input, new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = MaxTransferBytes,
+        });
+        return XDocument.Load(reader, options);
+    }
+
     private static JsonObject ReadImportArchive(byte[] data, string entryPath, string? alternatePath, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -62,11 +74,11 @@ public sealed partial class VaultSession
         fields.Add((JsonNode)new JsonObject { ["name"] = name, ["value"] = value, ["type"] = hidden ? 1 : 0 });
     }
 
-    private static string NormalizeImportedBankType(string value) => value.Trim().ToLowerInvariant() switch
+    private static string NormalizeImportedBankType(string value, string? fallback = null) => value.Trim().ToLowerInvariant() switch
     {
-        "checking" => "checking", "savings" => "savings", "certificate of deposit" => "certificateOfDeposit",
-        "line of credit" => "lineOfCredit", "investment brokerage" => "investmentBrokerage",
-        "money market" => "moneyMarket", "other" => "other", _ => value,
+        "checking" => "checking", "savings" => "savings", "certificate of deposit" or "certificateofdeposit" => "certificateOfDeposit",
+        "line of credit" or "lineofcredit" => "lineOfCredit", "investment brokerage" or "investmentbrokerage" => "investmentBrokerage",
+        "money market" or "moneymarket" => "moneyMarket", "other" => "other", _ => fallback ?? value,
     };
 
     private static string? InferImportedCardBrand(string? number)

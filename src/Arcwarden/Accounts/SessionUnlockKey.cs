@@ -15,8 +15,8 @@ internal sealed class SessionUnlockKey : IDisposable
     public Task<byte[]?> OpenWithHelloAsync(Window window, UiText text) =>
         OpenAfterVerificationAsync(WindowsHelloUnlock.VerifyAsync(window, text));
 
-    public Task<byte[]?> OpenWithForegroundHelloAsync(UiText text, string prompt, CancellationToken cancellation) =>
-        OpenAfterVerificationAsync(WindowsHelloUnlock.VerifyForegroundAsync(text, prompt, cancellation));
+    internal Task<byte[]?> OpenWithBrowserHelloAsync(nint owner, UiText text, string prompt, CancellationToken cancellation) =>
+        OpenAfterVerificationAsync(WindowsHelloUnlock.VerifyAsync(owner, text, prompt, cancellation));
 
     private async Task<byte[]?> OpenAfterVerificationAsync(Task<(bool Verified, string Message)> verification)
     {

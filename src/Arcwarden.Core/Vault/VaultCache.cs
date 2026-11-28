@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -41,14 +42,13 @@ public sealed class VaultCacheStore
     {
         await _gate.WaitAsync(cancellation).ConfigureAwait(false);
         string? temporary = null;
-        byte[]? image = null;
         try
         {
             var captured = await Task.Run(session.EncodeCache, cancellation).ConfigureAwait(false);
-            image = captured.Bytes;
-            if (image.LongLength > MaximumBytes) throw new IOException("The encrypted vault cache exceeds the size limit.");
+            var size = captured.Size;
+            if (size > MaximumBytes) throw new IOException("The encrypted vault cache exceeds the size limit.");
             var drive = Path.GetPathRoot(_directory)!;
-            if (!drive.StartsWith(@"\\", StringComparison.Ordinal) && _freeSpace(drive) < image.LongLength + FreeSpaceReserve)
+            if (!drive.StartsWith(@"\\", StringComparison.Ordinal) && _freeSpace(drive) < size + FreeSpaceReserve)
                 throw new IOException("Not enough space to save the encrypted vault cache.");
             cancellation.ThrowIfCancellationRequested();
             Directory.CreateDirectory(_directory);
@@ -57,7 +57,7 @@ public sealed class VaultCacheStore
             await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 65536, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
-                await output.WriteAsync(image, cancellation).ConfigureAwait(false);
+                await captured.WriteAsync(output, cancellation).ConfigureAwait(false);
                 await output.FlushAsync(cancellation).ConfigureAwait(false);
             }
             cancellation.ThrowIfCancellationRequested();
@@ -66,7 +66,6 @@ public sealed class VaultCacheStore
         }
         finally
         {
-            if (image is not null) CryptographicOperations.ZeroMemory(image);
             if (temporary is not null)
             {
                 try { File.Delete(temporary); }
@@ -99,8 +98,43 @@ public sealed class VaultCacheStore
     public async Task DeleteAsync(AccountProfile account, CancellationToken cancellation)
     {
         await _gate.WaitAsync(cancellation).ConfigureAwait(false);
-        try { cancellation.ThrowIfCancellationRequested(); File.Delete(CachePath(account)); }
+        try
+        {
+            cancellation.ThrowIfCancellationRequested();
+            File.Delete(CachePath(account));
+        }
+        catch (DirectoryNotFoundException) { }
         finally { _gate.Release(); }
+    }
+}
+
+internal sealed record EncryptedVaultCache(string ProtectedHeader, byte[] Iv, byte[] Ciphertext, byte[] Mac, long Epoch)
+{
+    // Preserve v1's JSON and type-2 envelope while writing its Base64 directly as ASCII.
+    private const string Prefix = "{\"version\":1,\"protectedHeader\":\"";
+    private const string Separator = "\",\"data\":\"2.";
+    private const string Suffix = "\"}";
+    private const int ChunkSize = 48 * 1024; // Multiple of three so only the final chunk is padded.
+
+    internal long Size => (long)Prefix.Length + ProtectedHeader.Length + Separator.Length
+        + Base64.GetMaxEncodedToUtf8Length(Iv.Length) + Base64.GetMaxEncodedToUtf8Length(Ciphertext.Length)
+        + Base64.GetMaxEncodedToUtf8Length(Mac.Length) + 2 + Suffix.Length;
+
+    internal async Task WriteAsync(Stream destination, CancellationToken cancellation)
+    {
+        var prefix = Encoding.ASCII.GetBytes($"{Prefix}{ProtectedHeader}{Separator}{Convert.ToBase64String(Iv)}|");
+        await destination.WriteAsync(prefix, cancellation).ConfigureAwait(false);
+        var buffer = new byte[Base64.GetMaxEncodedToUtf8Length(Math.Min(Ciphertext.Length, ChunkSize))];
+        for (var offset = 0; offset < Ciphertext.Length; offset += ChunkSize)
+        {
+            var length = Math.Min(ChunkSize, Ciphertext.Length - offset);
+            var status = Base64.EncodeToUtf8(Ciphertext.AsSpan(offset, length), buffer, out _, out var written);
+            if (status != System.Buffers.OperationStatus.Done)
+                throw new InvalidOperationException("Could not encode the encrypted vault cache.");
+            await destination.WriteAsync(buffer.AsMemory(0, written), cancellation).ConfigureAwait(false);
+        }
+        var suffix = Encoding.ASCII.GetBytes($"|{Convert.ToBase64String(Mac)}{Suffix}");
+        await destination.WriteAsync(suffix, cancellation).ConfigureAwait(false);
     }
 }
 
@@ -117,17 +151,19 @@ public sealed partial class VaultSession
     };
 
     private static byte[] CacheKey(byte[] key, string binding) => HKDF.DeriveKey(HashAlgorithmName.SHA256,
-        key, 64, Convert.FromHexString(binding), "Bytewarden encrypted offline cache v1"u8.ToArray());
+        key, 64, Convert.FromHexString(binding), "Arcwarden encrypted offline cache v1"u8.ToArray());
 
-    internal (byte[] Bytes, long Epoch) EncodeCache()
+    internal EncryptedVaultCache EncodeCache()
     {
         byte[] userKey;
         KdfParameters kdf;
         string wrapped, access;
         string? refresh;
         VaultSnapshot snapshot;
+        JsonElement[]? ciphers, folders;
         V2AccountKeys? v2Keys;
         DateTimeOffset lastSynced;
+        bool preservePin;
         long epoch;
         lock (_state)
         {
@@ -135,6 +171,9 @@ public sealed partial class VaultSession
             if (_unlockKdf is null) { CryptographicOperations.ZeroMemory(userKey); throw new VaultInputException(); }
             kdf = _unlockKdf; wrapped = _wrappedKey; access = _accessToken; refresh = _refreshToken;
             snapshot = _snapshot; v2Keys = _v2Keys; lastSynced = _lastSynced; epoch = _itemAccessEpoch;
+            ciphers = SnapshotCipherChanges();
+            folders = _updatedFolders;
+            preservePin = _sessionSecurityPolicy.PreservesExistingPin;
         }
         byte[]? cacheKey = null;
         using var body = new MemoryStream();
@@ -147,7 +186,9 @@ public sealed partial class VaultSession
                 writer.WriteStartObject(); writer.WriteString("header", header.ToJsonString());
                 writer.WriteString("userId", snapshot.UserId); writer.WriteString("lastSynced", lastSynced);
                 writer.WriteString("accessToken", access); writer.WriteString("refreshToken", refresh);
-                writer.WritePropertyName("snapshot"); snapshot.Body.WriteTo(writer);
+                writer.WritePropertyName("snapshot");
+                WriteCacheSnapshot(writer, snapshot.Body, ciphers, folders);
+                if (preservePin) writer.WriteBoolean("preserveConfiguredPin", true);
                 if (v2Keys is not null)
                 {
                     writer.WritePropertyName("v2Keys");
@@ -155,13 +196,14 @@ public sealed partial class VaultSession
                 }
                 writer.WriteEndObject();
             }
-            var ciphertext = BitwardenCrypto.EncryptMessage(body.GetBuffer().AsSpan(0, checked((int)body.Length)), cacheKey);
+            var (iv, ciphertext, mac) = BitwardenCrypto.EncryptMessageParts(
+                body.GetBuffer().AsSpan(0, checked((int)body.Length)), cacheKey);
             var headerBytes = Encoding.UTF8.GetBytes(header.ToJsonString());
             byte[] protectedHeader;
             try { protectedHeader = WindowsCacheProtection.Protect(headerBytes, Convert.FromHexString(header["account"]!.GetValue<string>())); }
             finally { CryptographicOperations.ZeroMemory(headerBytes); }
-            var container = new JsonObject { ["version"] = 1, ["protectedHeader"] = Convert.ToBase64String(protectedHeader), ["data"] = ciphertext };
-            return (Encoding.UTF8.GetBytes(container.ToJsonString()), epoch);
+            return new(Convert.ToBase64String(protectedHeader), iv, ciphertext,
+                mac ?? throw new CryptographicException("The vault cache requires authenticated encryption."), epoch);
         }
         finally
         {
@@ -169,6 +211,47 @@ public sealed partial class VaultSession
             if (cacheKey is not null) CryptographicOperations.ZeroMemory(cacheKey);
             CryptographicOperations.ZeroMemory(body.GetBuffer());
         }
+    }
+
+    private static void WriteCacheSnapshot(Utf8JsonWriter writer, JsonElement body, JsonElement[]? ciphers, JsonElement[]? folders)
+    {
+        if (body.ValueKind != JsonValueKind.Object)
+        {
+            body.WriteTo(writer);
+            return;
+        }
+
+        writer.WriteStartObject();
+        foreach (var property in body.EnumerateObject())
+        {
+            if (folders is not null && property.Name.Equals("folders", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!property.Name.Equals("ciphers", StringComparison.OrdinalIgnoreCase))
+            {
+                property.WriteTo(writer);
+                continue;
+            }
+            if (ciphers is not null) continue;
+            if (property.Value.ValueKind == JsonValueKind.Array)
+                WriteCacheArray(writer, property.Name, property.Value.EnumerateArray());
+            else
+                property.WriteTo(writer);
+        }
+        if (ciphers is not null) WriteCacheArray(writer, "ciphers", ciphers);
+        if (folders is not null) WriteCacheArray(writer, "folders", folders);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteCacheArray(Utf8JsonWriter writer, string property, IEnumerable<JsonElement> records)
+    {
+        writer.WriteStartArray(property);
+        foreach (var record in records)
+        {
+            record.WriteTo(writer);
+            // Flush to the existing in-memory buffer. Encryption still runs on
+            // that complete buffer before anything is written to the cache file.
+            if (writer.BytesPending >= 64 * 1024) writer.Flush();
+        }
+        writer.WriteEndArray();
     }
 
     internal static async Task<VaultSession?> DecodeCacheAsync(BitwardenClient client, AccountProfile account, string password,
@@ -219,7 +302,9 @@ public sealed partial class VaultSession
             }
             cancellation.ThrowIfCancellationRequested();
             var session = new VaultSession(client, account, token, body.Text("refreshToken"),
-                new VaultSnapshot(user, snapshot.Clone()), userKey, wrapped, kdf, v2Keys) { _offline = true, _lastSynced = synced };
+                new VaultSnapshot(user, snapshot.Clone()), userKey, wrapped, kdf, v2Keys,
+                preserveConfiguredPin: body.Field("preserveConfiguredPin").ValueKind == JsonValueKind.True)
+                { _offline = true, _lastSynced = synced };
             userKey = null;
             return session;
         }

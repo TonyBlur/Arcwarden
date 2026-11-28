@@ -24,6 +24,9 @@ internal static class OfflineCacheChecks
                     : new KdfParameters(1, 2, 16, 1, "org@example.invalid");
                 using var online = await server.OpenWithPasswordAsync(http, Password, kdf);
                 var account = online.CacheAccount;
+                var missingDirectory = Path.Combine(directory, "not-created");
+                await new VaultCacheStore(missingDirectory).DeleteAsync(account, token);
+                Check(!Directory.Exists(missingDirectory), "Signing out without a prior cache is successful and creates no directory.");
                 var freeBytes = long.MaxValue;
                 var store = new VaultCacheStore(directory, _ => freeBytes);
                 var draft = online.ReadEditDraft(server.Editable)!;
@@ -69,6 +72,18 @@ internal static class OfflineCacheChecks
                 offline.Lock();
                 Check(!offline.IsUnlocked && offline.ReadPassword(server.Editable) is null && offline.ReadItems().Items.Count == 0,
                     "Locking an offline session must revoke plaintext readers");
+                Check(!offline.Unlock(new byte[mode.Bytes])
+                    && !await offline.UnlockWithMasterPasswordAsync("Wrong synthetic password", token) && !offline.IsUnlocked,
+                    "A valid-sized wrong key and the wrong password cannot reopen the in-process session");
+                using (var cancelledUnlock = new CancellationTokenSource())
+                {
+                    cancelledUnlock.Cancel();
+                    await Reject<OperationCanceledException>(() => offline.UnlockWithMasterPasswordAsync(Password, cancelledUnlock.Token));
+                    Check(!offline.IsUnlocked, "A cancelled unlock must keep the session locked");
+                }
+                Check(await offline.UnlockWithMasterPasswordAsync(Password, token) && offline.IsOffline
+                    && offline.ReadPassword(server.Editable) == "fixture org password" && connection.Requests == requests,
+                    "An already logged-in vault unlocks in memory without a cache read or server request");
                 using var reopened = await store.UnlockAsync(new BitwardenClient(http), account, Password, token)
                     ?? throw new Exception("Offline cache must survive locking");
                 connection.Offline = false;

@@ -12,7 +12,6 @@ internal readonly record struct BrowserRegistrations(BrowserRegistration Chromiu
     public BrowserRegistration this[BrowserFamily family] => family == BrowserFamily.Firefox ? Firefox : Chromium;
 
     public BrowserRegistration Combined => Chromium == Firefox ? Chromium
-        : Chromium == BrowserRegistration.Conflict || Firefox == BrowserRegistration.Conflict ? BrowserRegistration.Conflict
         : Chromium == BrowserRegistration.Unavailable || Firefox == BrowserRegistration.Unavailable ? BrowserRegistration.Unavailable
         : BrowserRegistration.Repair;
 }
@@ -28,6 +27,13 @@ internal static partial class BrowserBridge
     private const string ChromiumKey = @"Software\Chromium\NativeMessagingHosts\" + HostName;
     private const string FirefoxKey = @"Software\Mozilla\NativeMessagingHosts\" + HostName;
     private static readonly string ManifestDirectory = AppStorage.DefaultDirectory;
+
+    // An execution alias activates the current package with identity and has a
+    // stable path across MSIX upgrades. Browsers launch the host from outside the package.
+    private static string? NativeHostPath => AppStorage.IsPackaged
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Microsoft", "WindowsApps", "ArcwardenBrowserHost.exe")
+        : Environment.ProcessPath;
 
     private sealed record RegistrationTarget(string ManifestPath, string[][] Routes, string AllowlistName, string[] AllowedExtensions);
     private static readonly RegistrationTarget Chromium = new(Path.Combine(ManifestDirectory, "browser-host.json"),
@@ -56,30 +62,29 @@ internal static partial class BrowserBridge
 
     private static BrowserRegistration Read(RegistrationTarget target, RegistryKey user)
     {
-        var ready = 0;
-        bool? usableManifest = null;
-        var hasRegistration = false;
+        // The switch reflects Arcwarden's per-user registrations. A foreign
+        // fallback only matters when Arcwarden is about to claim a route.
+        var owned = target.Routes.Count(route => IsOwned(ReadValue(user, route[0]), target));
+        if (owned == 0) return BrowserRegistration.Off;
+        return owned == target.Routes.Length && IsLiveManifest(target.ManifestPath, target)
+            ? BrowserRegistration.On : BrowserRegistration.Repair;
+    }
+
+    private static bool HasConflict(RegistrationTarget target, RegistryKey user)
+    {
         foreach (var route in target.Routes)
         {
             var direct = ReadValue(user, route[0]);
-            if (IsOwned(direct, target))
-            {
-                hasRegistration = true;
-                if (usableManifest ??= IsLiveManifest(target.ManifestPath, target)) ready++;
-                continue;
-            }
+            if (IsOwned(direct, target)) continue;
 
-            // Windows shares HKCU\Software for these keys. A per-user entry is
-            // checked before machine-wide locations and Edge's fallback keys.
+            // Edge checks its per-user Chromium and Chrome fallbacks before
+            // looking at the 32-bit and 64-bit machine registrations.
             var effective = direct ?? route.Skip(1).Select(path => ReadValue(user, path)).FirstOrDefault(value => value is not null)
                 ?? ReadMachineFallback(route);
-            if (effective is null) continue;
-            hasRegistration = true;
-            if (!IsOwned(effective, target) && (effective.Path is null || IsLiveManifest(effective.Path)))
-                return BrowserRegistration.Conflict;
+            if (effective is not null && !IsOwned(effective, target)
+                && (effective.Path is null || IsLiveManifest(effective.Path))) return true;
         }
-        return ready == target.Routes.Length ? BrowserRegistration.On
-            : hasRegistration ? BrowserRegistration.Repair : BrowserRegistration.Off;
+        return false;
     }
 
     private static RegistryValue? ReadMachineFallback(string[] route)
@@ -120,7 +125,7 @@ internal static partial class BrowserBridge
             if (!Path.IsPathRooted(executable)) executable = Path.Combine(Path.GetDirectoryName(path!)!, executable);
             if (!IsLocalPath(executable)) return owned is null;
             if (owned is not null &&
-                (!StringComparer.OrdinalIgnoreCase.Equals(executable, Environment.ProcessPath)
+                (!StringComparer.OrdinalIgnoreCase.Equals(executable, NativeHostPath)
                  || !root.TryGetProperty(owned.AllowlistName, out var ids) || ids.ValueKind != JsonValueKind.Array
                  || !ids.EnumerateArray().All(id => id.ValueKind == JsonValueKind.String)
                  || !ids.EnumerateArray().Select(id => id.GetString()).ToHashSet(StringComparer.Ordinal).SetEquals(owned.AllowedExtensions)))
@@ -152,7 +157,7 @@ internal static partial class BrowserBridge
     {
         var previous = targets.SelectMany(target => target.Routes.Select(route =>
             (Target: target, Key: route[0], Value: ReadValue(user, route[0])))).ToArray();
-        if (enabled && !replaceExisting && targets.Any(target => Read(target, user) == BrowserRegistration.Conflict))
+        if (enabled && !replaceExisting && targets.Any(target => HasConflict(target, user)))
             return BrowserRegistration.Conflict;
         if (enabled)
             foreach (var target in targets) WriteManifest(target);
@@ -171,10 +176,10 @@ internal static partial class BrowserBridge
                 changed.Add((target, path, value));
             }
 
-            if (!enabled) return BrowserRegistration.Off;
-            if (targets.Any(target => Read(target, user) != BrowserRegistration.On))
+            var expected = enabled ? BrowserRegistration.On : BrowserRegistration.Off;
+            if (targets.Any(target => Read(target, user) != expected))
                 throw new IOException("Browser registration did not take effect.");
-            return BrowserRegistration.On;
+            return expected;
         }
         catch (Exception error) when (RegistrationError(error))
         {
@@ -204,7 +209,7 @@ internal static partial class BrowserBridge
         {
             ["name"] = HostName,
             ["description"] = "Arcwarden Windows Hello bridge",
-            ["path"] = Environment.ProcessPath ?? throw new IOException("Arcwarden executable path is unavailable."),
+            ["path"] = NativeHostPath ?? throw new IOException("Arcwarden executable path is unavailable."),
             ["type"] = "stdio",
             [target.AllowlistName] = new JsonArray(target.AllowedExtensions.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()),
         };
