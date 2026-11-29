@@ -22,7 +22,7 @@ internal sealed partial class VaultWindow
     private enum VaultSort { Name, Modified, Created }
 
     private sealed record VaultProps(UiText Text, VaultSession Session, VaultItems Vault, AccountProfile Account, string Filter,
-        PageScrollPosition ScrollPosition, bool Busy, bool Syncing, Action Lock, Action Sync, Action<Guid> CopyPassword, Action<string> Copy,
+        VaultBrowseState Browse, PageScrollPosition ScrollPosition, bool Busy, bool Syncing, Action Lock, Action Sync, Action<Guid> CopyPassword, Action<string> Copy,
         Action<Guid, VaultMutation, Action?> Mutate, Action<Guid[], VaultMutation, Action?> MutateMany,
         Action<Guid[], Guid?, string?, Action, Action> MoveToFolder,
         Func<Func<Task>, CancellationToken, Task> RunEditorSave,
@@ -38,7 +38,8 @@ internal sealed partial class VaultWindow
         public override Element Render()
         {
             var t = Props.Text;
-            var (search, setSearch) = UseState("");
+            var (search, setSearch) = UseState(Props.Browse.Search);
+            var (filters, setFilters) = UseState(Props.Browse.Filters);
             var (searchResult, setSearchResult) = UseState<SearchResult?>(null);
             var pendingSearchSubmit = UseRef<(VaultItem[] Scope, string Term)?>(null);
             var (compactWorkspace, setCompactWorkspace) = UseState(false);
@@ -82,13 +83,12 @@ internal sealed partial class VaultWindow
             var (destinationFolder, setDestinationFolder) = UseState<Guid?>(null);
             var (newDestinationName, setNewDestinationName) = UseState("");
             var (history, showHistory) = UseState<IReadOnlyList<VaultPasswordHistoryEntry>?>(null);
-            var keepInBackground = draft is not null || selectedId is not null || marked.Count != 0 || search.Length != 0 ||
+            var keepInBackground = draft is not null || selectedId is not null || marked.Count != 0 ||
                 attachments is not null || ownership is not null || share is not null || authorization is not null ||
                 confirmDelete is not null || confirmArchive is not null || folderSelection is not null || history is not null;
             UseEffect(() =>
             {
-                Props.RetainInBackground(() => keepInBackground || latestSelection.Current.Count != 0
-                    || searchBox.Current is { Text.Length: > 0 });
+                Props.RetainInBackground(() => keepInBackground || latestSelection.Current.Count != 0);
                 return () => Props.RetainInBackground(null);
             }, keepInBackground);
 
@@ -239,19 +239,22 @@ internal sealed partial class VaultWindow
             var currentFolder = filter.StartsWith(FolderPrefix, StringComparison.Ordinal)
                 && Guid.TryParse(filter[FolderPrefix.Length..], out var currentFolderId)
                 ? vault.Folders.FirstOrDefault(folder => folder.Id == currentFolderId) : null;
+            var defaultCollection = UseMemo(() => filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal)
+                && Guid.TryParseExact(filter.AsSpan(OrganizationPrefix.Length), "N", out var owner)
+                ? vault.Collections.FirstOrDefault(folder => folder.OrganizationId == owner && folder.IsDefault)?.Id : null, vault, filter);
             var term = search.Trim();
-            var searchScroll = UseMemo(() => new PageScrollPosition(), term);
-            var listScroll = term.Length == 0 ? Props.ScrollPosition : searchScroll;
+            var listScroll = term.Length == 0 && filters.IsEmpty ? Props.ScrollPosition : Props.Browse.ScrollFor(filter);
             var scoped = UseMemo(() =>
             {
-                var matches = vault.Items.Where(item => MatchesFilter(item, filter));
+                var matches = vault.Items.Where(item => MatchesFilter(item, filter) && filters.Matches(item, defaultCollection));
                 return (Props.Sort switch
                 {
                     VaultSort.Modified => matches.OrderByDescending(item => item.Modified),
                     VaultSort.Created => matches.OrderByDescending(item => item.Created),
                     _ => matches,
                 }).ToArray();
-            }, vault, filter, Props.Sort);
+            }, vault, filter, filters, defaultCollection.GetValueOrDefault(), Props.Sort);
+            var filterOptions = UseMemo(() => BuildFilterOptions(t, vault), vault, t.Culture);
             var session = Props.Session;
             var revision = session.Revision;
             UseEffect(() => session.ClearAdvancedSearchIndex, session, scoped, VaultSession.IsAdvancedSearch(term));
@@ -299,12 +302,30 @@ internal sealed partial class VaultWindow
                 if (ready?.Items is [var first, ..] && session.IsCurrentSearchView(vault)) View(first);
             }, scoped, term, searching, ready ?? (object)"no-search-result", Props.Busy, draft is not null);
 
-            void ChangeSearch(string value)
+            void ClearSelectionForFilter()
             {
-                if (pendingSearchSubmit.Current?.Term != value.Trim()) pendingSearchSubmit.Current = null;
-                setSearch(value);
+                pendingSearchSubmit.Current = null;
+                Mark(emptySelection);
                 select(null);
                 ReleasePane();
+            }
+
+            void ChangeSearch(string value)
+            {
+                if (!active.Current || !session.IsUnlocked || Props.Browse.Search == value) return;
+                Props.Browse.ResetFilteredScroll();
+                Props.Browse.Search = value;
+                setSearch(value);
+                ClearSelectionForFilter();
+            }
+
+            void ChangeFilters(VaultListFilters next)
+            {
+                if (!active.Current || !session.IsUnlocked || Props.Busy || draft is not null || Props.Browse.Filters == next) return;
+                Props.Browse.ResetFilteredScroll();
+                Props.Browse.Filters = next;
+                setFilters(next);
+                ClearSelectionForFilter();
             }
 
             void SubmitSearch(string query)
@@ -319,7 +340,8 @@ internal sealed partial class VaultWindow
                 }
                 if (ready?.Items is [var first, ..] && session.IsCurrentSearchView(vault)) View(first);
             }
-            var selected = filtered.FirstOrDefault(item => item.Id == selectedId);
+            var selected = (selectedId is { } id && Props.OpenItem == id ? vault.Items : filtered)
+                .FirstOrDefault(item => item.Id == selectedId);
             var attachmentTarget = draft is { Id: var draftId } && draftId != Guid.Empty
                 ? vault.Items.FirstOrDefault(item => item.Id == draftId && item.CanRead && item.CanEditAttachments) : null;
             VaultItem[] SelectedItems(HashSet<Guid> selection) => selection.Count == 0 ? []
@@ -594,6 +616,7 @@ internal sealed partial class VaultWindow
                 VStack(12, title,
                     Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         AutoSuggestBox(onTextChanged: ChangeSearch, onQuerySubmitted: SubmitSearch)
+                        .OnMountAdd(element => ((AutoSuggestBox)element).Text = Props.Browse.Search)
                         .Ref(searchBox).QueryIcon(SymbolIcon("Find"))
                         .IsEnabled(draft is null)
                         .PlaceholderText(filter == Vault ? t.Get("Common.SearchVault")
@@ -601,6 +624,7 @@ internal sealed partial class VaultWindow
                         .AutomationName(t.Get("Common.SearchVault")).CornerRadius(Radius).Grid(row: 0, column: 0),
                         Border(ActionMenu(ActionGlyph(t.Get("Vault.Sort"), "\uE8CB"), SortActions(t, Props.Sort, Props.SetSort)))
                             .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)) with { ColumnSpacing = 8 },
+                    FilterBar(t, filterOptions, Props.Browse, defaultCollection, !Props.Busy && draft is null, ChangeFilters),
                     vault.Unavailable > 0
                         ? Description(t.Format("Vault.UnavailableCount", vault.Unavailable))
                         : null).Grid(row: 0, column: 0),

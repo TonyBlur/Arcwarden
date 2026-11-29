@@ -2767,4 +2767,25 @@
   <data name="Vault.UnpinFolder" xml:space="preserve">
     <value>Unpin from sidebar</value>
   </data>
+  <data name="Vault.AllTypes" xml:space="preserve">
+    <value>All types</value>
+  </data>
+  <data name="Vault.ClearFilters" xml:space="preserve">
+    <value>Clear filters</value>
+  </data>
+  <data name="Vault.FilterCount" xml:space="preserve">
+    <value>{0} ({1})</value>
+  </data>
+  <data name="Vault.FilterMyFolders" xml:space="preserve">
+    <value>My folders</value>
+  </data>
+  <data name="Vault.FilterMyItems" xml:space="preserve">
+    <value>My items</value>
+  </data>
+  <data name="Vault.FilterSharedFolders" xml:space="preserve">
+    <value>Shared folders</value>
+  </data>
+  <data name="Vault.TypeFilterLabel" xml:space="preserve">
+    <value>Item type, {0}</value>
+  </data>
 </root>

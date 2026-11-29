@@ -35,6 +35,7 @@ var suites = new (string Name, Func<Task> Run)[]
     Synchronous(nameof(UnlockSyncChecks), UnlockSyncChecks.Run),
     Synchronous(nameof(VaultFolderHierarchyChecks), VaultFolderHierarchyChecks.Run),
     Synchronous(nameof(VaultSharedFolderPinChecks), VaultSharedFolderPinChecks.Run),
+    Synchronous(nameof(VaultListFilterChecks), VaultListFilterChecks.Run),
     (nameof(VaultSearchChecks), VaultSearchChecks.RunAsync),
     (nameof(VaultCreationChecks), VaultCreationChecks.RunAsync),
     (nameof(BrowserUnlockChecks), BrowserUnlockChecks.RunAsync),

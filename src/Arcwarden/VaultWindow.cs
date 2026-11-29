@@ -45,6 +45,7 @@ internal sealed partial class VaultWindow : Component
     private readonly Dictionary<Guid, SessionUnlockKey> _unlockKeys = [];
     private readonly Dictionary<Guid, int> _failedPins = [];
     private readonly Dictionary<(Guid Account, string Page), PageScrollPosition> _pageScrollPositions = [];
+    private readonly VaultBrowseState _vaultBrowse = new();
     private readonly HashSet<string> _expandedSettingsSections = [];
     private readonly SessionActivity _activity = new();
     private readonly GeneratorHistory _generatorHistory = new();
@@ -470,6 +471,7 @@ internal sealed partial class VaultWindow : Component
             setAccountFingerprint(null);
             setConfirmReload(false);
             setOpenItem(null);
+            _vaultBrowse.Clear();
             foreach (var vault in _sessions.Values) vault.Lock();
             WebsiteIconCache.Clear();
             deviceLoginNotifications.Current?.Clear();
@@ -1805,7 +1807,7 @@ internal sealed partial class VaultWindow : Component
                 setOpenItem(id);
             }),
             _ when vault is not null => new ComponentElement(typeof(UnlockedVault),
-                new VaultProps(t, session!, vault, account!, contentPage, pageScroll, vaultBusy, syncing, Lock, () => SyncVault(), CopyPassword, CopyField,
+                new VaultProps(t, session!, vault, account!, contentPage, _vaultBrowse, pageScroll, vaultBusy, syncing, Lock, () => SyncVault(), CopyPassword, CopyField,
                     (id, change, settled) => WriteVault(value => value.ModifyItemAsync(id, change, CancellationToken.None),
                         change == VaultMutation.PermanentDelete ? t.Get("Vault.ItemPermanentlyDeleted")
                             : t.Get("Vault.ItemUpdated"), settled: settled),
