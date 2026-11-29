@@ -1,7 +1,9 @@
 using Arcwarden.Core;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Markup;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Arcwarden;
@@ -26,6 +28,12 @@ internal sealed partial class VaultWindow
     private const string VaultGroup = "sidebar:vault";
     private const string ToolsGroup = "sidebar:tools";
     private const string OwnershipGroup = "sidebar:vaults";
+
+    private static readonly Lazy<DataTemplate> SidebarLabelTemplate = new(() => (DataTemplate)XamlReader.Load("""
+        <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+            <TextBlock Text="{Binding}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+        </DataTemplate>
+        """));
 
     private static NavigationViewItemData SidebarItem(string label, string glyph, string tag) =>
         NavItem(label, null, tag) with { IconElement = FontIcon(glyph, WindowsIcons.Family, 16) };
@@ -141,7 +149,16 @@ internal sealed partial class VaultWindow
     {
         foreach (var item in items.OfType<NavigationViewItem>())
         {
-            if (item.MenuItems.Count == 0 || item.Tag is not string tag) continue;
+            if (item.Tag is not string tag) continue;
+            if (item.Content is string label)
+            {
+                item.ContentTemplate ??= SidebarLabelTemplate.Value;
+                if (tag.StartsWith(FolderPrefix, StringComparison.Ordinal)
+                    || tag.StartsWith(CollectionPrefix, StringComparison.Ordinal)
+                    || tag.StartsWith(PinnedCollectionPrefix, StringComparison.Ordinal))
+                    ToolTipService.SetToolTip(item, label);
+            }
+            if (item.MenuItems.Count == 0) continue;
             if (IsSidebarHeading(tag)) item.SelectsOnInvoked = false;
             var expanded = !collapsed.Contains(tag);
             if (item.IsExpanded != expanded) item.IsExpanded = expanded;
