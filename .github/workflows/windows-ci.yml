@@ -32,7 +32,7 @@ jobs:
         run: dotnet build Arcwarden.slnx --configuration Release -p:Platform=x64
 
       - name: Run core regression checks
-        run: dotnet run --project tests/Arcwarden.Core.Tests --configuration Release -p:Platform=x64 --no-build
+        run: dotnet run --project tests/Arcwarden.Core.Tests --configuration Release --no-build
 
       - name: Validate localization catalogs
         if: ${{ !cancelled() }}
