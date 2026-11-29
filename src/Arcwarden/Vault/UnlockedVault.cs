@@ -26,7 +26,8 @@ internal sealed partial class VaultWindow
         Action<Guid, VaultMutation, Action?> Mutate, Action<Guid[], VaultMutation, Action?> MutateMany,
         Action<Guid[], Guid?, string?, Action, Action> MoveToFolder,
         Func<Func<Task>, CancellationToken, Task> RunEditorSave,
-        Action<Guid> EditFolder, Action<OwnershipChange, Action, Action> ChangeOwnership,
+        Action<Guid> EditFolder, IReadOnlyList<Guid> PinnedSharedFolders, Action<Guid, bool> SetSharedFolderPinned,
+        Action<OwnershipChange, Action, Action> ChangeOwnership,
         Action<string, InfoBarSeverity> Notify, Guid? OpenItem, VaultSort Sort, Action<VaultSort> SetSort, GeneratorProps Generator,
         Material Material, double? PaneWidth, Action<double> SavePaneWidth, Action<Func<bool>?> RetainInBackground);
 
@@ -415,6 +416,9 @@ internal sealed partial class VaultWindow
 
             var syncLabel = Props.Syncing ? t.Get("Vault.Syncing") : t.Get("Common.Sync");
             var lastSync = Props.Session.LastSynced.ToLocalTime().ToString("HH:mm");
+            var currentCollection = filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
+                && Guid.TryParseExact(filter.AsSpan(CollectionPrefix.Length), "N", out var collectionId)
+                ? vault.Collections.FirstOrDefault(value => value.Id == collectionId) : null;
             var canCreateBlob = Props.Session.CanCreatePersonalBlobItems
                 && !filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
                 && !filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal);
@@ -423,9 +427,7 @@ internal sealed partial class VaultWindow
             {
                 if (!canCreateItem || Props.Busy || draft is not null || !Props.Session.IsUnlocked) return;
                 ReleasePane(); select(null);
-                var collection = filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
-                    && Guid.TryParse(filter[CollectionPrefix.Length..], out var collectionId)
-                        ? vault.Collections.FirstOrDefault(value => value.Id == collectionId) : null;
+                var collection = currentCollection;
                 var owner = collection?.OrganizationId ?? (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal)
                     && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organizationId) ? organizationId : (Guid?)null);
                 edit(VaultSession.NewDraft(type, currentFolder?.Id, owner, collection?.CanAddItems == true ? (Guid[])[collection.Id] : null));
@@ -440,12 +442,17 @@ internal sealed partial class VaultWindow
             var filterTitle = FilterTitle(t, vault, filter);
             var name = Title(filterTitle).TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis)
                 .VAlign(VerticalAlignment.Center);
-            var heading = currentFolder is null ? (Element)name
+            var pinned = currentCollection is not null && Props.PinnedSharedFolders.Contains(currentCollection.Id);
+            var folderAction = currentFolder is not null
+                ? ActionGlyph(t.Get("Vault.EditFolder"), "\uE70F", () => Props.EditFolder(currentFolder.Id))
+                    .IsEnabled(!Props.Busy && Props.Session.CanWriteFolders && draft is null)
+                : currentCollection is null ? null
+                : ActionGlyph(t.Get(pinned ? "Vault.UnpinFolder" : "Vault.PinFolder"), pinned ? "\uE77A" : "\uE718",
+                    () => Props.SetSharedFolderPinned(currentCollection.Id, !pinned)).IsEnabled(!Props.Busy && draft is null);
+            var heading = folderAction is null ? (Element)name
                 : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                     name.Grid(row: 0, column: 0),
-                    ActionGlyph(t.Get("Vault.EditFolder"), "\uE70F", () => Props.EditFolder(currentFolder.Id))
-                        .IsEnabled(!Props.Busy && Props.Session.CanWriteFolders && draft is null)
-                        .Grid(row: 0, column: 1)) with { ColumnSpacing = 6 };
+                    folderAction.Grid(row: 0, column: 1)) with { ColumnSpacing = 6 };
             var title = TrailingActionRow(null,
                 VStack(3, heading.HAlign(HorizontalAlignment.Left),
                     Props.Syncing || Props.Session.CanWriteLegacyActions ? null : Caption(Props.Session.IsOffline

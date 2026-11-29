@@ -2758,4 +2758,13 @@
   <data name="Accounts.PasskeyExpired" xml:space="preserve">
     <value>The sign-in expired. Sign in with your passkey again.</value>
   </data>
+  <data name="Vault.PinnedFolders" xml:space="preserve">
+    <value>Pinned</value>
+  </data>
+  <data name="Vault.PinFolder" xml:space="preserve">
+    <value>Pin to sidebar</value>
+  </data>
+  <data name="Vault.UnpinFolder" xml:space="preserve">
+    <value>Unpin from sidebar</value>
+  </data>
 </root>

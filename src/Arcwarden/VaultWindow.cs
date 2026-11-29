@@ -158,7 +158,11 @@ internal sealed partial class VaultWindow : Component
                 sshApproval.Result.TrySetResult(null);
         }, sshApproval, unlocked, _securityEpoch);
         var hasCodes = vault?.Items.Any(item => item.HasTotp && !item.IsDeleted) == true;
-        var visiblePage = CanOpenPage(page, unlocked) && (page != VerificationCodes || hasCodes) ? page : Vault;
+        var pinScope = UseMemo(() => account is not null && session is not null
+            ? VaultSharedFolderPins.ScopeKey(account, session.UserId) : null, account, session ?? (object)"no-session");
+        Guid[] pinnedSharedFolders = pinScope is null ? [] : preferences.PinnedSharedFolders.GetValueOrDefault(pinScope) ?? [];
+        var availablePage = CanOpenPage(page, unlocked) && (page != VerificationCodes || hasCodes) ? page : Vault;
+        var visiblePage = ResolveVaultPage(availablePage, vault, pinnedSharedFolders, out var contentPage);
         var renderSecurityEpoch = _securityEpoch;
         canReleaseView.Current = (visiblePage is Vault or Accounts or Settings or VerificationCodes
             || visiblePage.StartsWith("vault:", StringComparison.Ordinal))
@@ -1665,6 +1669,21 @@ internal sealed partial class VaultWindow : Component
                 });
         }
 
+        void SetSharedFolderPinned(Guid id, bool pinned)
+        {
+            if (pinScope is null || !IsCurrentUnlockedView() || vault?.Collections.Any(folder => folder.Id == id) != true) return;
+            var currentPreferences = _preferences;
+            var current = currentPreferences.PinnedSharedFolders.GetValueOrDefault(pinScope) ?? [];
+            if (current.Contains(id) == pinned) return;
+            var next = new Dictionary<string, Guid[]>(currentPreferences.PinnedSharedFolders);
+            var updated = pinned ? [.. current, id] : current.Where(folder => folder != id).ToArray();
+            if (updated.Length == 0) next.Remove(pinScope);
+            else next[pinScope] = updated;
+            SavePreferences(currentPreferences with { PinnedSharedFolders = next });
+            if (!pinned && visiblePage.StartsWith($"{PinnedCollectionPrefix}{id:N}/", StringComparison.Ordinal))
+                setPage(contentPage);
+        }
+
         var invokingFolder = UseRef<NavigationViewItem?>(null);
         UseEffect(() =>
         {
@@ -1674,7 +1693,8 @@ internal sealed partial class VaultWindow : Component
             {
                 var item = args.InvokedItemContainer;
                 var tag = item?.Tag as string;
-                if (sender.IsPaneOpen && tag?.StartsWith(FolderPrefix, StringComparison.Ordinal) == true
+                if (sender.IsPaneOpen && tag is not null
+                    && (tag.StartsWith(FolderPrefix, StringComparison.Ordinal) || tag.StartsWith(PinnedCollectionPrefix, StringComparison.Ordinal))
                     && item is NavigationViewItem { MenuItems.Count: > 0 } folder)
                 {
                     invokingFolder.Current = folder;
@@ -1698,8 +1718,9 @@ internal sealed partial class VaultWindow : Component
             });
         }
 
-        var sidebarItems = UseMemo(() => vault is not null ? VaultNavigation(t, vault, hasCodes, preferences) : LockedNavigation(t),
-            vault ?? (object)"locked", hasCodes, t.Culture, preferences.HiddenSidebarItems);
+        var sidebarItems = UseMemo(() => vault is not null
+            ? VaultNavigation(t, vault, hasCodes, preferences, pinnedSharedFolders) : LockedNavigation(t),
+            vault ?? (object)"locked", hasCodes, t.Culture, preferences.HiddenSidebarItems, pinnedSharedFolders);
         var footerItems = UseMemo<NavigationViewItemData[]>(() => unlocked
             ? [SidebarItem(t.Get("Common.ManageAccounts"), "\uE77B", Accounts), SidebarItem(t.Get("Common.Settings"), "\uE713", Settings)]
             : [], unlocked, preferences.Language);
@@ -1730,11 +1751,11 @@ internal sealed partial class VaultWindow : Component
             return Border(null).WithKey("tray-standby").Backdrop(BackdropKind.None)
                 .Background(Theme.Ref("SolidBackgroundFillColorBaseBrush")).RequestedTheme(preferences.Theme);
 
-        var pageKey = (account?.Id ?? Guid.Empty, visiblePage);
+        var pageKey = (account?.Id ?? Guid.Empty, contentPage);
         if (!_pageScrollPositions.TryGetValue(pageKey, out var pageScroll))
             _pageScrollPositions.Add(pageKey, pageScroll = new PageScrollPosition());
 
-        Element content = visiblePage switch
+        Element content = contentPage switch
         {
             Settings => SettingsPage(t, preferences, next =>
             {
@@ -1784,7 +1805,7 @@ internal sealed partial class VaultWindow : Component
                 setOpenItem(id);
             }),
             _ when vault is not null => new ComponentElement(typeof(UnlockedVault),
-                new VaultProps(t, session!, vault, account!, visiblePage, pageScroll, vaultBusy, syncing, Lock, () => SyncVault(), CopyPassword, CopyField,
+                new VaultProps(t, session!, vault, account!, contentPage, pageScroll, vaultBusy, syncing, Lock, () => SyncVault(), CopyPassword, CopyField,
                     (id, change, settled) => WriteVault(value => value.ModifyItemAsync(id, change, CancellationToken.None),
                         change == VaultMutation.PermanentDelete ? t.Get("Vault.ItemPermanentlyDeleted")
                             : t.Get("Vault.ItemUpdated"), settled: settled),
@@ -1796,7 +1817,7 @@ internal sealed partial class VaultWindow : Component
                         ids.Length == 1 ? t.Get("Vault.ItemMovedToFolder") : t.Get("Vault.ItemsMovedToFolder"),
                         completed, settled),
                     RunEditorSave,
-                    EditFolder,
+                    EditFolder, pinnedSharedFolders, SetSharedFolderPinned,
                     (change, completed, settled) =>
                     {
                         var item = change.Items[0];
@@ -1818,7 +1839,7 @@ internal sealed partial class VaultWindow : Component
                     preferences.Material, preferences.VaultPaneWidth,
                     width => SavePreferences(_preferences with { VaultPaneWidth = width }),
                     retain => retainVaultView.Current = retain))
-                .WithKey($"{session!.AccountId:N}:{visiblePage}"),
+                .WithKey($"{session!.AccountId:N}:{contentPage}"),
             _ when account is not null && (canUnlockWithPassword || canUnlockPasskey) =>
                 new ComponentElement(typeof(CacheUnlockPage),
                 new CacheUnlockProps(t, account, UnlockWithPassword, () => OpenLogin(account), vaultBusy, canUnlockWithPassword, canUnlockLive,
@@ -1829,7 +1850,7 @@ internal sealed partial class VaultWindow : Component
                 ? () => VerifyHello(false) : null, quickUnlockAvailable && pinEnabled ? () => VerifyPin(false) : null, vaultBusy),
         };
 
-        var animated = Border(content).WithKey($"{pageKey.Item1:N}:{visiblePage}:{unlocked}").Set(control =>
+        var animated = Border(content).WithKey($"{pageKey.Item1:N}:{contentPage}:{unlocked}").Set(control =>
         {
             if (control.Transitions is null or { Count: 0 })
                 control.Transitions = new TransitionCollection { new EntranceThemeTransition { FromVerticalOffset = 10 } };
