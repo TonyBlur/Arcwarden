@@ -2718,4 +2718,13 @@
   <data name="Accounts.PasskeyExpired" xml:space="preserve">
     <value>登录已过期。请重新使用通行密钥登录。</value>
   </data>
+  <data name="Vault.PinnedFolders" xml:space="preserve">
+    <value>已置顶</value>
+  </data>
+  <data name="Vault.PinFolder" xml:space="preserve">
+    <value>置顶到侧栏</value>
+  </data>
+  <data name="Vault.UnpinFolder" xml:space="preserve">
+    <value>取消置顶</value>
+  </data>
 </root>
