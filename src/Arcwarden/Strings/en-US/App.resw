@@ -2788,4 +2788,10 @@
   <data name="Vault.TypeFilterLabel" xml:space="preserve">
     <value>Item type, {0}</value>
   </data>
+  <data name="Vault.FilterOn" xml:space="preserve">
+    <value>Selected</value>
+  </data>
+  <data name="Vault.FilterOff" xml:space="preserve">
+    <value>Not selected</value>
+  </data>
 </root>

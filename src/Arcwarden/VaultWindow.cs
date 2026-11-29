@@ -1696,7 +1696,8 @@ internal sealed partial class VaultWindow : Component
                 var item = args.InvokedItemContainer;
                 var tag = item?.Tag as string;
                 if (sender.IsPaneOpen && tag is not null
-                    && (tag.StartsWith(FolderPrefix, StringComparison.Ordinal) || tag.StartsWith(PinnedCollectionPrefix, StringComparison.Ordinal))
+                    && (tag.StartsWith(FolderPrefix, StringComparison.Ordinal) || tag.StartsWith(PinnedCollectionPrefix, StringComparison.Ordinal)
+                        || tag.StartsWith(CollectionPrefix, StringComparison.Ordinal))
                     && item is NavigationViewItem { MenuItems.Count: > 0 } folder)
                 {
                     invokingFolder.Current = folder;
@@ -1859,7 +1860,7 @@ internal sealed partial class VaultWindow : Component
         });
         var navigation = NavigationView(sidebarItems, animated)
             .PaneDisplayMode(NavigationViewPaneDisplayMode.Left)
-            .CompactPaneLength(48).OpenPaneLength(232)
+            .CompactPaneLength(CompactSidebarWidth).OpenPaneLength(252)
             .PaneToggleButtonVisible(false)
             .TitleBarAutoPadding(false).AlwaysShowHeader(false).BackButtonVisible(false)
             .PaneFooter(SidebarBoundary())
@@ -1875,6 +1876,11 @@ internal sealed partial class VaultWindow : Component
             _ => visiblePage,
         };
         navigation = navigation with { IsSettingsVisible = false, SelectedTag = selectedTag };
+        UseEffect(() =>
+        {
+            if (navigationRef.Current is { IsPaneOpen: true } control)
+                control.DispatcherQueue.TryEnqueue(() => RevealSidebarSelection(control));
+        }, selectedTag, preferences.PaneOpen, trayViewReleased);
 
         void ChangeZoom(int percent)
         {
@@ -2083,9 +2089,11 @@ internal sealed partial class VaultWindow : Component
             .Set(control =>
             {
                 control.Resources["TitleBarMinDragRegionWidth"] = 4d;
+                control.Resources["TitleBarPaneToggleButtonWidth"] = CompactSidebarButtonWidth;
                 control.Resources["TitleBarIconMaxWidth"] = 24d;
                 control.Resources["TitleBarIconMaxHeight"] = 24d;
             })
+            .OnMountAdd(element => AlignTitleBarPaneButton((TitleBar)element))
             .RightHeader(Border(accountButton).IsDragRegion(false).HAlign(HorizontalAlignment.Right)
                 .Set(anchor => CaptionInsets.Attach(anchor, appWindow)));
     }

@@ -65,8 +65,9 @@ internal sealed partial class VaultWindow
             return chip.BorderBrush(Theme.Ref(selected ? "AccentFillColorDefaultBrush" : "ControlStrokeColorDefaultBrush"));
         }
         Element ToggleChip(string label, string glyph, bool selected, Action<bool> set) =>
-            ToggleButton(HStack(6, Glyph(glyph, 14), Body(label)), selected, set)
-                .CornerRadius(Radius).AutomationName(label).IsEnabled(enabled);
+            Button(HStack(6, Glyph(glyph, 14), Body(label), selected ? Glyph("\uE73E", 12) : null), () => set(!selected))
+                .CornerRadius(Radius).AutomationName(label).IsEnabled(enabled)
+                .ItemStatus(t.Get(selected ? "Vault.FilterOn" : "Vault.FilterOff"));
 
         Element Picker(string label, Guid[] selected, IReadOnlyList<FilterChoice> options, Action<Guid, bool> set)
         {
@@ -76,13 +77,13 @@ internal sealed partial class VaultWindow
         }
         var typeLabel = filters.Type is { } type ? ItemType(t, type) : t.Get("Common.Type");
         return WrapActions(
-            ActionMenu(Chip(typeLabel, dropdownGlyph, filters.Type is not null)
+            ActionMenu(Chip(typeLabel, dropdownGlyph, selected: false)
                 .AutomationName(t.Format("Vault.TypeFilterLabel", typeLabel)),
                 (VaultAction[])[new VaultAction(t.Get("Vault.AllTypes"), filters.Type is null ? "\uE73E" : "\uE8FD",
                     () => change(browse.Filters with { Type = null })),
                  .. VaultTypes.Select(type => new VaultAction(ItemType(t, type), filters.Type == type ? "\uE73E" : ItemGlyph(type),
-                    () => change(browse.Filters with { Type = type })))]),
-            ToggleChip(t.Get("Settings.Favorites"), filters.Favorites ? "\uE735" : "\uE734", filters.Favorites,
+                    () => change(browse.Filters with { Type = browse.Filters.Type == type ? null : type })))]),
+            ToggleChip(t.Get("Settings.Favorites"), FavoriteGlyph, filters.Favorites,
                 selected => change(browse.Filters with { Favorites = selected })),
             choices.Vaults.Length <= 1 && filters.Vaults.Length == 0 ? null
                 : Picker(t.Get("Common.Vault"), filters.Vaults, choices.Vaults,

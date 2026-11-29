@@ -3,7 +3,8 @@ using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Media;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Arcwarden;
@@ -11,6 +12,9 @@ namespace Arcwarden;
 internal sealed partial class VaultWindow
 {
     private const string Favorites = "vault:favorites";
+    private const string FavoriteGlyph = "\uE734";
+    private const double CompactSidebarWidth = 48;
+    private const double CompactSidebarButtonWidth = 40;
     private const string Archive = "vault:archive";
     private const string Trash = "vault:trash";
     private const string FolderGroup = "vault:folders";
@@ -29,12 +33,6 @@ internal sealed partial class VaultWindow
     private const string ToolsGroup = "sidebar:tools";
     private const string OwnershipGroup = "sidebar:vaults";
 
-    private static readonly Lazy<DataTemplate> SidebarLabelTemplate = new(() => (DataTemplate)XamlReader.Load("""
-        <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
-            <TextBlock Text="{Binding}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-        </DataTemplate>
-        """));
-
     private static NavigationViewItemData SidebarItem(string label, string glyph, string tag) =>
         NavItem(label, null, tag) with { IconElement = FontIcon(glyph, WindowsIcons.Family, 16) };
 
@@ -49,7 +47,7 @@ internal sealed partial class VaultWindow
             SidebarItem(t.Get("Vault.AllItems"), "\uE8FD", Vault),
         };
         if (ShowSidebarItem(preferences, Favorites))
-            items.Add(SidebarItem(t.Get("Settings.Favorites"), "\uE734", Favorites));
+            items.Add(SidebarItem(t.Get("Settings.Favorites"), FavoriteGlyph, Favorites));
         if (hasCodes && ShowSidebarItem(preferences, VerificationCodes))
             items.Add(SidebarItem(t.Get("Settings.VerificationCodes"), "\uE916", VerificationCodes));
         var comparer = StringComparer.Create(t.Culture, ignoreCase: true);
@@ -69,11 +67,11 @@ internal sealed partial class VaultWindow
             var owners = new List<NavigationViewItemData> { SidebarItem(t.Get("Vault.MyVault"), "\uE77B", Personal) };
             foreach (var organization in vault.Organizations)
             {
-                var collections = vault.Collections.Where(collection => collection.OrganizationId == organization.Id)
-                    .Select(collection => SidebarItem(collection.Name, "\uE8F1", CollectionPrefix + collection.Id.ToString("N"))).ToArray();
+                var collections = VaultFolderHierarchy.Build(vault.Collections.Where(collection => collection.OrganizationId == organization.Id)
+                    .Select(collection => new VaultFolder(collection.Id, collection.Name)).ToArray(), comparer);
                 owners.Add(SidebarItem(organization.Name, "\uE902", OrganizationPrefix + organization.Id.ToString("N")) with
                 {
-                    Children = collections,
+                    Children = collections.Select(SharedFolderItem).ToArray(),
                 });
             }
             items.Add(SidebarItem(t.Get("Vault.Ownership"), "\uE902", OwnershipGroup) with { Children = owners.ToArray() });
@@ -101,6 +99,12 @@ internal sealed partial class VaultWindow
         AddToolsNavigation(groups, t, preferences);
         return groups.ToArray();
     }
+
+    private static NavigationViewItemData SharedFolderItem(VaultFolderNode node) =>
+        SidebarItem(node.Label, "\uE8B7", CollectionPrefix + node.Folder.Id.ToString("N")) with
+        {
+            Children = node.Children.Select(SharedFolderItem).ToArray(),
+        };
 
     private static NavigationViewItemData PinnedFolderItem(VaultFolderNode node, Guid root) =>
         SidebarItem(node.Label, "\uE8B7", $"{PinnedCollectionPrefix}{root:N}/{node.Folder.Id:N}") with
@@ -152,12 +156,12 @@ internal sealed partial class VaultWindow
             if (item.Tag is not string tag) continue;
             if (item.Content is string label)
             {
-                item.ContentTemplate ??= SidebarLabelTemplate.Value;
-                if (tag.StartsWith(FolderPrefix, StringComparison.Ordinal)
-                    || tag.StartsWith(CollectionPrefix, StringComparison.Ordinal)
-                    || tag.StartsWith(PinnedCollectionPrefix, StringComparison.Ordinal))
-                    ToolTipService.SetToolTip(item, label);
+                // A data template on the item is inherited by WinUI's icon presenter.
+                item.Content = new TextBlock { Text = label, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
+                AutomationProperties.SetName(item, label);
+                ToolTipService.SetToolTip(item, label);
             }
+            SidebarItemLayout.Attach(item);
             if (item.MenuItems.Count == 0) continue;
             if (IsSidebarHeading(tag)) item.SelectsOnInvoked = false;
             var expanded = !collapsed.Contains(tag);
@@ -165,6 +169,39 @@ internal sealed partial class VaultWindow
             SidebarGroupMotion.Attach(item);
             RestoreSidebarExpansion(item.MenuItems, collapsed);
         }
+    }
+
+    private static void AlignTitleBarPaneButton(TitleBar titleBar)
+    {
+        titleBar.LayoutUpdated += Align;
+
+        void Align(object? sender, object args)
+        {
+            if (SidebarItemLayout.FindPart(titleBar, "PART_PaneToggleButton") is not Button { ActualWidth: > 0 } button) return;
+            titleBar.LayoutUpdated -= Align;
+            var currentLeft = button.TransformToVisual(titleBar).TransformPoint(default).X;
+            var targetLeft = (CompactSidebarWidth - CompactSidebarButtonWidth) / 2;
+            var margin = button.Margin;
+            button.Width = CompactSidebarButtonWidth;
+            button.Margin = new Thickness(margin.Left + targetLeft - currentLeft, margin.Top, margin.Right, margin.Bottom);
+        }
+    }
+
+    private static void RevealSidebarSelection(NavigationView navigation)
+    {
+        if (!navigation.IsPaneOpen || navigation.SelectedItem is not NavigationViewItem selected
+            || SidebarItemLayout.FindPresenter(selected) is not { IsLoaded: true } header) return;
+        ScrollViewer? view = null;
+        for (DependencyObject? node = header; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is not ScrollViewer { Name: "MenuItemsScrollViewer" } scroll) continue;
+            view = scroll;
+            break;
+        }
+        if (view is null || view.ViewportHeight <= 0) return;
+        var y = header.TransformToVisual(view).TransformPoint(default).Y;
+        if (y < 0 || y + header.ActualHeight > view.ViewportHeight)
+            header.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0.5 });
     }
 
     private static NavigationViewItemData GeneratorNavigation(UiText t) =>

@@ -2748,4 +2748,10 @@
   <data name="Vault.TypeFilterLabel" xml:space="preserve">
     <value>项目类型，{0}</value>
   </data>
+  <data name="Vault.FilterOn" xml:space="preserve">
+    <value>已选中</value>
+  </data>
+  <data name="Vault.FilterOff" xml:space="preserve">
+    <value>未选中</value>
+  </data>
 </root>
