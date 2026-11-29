@@ -2727,4 +2727,25 @@
   <data name="Vault.UnpinFolder" xml:space="preserve">
     <value>取消置顶</value>
   </data>
+  <data name="Vault.AllTypes" xml:space="preserve">
+    <value>所有类型</value>
+  </data>
+  <data name="Vault.ClearFilters" xml:space="preserve">
+    <value>清除筛选</value>
+  </data>
+  <data name="Vault.FilterCount" xml:space="preserve">
+    <value>{0}（{1}）</value>
+  </data>
+  <data name="Vault.FilterMyFolders" xml:space="preserve">
+    <value>我的文件夹</value>
+  </data>
+  <data name="Vault.FilterMyItems" xml:space="preserve">
+    <value>我的项目</value>
+  </data>
+  <data name="Vault.FilterSharedFolders" xml:space="preserve">
+    <value>共享文件夹</value>
+  </data>
+  <data name="Vault.TypeFilterLabel" xml:space="preserve">
+    <value>项目类型，{0}</value>
+  </data>
 </root>
