@@ -639,7 +639,7 @@
     <value>查看来自 {0} 的登录请求</value>
   </data>
   <data name="DeviceLogin.SettingsHint" xml:space="preserve">
-    <value>查看登录过的设备，并处理登录请求。</value>
+    <value>管理设备和登录请求。</value>
   </data>
   <data name="DeviceLogin.Title" xml:space="preserve">
     <value>登录请求</value>
@@ -1488,7 +1488,7 @@
     <value>清除剪贴板</value>
   </data>
   <data name="Settings.ClearClipboardHint" xml:space="preserve">
-    <value>自动清除从 Arcwarden 复制的内容。锁定密码库时也会清除。</value>
+    <value>延时或锁定密码库时清除复制的内容。</value>
   </data>
   <data name="Settings.ClipboardSeconds" xml:space="preserve">
     <value>{0} 秒</value>
@@ -1503,7 +1503,7 @@
     <value>复制后最小化</value>
   </data>
   <data name="Settings.MinimizeOnCopyHint" xml:space="preserve">
-    <value>复制到剪贴板后自动最小化 Arcwarden 窗口。</value>
+    <value>复制后最小化窗口。</value>
   </data>
   <data name="Settings.About" xml:space="preserve">
     <value>关于</value>
@@ -1518,13 +1518,13 @@
     <value>外观</value>
   </data>
   <data name="Settings.AppearanceHint" xml:space="preserve">
-    <value>应用于窗口、头像菜单和托盘菜单。</value>
+    <value>用于窗口、头像菜单和托盘菜单。</value>
   </data>
   <data name="Settings.Archive" xml:space="preserve">
     <value>归档</value>
   </data>
   <data name="Settings.AutoSyncHint" xml:space="preserve">
-    <value>解锁和网络恢复后会自动同步。开启后，密码库会实时接收更新，并每 15 分钟同步一次。Windows 节能模式下，后台定时同步间隔为 30 分钟。</value>
+    <value>实时接收更新，每 15 分钟同步一次（节能时后台每 30 分钟）。解锁和重连时总会同步。</value>
   </data>
   <data name="Settings.AutomaticSync" xml:space="preserve">
     <value>自动同步</value>
@@ -1533,16 +1533,16 @@
     <value>背景材质</value>
   </data>
   <data name="Settings.BackgroundRunningHint" xml:space="preserve">
-    <value>关闭窗口时保留 Arcwarden 进程。</value>
+    <value>关闭窗口后继续运行。</value>
   </data>
   <data name="Settings.BrowserHostConflictHint" xml:space="preserve">
     <value>此连接已注册到其他桌面客户端，可以切换到 Arcwarden。</value>
   </data>
   <data name="Settings.BrowserHostSettingsUnavailable" xml:space="preserve">
-    <value>无法访问浏览器的桌面连接设置。</value>
+    <value>无法访问扩展连接设置。</value>
   </data>
   <data name="Settings.BrowserIntegrationHint" xml:space="preserve">
-    <value>允许 Chrome、Edge 和 Firefox 中的官方 Bitwarden 扩展请求使用 Windows Hello 解锁。</value>
+    <value>在 Chrome、Edge 或 Firefox 中用 Windows Hello 解锁 Bitwarden 扩展。</value>
   </data>
   <data name="Settings.Connections" xml:space="preserve">
     <value>连接</value>
@@ -1551,7 +1551,7 @@
     <value>© 2026 TonyBlu · MIT</value>
   </data>
   <data name="Settings.CountsInactivityInArcwarden" xml:space="preserve">
-    <value>按 Arcwarden 内无操作的时间计时。</value>
+    <value>按应用内的空闲时间计时。</value>
   </data>
   <data name="Settings.CustomDuration" xml:space="preserve">
     <value>自定义时长</value>
@@ -1560,7 +1560,7 @@
     <value>自定义分钟数</value>
   </data>
   <data name="Settings.CustomTimeoutRange" xml:space="preserve">
-    <value>以分钟为单位，1–1440。</value>
+    <value>1–1440 分钟。</value>
   </data>
   <data name="Settings.CustomizeSidebar" xml:space="preserve">
     <value>自定义侧栏</value>
@@ -1575,7 +1575,7 @@
     <value>显示语言</value>
   </data>
   <data name="Settings.EndsTheSessionWhenArcwardenFullyExits" xml:space="preserve">
-    <value>完全退出 Arcwarden 时结束会话。</value>
+    <value>完全退出后结束会话。</value>
   </data>
   <data name="Settings.Export" xml:space="preserve">
     <value>导出</value>
@@ -1590,7 +1590,7 @@
     <value>隐藏托盘图标</value>
   </data>
   <data name="Settings.IdleTimeoutHint" xml:space="preserve">
-    <value>Windows 连续 5 分钟无输入后触发。</value>
+    <value>Windows 空闲 5 分钟后触发。</value>
   </data>
   <data name="Settings.Import" xml:space="preserve">
     <value>导入</value>
@@ -1605,13 +1605,13 @@
     <value>开机自启动</value>
   </data>
   <data name="Settings.LaunchArcwardenAgainToReopenTheWindow" xml:space="preserve">
-    <value>再次启动 Arcwarden 可恢复后台窗口。</value>
+    <value>重新启动应用可打开窗口。</value>
   </data>
   <data name="Settings.Light" xml:space="preserve">
     <value>浅色</value>
   </data>
   <data name="Settings.LockTimeoutHint" xml:space="preserve">
-    <value>Windows 锁定时执行超时动作。</value>
+    <value>Windows 锁定时触发。</value>
   </data>
   <data name="Settings.LockVault" xml:space="preserve">
     <value>锁定密码库</value>
@@ -1623,7 +1623,7 @@
     <value>云母</value>
   </data>
   <data name="Settings.NeverTimeoutHint" xml:space="preserve">
-    <value>不会因空闲或系统状态自动锁定或退出。</value>
+    <value>空闲或系统事件不结束会话。</value>
   </data>
   <data name="Settings.OnAppRestart" xml:space="preserve">
     <value>重启应用时</value>
@@ -1638,13 +1638,13 @@
     <value>系统睡眠时</value>
   </data>
   <data name="Settings.OpenArcwardenWhenYouSignInToWindows" xml:space="preserve">
-    <value>登录 Windows 时自动打开 Arcwarden。</value>
+    <value>登录 Windows 后启动。</value>
   </data>
   <data name="Settings.PinRequirements" xml:space="preserve">
-    <value>6–12 位数字。连续输错五次后需要主密码。</value>
+    <value>6–12 位数字。失败 5 次后须用主密码。</value>
   </data>
   <data name="Settings.QuickLockHint" xml:space="preserve">
-    <value>即使窗口在后台，组合键也能锁定密码库。</value>
+    <value>后台也可使用。</value>
   </data>
   <data name="Settings.QuickLockVault" xml:space="preserve">
     <value>快速锁定密码库</value>
@@ -1656,37 +1656,37 @@
     <value>后台运行</value>
   </data>
   <data name="Settings.ScreenCaptureHint" xml:space="preserve">
-    <value>关闭后，Arcwarden 窗口会从 Windows 截图、录屏和屏幕共享中排除。</value>
+    <value>关闭后，截图、录屏和屏幕共享均隐藏此窗口。</value>
   </data>
   <data name="Settings.ScreenCaptureSettingFailed" xml:space="preserve">
-    <value>Windows 未能应用截图设置。</value>
+    <value>Windows 无法应用截图保护。</value>
   </data>
   <data name="Settings.Security" xml:space="preserve">
     <value>安全</value>
   </data>
   <data name="Settings.TimeoutSignsOutHint" xml:space="preserve">
-    <value>此账户的加密离线副本会被移除。会话超时或完全退出后需要重新登录。</value>
+    <value>移除加密离线副本。超时或完全退出后需重新登录。</value>
   </data>
   <data name="Settings.ManagedTimeoutMaximum" xml:space="preserve">
-    <value>组织允许的最长时限为 {0}。</value>
+    <value>组织规定的上限为 {0}。</value>
   </data>
   <data name="Settings.ManagedTimeoutEvent" xml:space="preserve">
-    <value>组织限制可选的超时条件，指定的事件为「{0}」。</value>
+    <value>组织规定的超时条件为「{0}」。</value>
   </data>
   <data name="Settings.ManagedCustomTimeoutRange" xml:space="preserve">
-    <value>请输入 1 至 {0} 分钟。</value>
+    <value>1–{0} 分钟。</value>
   </data>
   <data name="Settings.ManagedTimeoutAction" xml:space="preserve">
-    <value>组织要求会话超时后锁定密码库。</value>
+    <value>组织要求超时后锁定。</value>
   </data>
   <data name="Settings.ManagedTimeoutSignsOut" xml:space="preserve">
-    <value>组织要求会话超时或完全退出后重新登录。</value>
+    <value>组织要求超时或完全退出后重新登录。</value>
   </data>
   <data name="Settings.ManagedPinDisabled" xml:space="preserve">
     <value>组织已停用 PIN 解锁。</value>
   </data>
   <data name="Settings.ManagedPinExisting" xml:space="preserve">
-    <value>现有 PIN 可以用到下次登录。关闭后将无法重新设置。</value>
+    <value>现有 PIN 可用到下次登录。关闭后无法重设。</value>
   </data>
   <data name="Settings.SessionTimeout" xml:space="preserve">
     <value>会话超时时间</value>
@@ -1704,13 +1704,13 @@
     <value>侧栏</value>
   </data>
   <data name="Settings.SidebarCustomizationHint" xml:space="preserve">
-    <value>选择显示的分类和工具。自动记住折叠状态；隐藏分类中的项目仍可在所有项目中找到。</value>
+    <value>显示、隐藏或调整侧栏项目顺序。</value>
   </data>
   <data name="Settings.SignOut" xml:space="preserve">
     <value>退出登录</value>
   </data>
   <data name="Settings.SleepTimeoutHint" xml:space="preserve">
-    <value>Windows 进入睡眠时执行超时动作。</value>
+    <value>Windows 睡眠时触发。</value>
   </data>
   <data name="Settings.Solid" xml:space="preserve">
     <value>纯色</value>
@@ -1722,19 +1722,19 @@
     <value>启动与后台</value>
   </data>
   <data name="Settings.StartupRegistrationConflict" xml:space="preserve">
-    <value>Windows 启动项指向另一份 Arcwarden。</value>
+    <value>启动项属于另一份 Arcwarden。</value>
   </data>
   <data name="Settings.WindowsManagesStartup" xml:space="preserve">
-    <value>请在 Windows 设置中管理此启动项。</value>
+    <value>在 Windows 设置中更改。</value>
   </data>
   <data name="Settings.TheWindowsStartupEntryIsUnavailable" xml:space="preserve">
-    <value>无法访问 Windows 启动项。</value>
+    <value>Windows 启动设置不可用。</value>
   </data>
   <data name="Settings.Theme" xml:space="preserve">
     <value>主题</value>
   </data>
   <data name="Settings.ThemeBackgroundAndZoom" xml:space="preserve">
-    <value>主题、背景材质与显示缩放</value>
+    <value>主题、材质和缩放。</value>
   </data>
   <data name="Settings.ZoomPercent" xml:space="preserve">
     <value>{0}%</value>
@@ -1752,10 +1752,10 @@
     <value>回收站</value>
   </data>
   <data name="Settings.TrayVisibilityHint" xml:space="preserve">
-    <value>通过任务栏通知区域打开窗口或操作密码库。</value>
+    <value>从托盘打开应用或操作密码库。</value>
   </data>
   <data name="Settings.UnlockToChangeSecurityHint" xml:space="preserve">
-    <value>解锁密码库后可更改安全设置、快速锁定快捷键和浏览器集成。</value>
+    <value>解锁后可更改安全、快速锁定和浏览器集成。</value>
   </data>
   <data name="Settings.VaultCategories" xml:space="preserve">
     <value>密码库分类</value>
@@ -1767,7 +1767,7 @@
     <value>版本 {0}</value>
   </data>
   <data name="Settings.WindowsHelloStartupHint" xml:space="preserve">
-    <value>按账户保存。每次启动后首次解锁使用主密码。</value>
+    <value>按账户保存。应用启动后首次用主密码解锁。</value>
   </data>
   <data name="Sharing.ActiveLinks" xml:space="preserve">
     <value>有效链接</value>
@@ -2426,6 +2426,16 @@
   <data name="Vault.Sort" xml:space="preserve">
     <value>排序</value>
   </data>
+  <data name="Vault.SortAscending" xml:space="preserve">
+    <value>升序</value>
+  </data>
+  <data name="Vault.SortDescending" xml:space="preserve">
+    <value>降序</value>
+  </data>
+  <data name="Vault.SortOption" xml:space="preserve">
+    <value>{0} · {1}</value>
+    <comment>{0} = sort field, {1} = sort direction.</comment>
+  </data>
   <data name="Vault.StartupAtWindowsSignInIsOff" xml:space="preserve">
     <value>已关闭登录 Windows 时启动。</value>
   </data>
@@ -2538,7 +2548,7 @@
     <value>Windows Hello 验证通过。</value>
   </data>
   <data name="Settings.BrowserHostRepairHint" xml:space="preserve">
-    <value>连接不完整。关闭开关后重新开启即可连接。</value>
+    <value>关闭后重新开启即可修复连接。</value>
   </data>
   <data name="Settings.SwitchBrowserHost" xml:space="preserve">
     <value>切换到 Arcwarden</value>
@@ -2605,10 +2615,10 @@
     <value>SSH 代理</value>
   </data>
   <data name="SshAgent.EnableHint" xml:space="preserve">
-    <value>允许 OpenSSH 使用当前已解锁密码库中的密钥。</value>
+    <value>允许 OpenSSH 使用已解锁密码库的密钥。</value>
   </data>
   <data name="SshAgent.Unavailable" xml:space="preserve">
-    <value>无法启动 SSH 代理。请检查 Windows OpenSSH 身份验证代理或其他应用是否占用连接，再关闭并重新开启此设置。</value>
+    <value>SSH 代理不可用。请检查其他代理是否占用，再关闭并重新开启。</value>
   </data>
   <data name="SshAgent.Authorize" xml:space="preserve">
     <value>授权使用 SSH 密钥</value>
@@ -2632,10 +2642,10 @@
     <value>已验证的请求不询问</value>
   </data>
   <data name="SshAgent.PromptHint" xml:space="preserve">
-    <value>选择何时确认签名。需要复验主密码的项目始终询问。</value>
+    <value>选择签名确认时机。受保护项目始终询问。</value>
   </data>
   <data name="SshAgent.NeverHint" xml:space="preserve">
-    <value>密码库解锁时自动允许已验证的 SSH 和文件签名请求。其他请求及受保护项目仍会询问。</value>
+    <value>解锁时允许已验证的 SSH 和文件签名。其他请求和受保护项目仍需确认。</value>
   </data>
   <data name="SshAgent.AllowUntilLocked" xml:space="preserve">
     <value>允许直到锁定</value>
@@ -2753,5 +2763,44 @@
   </data>
   <data name="Vault.FilterOff" xml:space="preserve">
     <value>未选中</value>
+  </data>
+  <data name="Vault.FolderAncestors" xml:space="preserve">
+    <value>上级文件夹</value>
+  </data>
+  <data name="Vault.FolderItemCount" xml:space="preserve">
+    <value>{0} 个项目</value>
+  </data>
+  <data name="Vault.FolderItemOne" xml:space="preserve">
+    <value>1 个项目</value>
+  </data>
+  <data name="Vault.FoldersIn" xml:space="preserve">
+    <value>{0}中的文件夹（{1}）</value>
+    <comment>{0} = folder name, {1} = direct subfolder count.</comment>
+  </data>
+  <data name="Vault.NestedFolderCount" xml:space="preserve">
+    <value>{0} 个子文件夹</value>
+  </data>
+  <data name="Vault.NestedFolderOne" xml:space="preserve">
+    <value>1 个子文件夹</value>
+  </data>
+  <data name="Vault.NoPersonalFolders" xml:space="preserve">
+    <value>创建文件夹来整理密码库。</value>
+  </data>
+  <data name="Vault.ShowAllFolders" xml:space="preserve">
+    <value>显示全部</value>
+  </data>
+  <data name="Vault.ShowFewerFolders" xml:space="preserve">
+    <value>收起</value>
+  </data>
+  <data name="Vault.NoSharedFolders" xml:space="preserve">
+    <value>没有可访问的共享文件夹。</value>
+  </data>
+  <data name="Settings.MoveSidebarUp" xml:space="preserve">
+    <value>上移{0}</value>
+    <comment>{0} = sidebar entry name.</comment>
+  </data>
+  <data name="Settings.MoveSidebarDown" xml:space="preserve">
+    <value>下移{0}</value>
+    <comment>{0} = sidebar entry name.</comment>
   </data>
 </root>

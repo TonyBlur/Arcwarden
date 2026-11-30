@@ -53,10 +53,9 @@ internal sealed partial class VaultWindow
                 .Select(folder => new FilterChoice(folder.Id, folder.Name))]);
     }
 
-    private static Element FilterBar(UiText t, VaultFilterOptions choices, VaultBrowseState browse, Guid? defaultCollection,
-        bool enabled, Action<VaultListFilters> change)
+    private static Element FilterBar(UiText t, VaultFilterOptions choices, VaultBrowseState browse, VaultListFilters filters,
+        Guid? defaultCollection, bool enabled, bool showPersonalFolders, bool showSharedFolders, Action<VaultListFilters> change)
     {
-        var filters = browse.Filters;
         const string dropdownGlyph = "\uE70D";
         ButtonElement Chip(string label, string glyph, bool selected, Action? invoke = null)
         {
@@ -91,15 +90,19 @@ internal sealed partial class VaultWindow
             defaultCollection is null ? null
                 : ToggleChip(t.Get("Vault.FilterMyItems"), "\uE77B", filters.MyItems,
                     selected => change(browse.Filters with { MyItems = selected })),
-            choices.SharedFolders.Length == 0 && filters.SharedFolders.Length == 0 ? null
+            !showSharedFolders || (choices.SharedFolders.Length == 0 && filters.SharedFolders.Length == 0) ? null
                 : Picker(t.Get("Vault.FilterSharedFolders"), filters.SharedFolders, choices.SharedFolders,
                     (id, selected) => change(browse.Filters with
                     {
                         SharedFolders = VaultListFilters.SetSelection(browse.Filters.SharedFolders, id, selected),
                     })),
-            Picker(t.Get("Vault.FilterMyFolders"), filters.Folders, choices.Folders,
+            !showPersonalFolders ? null : Picker(t.Get("Vault.FilterMyFolders"), filters.Folders, choices.Folders,
                 (id, selected) => change(browse.Filters with { Folders = VaultListFilters.SetSelection(browse.Filters.Folders, id, selected) })),
-            filters.IsEmpty ? null : Button(t.Get("Vault.ClearFilters"), () => change(VaultListFilters.None))
+            filters.IsEmpty ? null : Button(t.Get("Vault.ClearFilters"), () => change(VaultListFilters.None with
+            {
+                Folders = showPersonalFolders ? [] : browse.Filters.Folders,
+                SharedFolders = showSharedFolders ? [] : browse.Filters.SharedFolders,
+            }))
                 .SubtleButton().CornerRadius(Radius).IsEnabled(enabled));
     }
 

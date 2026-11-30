@@ -21,6 +21,20 @@ internal static class VaultFolderHierarchyChecks
         Require(roots.Any(node => node.Label == "work/Legal") && roots.Any(node => node.Label == "///") && roots.Any(node => node.Label == "////"));
         Require(VaultFolderHierarchy.Build([], StringComparer.Ordinal).Count == 0);
 
+        var meetingsPath = VaultFolderHierarchy.FindPath(roots, folders[0].Id);
+        Require(meetingsPath.Select(node => node.Label).SequenceEqual(new[] { "Work", "Client", "Meetings" }));
+        Require(VaultFolderHierarchy.FindPath(roots, folders[7].Id).Single() == duplicate);
+        Require(VaultFolderHierarchy.FindPath(roots, Guid.Empty).Count == 0);
+        Require(VaultFolderHierarchy.ChildNamePrefix(folders[5]) == "Work/Client/Projects/");
+
+        VaultItem Item(Guid? folder, bool archived = false, bool deleted = false) =>
+            new(Guid.NewGuid(), "Note", 2, null, null, false, false, false, folder, archived, deleted, true, true);
+        var totals = VaultFolderHierarchy.CountActiveItems(roots,
+            [Item(folders[2].Id), Item(folders[0].Id), Item(folders[3].Id),
+             Item(folders[4].Id, archived: true), Item(folders[5].Id, deleted: true), Item(Guid.NewGuid()), Item(null)]);
+        Require(totals[folders[2].Id] == 3 && totals[folders[4].Id] == 1
+            && totals[folders[5].Id] == 0 && totals[folders[7].Id] == 0);
+
         var afterRemoval = VaultFolderHierarchy.Build(folders.Where(folder => folder.Id != client.Folder.Id).ToArray(), StringComparer.OrdinalIgnoreCase);
         var promoted = afterRemoval.Single(node => node.Folder.Id == folders[2].Id);
         Require(promoted.Children.Any(node => node.Label == "Client/Meetings")

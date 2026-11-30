@@ -13,19 +13,15 @@ internal static class VaultSharedFolderPins
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope)));
     }
 
-    public static IReadOnlyList<VaultFolderNode> Resolve(VaultItems vault, IReadOnlyList<Guid> pinned, StringComparer comparer)
+    public static IReadOnlyList<VaultFolderNode> Resolve(IReadOnlyList<VaultSharedFolderTree> trees, IReadOnlyList<Guid> pinned,
+        StringComparer comparer)
     {
         if (pinned.Count == 0) return [];
         var wanted = pinned.ToHashSet();
-        var visibleOrganizations = vault.Organizations.Select(organization => organization.Id).ToHashSet();
         var nodes = new List<VaultFolderNode>();
-        foreach (var organization in vault.Collections.Where(folder => visibleOrganizations.Contains(folder.OrganizationId))
-            .GroupBy(folder => folder.OrganizationId))
+        foreach (var tree in trees)
         {
-            var folders = organization.DistinctBy(folder => folder.Id)
-                .Select(folder => new VaultFolder(folder.Id, folder.Name)).ToArray();
-            if (!folders.Any(folder => wanted.Contains(folder.Id))) continue;
-            var pending = new Stack<VaultFolderNode>(VaultFolderHierarchy.Build(folders, comparer));
+            var pending = new Stack<VaultFolderNode>(tree.Roots);
             while (pending.TryPop(out var node))
             {
                 if (wanted.Contains(node.Folder.Id)) nodes.Add(node);
