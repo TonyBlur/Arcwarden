@@ -18,6 +18,7 @@ internal sealed partial class VaultWindow
     private const string Archive = "vault:archive";
     private const string Trash = "vault:trash";
     private const string FolderGroup = "vault:folders";
+    private const string SharedFoldersPageRoute = "vault:shared-folders";
     private const string NoFolder = "vault:no-folder";
     private const string FolderPrefix = "vault:folder:";
     private const string TypePrefix = "vault:type:";
@@ -36,78 +37,132 @@ internal sealed partial class VaultWindow
     private static NavigationViewItemData SidebarItem(string label, string glyph, string tag) =>
         NavItem(label, null, tag) with { IconElement = FontIcon(glyph, WindowsIcons.Family, 16) };
 
-    private static bool IsSidebarHeading(string tag) => tag is VaultGroup or TypeGroup or ToolsGroup or OwnershipGroup or FolderGroup or PinnedGroup;
+    private static bool IsSidebarHeading(string tag) => tag is VaultGroup or TypeGroup or ToolsGroup or OwnershipGroup or PinnedGroup;
     private static bool ShowSidebarItem(Preferences preferences, string tag) => !preferences.HiddenSidebarItems.Contains(tag);
 
-    private static NavigationViewItemData[] VaultNavigation(UiText t, VaultItems vault, bool hasCodes, Preferences preferences,
-        IReadOnlyList<Guid> pinnedSharedFolders)
-    {
-        var items = new List<NavigationViewItemData>
-        {
-            SidebarItem(t.Get("Vault.AllItems"), "\uE8FD", Vault),
-        };
-        if (ShowSidebarItem(preferences, Favorites))
-            items.Add(SidebarItem(t.Get("Settings.Favorites"), FavoriteGlyph, Favorites));
-        if (hasCodes && ShowSidebarItem(preferences, VerificationCodes))
-            items.Add(SidebarItem(t.Get("Settings.VerificationCodes"), "\uE916", VerificationCodes));
-        var comparer = StringComparer.Create(t.Culture, ignoreCase: true);
-        var pinned = VaultSharedFolderPins.Resolve(vault, pinnedSharedFolders, comparer);
-        if (pinned.Count > 0)
-            items.Add(SidebarItem(t.Get("Vault.PinnedFolders"), "\uE718", PinnedGroup) with
-            {
-                Children = pinned.Select(folder => PinnedFolderItem(folder, folder.Folder.Id)).ToArray(),
-            });
+    private sealed record SidebarEntry(string Tag, string Label, string Glyph);
 
-        var types = VaultTypes.Where(type => ShowSidebarItem(preferences, TypePrefix + type))
-            .Select(type => SidebarItem(ItemType(t, type), ItemGlyph(type), TypePrefix + type)).ToArray();
-        if (types.Length > 0)
-            items.Add(SidebarItem(t.Get("Vault.ItemTypes"), "\uE80A", TypeGroup) with { Children = types });
-        if (vault.Organizations.Count > 0)
+    private static SidebarEntry[] VaultSidebarEntries(UiText t) =>
+    [
+        new(Favorites, t.Get("Settings.Favorites"), FavoriteGlyph),
+        new(VerificationCodes, t.Get("Settings.VerificationCodes"), "\uE916"),
+        new(PinnedGroup, t.Get("Vault.PinnedFolders"), "\uE718"),
+        new(TypeGroup, t.Get("Vault.ItemTypes"), "\uE80A"),
+        new(OwnershipGroup, t.Get("Vault.Ownership"), "\uE902"),
+        new(SharedFoldersPageRoute, t.Get("Vault.FilterSharedFolders"), "\uE8B7"),
+        new(FolderGroup, t.Get("Vault.FilterMyFolders"), "\uE8B7"),
+        new(Archive, t.Get("Settings.Archive"), "\uE7B8"),
+        new(Trash, t.Get("Settings.Trash"), "\uE74D"),
+    ];
+
+    private static SidebarEntry[] ToolSidebarEntries(UiText t) =>
+    [
+        new(Send, t.Get("Common.Send"), "\uE724"),
+        new(Generator, t.Get("Generator.Generator"), "\uE72C"),
+        new(Import, t.Get("Settings.Import"), "\uE898"),
+        new(Export, t.Get("Settings.Export"), "\uE896"),
+    ];
+
+    private static string[] ResolveSidebarOrder(string[] defaults, string[] saved)
+    {
+        var remaining = defaults.ToHashSet(StringComparer.Ordinal);
+        return [.. saved.Where(remaining.Remove), .. defaults.Where(remaining.Contains)];
+    }
+
+    private static NavigationViewItemData[] ApplySidebarOrder(List<NavigationViewItemData> items, string[] saved)
+    {
+        if (saved.Length == 0) return items.ToArray();
+
+        var byTag = items.ToDictionary(item => item.Tag!, StringComparer.Ordinal);
+        return ResolveSidebarOrder(items.Select(item => item.Tag!).ToArray(), saved)
+            .Select(tag => byTag[tag]).ToArray();
+    }
+
+    private static NavigationViewItemData[] VaultNavigation(UiText t, VaultItems vault, bool hasCodes, Preferences preferences,
+        IReadOnlyList<VaultSharedFolderTree> sharedFolderTrees, IReadOnlyList<Guid> pinnedSharedFolders)
+    {
+        var items = new List<NavigationViewItemData>();
+        var comparer = StringComparer.Create(t.Culture, ignoreCase: true);
+        foreach (var entry in VaultSidebarEntries(t))
         {
-            var owners = new List<NavigationViewItemData> { SidebarItem(t.Get("Vault.MyVault"), "\uE77B", Personal) };
-            foreach (var organization in vault.Organizations)
+            if (!ShowSidebarItem(preferences, entry.Tag)) continue;
+
+            var item = SidebarItem(entry.Label, entry.Glyph, entry.Tag);
+            switch (entry.Tag)
             {
-                var collections = VaultFolderHierarchy.Build(vault.Collections.Where(collection => collection.OrganizationId == organization.Id)
-                    .Select(collection => new VaultFolder(collection.Id, collection.Name)).ToArray(), comparer);
-                owners.Add(SidebarItem(organization.Name, "\uE902", OrganizationPrefix + organization.Id.ToString("N")) with
-                {
-                    Children = collections.Select(SharedFolderItem).ToArray(),
-                });
+                case VerificationCodes when !hasCodes:
+                case SharedFoldersPageRoute when vault.Organizations.Count == 0:
+                case OwnershipGroup when vault.Organizations.Count == 0:
+                    continue;
+
+                case PinnedGroup:
+                    var pins = VaultSharedFolderPins.Resolve(sharedFolderTrees, pinnedSharedFolders, comparer);
+                    if (pins.Count == 0) continue;
+                    item = item with { Children = pins.Select(folder => PinnedFolderItem(folder, folder.Folder.Id)).ToArray() };
+                    break;
+
+                case TypeGroup:
+                    var types = VaultTypes.Where(type => ShowSidebarItem(preferences, TypePrefix + type))
+                        .Select(type => SidebarItem(ItemType(t, type), ItemGlyph(type), TypePrefix + type)).ToList();
+                    if (types.Count == 0) continue;
+                    item = item with { Children = ApplySidebarOrder(types, preferences.SidebarItemOrder) };
+                    break;
+
+                case OwnershipGroup:
+                    var defaultCollections = vault.Collections.Where(folder => folder.IsDefault).ToLookup(folder => folder.OrganizationId);
+                    var owners = new List<NavigationViewItemData> { SidebarItem(t.Get("Vault.MyVault"), "\uE77B", Personal) };
+                    foreach (var tree in sharedFolderTrees)
+                    {
+                        var organization = tree.Organization;
+                        owners.Add(SidebarItem(organization.Name, "\uE902", OrganizationPrefix + organization.Id.ToString("N")) with
+                        {
+                            Children = [.. defaultCollections[organization.Id]
+                                .Select(folder => SidebarItem(t.Get("Vault.FilterMyItems"), "\uE77B", SharedFolderRoute(folder.Id))),
+                                .. tree.Roots.Select(SharedFolderItem)],
+                        });
+                    }
+                    item = item with { Children = owners.ToArray() };
+                    break;
+
+                case FolderGroup:
+                    var folders = VaultFolderHierarchy.Build(vault.Folders, comparer);
+                    item = item with
+                    {
+                        Children = [.. folders.Select(FolderItem), SidebarItem(t.Get("Common.NoFolder"), "\uE8B7", NoFolder)],
+                    };
+                    break;
             }
-            items.Add(SidebarItem(t.Get("Vault.Ownership"), "\uE902", OwnershipGroup) with { Children = owners.ToArray() });
+            items.Add(item);
         }
+
+        var groups = new List<NavigationViewItemData>
+        {
+            SidebarItem(t.Get("Common.Vault"), "\uE8F1", VaultGroup) with
+            {
+                Children = [SidebarItem(t.Get("Vault.AllItems"), "\uE8FD", Vault), .. ApplySidebarOrder(items, preferences.SidebarItemOrder)],
+            },
+        };
+        var tools = ToolSidebarEntries(t).Where(entry => ShowSidebarItem(preferences, entry.Tag))
+            .Select(entry => SidebarItem(entry.Label, entry.Glyph, entry.Tag)).ToList();
+        if (tools.Count > 0)
+            groups.Add(SidebarItem(t.Get("Settings.Tools"), "\uE90F", ToolsGroup) with { Children = ApplySidebarOrder(tools, preferences.SidebarItemOrder) });
+        return groups.ToArray();
+
         static NavigationViewItemData FolderItem(VaultFolderNode node) =>
             SidebarItem(node.Label, "\uE8B7", FolderPrefix + node.Folder.Id.ToString("N")) with
             {
                 Children = node.Children.Select(FolderItem).ToArray(),
             };
-
-        if (ShowSidebarItem(preferences, FolderGroup))
-        {
-            var folders = VaultFolderHierarchy.Build(vault.Folders, comparer);
-            items.Add(SidebarItem(t.Get("Vault.Folders"), "\uE8B7", FolderGroup) with
-            {
-                Children = [.. folders.Select(FolderItem), SidebarItem(t.Get("Common.NoFolder"), "\uE8B7", NoFolder)],
-            });
-        }
-        if (ShowSidebarItem(preferences, Archive)) items.Add(SidebarItem(t.Get("Settings.Archive"), "\uE7B8", Archive));
-        if (ShowSidebarItem(preferences, Trash)) items.Add(SidebarItem(t.Get("Settings.Trash"), "\uE74D", Trash));
-        var groups = new List<NavigationViewItemData>
-        {
-            SidebarItem(t.Get("Common.Vault"), "\uE8F1", VaultGroup) with { Children = items.ToArray() },
-        };
-        AddToolsNavigation(groups, t, preferences);
-        return groups.ToArray();
     }
 
     private static NavigationViewItemData SharedFolderItem(VaultFolderNode node) =>
-        SidebarItem(node.Label, "\uE8B7", CollectionPrefix + node.Folder.Id.ToString("N")) with
+        SidebarItem(node.Label, "\uE8B7", SharedFolderRoute(node.Folder.Id)) with
         {
             Children = node.Children.Select(SharedFolderItem).ToArray(),
         };
 
     private static NavigationViewItemData PinnedFolderItem(VaultFolderNode node, Guid root) =>
-        SidebarItem(node.Label, "\uE8B7", $"{PinnedCollectionPrefix}{root:N}/{node.Folder.Id:N}") with
+        SidebarItem(node.Label, "\uE8B7", PinnedFolderRoute(root, node.Folder.Id)) with
         {
             Children = node.Children.Select(child => PinnedFolderItem(child, root)).ToArray(),
         };
@@ -115,39 +170,39 @@ internal sealed partial class VaultWindow
     private static string ResolveVaultPage(string page, VaultItems? vault, IReadOnlyList<Guid> pins, out string canonical)
     {
         canonical = page;
-        if (page.StartsWith(CollectionPrefix, StringComparison.Ordinal)
-            && Guid.TryParseExact(page.AsSpan(CollectionPrefix.Length), "N", out var collection)
-            && vault is not null && !vault.Collections.Any(folder => folder.Id == collection))
-            return canonical = Vault;
-        if (!page.StartsWith(PinnedCollectionPrefix, StringComparison.Ordinal) || vault is null) return page;
+        if (page.StartsWith(FolderPrefix, StringComparison.Ordinal)
+            && Guid.TryParseExact(page.AsSpan(FolderPrefix.Length), "N", out var folderIdToCheck)
+            && vault is not null && !vault.Folders.Any(folder => folder.Id == folderIdToCheck))
+            return canonical = FolderGroup;
+        if (vault is null) return page;
+        var sharedFallback = vault.Organizations.Count > 0 ? SharedFoldersPageRoute : Vault;
+        if (page.StartsWith(CollectionPrefix, StringComparison.Ordinal))
+            return Guid.TryParseExact(page.AsSpan(CollectionPrefix.Length), "N", out var collection)
+                && VaultSharedFolders.FindVisible(vault, collection) is not null ? page : canonical = sharedFallback;
+        if (!page.StartsWith(PinnedCollectionPrefix, StringComparison.Ordinal)) return page;
+        if (!TryReadPinnedFolderRoute(page, out var rootId, out var folderId)
+            || VaultSharedFolders.FindVisible(vault, folderId) is not { } child)
+            return canonical = sharedFallback;
 
+        canonical = SharedFolderRoute(folderId);
+        return VaultSharedFolders.IsInPinnedBranch(vault, pins, rootId, child) ? page : canonical;
+    }
+
+    private static string SharedFolderRoute(Guid id) => CollectionPrefix + id.ToString("N");
+
+    private static string PinnedFolderRoute(Guid root, Guid id) => $"{PinnedCollectionPrefix}{root:N}/{id:N}";
+
+    private static bool TryReadPinnedFolderRoute(string page, out Guid root, out Guid folder)
+    {
+        root = folder = default;
+        if (!page.StartsWith(PinnedCollectionPrefix, StringComparison.Ordinal)) return false;
         var route = page.AsSpan(PinnedCollectionPrefix.Length);
-        if (route.Length != 65 || route[32] != '/'
-            || !Guid.TryParseExact(route[..32], "N", out var rootId)
-            || !Guid.TryParseExact(route[33..], "N", out var folderId)
-            || vault.Collections.FirstOrDefault(folder => folder.Id == folderId) is not { } child)
-            return canonical = Vault;
-
-        canonical = $"{CollectionPrefix}{folderId:N}";
-        if (!pins.Contains(rootId) || vault.Collections.FirstOrDefault(folder => folder.Id == rootId) is not { } root
-            || root.OrganizationId != child.OrganizationId
-            || !vault.Organizations.Any(organization => organization.Id == root.OrganizationId))
-            return canonical;
-        return rootId == folderId || child.Name.Trim('/').StartsWith(root.Name.Trim('/') + "/", StringComparison.Ordinal)
-            ? page : canonical;
+        return route.Length == 65 && route[32] == '/' && Guid.TryParseExact(route[..32], "N", out root)
+            && Guid.TryParseExact(route[33..], "N", out folder);
     }
 
     private static NavigationViewItemData[] LockedNavigation(UiText t) =>
         [SidebarItem(t.Get("Common.Vault"), "\uE72E", Vault)];
-
-    private static void AddToolsNavigation(List<NavigationViewItemData> items, UiText t, Preferences preferences)
-    {
-        var tools = new[] { SidebarItem(t.Get("Common.Send"), "\uE724", Send), GeneratorNavigation(t),
-            SidebarItem(t.Get("Settings.Import"), "\uE898", Import), SidebarItem(t.Get("Settings.Export"), "\uE896", Export) }
-            .Where(item => ShowSidebarItem(preferences, item.Tag!)).ToArray();
-        if (tools.Length > 0)
-            items.Add(SidebarItem(t.Get("Settings.Tools"), "\uE90F", ToolsGroup) with { Children = tools });
-    }
 
     private static void RestoreSidebarExpansion(IEnumerable<object> items, HashSet<string> collapsed)
     {
@@ -204,6 +259,4 @@ internal sealed partial class VaultWindow
             header.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0.5 });
     }
 
-    private static NavigationViewItemData GeneratorNavigation(UiText t) =>
-        SidebarItem(t.Get("Generator.Generator"), "\uE72C", Generator);
 }

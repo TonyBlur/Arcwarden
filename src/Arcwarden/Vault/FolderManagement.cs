@@ -10,7 +10,7 @@ namespace Arcwarden;
 
 internal sealed partial class VaultWindow
 {
-    private sealed record FolderDialogState(Guid AccountId, VaultFolder Folder, string Name, bool ConfirmingDelete = false);
+    private sealed record FolderDialogState(Guid AccountId, VaultFolder Folder, string Name, bool ConfirmingDelete = false, string? NewFolderPrefix = null);
 
     private static Element FolderDialog(UiText t, FolderDialogState state, ElementTheme theme,
         Action<FolderDialogState?> change, Action<Guid, string> save, Action<Guid> delete)
@@ -37,11 +37,16 @@ internal sealed partial class VaultWindow
 
         var existing = folder.Id != Guid.Empty;
         var name = state.Name.Trim();
-        var valid = name.Length != 0 && System.Text.Encoding.UTF8.GetByteCount(name) <= VaultSession.MaxFolderNameLength;
+        var valid = name.Length != 0 && name != state.NewFolderPrefix
+            && System.Text.Encoding.UTF8.GetByteCount(name) <= VaultSession.MaxFolderNameLength;
         var fields = VStack(8,
             TextBox(state.Name, value => change(state with { Name = value }), header: t.Get("Vault.FolderName"))
                 .AutomationName(t.Get("Vault.FolderName")).CornerRadius(Radius)
-                .Set(control => control.MaxLength = VaultSession.MaxFolderNameLength),
+                .Set(control => control.MaxLength = VaultSession.MaxFolderNameLength)
+                .OnMountAdd(control =>
+                {
+                    if (!existing && control is TextBox input) input.SelectionStart = input.Text.Length;
+                }),
             Caption(t.Get("Vault.FolderNestingHint")).Foreground(Theme.SecondaryText));
         return (DialogChrome.Create(t, t.Get(existing ? "Vault.EditFolder" : "Vault.NewFolder"), fields, theme, t.Get("Common.Save"))
             .Closed(result =>

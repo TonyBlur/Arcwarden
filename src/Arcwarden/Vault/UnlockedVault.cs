@@ -19,16 +19,15 @@ namespace Arcwarden;
 
 internal sealed partial class VaultWindow
 {
-    private enum VaultSort { Name, Modified, Created }
-
     private sealed record VaultProps(UiText Text, VaultSession Session, VaultItems Vault, AccountProfile Account, string Filter,
         VaultBrowseState Browse, PageScrollPosition ScrollPosition, bool Busy, bool Syncing, Action Lock, Action Sync, Action<Guid> CopyPassword, Action<string> Copy,
         Action<Guid, VaultMutation, Action?> Mutate, Action<Guid[], VaultMutation, Action?> MutateMany,
         Action<Guid[], Guid?, string?, Action, Action> MoveToFolder,
         Func<Func<Task>, CancellationToken, Task> RunEditorSave,
-        Action<Guid> EditFolder, IReadOnlyList<Guid> PinnedSharedFolders, Action<Guid, bool> SetSharedFolderPinned,
+        Action<Guid> EditFolder, Action<string> Navigate, Action<Guid> OpenSharedFolder,
+        IReadOnlyList<VaultSharedFolderTree> SharedFolderTrees, IReadOnlyList<Guid> PinnedSharedFolders, Action<Guid, bool> SetSharedFolderPinned,
         Action<OwnershipChange, Action, Action> ChangeOwnership,
-        Action<string, InfoBarSeverity> Notify, Guid? OpenItem, VaultSort Sort, Action<VaultSort> SetSort, GeneratorProps Generator,
+        Action<string, InfoBarSeverity> Notify, Guid? OpenItem, VaultItemSort Sort, Action<VaultItemSort> SetSort, GeneratorProps Generator,
         Material Material, double? PaneWidth, Action<double> SavePaneWidth, Action<Func<bool>?> RetainInBackground);
 
     private sealed class UnlockedVault : Component<VaultProps>
@@ -43,6 +42,7 @@ internal sealed partial class VaultWindow
             var (searchResult, setSearchResult) = UseState<SearchResult?>(null);
             var pendingSearchSubmit = UseRef<(VaultItem[] Scope, string Term)?>(null);
             var (compactWorkspace, setCompactWorkspace) = UseState(false);
+            var (folderPreviewRows, setFolderPreviewRows) = UseState(1);
             var searchBox = this.UseElementRef<AutoSuggestBox>();
             var (selectedId, select) = UseState<Guid?>(null);
             var (draft, edit) = UseState<VaultEditDraft?>(null);
@@ -239,21 +239,33 @@ internal sealed partial class VaultWindow
             var currentFolder = filter.StartsWith(FolderPrefix, StringComparison.Ordinal)
                 && Guid.TryParse(filter[FolderPrefix.Length..], out var currentFolderId)
                 ? vault.Folders.FirstOrDefault(folder => folder.Id == currentFolderId) : null;
+            var currentCollection = filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
+                && Guid.TryParseExact(filter.AsSpan(CollectionPrefix.Length), "N", out var collectionId)
+                ? VaultSharedFolders.FindVisible(vault, collectionId) : null;
+            var organizationId = filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal)
+                && Guid.TryParseExact(filter.AsSpan(OrganizationPrefix.Length), "N", out var ownerId)
+                ? ownerId : currentCollection?.OrganizationId;
+            var organizationTree = Props.SharedFolderTrees.FirstOrDefault(tree => tree.Organization.Id == organizationId);
+            var folderPath = UseMemo(() =>
+            {
+                if (currentFolder is not null)
+                    return VaultFolderHierarchy.FindPath(VaultFolderHierarchy.Build(vault.Folders,
+                        StringComparer.Create(t.Culture, ignoreCase: true)), currentFolder.Id);
+                return currentCollection is { IsDefault: false } && organizationTree is not null
+                    ? VaultFolderHierarchy.FindPath(organizationTree.Roots, currentCollection.Id) : [];
+            }, vault.Folders, currentFolder?.Id ?? Guid.Empty, currentCollection?.Id ?? Guid.Empty,
+                organizationTree ?? (object)"no-organization", t.Culture);
             var defaultCollection = UseMemo(() => filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal)
                 && Guid.TryParseExact(filter.AsSpan(OrganizationPrefix.Length), "N", out var owner)
                 ? vault.Collections.FirstOrDefault(folder => folder.OrganizationId == owner && folder.IsDefault)?.Id : null, vault, filter);
             var term = search.Trim();
-            var listScroll = term.Length == 0 && filters.IsEmpty ? Props.ScrollPosition : Props.Browse.ScrollFor(filter);
-            var scoped = UseMemo(() =>
-            {
-                var matches = vault.Items.Where(item => MatchesFilter(item, filter) && filters.Matches(item, defaultCollection));
-                return (Props.Sort switch
-                {
-                    VaultSort.Modified => matches.OrderByDescending(item => item.Modified),
-                    VaultSort.Created => matches.OrderByDescending(item => item.Created),
-                    _ => matches,
-                }).ToArray();
-            }, vault, filter, filters, defaultCollection.GetValueOrDefault(), Props.Sort);
+            var scopeFilters = filters;
+            if (currentFolder is not null && filters.Folders.Length > 0) scopeFilters = scopeFilters with { Folders = [] };
+            if (currentCollection is not null && filters.SharedFolders.Length > 0) scopeFilters = scopeFilters with { SharedFolders = [] };
+            var listScroll = term.Length == 0 && scopeFilters.IsEmpty ? Props.ScrollPosition : Props.Browse.ScrollFor(filter);
+            var scoped = UseMemo(() => vault.Items
+                .Where(item => MatchesFilter(item, filter, currentCollection) && scopeFilters.Matches(item, defaultCollection)).ToArray(),
+                vault, filter, scopeFilters, defaultCollection.GetValueOrDefault(), currentCollection ?? (object)"no-shared-folder");
             var filterOptions = UseMemo(() => BuildFilterOptions(t, vault), vault, t.Culture);
             var session = Props.Session;
             var revision = session.Revision;
@@ -261,7 +273,8 @@ internal sealed partial class VaultWindow
             var ready = searchResult is { } result && ReferenceEquals(result.Scope, scoped)
                 && result.Term == term && result.Revision == revision ? result : null;
             var searching = term.Length > 0 && scoped.Length > 0 && ready is null;
-            var filtered = term.Length == 0 ? scoped : ready?.Items ?? [];
+            var matches = term.Length == 0 ? scoped : ready?.Items ?? [];
+            var filtered = UseMemo(() => Props.Sort.Apply(matches), matches, Props.Sort);
             UseEffect(() =>
             {
                 if (searchResult is not null && ready is null) setSearchResult(null);
@@ -299,8 +312,8 @@ internal sealed partial class VaultWindow
                 }
                 if (searching) return;
                 pendingSearchSubmit.Current = null;
-                if (ready?.Items is [var first, ..] && session.IsCurrentSearchView(vault)) View(first);
-            }, scoped, term, searching, ready ?? (object)"no-search-result", Props.Busy, draft is not null);
+                if (filtered is [var first, ..] && session.IsCurrentSearchView(vault)) View(first);
+            }, scoped, term, searching, filtered, Props.Busy, draft is not null);
 
             void ClearSelectionForFilter()
             {
@@ -338,7 +351,7 @@ internal sealed partial class VaultWindow
                     pendingSearchSubmit.Current = (scoped, submitted);
                     return;
                 }
-                if (ready?.Items is [var first, ..] && session.IsCurrentSearchView(vault)) View(first);
+                if (filtered is [var first, ..] && session.IsCurrentSearchView(vault)) View(first);
             }
             var selected = (selectedId is { } id && Props.OpenItem == id ? vault.Items : filtered)
                 .FirstOrDefault(item => item.Id == selectedId);
@@ -438,9 +451,6 @@ internal sealed partial class VaultWindow
 
             var syncLabel = Props.Syncing ? t.Get("Vault.Syncing") : t.Get("Common.Sync");
             var lastSync = Props.Session.LastSynced.ToLocalTime().ToString("HH:mm");
-            var currentCollection = filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
-                && Guid.TryParseExact(filter.AsSpan(CollectionPrefix.Length), "N", out var collectionId)
-                ? vault.Collections.FirstOrDefault(value => value.Id == collectionId) : null;
             var canCreateBlob = Props.Session.CanCreatePersonalBlobItems
                 && !filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
                 && !filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal);
@@ -450,8 +460,7 @@ internal sealed partial class VaultWindow
                 if (!canCreateItem || Props.Busy || draft is not null || !Props.Session.IsUnlocked) return;
                 ReleasePane(); select(null);
                 var collection = currentCollection;
-                var owner = collection?.OrganizationId ?? (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal)
-                    && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organizationId) ? organizationId : (Guid?)null);
+                var owner = organizationId;
                 edit(VaultSession.NewDraft(type, currentFolder?.Id, owner, collection?.CanAddItems == true ? (Guid[])[collection.Id] : null));
             }
 
@@ -461,16 +470,17 @@ internal sealed partial class VaultWindow
             if (Props.Session.CanWriteFolders)
                 newActions.Add(new VaultAction(t.Get("Vault.Folder"), "\uE8B7",
                     () => Props.EditFolder(Guid.Empty)));
-            var filterTitle = FilterTitle(t, vault, filter);
+            var folderNode = folderPath.LastOrDefault();
+            var filterTitle = currentCollection?.IsDefault == true ? t.Get("Vault.FilterMyItems")
+                : folderNode?.Label ?? FilterTitle(t, vault, filter);
             var name = Title(filterTitle).TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis)
                 .VAlign(VerticalAlignment.Center);
-            var pinned = currentCollection is not null && Props.PinnedSharedFolders.Contains(currentCollection.Id);
             var folderAction = currentFolder is not null
                 ? ActionGlyph(t.Get("Vault.EditFolder"), "\uE70F", () => Props.EditFolder(currentFolder.Id))
                     .IsEnabled(!Props.Busy && Props.Session.CanWriteFolders && draft is null)
-                : currentCollection is null ? null
-                : ActionGlyph(t.Get(pinned ? "Vault.UnpinFolder" : "Vault.PinFolder"), pinned ? "\uE77A" : "\uE718",
-                    () => Props.SetSharedFolderPinned(currentCollection.Id, !pinned)).IsEnabled(!Props.Busy && draft is null);
+                : currentCollection is not { IsDefault: false } ? null
+                : PinFolderButton(t, currentCollection.Id, Props.PinnedSharedFolders, Props.SetSharedFolderPinned)
+                    .IsEnabled(!Props.Busy && draft is null);
             var heading = folderAction is null ? (Element)name
                 : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                     name.Grid(row: 0, column: 0),
@@ -578,6 +588,10 @@ internal sealed partial class VaultWindow
                 .Margin(8, 0, 8, BatchBarBottomInset).IsHitTestVisible(hasSelection)
                 .OnSizeChanged((bar, args) => batchLayout.Update((Border)bar, args.NewSize.Width))
                 .WithKey("batch-actions");
+            var nameSort = Props.Sort.Field == VaultSortField.Name;
+            var nameHeader = t.Get("Common.Name");
+            var sortStatus = SortLabel(t, Props.Sort);
+            const int headerPadding = 6;
             var paneOnly = pane is not null && compactWorkspace;
             var splitPane = pane is not null && !paneOnly;
             var content = Grid(columns: splitPane ? [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()] : [GridSize.Star()],
@@ -592,8 +606,13 @@ internal sealed partial class VaultWindow
                         }), t.Get("Vault.SelectAll"), canSelect && selectableIds.Length > 0)
                             .ToolTip(allSelected == true ? t.Get("Vault.ClearSelection") : t.Get("Vault.SelectAll"))
                             .Grid(row: 0, column: 0),
-                        Caption(t.Get("Common.Name")).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center)
-                            .Margin(VaultRowNameBorder + VaultRowNamePadding + VaultRowIconSize + VaultRowIconGap, 0, 0, 0)
+                        Button(HStack(6, Caption(nameHeader).Foreground(Theme.SecondaryText),
+                            nameSort ? Glyph(SortDirectionGlyph(Props.Sort.Descending), 12) : null),
+                            () => Props.SetSort(new(VaultSortField.Name, nameSort && !Props.Sort.Descending)))
+                            .AutomationName(nameHeader).ItemStatus(nameSort ? SortDirectionLabel(t, Props.Sort.Descending) : "")
+                            .SubtleButton().CornerRadius(Radius).Padding(headerPadding, 4).IsEnabled(canSelect)
+                            .HAlign(HorizontalAlignment.Left).VAlign(VerticalAlignment.Center)
+                            .Margin(VaultRowNameBorder + VaultRowNamePadding + VaultRowIconSize + VaultRowIconGap - headerPadding, 0, 0, 0)
                             .Grid(row: 0, column: 1),
                         Caption(t.Get("Vault.Actions")).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center)
                             .Margin((ActionGlyphSize - ActionGlyphIconSize) / 2, 0, 0, 0).Grid(row: 0, column: 2))
@@ -612,8 +631,22 @@ internal sealed partial class VaultWindow
                     setCompactWorkspace(args.NewSize.Width < VaultPaneSplitter.MinimumWorkspaceWidth);
                 });
 
+            var folderNavigationEnabled = draft is null && !Props.Busy;
+            Action<Guid> openFolder = currentFolder is null ? Props.OpenSharedFolder : id => Props.Navigate(FolderRoute(id));
+            var children = (IReadOnlyList<VaultFolderNode>?)folderNode?.Children
+                ?? (currentCollection is null ? organizationTree?.Roots : null) ?? [];
+            Element? breadcrumbs = null;
+            if (folderPath.Count > 0)
+            {
+                breadcrumbs = currentFolder is not null
+                    ? FolderPathBar(t, t.Get("Vault.FilterMyFolders"), () => Props.Navigate(FolderGroup), folderPath,
+                        openFolder, folderNavigationEnabled)
+                    : FolderPathBar(t, t.Get("Vault.FilterSharedFolders"), () => Props.Navigate(SharedFoldersPageRoute), folderPath,
+                        openFolder, folderNavigationEnabled, organizationTree is { Organization: var owner }
+                            ? (owner.Name, () => Props.Navigate(OrganizationPrefix + owner.Id.ToString("N"))) : null);
+            }
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
-                VStack(12, title,
+                VStack(12, breadcrumbs, title,
                     Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         AutoSuggestBox(onTextChanged: ChangeSearch, onQuerySubmitted: SubmitSearch)
                         .OnMountAdd(element => ((AutoSuggestBox)element).Text = Props.Browse.Search)
@@ -622,12 +655,18 @@ internal sealed partial class VaultWindow
                         .PlaceholderText(filter == Vault ? t.Get("Common.SearchVault")
                             : t.Format("Vault.SearchIn", filterTitle))
                         .AutomationName(t.Get("Common.SearchVault")).CornerRadius(Radius).Grid(row: 0, column: 0),
-                        Border(ActionMenu(ActionGlyph(t.Get("Vault.Sort"), "\uE8CB"), SortActions(t, Props.Sort, Props.SetSort)))
+                        Border(ActionMenu(ActionGlyph(t.Get("Vault.Sort"), "\uE8CB").ToolTip(sortStatus)
+                            .ItemStatus(sortStatus).IsEnabled(canSelect), SortActions(t, Props.Sort, Props.SetSort)))
                             .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)) with { ColumnSpacing = 8 },
-                    FilterBar(t, filterOptions, Props.Browse, defaultCollection, !Props.Busy && draft is null, ChangeFilters),
+                    FilterBar(t, filterOptions, Props.Browse, scopeFilters, defaultCollection,
+                        !Props.Busy && draft is null, showPersonalFolders: currentFolder is null,
+                        showSharedFolders: currentCollection is null, ChangeFilters),
                     vault.Unavailable > 0
                         ? Description(t.Format("Vault.UnavailableCount", vault.Unavailable))
-                        : null).Grid(row: 0, column: 0),
+                        : null,
+                    children.Count > 0 ? new ComponentElement(typeof(FolderChildren),
+                        new FolderChildrenProps(t, filterTitle, children, openFolder, folderNavigationEnabled, folderPreviewRows))
+                        .WithKey("subfolders:" + filter) : null).Grid(row: 0, column: 0),
                 content.Margin(0, 12, 0, 0).Grid(row: 1, column: 0),
                 confirmDelete is not { Length: > 0 } pending ? null : ConfirmDeletion(pending),
                 confirmArchive is not { Length: > 0 } archive ? null : ConfirmArchive(archive),
@@ -662,7 +701,12 @@ internal sealed partial class VaultWindow
                     {
                         showHistory(null); historyAccess.Current?.Dispose(); historyAccess.Current = null;
                     }))
-                .Padding(PagePadding).Set(control =>
+                .Padding(PagePadding)
+                .OnSizeChanged((_, args) =>
+                {
+                    if (children.Count > 0)
+                        setFolderPreviewRows(args.NewSize.Height >= 720 ? 3 : args.NewSize.Height >= 580 ? 2 : 1);
+                }).Set(control =>
                 {
                     var viewing = selected is not null && draft is null && !Props.Busy;
                     DesktopAccelerators.Update(control,
@@ -1085,16 +1129,28 @@ internal sealed partial class VaultWindow
             .Foreground(Theme.Ref("SystemFillColorCriticalBrush")).IsEnabled(enabled);
     }
 
-    private static VaultAction[] SortActions(UiText t, VaultSort sort, Action<VaultSort> change) =>
-        new[]
-        {
-            (VaultSort.Name, t.Get("Common.Name")),
-            (VaultSort.Modified, t.Get("Vault.DateModified")),
-            (VaultSort.Created, t.Get("Vault.DateAdded")),
-        }.Select(option => new VaultAction(option.Item2, option.Item1 == sort ? "\uE73E" : "\uE8CB",
-            () => change(option.Item1))).ToArray();
+    private static VaultAction[] SortActions(UiText t, VaultItemSort sort, Action<VaultItemSort> change) =>
+        Enum.GetValues<VaultSortField>().SelectMany(field => new[] { new VaultItemSort(field, false), new VaultItemSort(field, true) })
+            .Select(option => new VaultAction(SortLabel(t, option), option == sort ? "\uE73E" : SortDirectionGlyph(option.Descending),
+                () => change(option))).ToArray();
 
-    private static bool MatchesFilter(VaultItem item, string filter)
+    private static string SortLabel(UiText t, VaultItemSort sort)
+    {
+        var field = sort.Field switch
+        {
+            VaultSortField.Modified => t.Get("Vault.DateModified"),
+            VaultSortField.Created => t.Get("Vault.DateAdded"),
+            _ => t.Get("Common.Name"),
+        };
+        return t.Format("Vault.SortOption", field, SortDirectionLabel(t, sort.Descending));
+    }
+
+    private static string SortDirectionLabel(UiText t, bool descending) =>
+        t.Get(descending ? "Vault.SortDescending" : "Vault.SortAscending");
+
+    private static string SortDirectionGlyph(bool descending) => descending ? "\uE74B" : "\uE74A";
+
+    private static bool MatchesFilter(VaultItem item, string filter, VaultCollection? collection)
     {
         if (filter == Trash) return item.IsDeleted;
         if (item.IsDeleted) return false;
@@ -1105,8 +1161,8 @@ internal sealed partial class VaultWindow
         if (filter == Personal) return item.OrganizationId is null;
         if (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal) && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organization))
             return item.OrganizationId == organization;
-        if (filter.StartsWith(CollectionPrefix, StringComparison.Ordinal) && Guid.TryParse(filter[CollectionPrefix.Length..], out var collection))
-            return item.CollectionIds?.Contains(collection) == true;
+        if (filter.StartsWith(CollectionPrefix, StringComparison.Ordinal))
+            return collection is not null && VaultSharedFolders.ContainsItem(collection, item);
         if (filter.StartsWith(TypePrefix, StringComparison.Ordinal) && int.TryParse(filter[TypePrefix.Length..], out var type))
             return item.Type == type;
         if (filter.StartsWith(FolderPrefix, StringComparison.Ordinal) && Guid.TryParse(filter[FolderPrefix.Length..], out var folder))

@@ -114,6 +114,23 @@ internal static class VaultSearchChecks
             }
             catch (OperationCanceledException) when (cancelled.IsCancellationRequested) { }
         }
+        var searchMatches = (await session.SearchItemsAsync(vault, vault.Items, "Café", CancellationToken.None))!;
+        var matchingItem = searchMatches.Single(item => item.Id == ids[0]);
+        var older = DateTimeOffset.Parse("2025-03-01T10:00:00Z");
+        var newer = older.AddDays(1);
+        var alpha = matchingItem with { Name = "Alpha", Modified = older, Created = newer };
+        var beta = matchingItem with { Id = ids[1], Name = "Beta", Modified = newer, Created = older };
+        var gamma = matchingItem with { Id = ids[2], Name = "Gamma", Modified = older, Created = older };
+        var undated = matchingItem with { Id = ids[3], Name = "Undated", Modified = null, Created = null };
+        VaultItem[] nameOrder = [alpha, beta, gamma, undated];
+        Check(ReferenceEquals(new VaultItemSort(VaultSortField.Name, false).Apply(nameOrder), nameOrder), "default name order");
+        Check(new VaultItemSort(VaultSortField.Name, true).Apply(nameOrder).SequenceEqual([undated, gamma, beta, alpha]), "descending name");
+        Check(new VaultItemSort(VaultSortField.Modified, false).Apply(nameOrder).SequenceEqual([alpha, gamma, beta, undated]), "oldest modification first");
+        Check(new VaultItemSort(VaultSortField.Modified, true).Apply(nameOrder).SequenceEqual([beta, alpha, gamma, undated]), "newest modification first");
+        Check(new VaultItemSort(VaultSortField.Created, false).Apply(nameOrder).SequenceEqual([beta, gamma, alpha, undated]), "oldest creation first");
+        Check(new VaultItemSort(VaultSortField.Created, true).Apply(nameOrder).SequenceEqual([alpha, beta, gamma, undated]), "newest creation first");
+        Check(nameOrder.SequenceEqual([alpha, beta, gamma, undated]), "sorting does not mutate cached search order");
+
         session.Lock();
         Check(!session.IsCurrentSearchView(vault) && session.ReadItems().Items.Count == 0
             && await session.SearchItemsAsync(vault, vault.Items, "Café", CancellationToken.None) is null

@@ -25,7 +25,7 @@ internal sealed partial class VaultWindow
         StartupState startup, Action<bool> changeStartup, BrowserRegistrations browsers, int browserToggleRevision, Action<bool> changeBrowser,
         bool sshAgentUnavailable, Action<bool> changeSshAgent, Action<SshAgentPrompt> changeSshPrompt,
         SecuritySettings security, AccountProfile account, PageScrollPosition scrollPosition, HashSet<string> expandedSections,
-        Action<Func<AccountProfile, AccountProfile>> saveAccount)
+        Action<Func<Preferences, Preferences>> saveSidebar, Action<Func<AccountProfile, AccountProfile>> saveAccount)
     {
         var canEditSecurity = security.Unlocked && security.Idle;
         var timeout = security.Timeout;
@@ -94,9 +94,9 @@ internal sealed partial class VaultWindow
                     Choice(t.Get("Settings.DisplayZoom"), Preferences.ZoomOptions.Select(percent => t.Format("Settings.ZoomPercent", percent)).ToArray(),
                         Array.IndexOf(Preferences.ZoomOptions, preferences.ZoomPercent),
                         index => save(preferences with { ZoomPercent = Preferences.ZoomOptions[index] })))), expandedSections, "appearance")),
-            Section(t.Get("Settings.Sidebar"), RememberExpansion(SidebarSettings(t, preferences, save), expandedSections, "sidebar")),
+            Section(t.Get("Settings.Sidebar"), RememberExpansion(SidebarSettings(t, preferences, saveSidebar), expandedSections, "sidebar")),
             Section(t.Get("Settings.Security"),
-                security.Unlocked ? null : Description(t.Get("Settings.UnlockToChangeSecurityHint")),
+                security.Unlocked ? null : SettingsDescription(t.Get("Settings.UnlockToChangeSecurityHint")),
                 Row("\uE917", t.Get("Settings.SessionTimeout"), timeoutHelp,
                     Choice(t.Get("Settings.SessionTimeout"), timeoutOptions.Select(minutes => TimeoutLabel(t, minutes)).ToArray(),
                         Array.IndexOf(timeoutOptions, timeout.Option),
@@ -167,7 +167,12 @@ internal sealed partial class VaultWindow
                         (int)preferences.SshAgentPromptMode, index => changeSshPrompt((SshAgentPrompt)index))
                         .Width(225).IsEnabled(canEditSecurity && preferences.SshAgentEnabled))),
             Section(t.Get("Settings.About"), RememberExpansion(AboutCard(t), expandedSections, "about"))))
-            .Set(control => scrollPosition.Attach(control));
+            .Set(control =>
+            {
+                control.ContentOrientation = ScrollingContentOrientation.Vertical;
+                control.HorizontalScrollMode = ScrollingScrollMode.Disabled;
+                scrollPosition.Attach(control);
+            });
     }
 
     private static Element LanguageChoice(UiText t, Preferences preferences, Action<Preferences> save)
@@ -188,7 +193,7 @@ internal sealed partial class VaultWindow
             VStack(3, BodyStrong("Arcwarden"), Caption(t.Format("Settings.Version", version))
                 .Foreground(Theme.SecondaryText)).VAlign(VerticalAlignment.Center)).Margin(0, 10);
         return Expander("Arcwarden", VStack(6,
-                Description(t.Get("Settings.Copyright")),
+                SettingsDescription(t.Get("Settings.Copyright")),
                 Link(t.Get("Settings.SourceCode"), "https://github.com/TonyBlur/Arcwarden"),
                 Link(t.Get("Settings.MITLicense"), "https://github.com/TonyBlur/Arcwarden/blob/main/LICENSE"))
                 .HAlign(HorizontalAlignment.Left).Margin(48, 0, 0, 0))
@@ -196,36 +201,61 @@ internal sealed partial class VaultWindow
             .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);
     }
 
-    private static ExpanderElement SidebarSettings(UiText t, Preferences preferences, Action<Preferences> save)
+    private static ExpanderElement SidebarSettings(UiText t, Preferences preferences, Action<Func<Preferences, Preferences>> save)
     {
-        Element Visibility(string label, string glyph, string tag) => Row(glyph, label, null,
-            Switch(t.Format("Settings.ShowSidebarItem", label), ShowSidebarItem(preferences, tag), enabled =>
-                save(preferences with
+        Element Group(string heading, SidebarEntry[] entries, bool separated)
+        {
+            var order = entries.Select(entry => entry.Tag).ToArray();
+            var byTag = entries.ToDictionary(entry => entry.Tag, StringComparer.Ordinal);
+            var rows = ResolveSidebarOrder(order, preferences.SidebarItemOrder);
+            return VStack(5, Subtitle(heading).TextWrapping().Margin(0, separated ? 12 : 0, 0, 0),
+                VStack(5, rows.Select((tag, index) =>
                 {
-                    HiddenSidebarItems = enabled ? preferences.HiddenSidebarItems.Where(key => key != tag).ToArray()
-                        : [.. preferences.HiddenSidebarItems, tag],
-                })));
-        return ExpandableSettings("\uE700", t.Get("Settings.CustomizeSidebar"),
-            t.Get("Settings.SidebarCustomizationHint"),
-            VStack(5,
-                Subtitle(t.Get("Settings.VaultCategories")),
-                Visibility(t.Get("Settings.Favorites"), "\uE734", Favorites),
-                Visibility(t.Get("Settings.VerificationCodes"), "\uE916", VerificationCodes),
-                VStack(5, VaultTypes.Select(type => Visibility(ItemType(t, type), ItemGlyph(type), TypePrefix + type)
-                    .WithKey(TypePrefix + type)).ToArray()),
-                Visibility(t.Get("Vault.Folders"), "\uE8B7", FolderGroup),
-                Visibility(t.Get("Settings.Archive"), "\uE7B8", Archive),
-                Visibility(t.Get("Settings.Trash"), "\uE74D", Trash),
-                Subtitle(t.Get("Settings.Tools")).Margin(0, 12, 0, 0),
-                Visibility(t.Get("Common.Send"), "\uE724", Send),
-                Visibility(t.Get("Generator.Generator"), "\uE72C", Generator),
-                Visibility(t.Get("Settings.Import"), "\uE898", Import),
-                Visibility(t.Get("Settings.Export"), "\uE896", Export),
-                Button(t.Get("Settings.ResetSidebarDefaults"), () => save(preferences with
-                {
-                    HiddenSidebarItems = [], CollapsedSidebarGroups = new Preferences().CollapsedSidebarGroups,
-                })).AutomationName(t.Get("Settings.ResetSidebarDefaults"))
-                    .CornerRadius(Radius).HAlign(HorizontalAlignment.Left)));
+                    var entry = byTag[tag];
+                    var label = entry.Label;
+                    var actions = HStack(3,
+                        ActionGlyph(t.Format("Settings.MoveSidebarUp", label), "\uE74A", () =>
+                            save(current => MoveSidebarItem(current, order, tag, -1))).IsEnabled(index > 0),
+                        ActionGlyph(t.Format("Settings.MoveSidebarDown", label), "\uE74B", () =>
+                            save(current => MoveSidebarItem(current, order, tag, 1))).IsEnabled(index < rows.Length - 1),
+                        Switch(t.Format("Settings.ShowSidebarItem", label), ShowSidebarItem(preferences, tag), enabled =>
+                            save(current =>
+                            {
+                                if (ShowSidebarItem(current, tag) == enabled) return current;
+                                return current with
+                                {
+                                    HiddenSidebarItems = enabled ? current.HiddenSidebarItems.Where(key => key != tag).ToArray()
+                                        : [.. current.HiddenSidebarItems, tag],
+                                };
+                            })).Margin(8, 0, -12, 0));
+                    return Row(entry.Glyph, label, null, actions).WithKey(tag);
+                }).ToArray()));
+        }
+
+        return ExpandableSettings("\uE700", t.Get("Settings.CustomizeSidebar"), t.Get("Settings.SidebarCustomizationHint"),
+            Group(t.Get("Settings.VaultCategories"), VaultSidebarEntries(t), separated: false),
+            Group(t.Get("Vault.ItemTypes"), VaultTypes.Select(type =>
+                new SidebarEntry(TypePrefix + type, ItemType(t, type), ItemGlyph(type))).ToArray(), separated: true),
+            Group(t.Get("Settings.Tools"), ToolSidebarEntries(t), separated: true),
+            Button(t.Get("Settings.ResetSidebarDefaults"), () => save(current => current with
+            {
+                HiddenSidebarItems = [], SidebarItemOrder = [], CollapsedSidebarGroups = new Preferences().CollapsedSidebarGroups,
+            })).AutomationName(t.Get("Settings.ResetSidebarDefaults"))
+                .CornerRadius(Radius).HAlign(HorizontalAlignment.Left));
+    }
+
+    private static Preferences MoveSidebarItem(Preferences current, string[] defaults, string tag, int step)
+    {
+        var order = ResolveSidebarOrder(defaults, current.SidebarItemOrder);
+        var index = Array.IndexOf(order, tag);
+        var target = index + step;
+        if (index < 0 || target < 0 || target >= order.Length) return current;
+
+        (order[index], order[target]) = (order[target], order[index]);
+        return current with
+        {
+            SidebarItemOrder = [.. current.SidebarItemOrder.Where(key => !defaults.Contains(key, StringComparer.Ordinal)), .. order],
+        };
     }
 
     private static ExpanderElement RememberExpansion(ExpanderElement expander, HashSet<string> sections, string name) =>
@@ -235,17 +265,23 @@ internal sealed partial class VaultWindow
             else sections.Remove(name);
         });
 
-    private static Element Section(string title, params Element?[] rows) => VStack(8, BodyStrong(title), VStack(5, rows));
+    private static Element Section(string title, params Element?[] rows) =>
+        VStack(8, BodyStrong(title).TextWrapping().TextTrimming(TextTrimming.None), VStack(5, rows));
+
+    private static TextBlockElement SettingsDescription(string text) =>
+        Description(text).TextTrimming(TextTrimming.None);
 
     private static ExpanderElement ExpandableSettings(string glyph, string title, string description, params Element[] rows) =>
         Expander(title, VStack(5, rows))
-            .HeaderContent(HStack(12, Glyph(glyph, 20).VAlign(VerticalAlignment.Center),
-                VStack(3, BodyStrong(title), Description(description))).Margin(0, 8))
+            .HeaderContent(Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
+                Glyph(glyph, 20).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                VStack(3, BodyStrong(title).TextWrapping().TextTrimming(TextTrimming.None), SettingsDescription(description))
+                    .Grid(row: 0, column: 1)).Margin(0, 8) with { ColumnSpacing = 12 })
             .CornerRadius(Radius).MinHeight(SettingsRowHeight).HAlign(HorizontalAlignment.Stretch)
             .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);
 
     private static Element Row(string glyph, string title, string? help, Element action) =>
-        Surface(SettingsRowContent(glyph, title, help, action, stackBelow: action is ToggleSwitchElement ? 0 : 440), 16)
+        Surface(SettingsRowContent(glyph, title, help, action, stackBelow: action is ToggleSwitchElement ? 260 : 440), 16)
             .MinHeight(SettingsRowHeight);
 
     private static ButtonElement SettingsLinkRow(string glyph, string title, string? help, string automationName, Action open,
@@ -261,7 +297,7 @@ internal sealed partial class VaultWindow
     }
 
     private static Element SettingsRowContent(string glyph, string title, string? help, Element action, double stackBelow = 0) =>
-        TrailingActionRow(Glyph(glyph, 20), VStack(3, BodyStrong(title).TextWrapping(), help is null ? null : Description(help)),
+        TrailingActionRow(Glyph(glyph, 20), VStack(3, BodyStrong(title).TextWrapping().TextTrimming(TextTrimming.None), help is null ? null : SettingsDescription(help)),
             action, stackBelow).VAlign(VerticalAlignment.Center);
 
     private static Element Link(string label, string address) =>

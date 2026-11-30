@@ -105,7 +105,6 @@ internal sealed partial class VaultWindow : Component
         var retainVaultView = UseRef<Func<bool>?>(null);
         var deviceBackPage = UseRef(Settings);
         var (openItem, setOpenItem) = UseState<Guid?>(null);
-        var (sort, setSort) = UseState(VaultSort.Name);
         var (startRegistration, setStartRegistration) = UseState(false);
         var (loginAccount, setLoginAccount) = UseState<AccountProfile?>(null);
         var (notice, setNotice) = UseState<Notice?>(null);
@@ -153,6 +152,9 @@ internal sealed partial class VaultWindow : Component
             || account is not null && !accountTimeout.SignsOut && _cache.Exists(account));
         var vault = UseMemo(() => unlocked && !trayViewReleased ? session!.ReadItemsForDisplay() : null,
             session ?? (object)"no-session", unlocked, trayViewReleased, session?.Revision ?? 0, CultureInfo.CurrentCulture);
+        var sharedFolderTrees = UseMemo(() => vault is null ? [] : VaultSharedFolders.Build(vault,
+            StringComparer.Create(t.Culture, ignoreCase: true)), vault?.Collections ?? (object)"no-collections",
+            vault?.Organizations ?? (object)"no-organizations", t.Culture);
         UseEffect(() =>
         {
             if (sshApproval is not null && (!unlocked || sshApproval.Epoch != _securityEpoch))
@@ -1654,7 +1656,13 @@ internal sealed partial class VaultWindow : Component
             if (!CanWriteFolder()) return;
             var folder = id == Guid.Empty ? new VaultFolder(id, "")
                 : vault?.Folders.FirstOrDefault(item => item.Id == id);
-            if (folder is not null) setFolderDialog(new(session!.AccountId, folder, folder.Name));
+            if (folder is null) return;
+            var name = folder.Name;
+            if (id == Guid.Empty && contentPage.StartsWith(FolderPrefix, StringComparison.Ordinal)
+                && Guid.TryParseExact(contentPage.AsSpan(FolderPrefix.Length), "N", out var parentId)
+                && vault?.Folders.FirstOrDefault(item => item.Id == parentId) is { } parent)
+                name = VaultFolderHierarchy.ChildNamePrefix(parent);
+            setFolderDialog(new(session!.AccountId, folder, name, NewFolderPrefix: id == Guid.Empty ? name : null));
         }
 
         void DeleteFolder(Guid id)
@@ -1664,16 +1672,26 @@ internal sealed partial class VaultWindow : Component
             WriteVault(value => value.DeleteFolderAsync(id, CancellationToken.None), t.Get("Vault.FolderDeleted"),
                 () =>
                 {
-                    if (page == tag) Navigate(Vault);
+                    if (page == tag) Navigate(FolderGroup);
                     var collapsed = _preferences.CollapsedSidebarGroups;
                     if (collapsed.Contains(tag))
                         SavePreferences(_preferences with { CollapsedSidebarGroups = collapsed.Where(key => key != tag).ToArray() });
                 });
         }
 
+        void OpenSharedFolder(Guid id)
+        {
+            if (!IsCurrentUnlockedView() || vault is null || VaultSharedFolders.FindVisible(vault, id) is not { } folder) return;
+            var route = TryReadPinnedFolderRoute(visiblePage, out var root, out _)
+                && VaultSharedFolders.IsInPinnedBranch(vault, pinnedSharedFolders, root, folder)
+                ? PinnedFolderRoute(root, id) : SharedFolderRoute(id);
+            Navigate(route);
+        }
+
         void SetSharedFolderPinned(Guid id, bool pinned)
         {
-            if (pinScope is null || !IsCurrentUnlockedView() || vault?.Collections.Any(folder => folder.Id == id) != true) return;
+            if (pinScope is null || !IsCurrentUnlockedView() || vault is null
+                || VaultSharedFolders.FindVisible(vault, id) is not { IsDefault: false }) return;
             var currentPreferences = _preferences;
             var current = currentPreferences.PinnedSharedFolders.GetValueOrDefault(pinScope) ?? [];
             if (current.Contains(id) == pinned) return;
@@ -1696,8 +1714,9 @@ internal sealed partial class VaultWindow : Component
                 var item = args.InvokedItemContainer;
                 var tag = item?.Tag as string;
                 if (sender.IsPaneOpen && tag is not null
-                    && (tag.StartsWith(FolderPrefix, StringComparison.Ordinal) || tag.StartsWith(PinnedCollectionPrefix, StringComparison.Ordinal)
-                        || tag.StartsWith(CollectionPrefix, StringComparison.Ordinal))
+                    && (tag == FolderGroup || tag.StartsWith(FolderPrefix, StringComparison.Ordinal)
+                        || tag.StartsWith(PinnedCollectionPrefix, StringComparison.Ordinal)
+                        || tag.StartsWith(CollectionPrefix, StringComparison.Ordinal) || tag.StartsWith(OrganizationPrefix, StringComparison.Ordinal))
                     && item is NavigationViewItem { MenuItems.Count: > 0 } folder)
                 {
                     invokingFolder.Current = folder;
@@ -1722,8 +1741,9 @@ internal sealed partial class VaultWindow : Component
         }
 
         var sidebarItems = UseMemo(() => vault is not null
-            ? VaultNavigation(t, vault, hasCodes, preferences, pinnedSharedFolders) : LockedNavigation(t),
-            vault ?? (object)"locked", hasCodes, t.Culture, preferences.HiddenSidebarItems, pinnedSharedFolders);
+            ? VaultNavigation(t, vault, hasCodes, preferences, sharedFolderTrees, pinnedSharedFolders) : LockedNavigation(t),
+            vault ?? (object)"locked", hasCodes, t.Culture, preferences.HiddenSidebarItems, preferences.SidebarItemOrder,
+            sharedFolderTrees, pinnedSharedFolders);
         var footerItems = UseMemo<NavigationViewItemData[]>(() => unlocked
             ? [SidebarItem(t.Get("Common.ManageAccounts"), "\uE77B", Accounts), SidebarItem(t.Get("Common.Settings"), "\uE713", Settings)]
             : [], unlocked, preferences.Language);
@@ -1772,6 +1792,9 @@ internal sealed partial class VaultWindow : Component
                     capturePolicy.Failed, capturePolicy.Revision, ChangeScreenCapture, () => Navigate(DeviceRequests)), account!, pageScroll,
                 _expandedSettingsSections, change =>
                 {
+                    if (IsCurrentUnlockedView()) PersistPreferences(change(_preferences), preserveNotice: true);
+                }, change =>
+                {
                     if (!IsCurrentUnlockedView()) return;
                     SavePreferences(_preferences with
                     {
@@ -1807,6 +1830,12 @@ internal sealed partial class VaultWindow : Component
                 Navigate(vault.Items.Any(item => item.Id == id && item.IsArchived) ? Archive : Vault);
                 setOpenItem(id);
             }),
+            FolderGroup when vault is not null => new ComponentElement(typeof(PersonalFoldersPage),
+                new PersonalFoldersProps(t, vault, pageScroll, Navigate, () => EditFolder(Guid.Empty), canEditFolders && !vaultBusy))
+                .WithKey(session!.AccountId.ToString("N")),
+            SharedFoldersPageRoute when vault is not null => new ComponentElement(typeof(SharedFoldersPage),
+                new SharedFoldersProps(t, vault, sharedFolderTrees, pageScroll, OpenSharedFolder, pinnedSharedFolders, SetSharedFolderPinned))
+                .WithKey(session!.AccountId.ToString("N")),
             _ when vault is not null => new ComponentElement(typeof(UnlockedVault),
                 new VaultProps(t, session!, vault, account!, contentPage, _vaultBrowse, pageScroll, vaultBusy, syncing, Lock, () => SyncVault(), CopyPassword, CopyField,
                     (id, change, settled) => WriteVault(value => value.ModifyItemAsync(id, change, CancellationToken.None),
@@ -1820,7 +1849,7 @@ internal sealed partial class VaultWindow : Component
                         ids.Length == 1 ? t.Get("Vault.ItemMovedToFolder") : t.Get("Vault.ItemsMovedToFolder"),
                         completed, settled),
                     RunEditorSave,
-                    EditFolder, pinnedSharedFolders, SetSharedFolderPinned,
+                    EditFolder, Navigate, OpenSharedFolder, sharedFolderTrees, pinnedSharedFolders, SetSharedFolderPinned,
                     (change, completed, settled) =>
                     {
                         var item = change.Items[0];
@@ -1836,7 +1865,13 @@ internal sealed partial class VaultWindow : Component
                                 : "Vault.CollectionsUpdated"),
                             completed, settled, synchronize: false);
                     },
-                    Notify, openItem, sort, setSort,
+                    Notify, openItem, new(preferences.VaultSortField, preferences.VaultSortDescending),
+                    sort =>
+                    {
+                        if (IsCurrentUnlockedView() && !busyNow.Current)
+                            PersistPreferences(_preferences with { VaultSortField = sort.Field, VaultSortDescending = sort.Descending },
+                                preserveNotice: true);
+                    },
                     new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, session!, IsCurrentUnlockedView, session!.GeneratorPolicy,
                         AliasSettings: _aliasSettings, OptionsStore: _generatorOptions),
                     preferences.Material, preferences.VaultPaneWidth,

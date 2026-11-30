@@ -28,9 +28,12 @@ internal sealed record Preferences
     public bool HideTrayIcon { get; init; }
     public bool PaneOpen { get; init; } = true;
     public string[] HiddenSidebarItems { get; init; } = [];
+    public string[] SidebarItemOrder { get; init; } = [];
     public Dictionary<string, Guid[]> PinnedSharedFolders { get; init; } = [];
     public string[] CollapsedSidebarGroups { get; init; } = ["sidebar:types", "sidebar:vaults", "vault:folders"];
     public double? VaultPaneWidth { get; init; }
+    public VaultSortField VaultSortField { get; init; }
+    public bool VaultSortDescending { get; init; }
     public int ZoomPercent { get; init; } = DefaultZoom;
     public bool AutomaticSync { get; init; } = true;
     public bool SshAgentEnabled { get; init; }
@@ -106,11 +109,14 @@ internal sealed record Preferences
                     SshAgentPromptMode = Enum.IsDefined(saved.SshAgentPromptMode) ? saved.SshAgentPromptMode : SshAgentPrompt.Always,
                     Language = AppLanguages.Normalize(saved.Language),
                     HiddenSidebarItems = NormalizeSidebarKeys(saved.HiddenSidebarItems),
+                    SidebarItemOrder = NormalizeSidebarKeys(saved.SidebarItemOrder),
                     PinnedSharedFolders = (saved.PinnedSharedFolders ?? [])
                         .Where(pair => pair.Key.Length == 64 && pair.Key.All(Uri.IsHexDigit) && pair.Value is { Length: > 0 })
                         .ToDictionary(pair => pair.Key, pair => pair.Value.Where(id => id != Guid.Empty).Distinct().ToArray()),
                     CollapsedSidebarGroups = NormalizeSidebarKeys(saved.CollapsedSidebarGroups),
                     VaultPaneWidth = saved.VaultPaneWidth is > 0 and <= 8192 ? saved.VaultPaneWidth : null,
+                    VaultSortField = Enum.IsDefined(saved.VaultSortField) ? saved.VaultSortField : VaultSortField.Name,
+                    VaultSortDescending = Enum.IsDefined(saved.VaultSortField) && saved.VaultSortDescending,
                     ZoomPercent = ZoomOptions.Contains(saved.ZoomPercent) ? saved.ZoomPercent : DefaultZoom,
                     SessionTimeoutMinutes = DefaultTimeout,
                     CustomTimeoutMinutes = DefaultTimeout,

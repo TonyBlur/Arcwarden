@@ -643,7 +643,7 @@
     <value>Review login from {0}</value>
   </data>
   <data name="DeviceLogin.SettingsHint" xml:space="preserve">
-    <value>See where you have signed in and review login requests.</value>
+    <value>Manage devices and login requests.</value>
   </data>
   <data name="DeviceLogin.Title" xml:space="preserve">
     <value>Login requests</value>
@@ -1502,7 +1502,7 @@
     <value>Clear clipboard</value>
   </data>
   <data name="Settings.ClearClipboardHint" xml:space="preserve">
-    <value>Automatically clear content copied from Arcwarden. Locking the vault also clears it.</value>
+    <value>Clear Arcwarden copies after a delay or when the vault locks.</value>
   </data>
   <data name="Settings.ClipboardSeconds" xml:space="preserve">
     <value>{0} seconds</value>
@@ -1517,7 +1517,7 @@
     <value>Minimize when copying</value>
   </data>
   <data name="Settings.MinimizeOnCopyHint" xml:space="preserve">
-    <value>Minimize the Arcwarden window after copying to the clipboard.</value>
+    <value>Minimize the window after copying.</value>
   </data>
   <data name="Settings.About" xml:space="preserve">
     <value>About</value>
@@ -1532,13 +1532,13 @@
     <value>Appearance</value>
   </data>
   <data name="Settings.AppearanceHint" xml:space="preserve">
-    <value>Applies to the window, account menu, and tray menu.</value>
+    <value>Applies to the window and account and tray menus.</value>
   </data>
   <data name="Settings.Archive" xml:space="preserve">
     <value>Archive</value>
   </data>
   <data name="Settings.AutoSyncHint" xml:space="preserve">
-    <value>Syncs after unlock and reconnection. When enabled, changes arrive in real time and the vault syncs every 15 minutes. With Windows energy saver on, background sync runs every 30 minutes.</value>
+    <value>Sync live and every 15 minutes (30 in the background with Energy Saver). Unlock and reconnect always sync.</value>
   </data>
   <data name="Settings.AutomaticSync" xml:space="preserve">
     <value>Automatic sync</value>
@@ -1547,16 +1547,16 @@
     <value>Background material</value>
   </data>
   <data name="Settings.BackgroundRunningHint" xml:space="preserve">
-    <value>Keep Arcwarden running when its window closes.</value>
+    <value>Keep running after the window closes.</value>
   </data>
   <data name="Settings.BrowserHostConflictHint" xml:space="preserve">
     <value>Another desktop host is registered for this connection. You can switch it to Arcwarden.</value>
   </data>
   <data name="Settings.BrowserHostSettingsUnavailable" xml:space="preserve">
-    <value>The browser's desktop connection settings are unavailable.</value>
+    <value>Browser connection settings are unavailable.</value>
   </data>
   <data name="Settings.BrowserIntegrationHint" xml:space="preserve">
-    <value>Allow the official Bitwarden extension in Chrome, Edge, and Firefox to request Windows Hello unlock.</value>
+    <value>Unlock the Bitwarden extension in Chrome, Edge, or Firefox with Windows Hello.</value>
   </data>
   <data name="Settings.Connections" xml:space="preserve">
     <value>Connections</value>
@@ -1565,7 +1565,7 @@
     <value>© 2026 TonyBlu · MIT</value>
   </data>
   <data name="Settings.CountsInactivityInArcwarden" xml:space="preserve">
-    <value>Counts inactivity in Arcwarden.</value>
+    <value>Measures idle time in Arcwarden.</value>
   </data>
   <data name="Settings.CustomDuration" xml:space="preserve">
     <value>Custom duration</value>
@@ -1589,7 +1589,7 @@
     <value>Display language</value>
   </data>
   <data name="Settings.EndsTheSessionWhenArcwardenFullyExits" xml:space="preserve">
-    <value>Ends the session when Arcwarden fully exits.</value>
+    <value>Ends the session on full exit.</value>
   </data>
   <data name="Settings.Export" xml:space="preserve">
     <value>Export</value>
@@ -1604,7 +1604,7 @@
     <value>Hide tray icon</value>
   </data>
   <data name="Settings.IdleTimeoutHint" xml:space="preserve">
-    <value>Triggers after 5 minutes without Windows input.</value>
+    <value>Triggers after 5 minutes with no Windows input.</value>
   </data>
   <data name="Settings.Import" xml:space="preserve">
     <value>Import</value>
@@ -1619,13 +1619,13 @@
     <value>Launch at startup</value>
   </data>
   <data name="Settings.LaunchArcwardenAgainToReopenTheWindow" xml:space="preserve">
-    <value>Launch Arcwarden again to reopen the window.</value>
+    <value>Relaunch Arcwarden to reopen the window.</value>
   </data>
   <data name="Settings.Light" xml:space="preserve">
     <value>Light</value>
   </data>
   <data name="Settings.LockTimeoutHint" xml:space="preserve">
-    <value>Applies the timeout action when Windows locks.</value>
+    <value>Triggers when Windows locks.</value>
   </data>
   <data name="Settings.LockVault" xml:space="preserve">
     <value>Lock vault</value>
@@ -1637,7 +1637,7 @@
     <value>Mica</value>
   </data>
   <data name="Settings.NeverTimeoutHint" xml:space="preserve">
-    <value>Inactivity and system events won’t automatically lock or sign out.</value>
+    <value>Idle time and Windows events do not end the session.</value>
   </data>
   <data name="Settings.OnAppRestart" xml:space="preserve">
     <value>On app restart</value>
@@ -1652,13 +1652,13 @@
     <value>On system sleep</value>
   </data>
   <data name="Settings.OpenArcwardenWhenYouSignInToWindows" xml:space="preserve">
-    <value>Open Arcwarden when you sign in to Windows.</value>
+    <value>Start at Windows sign-in.</value>
   </data>
   <data name="Settings.PinRequirements" xml:space="preserve">
-    <value>6–12 digits. The master password is required after five failed attempts.</value>
+    <value>6–12 digits. Five failures require the master password.</value>
   </data>
   <data name="Settings.QuickLockHint" xml:space="preserve">
-    <value>Lock the vault even when the window is in the background.</value>
+    <value>Works even in the background.</value>
   </data>
   <data name="Settings.QuickLockVault" xml:space="preserve">
     <value>Quick lock vault</value>
@@ -1670,37 +1670,37 @@
     <value>Run in the background</value>
   </data>
   <data name="Settings.ScreenCaptureHint" xml:space="preserve">
-    <value>When off, Windows excludes the Arcwarden window from screenshots, recordings, and screen sharing.</value>
+    <value>Turn off to hide Arcwarden from screenshots, recordings, and screen sharing.</value>
   </data>
   <data name="Settings.ScreenCaptureSettingFailed" xml:space="preserve">
-    <value>Windows could not apply the screen capture setting.</value>
+    <value>Windows could not apply capture protection.</value>
   </data>
   <data name="Settings.Security" xml:space="preserve">
     <value>Security</value>
   </data>
   <data name="Settings.TimeoutSignsOutHint" xml:space="preserve">
-    <value>The encrypted offline copy is removed. After timeout or a full exit, sign in again.</value>
+    <value>Removes the encrypted offline copy. Sign in again after timeout or full exit.</value>
   </data>
   <data name="Settings.ManagedTimeoutMaximum" xml:space="preserve">
-    <value>Your organization allows up to {0}.</value>
+    <value>Organization limit: {0}.</value>
   </data>
   <data name="Settings.ManagedTimeoutEvent" xml:space="preserve">
-    <value>Your organization limits which timeout options you can choose. The event limit is {0}.</value>
+    <value>Organization timeout limit: {0}.</value>
   </data>
   <data name="Settings.ManagedCustomTimeoutRange" xml:space="preserve">
-    <value>Enter 1 to {0} minutes.</value>
+    <value>1–{0} minutes.</value>
   </data>
   <data name="Settings.ManagedTimeoutAction" xml:space="preserve">
-    <value>Your organization requires locking the vault when the session times out.</value>
+    <value>Your organization requires locking on timeout.</value>
   </data>
   <data name="Settings.ManagedTimeoutSignsOut" xml:space="preserve">
-    <value>Your organization requires signing in again after timeout or a full exit.</value>
+    <value>Your organization requires sign-in after timeout or full exit.</value>
   </data>
   <data name="Settings.ManagedPinDisabled" xml:space="preserve">
-    <value>Your organization has turned off PIN unlock.</value>
+    <value>Your organization disables PIN unlock.</value>
   </data>
   <data name="Settings.ManagedPinExisting" xml:space="preserve">
-    <value>You can keep your existing PIN until you sign in again. If you turn it off, you cannot set another one.</value>
+    <value>This PIN works until your next sign-in. Turning it off prevents re-enrollment.</value>
   </data>
   <data name="Settings.SessionTimeout" xml:space="preserve">
     <value>Session timeout</value>
@@ -1719,13 +1719,13 @@
     <value>Sidebar</value>
   </data>
   <data name="Settings.SidebarCustomizationHint" xml:space="preserve">
-    <value>Choose visible categories and tools. Group expansion is remembered; hidden categories remain in All items.</value>
+    <value>Show, hide, or reorder sidebar entries.</value>
   </data>
   <data name="Settings.SignOut" xml:space="preserve">
     <value>Sign out</value>
   </data>
   <data name="Settings.SleepTimeoutHint" xml:space="preserve">
-    <value>Applies the timeout action when Windows goes to sleep.</value>
+    <value>Triggers when Windows sleeps.</value>
   </data>
   <data name="Settings.Solid" xml:space="preserve">
     <value>Solid</value>
@@ -1737,19 +1737,19 @@
     <value>Startup and background</value>
   </data>
   <data name="Settings.StartupRegistrationConflict" xml:space="preserve">
-    <value>The startup entry points to another Arcwarden installation.</value>
+    <value>Another Arcwarden installation owns this startup entry.</value>
   </data>
   <data name="Settings.WindowsManagesStartup" xml:space="preserve">
-    <value>Manage this startup task in Windows Settings.</value>
+    <value>Change startup in Windows Settings.</value>
   </data>
   <data name="Settings.TheWindowsStartupEntryIsUnavailable" xml:space="preserve">
-    <value>The Windows startup entry is unavailable.</value>
+    <value>Windows startup settings are unavailable.</value>
   </data>
   <data name="Settings.Theme" xml:space="preserve">
     <value>Theme</value>
   </data>
   <data name="Settings.ThemeBackgroundAndZoom" xml:space="preserve">
-    <value>Theme, background material and display zoom</value>
+    <value>Theme, material, and zoom.</value>
   </data>
   <data name="Settings.ZoomPercent" xml:space="preserve">
     <value>{0}%</value>
@@ -1768,10 +1768,10 @@
     <value>Trash</value>
   </data>
   <data name="Settings.TrayVisibilityHint" xml:space="preserve">
-    <value>Open the window and manage the vault from the notification area.</value>
+    <value>Open Arcwarden and manage the vault from the tray.</value>
   </data>
   <data name="Settings.UnlockToChangeSecurityHint" xml:space="preserve">
-    <value>Unlock the vault to change security settings, the quick lock shortcut, and browser integration.</value>
+    <value>Unlock to change security, quick lock, or browser integration.</value>
   </data>
   <data name="Settings.VaultCategories" xml:space="preserve">
     <value>Vault categories</value>
@@ -1784,7 +1784,7 @@
     <comment>{0} = version.</comment>
   </data>
   <data name="Settings.WindowsHelloStartupHint" xml:space="preserve">
-    <value>Saved per account. Use the master password for the first unlock after startup.</value>
+    <value>Per account. Use your master password for the first unlock after launch.</value>
   </data>
   <data name="Sharing.ActiveLinks" xml:space="preserve">
     <value>Active links</value>
@@ -2463,6 +2463,16 @@
   <data name="Vault.Sort" xml:space="preserve">
     <value>Sort</value>
   </data>
+  <data name="Vault.SortAscending" xml:space="preserve">
+    <value>Ascending</value>
+  </data>
+  <data name="Vault.SortDescending" xml:space="preserve">
+    <value>Descending</value>
+  </data>
+  <data name="Vault.SortOption" xml:space="preserve">
+    <value>{0} · {1}</value>
+    <comment>{0} = sort field, {1} = sort direction.</comment>
+  </data>
   <data name="Vault.StartupAtWindowsSignInIsOff" xml:space="preserve">
     <value>Startup at Windows sign-in is off.</value>
   </data>
@@ -2578,7 +2588,7 @@
     <value>Windows Hello verified your identity.</value>
   </data>
   <data name="Settings.BrowserHostRepairHint" xml:space="preserve">
-    <value>The connection is incomplete. Turn the switch off and back on to reconnect.</value>
+    <value>Toggle off and on to repair the connection.</value>
   </data>
   <data name="Settings.SwitchBrowserHost" xml:space="preserve">
     <value>Switch to Arcwarden</value>
@@ -2645,10 +2655,10 @@
     <value>SSH agent</value>
   </data>
   <data name="SshAgent.EnableHint" xml:space="preserve">
-    <value>Let OpenSSH use keys from the active unlocked vault.</value>
+    <value>Let OpenSSH use keys from the unlocked vault.</value>
   </data>
   <data name="SshAgent.Unavailable" xml:space="preserve">
-    <value>Arcwarden could not start the SSH agent. Check whether OpenSSH Authentication Agent or another app is using it, then turn this setting off and on.</value>
+    <value>SSH agent unavailable. Check for another agent, then toggle off and on.</value>
   </data>
   <data name="SshAgent.Authorize" xml:space="preserve">
     <value>Authorize SSH key use</value>
@@ -2672,10 +2682,10 @@
     <value>Never for verified requests</value>
   </data>
   <data name="SshAgent.PromptHint" xml:space="preserve">
-    <value>Choose when to approve signing. Items that require the master password always ask.</value>
+    <value>Choose when to confirm signing. Protected items always ask.</value>
   </data>
   <data name="SshAgent.NeverHint" xml:space="preserve">
-    <value>Allow verified SSH and file-signing requests while unlocked. Other requests and protected items still ask.</value>
+    <value>Verified SSH and file signing proceed while unlocked. Other and protected requests still ask.</value>
   </data>
   <data name="SshAgent.AllowUntilLocked" xml:space="preserve">
     <value>Allow until locked</value>
@@ -2793,5 +2803,44 @@
   </data>
   <data name="Vault.FilterOff" xml:space="preserve">
     <value>Not selected</value>
+  </data>
+  <data name="Vault.FolderAncestors" xml:space="preserve">
+    <value>Parent folders</value>
+  </data>
+  <data name="Vault.FolderItemCount" xml:space="preserve">
+    <value>{0} items</value>
+  </data>
+  <data name="Vault.FolderItemOne" xml:space="preserve">
+    <value>1 item</value>
+  </data>
+  <data name="Vault.FoldersIn" xml:space="preserve">
+    <value>Folders in {0} ({1})</value>
+    <comment>{0} = folder name, {1} = direct subfolder count.</comment>
+  </data>
+  <data name="Vault.NestedFolderCount" xml:space="preserve">
+    <value>{0} nested folders</value>
+  </data>
+  <data name="Vault.NestedFolderOne" xml:space="preserve">
+    <value>1 nested folder</value>
+  </data>
+  <data name="Vault.NoPersonalFolders" xml:space="preserve">
+    <value>Create a folder to organize your password vault.</value>
+  </data>
+  <data name="Vault.ShowAllFolders" xml:space="preserve">
+    <value>Show all</value>
+  </data>
+  <data name="Vault.ShowFewerFolders" xml:space="preserve">
+    <value>Show less</value>
+  </data>
+  <data name="Vault.NoSharedFolders" xml:space="preserve">
+    <value>No shared folders are available.</value>
+  </data>
+  <data name="Settings.MoveSidebarUp" xml:space="preserve">
+    <value>Move {0} up</value>
+    <comment>{0} = sidebar entry name.</comment>
+  </data>
+  <data name="Settings.MoveSidebarDown" xml:space="preserve">
+    <value>Move {0} down</value>
+    <comment>{0} = sidebar entry name.</comment>
   </data>
 </root>
