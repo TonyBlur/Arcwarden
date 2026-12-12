@@ -208,7 +208,7 @@ public sealed partial class VaultSession : IDisposable
             _key = null;
             _displayedItems = null;
             _displayDelta = null;
-            _advancedSearchIndex = null;
+            ClearAdvancedSearchIndexLocked();
             ClearOrganizationKeys();
             _itemGrants.Clear();
             _itemGrantCounts.Clear();
@@ -267,7 +267,7 @@ public sealed partial class VaultSession : IDisposable
         {
             if (_disposed || _key is null || epoch != _itemAccessEpoch) return;
             _offline = true;
-            _advancedSearchIndex = null;
+            ClearAdvancedSearchIndexLocked();
             _revision++;
         }
     }
@@ -312,7 +312,7 @@ public sealed partial class VaultSession : IDisposable
             _cipherChangesSinceSync = 0;
             _folderChangesSinceSync = 0;
             _updatedFolders = null;
-            _advancedSearchIndex = null;
+            ClearAdvancedSearchIndexLocked();
             _lastSynced = DateTimeOffset.UtcNow;
             _offline = false;
             _revision++;

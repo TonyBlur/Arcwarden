@@ -122,7 +122,7 @@ public sealed partial class VaultSession
                 _cipherChangesSinceSync += updated.Count;
                 if (updated.Count > 0 || mergedFolders is not null || _refreshToken != previousRefreshToken)
                 {
-                    _advancedSearchIndex = null;
+                    ClearAdvancedSearchIndexLocked();
                     _displayDelta = (++_revision, updated.Select(entry => entry.Change).ToArray(), mergedFolders is not null);
                 }
                 return true;
