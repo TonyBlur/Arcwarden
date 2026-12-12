@@ -6,6 +6,7 @@ using System.Text.Json;
 namespace Arcwarden.Core;
 
 internal sealed record VaultSearchFields(string? Subtitle, string? Notes, string[] Hosts);
+internal sealed record VaultSearchResult(IReadOnlyList<VaultItem> Scope, string Term, int Revision, VaultItem[] Items);
 
 internal sealed class VaultBasicSearch
 {
@@ -40,10 +41,18 @@ internal sealed class VaultBasicSearch
 public sealed partial class VaultSession
 {
     internal Task<VaultItem[]?> SearchItemsAsync(VaultItems view, IReadOnlyList<VaultItem> items, string text,
-        CancellationToken cancellation) =>
-        IsAdvancedSearch(text)
-            ? Task.Run(() => SearchAdvancedItemsAsync(view, items, text[1..].Trim(), cancellation), cancellation)
-            : Task.Run(() => SearchItems(view, items, new VaultBasicSearch(text), cancellation), cancellation);
+        CancellationToken cancellation, VaultSearchResult? previousResult = null)
+    {
+        text = text.Trim();
+        if (!IsAdvancedSearch(text))
+        {
+            var previous = previousResult?.Term == text ? previousResult : null;
+            return Task.Run(() => SearchItems(view, items, new VaultBasicSearch(text), previous, cancellation), cancellation);
+        }
+
+        var generation = Volatile.Read(ref _advancedSearchGeneration);
+        return Task.Run(() => SearchAdvancedItemsAsync(view, items, text[1..].Trim(), generation, cancellation), cancellation);
+    }
 
     internal bool IsCurrentSearchView(VaultItems view)
     {
@@ -55,8 +64,10 @@ public sealed partial class VaultSession
         && displayed.Items.TryGetTarget(out var current) && ReferenceEquals(view, current);
 
     private VaultItem[]? SearchItems(VaultItems view, IReadOnlyList<VaultItem> items, VaultBasicSearch query,
-        CancellationToken cancellation)
+        VaultSearchResult? previous, CancellationToken cancellation)
     {
+        if (!IsCurrentSearchView(view)) return null;
+        var previousMatches = previous is null ? null : ReadPreviousMatches(previous, cancellation);
         var matches = new List<VaultItem>();
         for (var index = 0; index < items.Count;)
             if (!ReadSearchBatch(view, items, ref index, matches, Match, cancellation)) return null;
@@ -66,11 +77,30 @@ public sealed partial class VaultSession
 
         VaultItem? Match(VaultItem item, JsonElement cipher, Func<byte[]?> openKey)
         {
+            if (previousMatches?.TryGetValue(item, out var matched) == true) return matched ? item : null;
             if (query.Matches(item)) return item;
             var type = cipher.Number("type");
             return CanSearchItemContent(cipher, type) && openKey() is { } key
                 && MatchesSearchFields(query, item, cipher, type, key) ? item : null;
         }
+    }
+
+    private static Dictionary<VaultItem, bool> ReadPreviousMatches(VaultSearchResult previous, CancellationToken cancellation)
+    {
+        // Only reuse the exact display row. A cipher or access change creates a new row,
+        // even if its decrypted name and other visible fields are unchanged.
+        var matches = new Dictionary<VaultItem, bool>(previous.Scope.Count, ReferenceEqualityComparer.Instance);
+        foreach (var item in previous.Scope)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            matches.TryAdd(item, false);
+        }
+        foreach (var item in previous.Items)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            matches[item] = true;
+        }
+        return matches;
     }
 
     private bool ReadSearchBatch<T>(VaultItems view, IReadOnlyList<VaultItem> items, ref int index, List<T> results,
@@ -124,7 +154,7 @@ public sealed partial class VaultSession
         bool requireUriChecksum, string? legacyWebsite) =>
         new(SearchSubtitle(content, type, canViewSecrets), ReadSearchText(content, content.Properties.Text("notes")),
             type == 1 ? ReadSearchUris(content, requireUriChecksum, legacyWebsite)
-                .Where(uri => !uri.IsRegex).Select(uri => SearchHost(uri.Address)).OfType<string>().ToArray() : []);
+                .Where(uri => !uri.IsRegex).SelectMany(uri => SearchHosts(ParseSearchUri(uri.Address))).ToArray() : []);
 
     private static string? SearchSubtitle(CipherContent content, int type, bool canViewSecrets)
     {
@@ -179,18 +209,36 @@ public sealed partial class VaultSession
     private static string Join(string separator, string? first, string? second) => string.IsNullOrEmpty(first)
         ? second ?? "" : string.IsNullOrEmpty(second) ? first : first + separator + second;
 
-    private static string? SearchHost(string? address)
+    private static Uri? ParseSearchUri(string address)
     {
-        if (string.IsNullOrWhiteSpace(address)) return null;
         var candidate = address.Trim();
-        if (candidate.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
-            || candidate.StartsWith("about:", StringComparison.OrdinalIgnoreCase)
-            || candidate.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return null;
-        if (Uri.TryCreate(candidate, UriKind.Absolute, out var absolute) && absolute.Host.Length != 0)
-            return absolute.IdnHost;
-        if (!candidate.Contains("://", StringComparison.Ordinal)
+        if (candidate.Length == 0 || candidate[0] is '/' or '\\' ||
+            candidate.StartsWith("file:", StringComparison.OrdinalIgnoreCase) ||
+            candidate.StartsWith("about:", StringComparison.OrdinalIgnoreCase) ||
+            candidate.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
+            candidate.StartsWith("tel:", StringComparison.OrdinalIgnoreCase) ||
+            candidate.StartsWith("sms:", StringComparison.OrdinalIgnoreCase))
+            return null;
+        if (Uri.TryCreate(candidate, UriKind.Absolute, out var absolute) && absolute.Host.Length != 0 && !absolute.IsFile)
+            return absolute;
+
+        // Bare hosts can have a port or path. Never reinterpret a malformed URL with a scheme.
+        return !candidate.Contains("://", StringComparison.Ordinal)
             && Uri.TryCreate("https://" + candidate, UriKind.Absolute, out var host)
-            && host.Host.Length != 0 && host.UserInfo.Length == 0) return host.IdnHost;
-        return null;
+            && host.Host.Length != 0 && host.UserInfo.Length == 0 ? host : null;
+    }
+
+    private static IEnumerable<string> SearchHosts(Uri? uri)
+    {
+        if (uri is null) yield break;
+        var ascii = uri.IdnHost;
+        yield return ascii;
+        if (uri.HostNameType != UriHostNameType.Dns || !ascii.Contains("xn--", StringComparison.OrdinalIgnoreCase))
+            yield break;
+
+        string unicode;
+        try { unicode = new IdnMapping().GetUnicode(ascii); }
+        catch (ArgumentException) { yield break; }
+        if (!unicode.Equals(ascii, StringComparison.OrdinalIgnoreCase)) yield return unicode;
     }
 }

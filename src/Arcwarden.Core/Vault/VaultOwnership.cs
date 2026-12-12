@@ -414,7 +414,7 @@ public sealed partial class VaultSession
         {
             if (_cipherIndex.Remove(id)) _cipherChangesSinceSync++;
             InvalidateItemAccess(id);
-            _advancedSearchIndex = null;
+            ClearAdvancedSearchIndexLocked();
             _revision++;
         }
     }

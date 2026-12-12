@@ -5,9 +5,9 @@ internal enum VaultSortField { Name, Modified, Created }
 internal readonly record struct VaultItemSort(VaultSortField Field, bool Descending)
 {
     // Filtering preserves the display list's ascending name order.
-    internal VaultItem[] Apply(VaultItem[] items)
+    internal VaultItem[] Apply(VaultItem[] items, bool alreadyInNameOrder = true)
     {
-        if (items.Length < 2 || (Field == VaultSortField.Name && !Descending)) return items;
+        if (items.Length < 2 || (alreadyInNameOrder && Field == VaultSortField.Name && !Descending)) return items;
 
         var sort = this;
         var names = StringComparer.CurrentCultureIgnoreCase;
@@ -18,7 +18,7 @@ internal readonly record struct VaultItemSort(VaultSortField Field, bool Descend
             {
                 VaultSortField.Modified => sort.CompareDates(left.Modified, right.Modified),
                 VaultSortField.Created => sort.CompareDates(left.Created, right.Created),
-                _ => names.Compare(right.Name, left.Name),
+                _ => sort.Descending ? names.Compare(right.Name, left.Name) : names.Compare(left.Name, right.Name),
             };
             if (order == 0 && sort.Field != VaultSortField.Name) order = names.Compare(left.Name, right.Name);
             return order != 0 ? order : left.Id.CompareTo(right.Id);
