@@ -3265,4 +3265,44 @@
   <data name="SitePasskeys.UseLogin" xml:space="preserve"><value>使用的登录项目</value></data>
   <data name="SitePasskeys.NewLogin" xml:space="preserve"><value>创建新的登录项目</value></data>
   <data name="SitePasskeys.ReplaceItem" xml:space="preserve"><value>{0}（替换现有通行密钥）</value></data>
+  <data name="PasswordHealth.Title" xml:space="preserve"><value>密码健康</value></data>
+  <data name="PasswordHealth.Hint" xml:space="preserve"><value>查看密码库中的弱密码、重复密码和已泄露登录密码。</value></data>
+  <data name="PasswordHealth.PremiumRequiredTitle" xml:space="preserve"><value>需要 Bitwarden Premium</value></data>
+  <data name="PasswordHealth.PremiumRequired" xml:space="preserve"><value>全局密码健康报告仅适用于具备 Bitwarden Premium 功能的账户。</value></data>
+  <data name="PasswordHealth.FilterAll" xml:space="preserve"><value>全部问题 ({0})</value></data>
+  <data name="PasswordHealth.FilterWeak" xml:space="preserve"><value>弱密码 ({0})</value></data>
+  <data name="PasswordHealth.FilterReused" xml:space="preserve"><value>重复密码 ({0})</value></data>
+  <data name="PasswordHealth.FilterExposed" xml:space="preserve"><value>已泄露 ({0})</value></data>
+  <data name="PasswordHealth.FilterExposedUnchecked" xml:space="preserve"><value>已泄露</value></data>
+  <data name="PasswordHealth.SummaryChecked" xml:space="preserve"><value>已检查 {0} 个登录项目</value></data>
+  <data name="PasswordHealth.SummaryExcluded" xml:space="preserve"><value>已跳过 {0} 个</value></data>
+  <data name="PasswordHealth.ExposurePartialFailure" xml:space="preserve"><value>{0} 个项目无法检查泄露</value></data>
+  <data name="PasswordHealth.NoExposuresFound" xml:space="preserve"><value>未发现已知泄露</value></data>
+  <data name="PasswordHealth.ExposureProgress" xml:space="preserve"><value>正在检查泄露… {0} / {1}</value></data>
+  <data name="PasswordHealth.CheckBreaches" xml:space="preserve"><value>检查密码泄露</value></data>
+  <data name="PasswordHealth.RecheckBreaches" xml:space="preserve"><value>重新检查泄露</value></data>
+  <data name="PasswordHealth.Scanning" xml:space="preserve"><value>正在检查密码库中的密码…</value></data>
+  <data name="PasswordHealth.ExposedPromptTitle" xml:space="preserve"><value>尚未检查密码泄露</value></data>
+  <data name="PasswordHealth.ExposedPrompt" xml:space="preserve"><value>选择“检查密码泄露”以仅通过密码哈希前五个字符向 Have I Been Pwned 核对已知泄露记录。</value></data>
+  <data name="PasswordHealth.AllClearTitle" xml:space="preserve"><value>未发现密码健康问题</value></data>
+  <data name="PasswordHealth.AllClear" xml:space="preserve"><value>已检查的登录密码均为独立强密码。</value></data>
+  <data name="PasswordHealth.NoMatchingIssuesTitle" xml:space="preserve"><value>此分类下没有项目</value></data>
+  <data name="PasswordHealth.NoMatchingIssues" xml:space="preserve"><value>没有符合当前筛选条件的登录项目。</value></data>
+  <data name="PasswordHealth.TagExposed" xml:space="preserve"><value>已泄露</value></data>
+  <data name="PasswordHealth.TagWeak" xml:space="preserve"><value>弱密码</value></data>
+  <data name="PasswordHealth.TagReused" xml:space="preserve"><value>在 {0} 个登录项目中重复</value></data>
+  <data name="PasswordHealth.OpenItem" xml:space="preserve"><value>在密码库中打开</value></data>
+  <data name="MasterPassword.PolicyRequirements" xml:space="preserve"><value>组织要求：{0}</value></data>
+  <data name="MasterPassword.PolicyMinLength" xml:space="preserve"><value>至少 {0} 个字符</value></data>
+  <data name="MasterPassword.PolicyMinStrength" xml:space="preserve"><value>强度至少为{0}</value></data>
+  <data name="MasterPassword.PolicyUpper" xml:space="preserve"><value>大写字母</value></data>
+  <data name="MasterPassword.PolicyLower" xml:space="preserve"><value>小写字母</value></data>
+  <data name="MasterPassword.PolicyNumbers" xml:space="preserve"><value>数字</value></data>
+  <data name="MasterPassword.PolicySpecial" xml:space="preserve"><value>特殊字符</value></data>
+  <data name="MasterPassword.StrengthStatus" xml:space="preserve"><value>密码强度：{0}</value></data>
+  <data name="MasterPassword.StrengthVeryWeak" xml:space="preserve"><value>极弱</value></data>
+  <data name="MasterPassword.StrengthWeak" xml:space="preserve"><value>弱</value></data>
+  <data name="MasterPassword.StrengthFair" xml:space="preserve"><value>一般</value></data>
+  <data name="MasterPassword.StrengthGood" xml:space="preserve"><value>良好</value></data>
+  <data name="MasterPassword.StrengthStrong" xml:space="preserve"><value>强</value></data>
 </root>

@@ -245,6 +245,7 @@ public sealed partial class VaultSession : IDisposable
         _displayDelta = null;
         ClearAdvancedSearchIndexLocked();
         _reusedPasswords = null;
+        _passwordHealthReport = null;
         ClearPasswordExposureLocked();
         ClearOrganizationKeys();
         _itemGrants.Clear();

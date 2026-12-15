@@ -46,6 +46,7 @@ public sealed partial class VaultSession
     private void ClearPasswordExposureLocked()
     {
         _passwordExposureResults.Clear();
+        _passwordExposureReport = null;
         if (_passwordExposureLifetime is not { } source) return;
         _passwordExposureLifetime = null;
         _ = source.CancelAsync().ContinueWith(completed =>

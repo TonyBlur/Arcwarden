@@ -19,8 +19,6 @@ internal sealed partial class VaultWindow
 
     private sealed class PasswordRiskIndicator : Component<PasswordRiskProps>
     {
-        private static readonly PasswordExposureClient ExposureClient = new();
-
         public override Element Render()
         {
             var props = Props;
@@ -87,7 +85,7 @@ internal sealed partial class VaultWindow
                     try
                     {
                         var exposed = await props.Session.CheckLoginPasswordExposureAsync(props.ItemId, props.Revision,
-                            ExposureClient, cancellation).ConfigureAwait(false);
+                            SharedExposureClient, cancellation).ConfigureAwait(false);
                         status = exposed switch { true => ExposureStatus.Exposed, false => ExposureStatus.NoMatch, _ => ExposureStatus.Ready };
                     }
                     catch (OperationCanceledException) when (cancellation.IsCancellationRequested

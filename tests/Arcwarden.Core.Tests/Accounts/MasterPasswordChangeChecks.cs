@@ -48,7 +48,44 @@ internal static class MasterPasswordChangeChecks
             Task<MasterPasswordChangeResult> Change(string password) =>
                 session.ChangeMasterPasswordAsync(password, New, "Safe synthetic hint", CancellationToken.None);
         }
-        Console.WriteLine("PASS: legacy and signed V2 master password changes, exact key preservation, old password rejection, and recovery after a lost reply.");
+        await VerifyStrengthPolicyAndExposureAsync();
+        Console.WriteLine("PASS: legacy and signed V2 master password changes, exact key preservation, old password rejection, policy summary, exposure check, and recovery after a lost reply.");
+    }
+
+    private static async Task VerifyStrengthPolicyAndExposureAsync()
+    {
+        var strict = new MasterPasswordPolicySummary(14, 3, true, true, true, true);
+        Check(strict.HasRules && strict.EffectiveMinLength == 14
+            && !strict.IsSatisfiedBy("short1A!", Server.Email)
+            && !strict.IsSatisfiedBy("alllowercase1234!", Server.Email)
+            && !strict.IsSatisfiedBy("NoSpecialChars1234", Server.Email)
+            && strict.IsSatisfiedBy("Tr0ub4dor&CorrecT-92!", Server.Email),
+            "Master password policy summary must enforce length, character classes, and zxcvbn complexity consistently.");
+        Check(VaultSession.EvaluateMasterPasswordStrength("password123", Server.Email) < 2
+            && VaultSession.EvaluateMasterPasswordStrength("correct-horse-battery-92!Q", Server.Email) >= 3,
+            "Master password strength evaluation must distinguish weak and strong passphrases.");
+
+        var exposedRange = PasswordExposureClient.GetRange("password123");
+        using var transport = new HttpClient(new MasterExposureHandler(exposedRange.Prefix, exposedRange.Suffix + ":7\r\n"));
+        var client = new PasswordExposureClient(transport);
+        Check(await VaultSession.CheckMasterPasswordExposureAsync("password123", client, CancellationToken.None),
+            "Opt-in master password exposure check must flag a known breached password.");
+        Check(!await VaultSession.CheckMasterPasswordExposureAsync("unseen-passphrase-92!Q", client, CancellationToken.None),
+            "Opt-in master password exposure check must return false when suffix is absent.");
+    }
+
+    private sealed class MasterExposureHandler(string exposedPrefix, string exposedBody) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
+        {
+            var prefix = request.RequestUri!.AbsolutePath["/range/".Length..];
+            var body = prefix.Equals(exposedPrefix, StringComparison.OrdinalIgnoreCase)
+                ? exposedBody : new string('0', 35) + ":0\r\n";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.ASCII, "text/plain"),
+            });
+        }
     }
 
     private static void Check(bool condition, string reason)

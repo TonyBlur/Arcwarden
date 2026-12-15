@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Arcwarden.Core;
 
 internal static class PasswordRiskChecks
@@ -9,6 +10,7 @@ internal static class PasswordRiskChecks
     public static async Task RunAsync()
     {
         await VerifyExposureAsync();
+        await VerifyHealthReportAsync();
         using var server = new RiskServer();
         using var http = new HttpClient(server);
         using var session = server.Open(http);
@@ -128,6 +130,110 @@ internal static class PasswordRiskChecks
         Console.WriteLine("PASS: padded HTTPS exposure lookups, prefix-only transport, guarded records, cached verdicts, malformed/redirect handling, lock cancellation and safe password-change URLs.");
     }
 
+    private static async Task VerifyHealthReportAsync()
+    {
+        using var server = new RiskServer();
+        using var vaultTransport = new HttpClient(server);
+        using var session = server.Open(vaultTransport);
+        var revision = session.Revision;
+        var cancellation = CancellationToken.None;
+        Check(session.CanViewPasswordHealth, "Premium vault sessions can open the password health report.");
+
+        var report = await session.ScanPasswordHealthAsync(revision, cancellation);
+        Check(report is not null && report.Revision == revision && report.CheckedCount == 6 && report.ExcludedCount == 1
+            && report.WeakItems.Count == 2 && report.ReusedItems.Count == 4
+            && report.ItemsById[server.Weak] is { IsWeak: true, IsReused: true, ReuseCount: 2 }
+            && report.ItemsById[server.Strong] is { IsWeak: false, IsReused: true, ReuseCount: 2 }
+            && report.ItemsById[server.Unique] is { IsWeak: false, IsReused: false, ReuseCount: 1 }
+            && !report.ItemsById.ContainsKey(server.Guarded)
+            && !report.ItemsById.ContainsKey(server.Deleted)
+            && !report.ItemsById.ContainsKey(server.Empty)
+            && server.Requests == 0,
+            "Vault password health report must classify weak and reused logins locally, report exact reuse counts, and exclude re-prompted/deleted/empty items.");
+
+        var cached = await session.ScanPasswordHealthAsync(revision, cancellation);
+        Check(ReferenceEquals(report, cached), "Repeated health scans at the same revision reuse the cached report.");
+
+        using (var free = server.Open(vaultTransport, premium: false))
+            Check(!free.CanViewPasswordHealth && await free.ScanPasswordHealthAsync(free.Revision, cancellation) is null,
+                "Non-premium accounts cannot run the password health report.");
+
+        var weakRange = PasswordExposureClient.GetRange("password123");
+        var strongRange = PasswordExposureClient.GetRange("r1y{j%q?P+N?fG]kXT6!jw/3Q");
+        var responses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [weakRange.Prefix] = weakRange.Suffix.ToLowerInvariant() + ":42\r\n",
+            [strongRange.Prefix] = strongRange.Suffix.ToLowerInvariant() + ":0\r\n",
+        };
+        using var batchRoute = new BatchExposureServer(responses);
+        using var batchHttp = new HttpClient(batchRoute);
+        var api = new PasswordExposureClient(batchHttp);
+        var progressEvents = new List<VaultPasswordExposureScanProgress>();
+        var progress = new SyncProgress<VaultPasswordExposureScanProgress>(progressEvents.Add);
+
+        var exposures = await session.ScanPasswordExposuresAsync(revision, api, progress, cancellation);
+        Check(exposures is not null && exposures.Revision == revision && exposures.CheckedCount == 6 && exposures.FailedCount == 0
+            && exposures.ExposedIds.Count == 2 && exposures.ExposedIds.Contains(server.Weak)
+            && !exposures.ExposedIds.Contains(server.Strong) && !exposures.ExposedIds.Contains(server.Unique)
+            && batchRoute.Requests == 4 && progressEvents.Count > 0 && progressEvents[^1].Checked == 6 && progressEvents[^1].Total == 6,
+            "Batch exposure scans deduplicate shared prefixes (6 passwords across 4 unique prefixes = 4 requests), report progress, and flag all logins sharing an exposed password.");
+        Check(ReferenceEquals(exposures, session.CachedPasswordExposureReport(revision)),
+            "Completed exposure reports remain cached for the active revision.");
+
+        // Re-running uses the cached per-item exposure verdicts without hitting the network again.
+        var secondRun = await session.ScanPasswordExposuresAsync(revision, api, null, cancellation);
+        Check(secondRun is not null && secondRun.ExposedIds.Count == 2 && batchRoute.Requests == 4,
+            "Cached exposure verdicts avoid duplicate range lookups on re-scan.");
+
+        // Partial prefix failure reports failed count without losing successful matches.
+        using var partialSession = server.Open(vaultTransport);
+        batchRoute.FailPrefix = strongRange.Prefix;
+        var partial = await partialSession.ScanPasswordExposuresAsync(partialSession.Revision, api, null, cancellation);
+        Check(partial is not null && partial.FailedCount == 2 && partial.CheckedCount == 4
+            && partial.ExposedIds.Count == 2 && partial.ExposedIds.Contains(server.Weak),
+            "Failed prefix lookups are counted without discarding exposed matches from other prefixes.");
+
+        // Locking clears cached health and exposure reports and rejects new scans.
+        session.Lock();
+        Check(!session.CanViewPasswordHealth && session.CachedPasswordExposureReport(revision) is null
+            && await session.ScanPasswordHealthAsync(revision, cancellation) is null
+            && await session.ScanPasswordExposuresAsync(revision, api, null, cancellation) is null,
+            "Locking clears cached vault health and exposure reports.");
+        Console.WriteLine("PASS: vault-wide password health report, exact reuse counts, prefix-deduplicated batch exposure scan, partial failure handling and lock cleanup.");
+    }
+
+    private sealed class SyncProgress<T>(Action<T> onReport) : IProgress<T>
+    {
+        public void Report(T value) => onReport(value);
+    }
+
+    private sealed class BatchExposureServer(Dictionary<string, string> overrides) : HttpMessageHandler
+    {
+        internal string? FailPrefix { get; set; }
+        internal int Requests { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
+        {
+            Requests++;
+            var uri = request.RequestUri!;
+            Check(request.Method == HttpMethod.Get && uri.Host == "api.pwnedpasswords.com"
+                && uri.AbsolutePath.StartsWith("/range/", StringComparison.Ordinal)
+                && request.Headers.CacheControl?.NoStore == true
+                && request.Headers.GetValues("Add-Padding").Single() == "true",
+                "Batch exposure requests must use padded range lookups without credentials.");
+            var prefix = uri.AbsolutePath["/range/".Length..];
+            Check(prefix.Length == 5, "Only a five-character prefix may be transmitted.");
+            if (FailPrefix is not null && prefix.Equals(FailPrefix, StringComparison.OrdinalIgnoreCase))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            var body = overrides.TryGetValue(prefix, out var custom)
+                ? custom : new string('0', 35) + ":0\r\n";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.ASCII, "text/plain"),
+            });
+        }
+    }
+
     private static async Task RejectExposureAsync<T>(Func<Task> check) where T : Exception
     {
         try { await check(); }
@@ -191,7 +297,7 @@ internal static class PasswordRiskChecks
 
         private JsonElement Snapshot(bool premium, bool sponsored)
         {
-            var rows = new List<object>
+            var rows = new JsonArray
             {
                 Login(Weak, "Weak login", "password123"),
                 Login(Strong, "Reused login", StrongPassword),
@@ -203,18 +309,35 @@ internal static class PasswordRiskChecks
                 Login(Empty, "No password", ""),
             };
             if (!RemoveWeakDuplicate) rows.Add(Login(_weakDuplicate, "Weak second login", "password123"));
-            return JsonSerializer.SerializeToElement(new
+            var payload = new JsonObject
             {
-                profile = new { id = _user, email = "risk@example.invalid", premium, premiumFromOrganization = sponsored },
-                ciphers = rows,
-                folders = Array.Empty<object>(),
-            });
+                ["profile"] = new JsonObject
+                {
+                    ["id"] = _user.ToString(),
+                    ["email"] = "risk@example.invalid",
+                    ["premium"] = premium,
+                    ["premiumFromOrganization"] = sponsored,
+                },
+                ["ciphers"] = rows,
+                ["folders"] = new JsonArray(),
+            };
+            using var document = JsonDocument.Parse(payload.ToJsonString());
+            return document.RootElement.Clone();
         }
 
-        private object Login(Guid id, string name, string password, int reprompt = 0, DateTimeOffset? deleted = null) => new
+        private JsonObject Login(Guid id, string name, string password, int reprompt = 0, DateTimeOffset? deleted = null) => new()
         {
-            id, type = 1, name = Encrypt(name), reprompt, deletedDate = deleted, revisionDate = DateTimeOffset.UnixEpoch,
-            login = new { username = Encrypt("fixture"), password = Encrypt(password) },
+            ["id"] = id.ToString(),
+            ["type"] = 1,
+            ["name"] = Encrypt(name),
+            ["reprompt"] = reprompt,
+            ["deletedDate"] = deleted?.ToString("O"),
+            ["revisionDate"] = DateTimeOffset.UnixEpoch.ToString("O"),
+            ["login"] = new JsonObject
+            {
+                ["username"] = Encrypt("fixture"),
+                ["password"] = Encrypt(password),
+            },
         };
 
         private string Encrypt(string value) => BitwardenCrypto.EncryptText(Encoding.UTF8.GetBytes(value), _key);
