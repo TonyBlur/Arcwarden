@@ -11,7 +11,7 @@
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <PackageReference Include="LunrCore" Version="2.3.10" />
     <PackageReference Include="zxcvbn-core" Version="7.0.92" />
-    <PackageReference Include="System.Formats.Cbor" Version="10.0.15" />
+    <PackageReference Include="System.Formats.Cbor" Version="11.0.1" />
     <InternalsVisibleTo Include="Arcwarden" />
     <InternalsVisibleTo Include="Arcwarden.Core.Tests" />
   </ItemGroup>
