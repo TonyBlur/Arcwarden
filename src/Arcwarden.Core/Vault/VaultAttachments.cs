@@ -11,13 +11,11 @@ public sealed record VaultAttachment(string Id, string Name, string? Size);
 public sealed partial class VaultSession
 {
     public const long MaximumAttachmentBytes = SendFile.MaxBytes;
-    public IReadOnlyList<VaultAttachment> ReadAttachments(Guid item) => ReadAttachments(item, forExport: false);
-
-    private IReadOnlyList<VaultAttachment> ReadAttachments(Guid item, bool forExport)
+    public IReadOnlyList<VaultAttachment> ReadAttachments(Guid item)
     {
         lock (_state)
         {
-            var cipher = RequireAttachmentCipher(item, forExport: forExport);
+            var cipher = RequireAttachmentCipher(item);
             var vaultKey = RequireVaultKey();
             byte[]? itemKey = null;
             try
@@ -37,29 +35,33 @@ public sealed partial class VaultSession
     }
 
     public Task DownloadAttachmentAsync(Guid item, string attachment, Stream destination, CancellationToken cancellation) =>
-        DownloadAttachmentAsync(item, attachment, destination, cancellation, forExport: false);
+        DownloadAttachmentAsync(item, attachment, destination, cancellation, progress: null);
 
     public Task DownloadAttachmentAsync(Guid item, string attachment, Stream destination, CancellationToken cancellation,
         IProgress<FileTransferProgress>? progress) =>
-        DownloadAttachmentAsync(item, attachment, destination, cancellation, forExport: false, progress);
+        ProcessAttachmentAsync(item, attachment, (encrypted, key, _) =>
+            SendFile.DecryptAsync(encrypted, destination, key, cancellation, progress), cancellation, progress: progress);
 
-    private async Task DownloadAttachmentAsync(Guid item, string attachment, Stream destination, CancellationToken cancellation,
-        bool forExport, IProgress<FileTransferProgress>? progress = null)
+    private async Task ProcessAttachmentAsync(Guid item, string attachment, Func<FileStream, byte[], string?, Task> process,
+        CancellationToken cancellation, JsonElement? exportRecord = null, IProgress<FileTransferProgress>? progress = null)
     {
         if (!ValidAttachmentId(attachment)) throw new VaultInputException();
+        var forExport = exportRecord.HasValue;
         byte[] fileKey;
+        string? fileName = null;
         long epoch;
         lock (_state)
         {
             epoch = _itemAccessEpoch;
             var cipher = RequireAttachmentCipher(item, forExport: forExport);
-            var record = cipher.Array("attachments").FirstOrDefault(a => a.Text("id") == attachment);
-            if (record.ValueKind != JsonValueKind.Object) throw new VaultInputException();
+            var record = AttachmentRecord(cipher);
             var vaultKey = RequireVaultKey();
             byte[]? itemKey = null;
             try
             {
                 itemKey = ItemKey(cipher, vaultKey);
+                if (forExport)
+                    fileName = BitwardenCrypto.DecryptText(record.Text("fileName"), itemKey ?? vaultKey) ?? attachment;
                 fileKey = record.Text("key") is { Length: > 0 } wrapped
                     ? BitwardenCrypto.UnwrapSymmetricKey(wrapped, itemKey ?? vaultKey)
                     : (cipher.Text("organizationId") is null ? vaultKey : itemKey ?? vaultKey).ToArray();
@@ -79,10 +81,19 @@ public sealed partial class VaultSession
             await using var encrypted = await _client.FetchAttachmentFileAsync(_account, response.Text("url"), cancellation, progress)
                 .ConfigureAwait(false);
             EnsureAttachmentAccess();
-            await SendFile.DecryptAsync(encrypted, destination, fileKey, cancellation, progress).ConfigureAwait(false);
+            await process(encrypted, fileKey, fileName).ConfigureAwait(false);
             EnsureAttachmentAccess();
         }
         finally { CryptographicOperations.ZeroMemory(fileKey); }
+
+        JsonElement AttachmentRecord(JsonElement cipher)
+        {
+            var record = cipher.Array("attachments").FirstOrDefault(entry => entry.Text("id") == attachment);
+            if (record.ValueKind != JsonValueKind.Object || exportRecord is { } expected
+                && (record.Text("key") != expected.Text("key") || record.Text("fileName") != expected.Text("fileName")))
+                throw new VaultInputException();
+            return record;
+        }
 
         void EnsureAttachmentAccess()
         {
@@ -90,7 +101,8 @@ public sealed partial class VaultSession
             lock (_state)
             {
                 if (_key is null || epoch != _itemAccessEpoch) throw new BitwardenException(BitwardenProblem.SessionExpired);
-                RequireAttachmentCipher(item, forExport: forExport);
+                var current = RequireAttachmentCipher(item, forExport: forExport);
+                if (forExport) _ = AttachmentRecord(current);
             }
         }
     }

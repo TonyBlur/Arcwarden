@@ -64,7 +64,10 @@ internal sealed partial class VaultWindow
                     : null;
             }
 
-            var icon = props.Account is { } account ? IconFor(account, props.Item, 32) : Tile("\uE916", 32);
+            var icon = UseMemo(() => (props.Account is { } account ? IconFor(account, props.Item, 32) : Tile("\uE916", 32))
+                .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                props.Account ?? (object)"no-account", props.Item.Website ?? "", props.Item.Type,
+                props.Item.CanLoadWebsiteIcon, props.Item.IsDeleted);
             var label = props.Account is null ? t.Get("VerificationCodes.Code") : props.Item.Name;
             var tooltip = props.Account is not null && props.Item.UserName is { Length: > 0 } user
                 ? $"{label}\n{user}" : label;
@@ -74,7 +77,7 @@ internal sealed partial class VaultWindow
                 .HorizontalContentAlignment(HorizontalAlignment.Left));
             var active = current.Current;
             var row = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Auto, GridSize.Auto], rows: [GridSize.Auto],
-                icon.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                icon,
                 VStack(2, title, active is null
                     ? Description(props.Item.RequiresMasterPassword
                         ? t.Get("VerificationCodes.RePromptForCode")

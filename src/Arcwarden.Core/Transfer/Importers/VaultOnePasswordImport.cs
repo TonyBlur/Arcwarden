@@ -31,21 +31,7 @@ public sealed partial class VaultSession
                         if (state is "trashed" or "deleted") continue;
                         if ((entry["state"] is not null && state is not ("active" or "archived")) || items.Count >= 10000)
                             throw new VaultInputException();
-                        var item = ConvertOnePasswordItem(entry, state == "archived" ? importedAt : null);
-                        var tags = entry["overview"]?["tags"] as JsonArray;
-                        if (tags?.Select(OnePasswordText).FirstOrDefault(tag => !string.IsNullOrWhiteSpace(tag)) is { } folder)
-                        {
-                            folder = folder.Trim();
-                            if (Encoding.UTF8.GetByteCount(folder) > MaxFolderNameLength) throw new VaultInputException();
-                            if (!folderIds.TryGetValue(folder, out var id))
-                            {
-                                id = Guid.NewGuid().ToString();
-                                folderIds.Add(folder, id);
-                                folders.Add((JsonNode)new JsonObject { ["id"] = id, ["name"] = folder });
-                            }
-                            item["folderId"] = id;
-                        }
-                        items.Add((JsonNode)item);
+                        AddOnePasswordImportItem(items, folders, folderIds, entry, state == "archived" ? importedAt : null);
                     }
                 }
             }
@@ -56,6 +42,26 @@ public sealed partial class VaultSession
         {
             throw new VaultInputException();
         }
+    }
+
+    private static void AddOnePasswordImportItem(JsonArray items, JsonArray folders, Dictionary<string, string> folderIds,
+        JsonObject entry, DateTimeOffset? archived)
+    {
+        var item = ConvertOnePasswordItem(entry, archived);
+        var tags = entry["overview"]?["tags"] as JsonArray;
+        if (tags?.Select(OnePasswordText).FirstOrDefault(tag => !string.IsNullOrWhiteSpace(tag)) is { } folder)
+        {
+            folder = folder.Trim();
+            if (Encoding.UTF8.GetByteCount(folder) > MaxFolderNameLength) throw new VaultInputException();
+            if (!folderIds.TryGetValue(folder, out var id))
+            {
+                id = Guid.NewGuid().ToString();
+                folderIds.Add(folder, id);
+                folders.Add((JsonNode)new JsonObject { ["id"] = id, ["name"] = folder });
+            }
+            item["folderId"] = id;
+        }
+        items.Add((JsonNode)item);
     }
 
     private static JsonObject ConvertOnePasswordItem(JsonObject entry, DateTimeOffset? archived)
@@ -213,7 +219,9 @@ public sealed partial class VaultSession
                 "firstname" => "firstName", "lastName" or "lastname" => "lastName", "initial" => "middleName",
                 "defphone" or "phone" => "phone", "company" or "org_name" or "company_name" => "company",
                 "email" => "email", "username" => "username", "jobtitle" => "title", "address" => "address1",
-                "state" => "state", "country" => "country", "number" when category == "108" => "ssn",
+                "address1" => "address1", "address2" => "address2", "address3" => "address3",
+                "city" => "city", "state" => "state", "country" => "country", "zip" => "postalCode",
+                "number" when category == "108" => "ssn",
                 _ => kind == "email" ? "email" : null,
             },
             6 => id switch
@@ -255,7 +263,9 @@ public sealed partial class VaultSession
 
     private static DateTimeOffset? OnePasswordDate(JsonNode? node)
     {
-        if (node is not JsonValue value || !value.TryGetValue<long>(out var time)) return null;
+        if (node is not JsonValue value || !value.TryGetValue<long>(out var time) &&
+            !(value.TryGetValue<string>(out var text) && long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out time)))
+            return null;
         try
         {
             return time is <= -100_000_000_000L or >= 100_000_000_000L

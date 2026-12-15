@@ -6,15 +6,16 @@ namespace Arcwarden.Core;
 
 public sealed partial class VaultSession
 {
-    private static JsonObject ParseCsv(byte[] data)
+    private static JsonObject ParseCsv(byte[] data, CancellationToken cancellation)
     {
         using var stream = new MemoryStream(data);
         using var csv = new TextFieldParser(stream, Encoding.UTF8) { HasFieldsEnclosedInQuotes = true, TrimWhiteSpace = false };
         csv.SetDelimiters(",");
         var header = csv.ReadFields() ?? throw new VaultInputException();
-        var nameIndex = Array.FindIndex(header, value => value.Equals("name", StringComparison.OrdinalIgnoreCase));
-        var typeIndex = Array.FindIndex(header, value => value.Equals("type", StringComparison.OrdinalIgnoreCase));
-        if (nameIndex < 0 || typeIndex < 0) throw new VaultInputException();
+        var indices = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < header.Length; index++) indices.TryAdd(header[index], index);
+        if (!indices.TryGetValue("name", out var nameIndex) || !indices.TryGetValue("type", out var typeIndex))
+            throw new VaultInputException();
         var items = new JsonArray();
         var folders = new JsonArray();
         var collections = new JsonArray();
@@ -22,10 +23,11 @@ public sealed partial class VaultSession
         var collectionIds = new Dictionary<string, Guid>(StringComparer.Ordinal);
         while (!csv.EndOfData)
         {
+            cancellation.ThrowIfCancellationRequested();
             var columns = csv.ReadFields() ?? throw new VaultInputException();
             if (columns.Length != header.Length || items.Count >= 10000) throw new VaultInputException();
-            string? Field(string field) => Array.FindIndex(header, name => name.Equals(field, StringComparison.OrdinalIgnoreCase)) is var index &&
-                index >= 0 && columns[index].Length > 0 ? columns[index] : null;
+            string? Field(string field) =>
+                indices.TryGetValue(field, out var index) && columns[index].Length > 0 ? columns[index] : null;
             var type = columns[typeIndex].ToLowerInvariant() switch { "login" => 1, "note" => 2, _ => throw new VaultInputException() };
             var item = new JsonObject
             {
@@ -78,7 +80,7 @@ public sealed partial class VaultSession
         new(value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(uri => (JsonNode?)new JsonObject { ["uri"] = uri }).ToArray());
 
-    private static JsonObject ParseExternalCsv(byte[] data, VaultImportFormat format)
+    private static JsonObject ParseExternalCsv(byte[] data, CancellationToken cancellation)
     {
         using var stream = new MemoryStream(data);
         using var csv = new TextFieldParser(stream, Encoding.UTF8) { HasFieldsEnclosedInQuotes = true, TrimWhiteSpace = false };
@@ -86,10 +88,7 @@ public sealed partial class VaultSession
         var header = (csv.ReadFields() ?? throw new VaultInputException()).Select(name => name.Trim()).ToArray();
         var indices = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < header.Length; i++) indices.TryAdd(header[i], i);
-        if (!indices.ContainsKey("password") ||
-            (format == VaultImportFormat.OnePasswordCsv
-                ? !indices.ContainsKey("title") && !indices.ContainsKey("name")
-                : !indices.ContainsKey("url") && !indices.ContainsKey("website")))
+        if (!indices.ContainsKey("password") || !indices.ContainsKey("url") && !indices.ContainsKey("website"))
             throw new VaultInputException();
 
         var items = new JsonArray();
@@ -97,6 +96,7 @@ public sealed partial class VaultSession
         var folderIds = new Dictionary<string, Guid>(StringComparer.Ordinal);
         while (!csv.EndOfData)
         {
+            cancellation.ThrowIfCancellationRequested();
             var row = csv.ReadFields() ?? throw new VaultInputException();
             if (row.Length != header.Length || items.Count >= 10000) throw new VaultInputException();
             string? Value(params string[] names) => names.Select(name => indices.TryGetValue(name, out var i) ? row[i] : null)

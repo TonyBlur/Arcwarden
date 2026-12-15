@@ -16,11 +16,11 @@ namespace Arcwarden;
 internal sealed partial class VaultWindow
 {
     private sealed record GeneratorProps(UiText Text, Action<string> Copy, Action<string, InfoBarSeverity> Notify,
-        GeneratorHistory History, ElementTheme Theme, VaultSession Session, Func<bool> IsCurrentUnlockedView,
+        GeneratorHistory? History, ElementTheme Theme, VaultSession Session, Func<bool> IsCurrentUnlockedView,
         PasswordGeneratorPolicy Policy,
         Action<string>? UsePassword = null, Action? Close = null, AliasSettingsStore? AliasSettings = null,
         Action<string>? UseUsername = null, Uri? Website = null,
-        GeneratorOptionsStore? OptionsStore = null, PageScrollPosition? ScrollPosition = null);
+        GeneratorOptionsStore? OptionsStore = null, PageScrollPosition? ScrollPosition = null, int MinimumValueLength = 1);
 
     private static readonly Lazy<string[]> EffWords = new(() => File.ReadLines(Program.AssetPath("EffWords.txt"))
         .Where(line => line.Length > 0 && !line.StartsWith('#')).ToArray());
@@ -44,6 +44,7 @@ internal sealed partial class VaultWindow
             var latestOptions = UseRef(preferredOptions);
             var policy = Props.Policy;
             var options = policy.Apply(preferredOptions);
+            options = options with { PasswordLength = Math.Max(options.PasswordLength, Props.MinimumValueLength) };
             var (optionsReady, setOptionsReady) = UseState(optionsStore is null);
             var alive = UseRef(true);
             UseEffect(() => () => { alive.Current = false; }, []);
@@ -247,7 +248,7 @@ internal sealed partial class VaultWindow
             void Store(string generated)
             {
                 if (!CanUseGenerator() || !IsCurrentCredential()) return;
-                Props.History.Add(generated);
+                Props.History?.Add(generated);
                 if (mode < 2) setCredential(new(recipe, generated));
                 else setValue(generated);
             }
@@ -455,7 +456,8 @@ internal sealed partial class VaultWindow
                     .WithKey(key);
 
             var length = Math.Min(options.PasswordLength, GeneratorOptions.MaximumPasswordLength);
-            var minimumLength = Math.Min(policy.RequiredLength(options), GeneratorOptions.MaximumPasswordLength);
+            var minimumLength = Math.Min(Math.Max(policy.RequiredLength(options), Props.MinimumValueLength),
+                GeneratorOptions.MaximumPasswordLength);
             Element controls = !policy.SupportsMode(mode)
                 ? Description(t.Get("Generator.UnsupportedManagedOptions")).TextWrapping()
                 : mode switch
@@ -560,14 +562,14 @@ internal sealed partial class VaultWindow
 
             var optionsCard = Surface(controls).WithKey("generator-options:" + mode);
             var historyOpen = history && CanUseGenerator();
-            var historyRows = historyOpen ? Props.History.Read() : [];
+            var historyRows = historyOpen ? Props.History?.Read() ?? [] : [];
             var historyTitle = t.Get("Generator.GeneratorHistory");
             var clearHistoryLabel = t.Get("Generator.ClearHistory");
 
             void ClearHistory()
             {
                 if (!CanUseGenerator()) return;
-                Props.History.Clear();
+                Props.History?.Clear();
                 refreshHistory(historyRevision + 1);
             }
 
@@ -578,7 +580,7 @@ internal sealed partial class VaultWindow
                     VStack(2, Body(item.Value).TextWrapping(), Caption(item.When.ToString("g"))).Grid(row: 0, column: 0),
                     ActionGlyph(t.Get("Common.Copy"), "\uE8C8", () =>
                     {
-                        if (CanUseGenerator() && Props.History.ReadValue(id) is { } generated) Props.Copy(generated);
+                        if (CanUseGenerator() && Props.History?.ReadValue(id) is { } generated) Props.Copy(generated);
                     }).Grid(row: 0, column: 1))
                     .WithKey(id.ToString());
             }
@@ -591,8 +593,11 @@ internal sealed partial class VaultWindow
                     .AutomationName(clearHistoryLabel).HAlign(HorizontalAlignment.Left).Margin(0, 8, 0, 0));
             if (picker)
             {
-                var content = ScrollView(VStack(14, usernamePicker ? null : tabs, managed, result, Subtitle(t.Get("Common.Options")), optionsCard))
-                    .MaxHeight(420);
+                var longEnough = shownValue.Length >= Props.MinimumValueLength;
+                var lengthHint = shownValue.Length > 0 && !longEnough
+                    ? Description(t.Format("Generator.GeneratedValueTooShort", Props.MinimumValueLength)).TextWrapping() : null;
+                var content = ScrollView(VStack(14, usernamePicker ? null : tabs, managed, result, lengthHint,
+                    Subtitle(t.Get("Common.Options")), optionsCard)).MaxHeight(420);
                 var useLabel = !usernamePicker ? t.Get("Generator.UseThisPassword")
                     : usernameMode == 0 ? t.Get("Generator.UseThisUsername") : t.Get("Generator.UseThisEmail");
                 var title = t.Get(usernamePicker ? "Generator.UsernameGenerator" : "Generator.PasswordGenerator");
@@ -603,10 +608,11 @@ internal sealed partial class VaultWindow
                             dialog.PrimaryButtonStyle = style;
                     }, canShow: CanUseGenerator).Closed(result =>
                     {
-                        if (result == ContentDialogResult.Primary && ValueForUse() is { Length: > 0 } generated)
+                        var generated = ValueForUse();
+                        if (result == ContentDialogResult.Primary && generated.Length >= Props.MinimumValueLength)
                             (Props.UseUsername ?? Props.UsePassword)?.Invoke(generated);
                         Props.Close?.Invoke();
-                    }).IsPrimaryButtonEnabled(shownValue.Length > 0 && !busy);
+                    }).IsPrimaryButtonEnabled(longEnough && !busy);
             }
 
             return ToolPage(VStack(16, Title(t.Get("Generator.Generator")), tabs, managed, result,

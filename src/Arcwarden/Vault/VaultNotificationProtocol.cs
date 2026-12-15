@@ -132,7 +132,8 @@ internal sealed class VaultNotificationProtocol : IHubProtocol
         for (var i = 0; i < entries; i++) SkipValue(ref reader, depth + 1);
     }
 
-    internal readonly record struct PushPayload(Guid? UserId, int? LogoutReason, Guid? ItemId, bool OrganizationScoped);
+    internal readonly record struct PushPayload(Guid? UserId, int? LogoutReason, Guid? ItemId, bool OrganizationScoped,
+        Guid? OrganizationId = null, bool CollectionChange = false);
 
     internal readonly record struct PushMessage(int Type, string? ContextId, PushPayload Payload)
     {
@@ -144,7 +145,10 @@ internal sealed class VaultNotificationProtocol : IHubProtocol
             // Bitwarden's NotificationType enum. An item ID only selects the authenticated read.
             return Type switch
             {
-                0 or 1 when Payload.UserId == user && !Payload.OrganizationScoped && Payload.ItemId is { } id
+                0 or 1 when !Payload.CollectionChange && Payload.OrganizationId is { } organization
+                    && Payload.ItemId is { } shared
+                    => new(VaultServerUpdate.Vault, shared, CipherOrganization: organization),
+                0 or 1 when !Payload.CollectionChange && Payload.UserId == user && !Payload.OrganizationScoped && Payload.ItemId is { } id
                     => new(VaultServerUpdate.Vault, id),
                 7 or 8 when Payload.UserId == user && !Payload.OrganizationScoped && Payload.ItemId is { } folder
                     => new(VaultServerUpdate.Vault, FolderId: folder),
@@ -185,13 +189,17 @@ internal sealed class VaultNotificationProtocol : IHubProtocol
             using var json = JsonDocument.Parse(reader.ReadString() ?? "{}");
             var value = json.RootElement;
             return new(ReadUser(value.Text("userId")), ReadReason(value.Field("reason")), ReadItemId(value.Text("id")),
-                value.Field("organizationId").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null));
+                value.Field("organizationId").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null),
+                ReadItemId(value.Text("organizationId")),
+                value.Field("collectionIds").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null));
         }
 
         Guid? user = null;
         int? reason = null;
         Guid? item = null;
         var organizationScoped = false;
+        Guid? organization = null;
+        var collectionChange = false;
         var fields = ReadFieldCount(ref reader);
         for (var index = 0; index < fields; index++)
         {
@@ -204,12 +212,20 @@ internal sealed class VaultNotificationProtocol : IHubProtocol
                     break;
                 case "organizationid":
                     organizationScoped = !reader.TryReadNil();
-                    if (organizationScoped) SkipValue(ref reader);
+                    if (organizationScoped)
+                    {
+                        if (reader.NextMessagePackType == MessagePackType.String) organization = ReadItemId(reader.ReadString());
+                        else SkipValue(ref reader);
+                    }
+                    break;
+                case "collectionids":
+                    collectionChange = !reader.TryReadNil();
+                    if (collectionChange) SkipValue(ref reader);
                     break;
                 default: SkipValue(ref reader); break;
             }
         }
-        return new(user, reason, item, organizationScoped);
+        return new(user, reason, item, organizationScoped, organization, collectionChange);
     }
 
     private static int? ReadReason(JsonElement value) => value.ValueKind switch

@@ -8,10 +8,7 @@ using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
-using Windows.Foundation;
 using Windows.System;
-using Windows.UI.ViewManagement;
 using static Arcwarden.UiStyle;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -19,29 +16,41 @@ namespace Arcwarden;
 
 internal sealed partial class VaultWindow
 {
+    private static bool CanSelectForBatch(VaultItem item) => item.CanModify || !item.IsDeleted && item.CanArchive;
+
+    private enum VaultShortcut { FocusSearch, NewLogin }
+
     private sealed record VaultProps(UiText Text, VaultSession Session, VaultItems Vault, AccountProfile Account, string Filter,
         VaultBrowseState Browse, PageScrollPosition ScrollPosition, bool Busy, bool Syncing, Action Lock, Action Sync, Action<Guid> CopyPassword, Action<string> Copy,
         Action<Guid, VaultMutation, Action?> Mutate, Action<Guid[], VaultMutation, Action?> MutateMany,
         Action<Guid[], Guid?, string?, Action, Action> MoveToFolder,
         Func<Func<Task>, CancellationToken, Task> RunEditorSave,
-        Action<Guid> EditFolder, Action<string> Navigate, Action<Guid> OpenSharedFolder,
+        Action<Guid> EditFolder, Action<Guid?, Guid?> NewSharedFolder, Action<Guid> EditSharedFolder,
+        Action<Guid> ManageSharedFolderAccess, Action<Guid> DeleteSharedFolder,
+        Action<string> Navigate, Action<Guid> OpenSharedFolder,
         IReadOnlyList<VaultSharedFolderTree> SharedFolderTrees, IReadOnlyList<Guid> PinnedSharedFolders, Action<Guid, bool> SetSharedFolderPinned,
         Action<OwnershipChange, Action, Action> ChangeOwnership,
-        Action<string, InfoBarSeverity> Notify, Guid? OpenItem, VaultItemSort Sort, Action<VaultItemSort> SetSort, GeneratorProps Generator,
-        Material Material, double? PaneWidth, Action<double> SavePaneWidth, Action<Func<bool>?> RetainInBackground);
+        Action<string, InfoBarSeverity> Notify, Guid? OpenItem, Func<VaultShortcut?> TakeShortcut,
+        VaultItemSort Sort, Action<VaultItemSort> SetSort, GeneratorProps Generator,
+        Material Material, bool ShowQuickCopy, double? PaneWidth, Action<double> SavePaneWidth, Action<Func<bool>?> RetainInBackground);
 
     private sealed class UnlockedVault : Component<VaultProps>
     {
-        private sealed record SearchResult(VaultItem[] Scope, string Term, int Revision, VaultItem[] Items);
+        private const double QuickCopyMinimumListWidth = 620;
+        private static readonly TimeSpan SearchDebounce = TimeSpan.FromMilliseconds(100);
+        private sealed record CloneConfirmation(Guid Key, VaultClonePreview Source, VaultItemAccess Access);
 
         public override Element Render()
         {
             var t = Props.Text;
             var (search, setSearch) = UseState(Props.Browse.Search);
+            var (advancedSort, setAdvancedSort) = UseState(Props.Browse.AdvancedSort);
             var (filters, setFilters) = UseState(Props.Browse.Filters);
-            var (searchResult, setSearchResult) = UseState<SearchResult?>(null);
+            var (searchResult, setSearchResult) = UseState<VaultSearchResult?>(null);
             var pendingSearchSubmit = UseRef<(VaultItem[] Scope, string Term)?>(null);
+            var waitingSearch = UseRef<(VaultItem[] Scope, string Term, TaskCompletionSource Submit)?>(null);
             var (compactWorkspace, setCompactWorkspace) = UseState(false);
+            var (roomForQuickCopy, setRoomForQuickCopy) = UseState(false);
             var (folderPreviewRows, setFolderPreviewRows) = UseState(1);
             var searchBox = this.UseElementRef<AutoSuggestBox>();
             var (selectedId, select) = UseState<Guid?>(null);
@@ -51,10 +60,12 @@ internal sealed partial class VaultWindow
             var emptySelection = UseMemo(() => new HashSet<Guid>(), []);
             var (marked, setMarked) = UseState(emptySelection);
             var latestSelection = UseRef(emptySelection);
-            void Mark(HashSet<Guid> selection)
+            var selectionAnchor = UseRef<(Guid Id, Guid[] Order)?>(null);
+            void Mark(HashSet<Guid> selection, (Guid Id, Guid[] Order)? anchor = null)
             {
                 // Row events can arrive before Reactor renders the previous change.
                 latestSelection.Current = selection;
+                selectionAnchor.Current = anchor;
                 setMarked(selection);
             }
             var (attachments, showAttachments) = UseState<VaultItem?>(null);
@@ -62,6 +73,8 @@ internal sealed partial class VaultWindow
             var (share, setShare) = UseState<VaultItem?>(null);
             var (authorization, setAuthorization) = UseState<ItemAuthorizationRequest?>(null);
             var paneAccess = UseRef<VaultItemAccess?>(null);
+            var pendingClone = UseRef<CloneConfirmation?>(null);
+            var (cloneConfirmation, setCloneConfirmation) = UseState<CloneConfirmation?>(null);
             var attachmentAccess = UseRef<VaultItemAccess?>(null);
             var historyAccess = UseRef<VaultItemAccess?>(null);
             var ownershipAccess = UseRef<VaultItemAccess?>(null);
@@ -72,6 +85,7 @@ internal sealed partial class VaultWindow
             {
                 active.Current = false;
                 paneAccess.Current?.Dispose();
+                pendingClone.Current?.Access.Dispose();
                 attachmentAccess.Current?.Dispose();
                 historyAccess.Current?.Dispose();
                 ownershipAccess.Current?.Dispose();
@@ -85,7 +99,8 @@ internal sealed partial class VaultWindow
             var (history, showHistory) = UseState<IReadOnlyList<VaultPasswordHistoryEntry>?>(null);
             var keepInBackground = draft is not null || selectedId is not null || marked.Count != 0 ||
                 attachments is not null || ownership is not null || share is not null || authorization is not null ||
-                confirmDelete is not null || confirmArchive is not null || folderSelection is not null || history is not null;
+                confirmDelete is not null || confirmArchive is not null || folderSelection is not null || history is not null
+                || cloneConfirmation is not null;
             UseEffect(() =>
             {
                 Props.RetainInBackground(() => keepInBackground || latestSelection.Current.Count != 0);
@@ -93,10 +108,6 @@ internal sealed partial class VaultWindow
             }, keepInBackground);
 
             var paneRef = this.UseElementRef<Border>();
-            var batchBarRef = this.UseElementRef<Border>();
-            var lastBatchCount = UseRef(0);
-            var batchLayout = UseMemo(() => new BatchActionLayout(), []);
-            UseEffect(() => batchLayout.Stop, batchLayout);
             var motion = UseRef<Microsoft.UI.Xaml.Media.Animation.Storyboard?>(null);
             var isClosing = UseRef(false);
             var vault = Props.Vault;
@@ -242,9 +253,11 @@ internal sealed partial class VaultWindow
             var currentCollection = filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
                 && Guid.TryParseExact(filter.AsSpan(CollectionPrefix.Length), "N", out var collectionId)
                 ? VaultSharedFolders.FindVisible(vault, collectionId) : null;
-            var organizationId = filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal)
-                && Guid.TryParseExact(filter.AsSpan(OrganizationPrefix.Length), "N", out var ownerId)
-                ? ownerId : currentCollection?.OrganizationId;
+            var unassigned = TryReadUnassignedRoute(filter, out var unassignedOwner);
+            var organizationId = unassigned ? unassignedOwner
+                : filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal)
+                    && Guid.TryParseExact(filter.AsSpan(OrganizationPrefix.Length), "N", out var ownerId)
+                    ? ownerId : currentCollection?.OrganizationId;
             var organizationTree = Props.SharedFolderTrees.FirstOrDefault(tree => tree.Organization.Id == organizationId);
             var folderPath = UseMemo(() =>
             {
@@ -259,7 +272,9 @@ internal sealed partial class VaultWindow
                 && Guid.TryParseExact(filter.AsSpan(OrganizationPrefix.Length), "N", out var owner)
                 ? vault.Collections.FirstOrDefault(folder => folder.OrganizationId == owner && folder.IsDefault)?.Id : null, vault, filter);
             var term = search.Trim();
-            var scopeFilters = filters;
+            var advancedSearch = VaultSession.IsAdvancedSearch(term);
+            var effectiveSort = advancedSearch ? advancedSort : Props.Sort;
+            var scopeFilters = unassigned ? filters with { Vaults = [], SharedFolders = [], Folders = [], MyItems = false } : filters;
             if (currentFolder is not null && filters.Folders.Length > 0) scopeFilters = scopeFilters with { Folders = [] };
             if (currentCollection is not null && filters.SharedFolders.Length > 0) scopeFilters = scopeFilters with { SharedFolders = [] };
             var listScroll = term.Length == 0 && scopeFilters.IsEmpty ? Props.ScrollPosition : Props.Browse.ScrollFor(filter);
@@ -269,37 +284,62 @@ internal sealed partial class VaultWindow
             var filterOptions = UseMemo(() => BuildFilterOptions(t, vault), vault, t.Culture);
             var session = Props.Session;
             var revision = session.Revision;
-            UseEffect(() => session.ClearAdvancedSearchIndex, session, scoped, VaultSession.IsAdvancedSearch(term));
+            UseEffect(() => session.ClearAdvancedSearchIndex, session, scoped, advancedSearch);
             var ready = searchResult is { } result && ReferenceEquals(result.Scope, scoped)
                 && result.Term == term && result.Revision == revision ? result : null;
             var searching = term.Length > 0 && scoped.Length > 0 && ready is null;
             var matches = term.Length == 0 ? scoped : ready?.Items ?? [];
-            var filtered = UseMemo(() => Props.Sort.Apply(matches), matches, Props.Sort);
+            var filtered = UseMemo(() => effectiveSort?.Apply(matches, alreadyInNameOrder: !advancedSearch) ?? matches,
+                matches, effectiveSort ?? (object)"relevance", advancedSearch);
+
+            void ChangeSort(VaultItemSort? sort)
+            {
+                if (advancedSearch)
+                {
+                    Props.Browse.AdvancedSort = sort;
+                    setAdvancedSort(sort);
+                }
+                else if (sort is { } regularSort) Props.SetSort(regularSort);
+            }
             UseEffect(() =>
             {
-                if (searchResult is not null && ready is null) setSearchResult(null);
+                var previousBasicResult = searching && !advancedSearch && searchResult?.Term == term ? searchResult : null;
+                if (searchResult is not null && ready is null && previousBasicResult is null) setSearchResult(null);
                 if (!searching) return () => { };
 
                 var dispatcher = DispatcherQueue.GetForCurrentThread();
                 var source = new CancellationTokenSource();
                 var cancellation = source.Token;
+                var submit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                waitingSearch.Current = (scoped, term, submit);
+                var submitted = pendingSearchSubmit.Current is { } pending
+                    && ReferenceEquals(pending.Scope, scoped) && pending.Term == term;
                 async Task FindAsync()
                 {
                     try
                     {
-                        var items = await session.SearchItemsAsync(vault, scoped, term, cancellation).ConfigureAwait(false);
+                        if (!submitted && previousBasicResult is null)
+                            await Task.WhenAny(Task.Delay(SearchDebounce, cancellation), submit.Task).ConfigureAwait(false);
+                        cancellation.ThrowIfCancellationRequested();
+                        var items = await session.SearchItemsAsync(vault, scoped, term, cancellation, previousBasicResult)
+                            .ConfigureAwait(false);
                         if (items is null || cancellation.IsCancellationRequested) return;
                         dispatcher.TryEnqueue(() =>
                         {
                             if (active.Current && !cancellation.IsCancellationRequested
-                                && searchBox.Current?.Text.Trim() == term && session.IsCurrentSearchView(vault))
+                                && Props.Browse.Search.Trim() == term && session.IsCurrentSearchView(vault))
                                 setSearchResult(new(scoped, term, revision, items));
                         });
                     }
                     catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
                 }
                 _ = FindAsync();
-                return () => { source.Cancel(); source.Dispose(); };
+                return () =>
+                {
+                    if (waitingSearch.Current?.Submit == submit) waitingSearch.Current = null;
+                    source.Cancel();
+                    source.Dispose();
+                };
             }, session, vault, scoped, term, revision);
 
             UseEffect(() =>
@@ -349,6 +389,8 @@ internal sealed partial class VaultWindow
                 if (searching || submitted != term)
                 {
                     pendingSearchSubmit.Current = (scoped, submitted);
+                    if (waitingSearch.Current is { } waiting && ReferenceEquals(waiting.Scope, scoped) && waiting.Term == submitted)
+                        waiting.Submit.TrySetResult();
                     return;
                 }
                 if (filtered is [var first, ..] && session.IsCurrentSearchView(vault)) View(first);
@@ -358,29 +400,32 @@ internal sealed partial class VaultWindow
             var attachmentTarget = draft is { Id: var draftId } && draftId != Guid.Empty
                 ? vault.Items.FirstOrDefault(item => item.Id == draftId && item.CanRead && item.CanEditAttachments) : null;
             VaultItem[] SelectedItems(HashSet<Guid> selection) => selection.Count == 0 ? []
-                : filtered.Where(item => selection.Contains(item.Id) && item.CanModify).ToArray();
-            var checkedItems = SelectedItems(marked);
+                : filtered.Where(item => selection.Contains(item.Id) && CanSelectForBatch(item)).ToArray();
+            var checkedItems = UseMemo(() => SelectedItems(marked), filtered, marked);
             var hasSelection = checkedItems.Length > 0;
-            var canSelect = !Props.Busy && draft is null;
+            var canSelect = !Props.Busy && draft is null && !searching;
             var batchEnabled = hasSelection && canSelect;
-            var selectableIds = UseMemo(() => filtered.Where(item => item.CanModify).Select(item => item.Id).ToArray(), filtered);
+            var selectableIds = UseMemo(() => filtered.Where(CanSelectForBatch).Select(item => item.Id).ToArray(), filtered);
             bool? allSelected = !hasSelection ? false : checkedItems.Length == selectableIds.Length ? true : null;
-            void SelectAll() => Mark(selectableIds.ToHashSet());
+
+            bool CanChangeSelection() => canSelect && active.Current && session.IsCurrentSearchView(vault);
+
+            bool SelectAll()
+            {
+                if (!CanChangeSelection() || selectableIds.Length == 0) return false;
+                if (latestSelection.Current.Count != selectableIds.Length ||
+                    selectableIds.Any(id => !latestSelection.Current.Contains(id))) Mark(selectableIds.ToHashSet());
+                return true;
+            }
+
+            bool ClearBatchSelection()
+            {
+                if (!CanChangeSelection() || latestSelection.Current.Count == 0) return false;
+                Mark(emptySelection);
+                return true;
+            }
             // Add the clearance to the scroll content so the overlay never shrinks the viewport.
             var listRows = UseMemo(() => hasSelection ? (VaultItem?[])[.. filtered, null] : filtered, filtered, hasSelection);
-            if (hasSelection) lastBatchCount.Current = checkedItems.Length;
-            UseEffect(() =>
-            {
-                if (batchBarRef.Current is not { } bar) return () => { };
-                if (!hasSelection && bar.Visibility == Visibility.Collapsed) return () => { };
-
-                if (hasSelection) bar.Visibility = Visibility.Visible;
-                var animation = PanelMotion.Play(bar, showing: hasSelection, horizontal: false, completed: () =>
-                {
-                    if (!hasSelection) bar.Visibility = Visibility.Collapsed;
-                });
-                return () => animation?.Stop();
-            }, hasSelection);
             var editSource = draft is { Id: var editingId } && editingId == Guid.Empty && ReferenceEquals(committedDraft.Current, draft)
                 ? null : draft?.CloneSource ?? draft?.Id;
             var editPermissionLost = editSource is { } source && source != Guid.Empty
@@ -428,12 +473,28 @@ internal sealed partial class VaultWindow
                 setConfirmDelete(items);
             }
 
-            void ToggleCheck(Guid id, bool check)
+            void ToggleCheck(Guid id, bool check, bool extend)
             {
+                if (!CanChangeSelection() || latestSelection.Current.Contains(id) == check) return;
+                var index = Array.IndexOf(selectableIds, id);
+                if (index < 0) return;
+                var first = index;
+                var anchor = (Id: id, Order: selectableIds);
+                if (extend && selectionAnchor.Current is { } previous && ReferenceEquals(previous.Order, selectableIds))
+                {
+                    first = Array.IndexOf(selectableIds, previous.Id);
+                    if (first >= 0) anchor = previous;
+                    else first = index;
+                }
+
                 var next = new HashSet<Guid>(latestSelection.Current);
-                if (check) next.Add(id);
-                else next.Remove(id);
-                Mark(next);
+                var last = Math.Max(first, index);
+                for (var position = Math.Min(first, index); position <= last; position++)
+                {
+                    if (check) next.Add(selectableIds[position]);
+                    else next.Remove(selectableIds[position]);
+                }
+                Mark(next, anchor);
             }
 
             Element? pane = draft is not null && !editPermissionLost
@@ -444,17 +505,18 @@ internal sealed partial class VaultWindow
                     Props.Session.AllowsPersonalOwnership, Props.Session.IsOffline, Props.Sync, Props.Session, Props.Notify,
                     () => committedDraft.Current = draft))
                     .WithKey(paneKey!)
-                : selected is null ? null : Details(t, selected, vault,
-                    () => ClosePane(() => { select(null); ReleasePane(); }),
-                    () => OpenEditor(selected), () => Delete([selected]), () => OpenHistory(selected.Id),
-                    () => View(selected), () => Share(selected), change => RequestMutation([selected], change));
+                : selected is null ? null : new ComponentElement(typeof(VaultItemDetailsPane),
+                    new VaultItemDetailsProps(t, selected, vault, Props.Session, Props.Account, Props.Busy, Props.Copy, Props.Notify,
+                        () => ClosePane(() => { select(null); ReleasePane(); }),
+                        () => OpenEditor(selected), () => Delete([selected]), () => OpenHistory(selected.Id),
+                        () => View(selected), () => Share(selected), change => RequestMutation([selected], change)));
 
             var syncLabel = Props.Syncing ? t.Get("Vault.Syncing") : t.Get("Common.Sync");
             var lastSync = Props.Session.LastSynced.ToLocalTime().ToString("HH:mm");
-            var canCreateBlob = Props.Session.CanCreatePersonalBlobItems
-                && !filter.StartsWith(CollectionPrefix, StringComparison.Ordinal)
-                && !filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal);
-            var canCreateItem = Props.Session.CanWriteLegacyActions || canCreateBlob;
+            var canCreateOrganizationItem = !Props.Session.IsOffline && vault.Collections.Any(folder =>
+                folder.CanAddItems && (organizationId is null || folder.OrganizationId == organizationId));
+            var canCreateBlob = Props.Session.CanCreatePersonalBlobItems && currentCollection is null && organizationId is null;
+            var canCreateItem = !unassigned && (Props.Session.CanWriteLegacyActions || canCreateBlob || canCreateOrganizationItem);
             void CreateItem(int type)
             {
                 if (!canCreateItem || Props.Busy || draft is not null || !Props.Session.IsUnlocked) return;
@@ -464,23 +526,56 @@ internal sealed partial class VaultWindow
                 edit(VaultSession.NewDraft(type, currentFolder?.Id, owner, collection?.CanAddItems == true ? (Guid[])[collection.Id] : null));
             }
 
+            void FocusSearch()
+            {
+                if (!active.Current || !Props.Session.IsUnlocked || draft is not null
+                    || searchBox.Current is not { IsLoaded: true, IsEnabled: true } box) return;
+                box.ApplyTemplate();
+                (FindSearchInput(box) ?? (Control)box).Focus(FocusState.Keyboard);
+            }
+
+            static TextBox? FindSearchInput(DependencyObject root)
+            {
+                for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+                {
+                    var child = VisualTreeHelper.GetChild(root, index);
+                    if (child is TextBox input) return input;
+                    if (FindSearchInput(child) is { } nested) return nested;
+                }
+                return null;
+            }
+
             List<VaultAction> newActions = canCreateItem
                 ? VaultTypes.Select(type => new VaultAction(ItemKind(t, type), ItemGlyph(type), () => CreateItem(type))).ToList()
                 : [];
-            if (Props.Session.CanWriteFolders)
+            if (!unassigned && Props.Session.CanWriteFolders)
                 newActions.Add(new VaultAction(t.Get("Vault.Folder"), "\uE8B7",
                     () => Props.EditFolder(Guid.Empty)));
+            var collectionOwner = currentCollection?.OrganizationId ?? organizationId;
+            if (!unassigned && vault.Organizations.Any(owner => owner.CanCreateCollections && (collectionOwner is null || owner.Id == collectionOwner)))
+                newActions.Add(new VaultAction(t.Get("Vault.NewSharedFolder"), "\uE8B7",
+                    () => Props.NewSharedFolder(collectionOwner, currentCollection is { IsDefault: false } parent ? parent.Id : null)));
             var folderNode = folderPath.LastOrDefault();
             var filterTitle = currentCollection?.IsDefault == true ? t.Get("Vault.FilterMyItems")
                 : folderNode?.Label ?? FilterTitle(t, vault, filter);
             var name = Title(filterTitle).TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis)
                 .VAlign(VerticalAlignment.Center);
-            var folderAction = currentFolder is not null
+            Element? folderAction = currentFolder is not null
                 ? ActionGlyph(t.Get("Vault.EditFolder"), "\uE70F", () => Props.EditFolder(currentFolder.Id))
                     .IsEnabled(!Props.Busy && Props.Session.CanWriteFolders && draft is null)
                 : currentCollection is not { IsDefault: false } ? null
                 : PinFolderButton(t, currentCollection.Id, Props.PinnedSharedFolders, Props.SetSharedFolderPinned)
                     .IsEnabled(!Props.Busy && draft is null);
+            if (currentCollection is { CanEdit: true } editable)
+                folderAction = HStack(4, folderAction,
+                    ActionGlyph(t.Get("Vault.EditSharedFolder"), "\uE70F", () => Props.EditSharedFolder(editable.Id))
+                        .IsEnabled(!Props.Busy && draft is null),
+                    ActionGlyph(t.Get("CollectionAccess.Title"), "\uE902", () => Props.ManageSharedFolderAccess(editable.Id))
+                        .IsEnabled(!Props.Busy && draft is null));
+            if (currentCollection is { CanDelete: true, IsDefault: false } deletable)
+                folderAction = HStack(4, folderAction,
+                    ActionGlyph(t.Get("Vault.DeleteSharedFolder"), "\uE74D", () => Props.DeleteSharedFolder(deletable.Id))
+                        .Foreground(Theme.Ref("SystemFillColorCriticalBrush")).IsEnabled(!Props.Busy && draft is null));
             var heading = folderAction is null ? (Element)name
                 : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                     name.Grid(row: 0, column: 0),
@@ -491,7 +586,7 @@ internal sealed partial class VaultWindow
                         ? t.Get("Vault.OfflineReadOnly")
                         : t.Get("Vault.V2Encryption")).Foreground(Theme.SecondaryText)),
                 WrapActions(
-                    ActionMenu(IconButton(t.Get("Vault.New"), "\uE710").AccentButton()
+                    unassigned ? null : ActionMenu(IconButton(t.Get("Vault.New"), "\uE710").AccentButton()
                         .IsEnabled(!Props.Busy && newActions.Count != 0 && draft is null), newActions),
                     Button(HStack(7, Props.Syncing ? BusyRing() : Glyph("\uE895"), Body(syncLabel)), Props.Sync)
                         .AutomationName(syncLabel).CornerRadius(Radius).IsEnabled(!Props.Busy && draft is null)
@@ -500,40 +595,30 @@ internal sealed partial class VaultWindow
             var itemList = searching
                 ? Surface(HStack(8, BusyRing(), Description(t.Get("Vault.Searching")))).VAlign(VerticalAlignment.Top)
                 : filtered.Length == 0
-                    ? Surface(Description(t.Get("Vault.NoMatchingItems"))).VAlign(VerticalAlignment.Top)
+                    ? Surface(Description(t.Get(unassigned && scoped.Length == 0 ? "Vault.NoUnassignedItems" : "Vault.NoMatchingItems")))
+                        .VAlign(VerticalAlignment.Top)
                 : VaultListViewport(LazyVStack(listRows, item => item?.Id.ToString() ?? "batch-clearance",
                     (item, _) => item is null ? Border(null).Height(BatchBarHeight + 2 * BatchBarBottomInset).IsHitTestVisible(false).AccessibilityHidden()
                         : new ComponentElement(typeof(VaultRow), new VaultRowProps(Props, item,
-                        item.Id == selectedId, draft is not null, marked.Contains(item.Id), () => View(item),
+                        item.Id == selectedId, draft is not null, marked.Contains(item.Id), Props.ShowQuickCopy && roomForQuickCopy, () => View(item),
                         () => OpenEditor(item), () => OpenEditor(item, clone: true), () => Delete([item]),
                         () => Attachments(item), () => ChangeOwnership([item]), () => Share(item),
-                        check => ToggleCheck(item.Id, check), change => RequestMutation([item], change),
+                        (check, extend) => ToggleCheck(item.Id, check, extend), change => RequestMutation([item], change),
                         () => CopySecret(item, false), () => CopySecret(item, true), value => CopyField(item, value), field => CopyItemField(item, field)))),
-                    listScroll);
-            ButtonElement BatchAction(string label, string icon, Action action, bool enabled, bool destructive = false)
-            {
-                var caption = Caption(label).TextTrimming(TextTrimming.Clip)
-                    .AccessibilityHidden().VAlign(VerticalAlignment.Center);
-                var button = Button(HStack(BatchLabelGap, Glyph(icon, BatchIconSize), caption), action)
-                    .AutomationName(label).ToolTip(label).HorizontalContentAlignment(HorizontalAlignment.Center)
-                    .Height(BatchButtonHeight).Padding(BatchIconButtonPadding, 0).CornerRadius(Radius)
-                    .MinWidth(BatchIconButtonWidth).IsEnabled(enabled);
-                return (destructive ? button.Set(ApplyBatchDeleteStyle).Foreground(Theme.Ref("SystemFillColorCriticalBrush")) : button)
-                    .WithKey("batch-action:" + label);
-            }
-
+                    listScroll, control => VaultListKeyboard.Attach(control, filtered.Length, SelectAll, ClearBatchSelection));
             var archiveAction = filter == Archive ? VaultMutation.Unarchive : VaultMutation.Archive;
-            var actions = new List<ButtonElement>
+            var actions = new List<VaultBatchCommand>
             {
-                BatchAction(t.Get("Vault.SelectAll"), "\uE73A", SelectAll,
+                new VaultBatchCommand(t.Get("Vault.SelectAll"), "\uE73A", () => SelectAll(),
                     canSelect && allSelected != true && selectableIds.Length > 0),
-                BatchAction(t.Get("Vault.InvertSelection"), "\uE8AB",
+                new VaultBatchCommand(t.Get("Vault.InvertSelection"), "\uE8AB",
                     () => Mark(selectableIds.Where(id => !latestSelection.Current.Contains(id)).ToHashSet()), batchEnabled),
             };
-            if (filter != Trash)
-                actions.Add(BatchAction(t.Get("Vault.MoveToFolder"), "\uE8B7", () =>
+            if (filter != Trash && !unassigned)
+                actions.Add(new VaultBatchCommand(t.Get("Vault.MoveToFolder"), "\uE8B7", () =>
                 {
                     var items = SelectedItems(latestSelection.Current);
+                    if (items.Length == 0 || items.Any(item => !item.CanModify)) return;
                     if (items.Length > 500)
                     {
                         Props.Notify(t.Get("Vault.SelectUpTo500ItemsAtATime"), InfoBarSeverity.Error);
@@ -542,10 +627,10 @@ internal sealed partial class VaultWindow
                     setDestinationFolder(null);
                     setNewDestinationName("");
                     setFolderSelection(items);
-                }, batchEnabled));
+                }, batchEnabled && checkedItems.All(item => item.CanModify)));
             bool CanAssignCollections(VaultItem[] items)
             {
-                if (items.Length == 0 || !Props.Session.CanWriteLegacyActions || items.Any(item =>
+                if (items.Length == 0 || Props.Session.IsOffline || items.Any(item =>
                     item is not { Editable: true, IsDeleted: false, IsArchived: false, CanReadSensitive: true })) return false;
                 var owners = items.Select(item => item.OrganizationId).OfType<Guid>().Distinct().Take(2).ToArray();
                 return owners.Length == 0 ? vault.Collections.Any(collection => collection.CanAddItems)
@@ -554,43 +639,26 @@ internal sealed partial class VaultWindow
             }
             var canAssignCollections = CanAssignCollections(checkedItems);
             if (canAssignCollections)
-                actions.Add(BatchAction(t.Get("Ownership.AssignToCollections"), "\uE8F1", () =>
+                actions.Add(new VaultBatchCommand(t.Get("Ownership.AssignToCollections"), "\uE8F1", () =>
                 {
                     var items = SelectedItems(latestSelection.Current);
                     if (CanAssignCollections(items)) ChangeOwnership(items, fromSelection: true);
                 }, batchEnabled));
-            UseEffect(() =>
-            {
-                if (batchBarRef.Current is { } bar) batchLayout.Update(bar, bar.ActualWidth);
-            }, canAssignCollections, filter, t);
             actions.Add(filter == Trash
-                ? BatchAction(t.Get("Vault.Restore"), "\uE777", () => RequestMutation(SelectedItems(latestSelection.Current), VaultMutation.Restore),
+                ? new VaultBatchCommand(t.Get("Vault.Restore"), "\uE777", () => RequestMutation(SelectedItems(latestSelection.Current), VaultMutation.Restore),
                     batchEnabled && checkedItems.All(item => item.CanRestore))
-                : BatchAction(filter == Archive ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
+                : new VaultBatchCommand(filter == Archive ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
                     () => RequestMutation(SelectedItems(latestSelection.Current), archiveAction), batchEnabled && checkedItems.All(item => item.CanArchive)));
-            actions.Add(BatchAction(DeleteLabel(t, filter == Trash), "\uE74D", () => Delete(SelectedItems(latestSelection.Current)),
-                batchEnabled && checkedItems.All(item => item.CanDelete), destructive: true));
-            actions.Add(BatchAction(t.Get("Common.Cancel"), "\uE711", () => Mark([]), hasSelection));
-            var batchActions = HStack(BatchButtonGap,
-                actions.Cast<Element>().ToArray())
-                .HAlign(HorizontalAlignment.Right);
-            var selectionLabel = t.Format("Vault.SelectedCount", lastBatchCount.Current);
-            var batchBar = Border(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                Caption(selectionLabel).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(selectionLabel)
-                    .Margin(0, 0, 8, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
-                batchActions.Grid(row: 0, column: 1)))
-                .Ref(batchBarRef).OnMountAdd(bar => bar.Visibility = Visibility.Collapsed)
-                .Background(Theme.Ref(Props.Material == Material.Solid
-                    ? "SolidBackgroundFillColorBaseBrush" : "AcrylicInAppFillColorDefaultBrush"))
-                .Padding(BatchBarHorizontalPadding, BatchBarVerticalPadding)
-                .BorderBrush(Theme.Ref("SurfaceStrokeColorFlyoutBrush")).BorderThickness(BatchBarBorderWidth)
-                .CornerRadius(Radius).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Bottom)
-                .Margin(8, 0, 8, BatchBarBottomInset).IsHitTestVisible(hasSelection)
-                .OnSizeChanged((bar, args) => batchLayout.Update((Border)bar, args.NewSize.Width))
-                .WithKey("batch-actions");
-            var nameSort = Props.Sort.Field == VaultSortField.Name;
+            actions.Add(new VaultBatchCommand(DeleteLabel(t, filter == Trash), "\uE74D", () => Delete(SelectedItems(latestSelection.Current)),
+                batchEnabled && checkedItems.All(item => item.CanDelete), Destructive: true));
+            actions.Add(new VaultBatchCommand(t.Get("Common.Cancel"), "\uE711", () => ClearBatchSelection(), batchEnabled));
+            var batchBar = new ComponentElement(typeof(VaultBatchActionBar),
+                new VaultBatchProps(t, Props.Material, checkedItems.Length, actions)).WithKey("batch-actions");
+
+            var nameSort = effectiveSort is { Field: VaultSortField.Name };
+            var nameDescending = effectiveSort?.Descending == true;
             var nameHeader = t.Get("Common.Name");
-            var sortStatus = SortLabel(t, Props.Sort);
+            var sortStatus = effectiveSort is { } currentSort ? SortLabel(t, currentSort) : t.Get("Vault.SortRelevance");
             const int headerPadding = 6;
             var paneOnly = pane is not null && compactWorkspace;
             var splitPane = pane is not null && !paneOnly;
@@ -601,15 +669,15 @@ internal sealed partial class VaultWindow
                         VaultSelectionBox(ThreeStateCheckBox(allSelected, next =>
                         {
                             if (next == allSelected) return;
-                            if (allSelected == true) Mark([]);
+                            if (allSelected == true) ClearBatchSelection();
                             else SelectAll();
                         }), t.Get("Vault.SelectAll"), canSelect && selectableIds.Length > 0)
                             .ToolTip(allSelected == true ? t.Get("Vault.ClearSelection") : t.Get("Vault.SelectAll"))
                             .Grid(row: 0, column: 0),
                         Button(HStack(6, Caption(nameHeader).Foreground(Theme.SecondaryText),
-                            nameSort ? Glyph(SortDirectionGlyph(Props.Sort.Descending), 12) : null),
-                            () => Props.SetSort(new(VaultSortField.Name, nameSort && !Props.Sort.Descending)))
-                            .AutomationName(nameHeader).ItemStatus(nameSort ? SortDirectionLabel(t, Props.Sort.Descending) : "")
+                            nameSort ? Glyph(SortDirectionGlyph(nameDescending), 12) : null),
+                            () => ChangeSort(new VaultItemSort(VaultSortField.Name, nameSort && !nameDescending)))
+                            .AutomationName(nameHeader).ItemStatus(nameSort ? SortDirectionLabel(t, nameDescending) : "")
                             .SubtleButton().CornerRadius(Radius).Padding(headerPadding, 4).IsEnabled(canSelect)
                             .HAlign(HorizontalAlignment.Left).VAlign(VerticalAlignment.Center)
                             .Margin(VaultRowNameBorder + VaultRowNamePadding + VaultRowIconSize + VaultRowIconGap - headerPadding, 0, 0, 0)
@@ -619,7 +687,8 @@ internal sealed partial class VaultWindow
                         .Padding(VaultRowPadding, 0, VaultRowPadding + VaultRowEndMargin, 4).Grid(row: 0, column: 0),
                     itemList.Grid(row: 1, column: 0),
                     batchBar.Grid(row: 1, column: 0)).Grid(row: 0, column: 0)
-                    .IsVisible(!paneOnly),
+                    .IsVisible(!paneOnly).OnSizeChanged((_, args) =>
+                        setRoomForQuickCopy(args.NewSize.Width >= QuickCopyMinimumListWidth)),
                 !splitPane ? null : new XamlHostElement(
                     static () => new VaultPaneSplitter(), control => ((VaultPaneSplitter)control).Configure(
                         Props.PaneWidth, Props.SavePaneWidth, t.Get("Vault.ResizePane")))
@@ -634,9 +703,12 @@ internal sealed partial class VaultWindow
             var folderNavigationEnabled = draft is null && !Props.Busy;
             Action<Guid> openFolder = currentFolder is null ? Props.OpenSharedFolder : id => Props.Navigate(FolderRoute(id));
             var children = (IReadOnlyList<VaultFolderNode>?)folderNode?.Children
-                ?? (currentCollection is null ? organizationTree?.Roots : null) ?? [];
+                ?? (currentCollection is null && !unassigned ? organizationTree?.Roots : null) ?? [];
             Element? breadcrumbs = null;
-            if (folderPath.Count > 0)
+            if (unassigned && organizationTree is { Organization: var recoveryOwner })
+                breadcrumbs = FolderPathBar(t, t.Get("Vault.FilterSharedFolders"), () => Props.Navigate(SharedFoldersPageRoute), [],
+                    openFolder, folderNavigationEnabled, (recoveryOwner.Name, () => Props.Navigate(OrganizationPrefix + recoveryOwner.Id.ToString("N"))));
+            else if (folderPath.Count > 0)
             {
                 breadcrumbs = currentFolder is not null
                     ? FolderPathBar(t, t.Get("Vault.FilterMyFolders"), () => Props.Navigate(FolderGroup), folderPath,
@@ -656,11 +728,11 @@ internal sealed partial class VaultWindow
                             : t.Format("Vault.SearchIn", filterTitle))
                         .AutomationName(t.Get("Common.SearchVault")).CornerRadius(Radius).Grid(row: 0, column: 0),
                         Border(ActionMenu(ActionGlyph(t.Get("Vault.Sort"), "\uE8CB").ToolTip(sortStatus)
-                            .ItemStatus(sortStatus).IsEnabled(canSelect), SortActions(t, Props.Sort, Props.SetSort)))
+                            .ItemStatus(sortStatus).IsEnabled(canSelect), SortActions(t, effectiveSort, advancedSearch, ChangeSort)))
                             .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)) with { ColumnSpacing = 8 },
-                    FilterBar(t, filterOptions, Props.Browse, scopeFilters, defaultCollection,
-                        !Props.Busy && draft is null, showPersonalFolders: currentFolder is null,
-                        showSharedFolders: currentCollection is null, ChangeFilters),
+                    FilterBar(t, unassigned ? filterOptions with { Vaults = [] } : filterOptions, Props.Browse, scopeFilters, defaultCollection,
+                        !Props.Busy && draft is null, showPersonalFolders: currentFolder is null && !unassigned,
+                        showSharedFolders: currentCollection is null && !unassigned, ChangeFilters),
                     vault.Unavailable > 0
                         ? Description(t.Format("Vault.UnavailableCount", vault.Unavailable))
                         : null,
@@ -693,6 +765,7 @@ internal sealed partial class VaultWindow
                 authorization is null ? null : new ComponentElement(typeof(ItemAuthorizationDialog),
                     new ItemAuthorizationProps(t, Props.Session, authorization, Props.Generator.Theme, () => setAuthorization(null)))
                     .WithKey("item-authorization"),
+                authorization is null && cloneConfirmation is { } confirmation ? ConfirmClone(confirmation) : null,
                 history is null ? null : DialogChrome.Create(t, t.Get("Vault.PasswordHistory"),
                     ScrollView(VStack(12, history.Select((entry, index) =>
                         new ComponentElement(typeof(DetailSecretField), new DetailSecretProps(t,
@@ -708,10 +781,28 @@ internal sealed partial class VaultWindow
                         setFolderPreviewRows(args.NewSize.Height >= 720 ? 3 : args.NewSize.Height >= 580 ? 2 : 1);
                 }).Set(control =>
                 {
+                    if (Props.TakeShortcut() is { } shortcut)
+                    {
+                        void Dispatch() => control.DispatcherQueue.TryEnqueue(() =>
+                        {
+                            if (!active.Current || !control.IsLoaded || !Props.Session.IsUnlocked) return;
+                            if (shortcut == VaultShortcut.FocusSearch) FocusSearch();
+                            else CreateItem(1);
+                        });
+
+                        if (control.IsLoaded) Dispatch();
+                        else control.Loaded += OnLoaded;
+                        void OnLoaded(object sender, RoutedEventArgs args)
+                        {
+                            control.Loaded -= OnLoaded;
+                            Dispatch();
+                        }
+                    }
+
                     var viewing = selected is not null && draft is null && !Props.Busy;
                     DesktopAccelerators.Update(control,
                     [
-                        new(VirtualKey.F, () => searchBox.Current?.Focus(FocusState.Keyboard), Enabled: draft is null),
+                        new(VirtualKey.F, FocusSearch, Enabled: draft is null),
                         new(VirtualKey.N, () => CreateItem(1), Enabled: canCreateItem && !Props.Busy && draft is null),
                         new(VirtualKey.U, () =>
                         {
@@ -778,7 +869,9 @@ internal sealed partial class VaultWindow
                 var prompt = items.Length == 1
                     ? t.Format("Vault.ConfirmArchiveItem", items[0].Name)
                     : t.Format("Vault.ConfirmArchiveItems", items.Length);
-                return (ContentDialog(label, Description(prompt), label).Closed(result =>
+                var content = VStack(8, Description(prompt), items.Any(item => item.OrganizationId is not null)
+                    ? Description(t.Get("Vault.SharedArchiveScope")) : null);
+                return (ContentDialog(label, content, label).Closed(result =>
                 {
                     setConfirmArchive(null);
                     if (result == ContentDialogResult.Primary)
@@ -828,311 +921,95 @@ internal sealed partial class VaultWindow
             }
 
             void OpenEditor(VaultItem item, bool clone = false)
-                => WithAccess([item.Id], item.Name, access =>
-                {
-                    ReleasePane(); paneAccess.Current = access;
-                    OpenAuthorizedEditor(item, clone);
-                });
-
-            void OpenAuthorizedEditor(VaultItem item, bool clone)
             {
-                if (Props.Busy) return;
+                if (pendingClone.Current is not null) return;
+                WithAccess([item.Id], item.Name, access =>
+                {
+                    try
+                    {
+                        if (clone && Props.Session.ReadClonePreview(item.Id) is { } preview)
+                        {
+                            if (preview.HasPasskeys)
+                            {
+                                var confirmation = new CloneConfirmation(Guid.NewGuid(), preview, access);
+                                pendingClone.Current = confirmation;
+                                setCloneConfirmation(confirmation);
+                            }
+                            else OpenClone(preview, access);
+                            return;
+                        }
+                        if (!clone && Props.Session.ReadEditDraft(item.Id) is { } editable)
+                        {
+                            ShowEditor(item.Id, editable, access);
+                            return;
+                        }
+                    }
+                    catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException or VaultInputException) { }
+                    access.Dispose();
+                    Props.Notify(t.Get("Vault.ThisItemCannotBeEdited"), InfoBarSeverity.Error);
+                });
+            }
+
+            Element ConfirmClone(CloneConfirmation request) =>
+                (ContentDialog(t.Get("Vault.ClonePasskeysTitle"),
+                    Description(t.Get("Vault.ClonePasskeysPrompt")).TextWrapping(), t.Get("Common.Continue"))
+                    .Closed(result =>
+                    {
+                        if (!ReferenceEquals(pendingClone.Current, request)) return;
+                        pendingClone.Current = null;
+                        if (!active.Current) { request.Access.Dispose(); return; }
+                        setCloneConfirmation(null);
+                        if (result == ContentDialogResult.Primary && !Props.Busy && Props.Session.IsUnlocked)
+                            OpenClone(request.Source, request.Access);
+                        else request.Access.Dispose();
+                    }) with
+                {
+                    IsOpen = true,
+                    CloseButtonText = t.Get("Common.Cancel"),
+                    DefaultButton = ContentDialogButton.Close,
+                }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Generator.Theme)
+                    .WithKey($"clone-passkeys:{request.Key:N}");
+
+            void OpenClone(VaultClonePreview preview, VaultItemAccess access)
+            {
                 try
                 {
-                    if (Props.Session.ReadEditDraft(item.Id) is { } editable && (!clone || !editable.SecretsHidden))
+                    if (Props.Session.ReadCloneDraft(preview) is { } clone)
                     {
-                        select(item.Id);
-                        if (clone)
+                        var fields = new Dictionary<string, string>(clone.Fields)
                         {
-                            var fields = new Dictionary<string, string>(editable.Fields)
-                            {
-                                ["name"] = t.Format("Vault.CloneName", item.Name),
-                            };
-                            edit(editable with { Id = Guid.Empty, CloneSource = item.Id, FolderId = item.FolderId, Fields = fields });
-                        }
-                        else edit(editable);
+                            ["name"] = t.Format("Vault.CloneName", clone.Fields["name"]),
+                        };
+                        ShowEditor(preview.Id, clone with { Fields = fields }, access);
                         return;
                     }
                 }
                 catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException or VaultInputException) { }
+                access.Dispose();
+                Props.Notify(t.Get("Vault.CloneSourceChanged"), InfoBarSeverity.Warning);
+            }
+
+            void ShowEditor(Guid id, VaultEditDraft editable, VaultItemAccess access)
+            {
                 ReleasePane();
-                Props.Notify(t.Get("Vault.ThisItemCannotBeEdited"), InfoBarSeverity.Error);
+                paneAccess.Current = access;
+                select(id);
+                edit(editable);
             }
         }
 
-        private Element Details(UiText t, VaultItem item, VaultItems vault, Action close, Action edit, Action delete, Action history,
-            Action authorize, Action share, Action<VaultMutation> mutate)
-        {
-            var folder = vault.Folders.FirstOrDefault(value => value.Id == item.FolderId)?.Name;
-            VaultItemDetails? data = null;
-            if (item.CanRead)
-            {
-                try { data = Props.Session.ReadItemDetails(item.Id); }
-                catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
-            }
-
-            var copyLabel = t.Get("Common.Copy");
-            Element CopyValue(string value) => ActionGlyph(copyLabel, "\uE8C8", () => Props.Copy(value));
-            Element SecretField(string label, string field, int index = -1) => !item.CanReadSensitive
-                ? DetailField(label, "••••••••", null)
-                : new ComponentElement(typeof(DetailSecretField), new DetailSecretProps(t, label,
-                    () => Props.Session.ReadItemSecret(item.Id, item.Modified, field, index),
-                    Props.Copy, Props.Notify)).WithKey($"{item.Id:N}:{item.Modified:O}:{field}:{index}");
-
-            var itemFields = data?.Fields
-                .Where(field => field.Key is not ("name" or "notes" or "totp") && field.Value.Length > 0)
-                .Select(field =>
-                {
-                    var label = VaultEditor.FieldLabel(t, field.Key);
-                    var display = VaultEditor.DisplayField(t, field.Key, field.Value);
-                    return VaultSession.IsSensitiveField(field.Key) ? SecretField(label, field.Key)
-                        : DetailField(label, display, CopyValue(display));
-                }).ToArray() ?? [];
-            var websites = data?.Websites.Where(website => website.Address.Length > 0).Select(website =>
-            {
-                var uri = WebsiteUri(website.Address);
-                return DetailField(t.Get("Vault.Website"), website.Address,
-                    HStack(2, uri is null ? null : ActionGlyph(t.Get("Vault.OpenWebsite"), "\uE8A7", () => OpenWebsite(uri)),
-                        CopyValue(website.Address)));
-            }).ToArray() ?? [];
-            var customFields = data?.CustomFields.Select(field =>
-            {
-                var name = field.Name.Length == 0 ? t.Get("Vault.UnnamedField") : field.Name;
-                return field.Type switch
-                {
-                    VaultFieldType.Hidden => field.Value.Length == 0 ? DetailField(name, "", null)
-                        : SecretField(name, "", field.SourceIndex),
-                    VaultFieldType.Boolean => DetailField(name, field.Value.Equals("true", StringComparison.OrdinalIgnoreCase)
-                        ? t.Get("Common.Yes") : t.Get("Common.No"), null),
-                    VaultFieldType.Linked => DetailField(name, VaultEditor.LinkedFields(item.Type)
-                        .FirstOrDefault(link => link.Id == field.LinkedId).Field is { } linked
-                            ? VaultEditor.FieldLabel(t, linked) : t.Get("Vault.LinkedField"), null),
-                    VaultFieldType.Text => DetailField(name, field.Value, CopyValue(field.Value)),
-                    _ => DetailField(name, t.Get("Vault.UnknownFieldType"), null),
-                };
-            }).ToArray() ?? [];
-            var notes = data?.Fields.GetValueOrDefault("notes");
-            var details = VStack(12,
-                Surface(HStack(12, IconFor(Props.Account, item, 44), VStack(5, BodyStrong(item.Name).TextWrapping(),
-                    Description(item.OrganizationName ?? folder ?? ItemType(t, item.Type))))),
-                item.OrganizationId is null ? null : Description(t.Get("Vault.OrganizationVault") + " · "
-                    + (item.Editable ? t.Get("Vault.CanEdit") : t.Get("Vault.ReadOnly"))),
-                item.CanReadSensitive ? null : Description(t.Get("Vault.SensitiveFieldsHidden")),
-                item.RequiresMasterPassword && Props.Session.RequiresItemAuthorization((Guid[])[item.Id])
-                    ? IconButton(t.Get("ItemAuthorization.VerifyMasterPassword"), "\uE72E", authorize).AccentButton()
-                    : item.CanRead && data is null ? Description(t.Get("Vault.CouldNotReadItemContents")) : null,
-                itemFields.Length == 0 ? null : Surface(VStack(12,
-                    Caption(item.Type == 1 ? t.Get("Vault.LoginCredentials") : ItemKind(t, item.Type)).Foreground(Theme.SecondaryText),
-                    VStack(12, itemFields))),
-                item.HasTotp ? VerificationCodeCard(t, Props.Session, item, Props.Copy) : null,
-                websites.Length == 0 ? null : Surface(VStack(12, websites)),
-                data?.Passkeys is not { Count: > 0 } passkeys ? null : Surface(VStack(8,
-                    Caption(t.Get("Vault.Passkeys")).Foreground(Theme.SecondaryText),
-                    VStack(8, passkeys.Select(passkey => DetailField(passkey.RelyingParty, passkey.UserName, null)
-                        .WithKey(passkey.SourceIndex.ToString())).ToArray()))),
-                string.IsNullOrEmpty(notes) ? null : Surface(DetailField(t.Get("Common.Notes"), notes, CopyValue(notes))),
-                customFields.Length == 0 ? null : Surface(VStack(12,
-                    Caption(t.Get("Vault.CustomFields")).Foreground(Theme.SecondaryText), VStack(12, customFields))),
-                item.HasPasswordHistory ? IconButton(t.Get("Vault.PasswordHistory"), "\uE81C", history) : null);
-            return ItemPane(t.Format("Vault.ViewItem", t.InSentence(ItemKind(t, item.Type))), details,
-                HStack(4, item.CanShare ? ActionGlyph(t.Get("Sharing.ShareViaLink"), "\uE72D", share)
-                    .IsEnabled(!Props.Busy) : null, ActionGlyph(t.Get("Vault.CloseDetails"), "\uE711", close)),
-                !item.CanModify && !item.CanRead ? null : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                    item.Editable ? IconButton(t.Get("Common.Edit"), "\uE70F", edit)
-                        .AccentButton().IsEnabled(!Props.Busy).HAlign(HorizontalAlignment.Left).Grid(row: 0, column: 0) : null,
-                    HStack(8,
-                        item.IsDeleted
-                            ? item.CanRestore ? ActionGlyph(t.Get("Vault.Restore"), "\uE777", () => mutate(VaultMutation.Restore)).IsEnabled(!Props.Busy) : null
-                            : item.CanArchive ? ActionGlyph(item.IsArchived ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
-                                () => mutate(item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive)).IsEnabled(!Props.Busy) : null,
-                        item.CanDelete ? DeleteButton(t, delete, !Props.Busy, iconOnly: true, permanent: item.IsDeleted) : null)
-                        .Grid(row: 0, column: 1)));
-        }
     }
 
-    private sealed record DetailSecretProps(UiText Text, string Label, Func<string?> Read, Action<string> Copy,
-        Action<string, InfoBarSeverity> Notify);
-
-    private sealed class DetailSecretField : Component<DetailSecretProps>
+    private static VaultAction[] SortActions(UiText t, VaultItemSort? sort, bool advanced, Action<VaultItemSort?> change)
     {
-        public override Element Render()
-        {
-            var (revealed, setRevealed) = UseState<string?>(null);
-            var t = Props.Text;
-
-            string? Read()
-            {
-                try
-                {
-                    if (Props.Read() is { } value) return value;
-                }
-                catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
-                Props.Notify(t.Get("Vault.CouldNotReadThisField"), InfoBarSeverity.Error);
-                return null;
-            }
-
-            return DetailField(Props.Label, revealed ?? SecretMask, HStack(2,
-                SecretVisibility(t, revealed is not null, () => setRevealed(revealed is null ? Read() : null)),
-                ActionGlyph(t.Get("Common.Copy"), "\uE8C8", () =>
-                {
-                    if (Read() is { } value) Props.Copy(value);
-                })));
-        }
-    }
-
-    private static Element IconFor(AccountProfile account, VaultItem item, double size)
-    {
-        var uri = item.Type == 1 && !item.IsDeleted && item.CanLoadWebsiteIcon ? WebsiteIconUri(account, item.Website) : null;
-        return uri is null ? Tile(ItemGlyph(item.Type), size) :
-            new XamlHostElement(() => new WebsiteIconView(uri, size)).WithKey(uri).AccessibilityHidden();
-    }
-
-    private static Element DetailField(string label, string value, Element? actions) =>
-        Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-            VStack(4, Caption(label).Foreground(Theme.SecondaryText), Body(value).TextWrapping()).Grid(row: 0, column: 0),
-            actions?.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1));
-
-    private const double BatchIconSize = 16;
-    private const double BatchIconButtonWidth = 36;
-    private const double BatchButtonHeight = 40;
-    private const double BatchLabelButtonPadding = 15;
-    private const double BatchIconButtonPadding = 9;
-    private const double BatchButtonGap = 6;
-    private const double BatchLabelGap = 5;
-    private const double BatchBarHorizontalPadding = 8;
-    private const double BatchBarVerticalPadding = 7;
-    private const double BatchBarBorderWidth = 1;
-    private const double BatchBarHeight = BatchButtonHeight + 2 * (BatchBarVerticalPadding + BatchBarBorderWidth);
-    private const double BatchBarBottomInset = 8;
-    private sealed class BatchActionLayout
-    {
-        private const double SelectionLabelWidth = 64;
-        private const double ButtonBorderAllowance = 2;
-        private static readonly TimeSpan TransitionDuration = TimeSpan.FromMilliseconds(150);
-        private double _availableWidth = -1;
-        private Storyboard? _transition;
-
-        public void Stop()
-        {
-            _transition?.Stop();
-            _transition = null;
-        }
-
-        public void Update(Border bar, double availableWidth)
-        {
-            if (availableWidth <= 0 || bar.Child is not Grid surface
-                || surface.Children[1] is not StackPanel actions) return;
-
-            var buttons = actions.Children.Cast<Button>().Select(button =>
-            {
-                var content = (StackPanel)button.Content;
-                var label = (TextBlock)content.Children[1];
-                var measure = new TextBlock
-                {
-                    Text = label.Text, FontFamily = label.FontFamily, FontSize = label.FontSize,
-                    FontWeight = label.FontWeight, IsTextScaleFactorEnabled = label.IsTextScaleFactorEnabled,
-                };
-                measure.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                var labelWidth = Math.Ceiling(measure.DesiredSize.Width);
-                var fullWidth = Math.Max(BatchIconButtonWidth, BatchIconSize + labelWidth + BatchLabelGap
-                    + 2 * BatchLabelButtonPadding + ButtonBorderAllowance);
-                return (Button: button, Content: content, Label: label, LabelWidth: labelWidth, FullWidth: fullWidth);
-            }).ToArray();
-            var horizontalInsets = 2 * (BatchBarHorizontalPadding + BatchBarBorderWidth);
-            var actionGaps = (buttons.Length - 1) * BatchButtonGap;
-            var requiredWidth = buttons.Sum(item => item.FullWidth) + actionGaps + horizontalInsets + SelectionLabelWidth;
-            var show = availableWidth >= requiredWidth;
-            var wasMeasured = _availableWidth > 0;
-            _availableWidth = availableWidth;
-            if (buttons.All(item => item.Button.GetAnimationBaseValue(FrameworkElement.WidthProperty) is double width
-                && width == (show ? item.FullWidth : BatchIconButtonWidth))) return;
-
-            // Compress a width jump into the visible area before animating, keeping the leftmost action reachable.
-            var compactWidth = buttons.Length * BatchIconButtonWidth;
-            var shownWidth = buttons.Sum(item => double.IsFinite(item.Button.Width) ? item.Button.Width : BatchIconButtonWidth);
-            var actionWidth = Math.Max(compactWidth, availableWidth - horizontalInsets - actionGaps - SelectionLabelWidth);
-            var fraction = shownWidth <= actionWidth ? 1 : (actionWidth - compactWidth) / (shownWidth - compactWidth);
-            var initial = buttons.Select(item => (item.Button.Width, item.Label.Width, item.Label.Opacity, item.Content.Spacing)).ToArray();
-            Stop();
-            var transition = wasMeasured && new UISettings().AnimationsEnabled
-                ? new Storyboard { FillBehavior = FillBehavior.Stop } : null;
-            for (var index = 0; index < buttons.Length; index++)
-            {
-                var (button, content, label, fullLabelWidth, fullWidth) = buttons[index];
-                var (width, labelWidth, opacity, spacing) = initial[index];
-                var targetWidth = show ? fullWidth : BatchIconButtonWidth;
-                var targetLabelWidth = show ? fullLabelWidth : 0;
-                var targetOpacity = show ? 1 : 0;
-                var targetSpacing = show ? BatchLabelGap : 0;
-                button.Width = targetWidth;
-                label.Width = targetLabelWidth;
-                label.Opacity = targetOpacity;
-                content.Spacing = targetSpacing;
-                if (transition is null) continue;
-                Add(button, nameof(FrameworkElement.Width), BatchIconButtonWidth + (width - BatchIconButtonWidth) * fraction,
-                    targetWidth, dependent: true);
-                Add(label, nameof(FrameworkElement.Width), labelWidth * fraction, targetLabelWidth, dependent: true);
-                Add(label, nameof(UIElement.Opacity), opacity, targetOpacity, dependent: false);
-                Add(content, nameof(StackPanel.Spacing), spacing * fraction, targetSpacing, dependent: true);
-            }
-            _transition = transition;
-            transition?.Begin();
-
-            void Add(DependencyObject target, string property, double from, double to, bool dependent)
-            {
-                if (!double.IsFinite(from) || Math.Abs(from - to) < 0.1) return;
-                var motion = new DoubleAnimation
-                {
-                    From = from, To = to, Duration = new Duration(TransitionDuration), EnableDependentAnimation = dependent,
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-                };
-                Storyboard.SetTarget(motion, target);
-                Storyboard.SetTargetProperty(motion, property);
-                transition!.Children.Add(motion);
-            }
-        }
-    }
-
-    private static void ApplyBatchDeleteStyle(Button button)
-    {
-        if (button.Resources.ThemeDictionaries.Count != 0) return;
-        button.Resources.ThemeDictionaries.Add("Default", BatchDeleteResources(dark: true));
-        button.Resources.ThemeDictionaries.Add("Light", BatchDeleteResources(dark: false));
-        button.Resources.ThemeDictionaries.Add("HighContrast", new ResourceDictionary());
-    }
-
-    private static ResourceDictionary BatchDeleteResources(bool dark)
-    {
-        var hover = new SolidColorBrush(dark
-            ? Windows.UI.Color.FromArgb(255, 255, 153, 164) : Windows.UI.Color.FromArgb(255, 196, 43, 28));
-        var pressed = new SolidColorBrush(dark
-            ? Windows.UI.Color.FromArgb(255, 231, 123, 137) : Windows.UI.Color.FromArgb(255, 163, 32, 23));
-        var onRed = new SolidColorBrush(dark ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.White);
-        return new ResourceDictionary
-        {
-            ["ButtonBackgroundPointerOver"] = hover,
-            ["ButtonBorderBrushPointerOver"] = hover,
-            ["ButtonForegroundPointerOver"] = onRed,
-            ["ButtonBackgroundPressed"] = pressed,
-            ["ButtonBorderBrushPressed"] = pressed,
-            ["ButtonForegroundPressed"] = onRed,
-        };
-    }
-
-    private static string DeleteLabel(UiText t, bool permanent) => permanent
-        ? t.Get("Vault.PermanentlyDelete") : t.Get("Common.Delete");
-
-    private static ButtonElement DeleteButton(UiText t, Action delete, bool enabled, bool iconOnly = false, bool permanent = false)
-    {
-        var label = DeleteLabel(t, permanent);
-        return (iconOnly ? ActionGlyph(label, "\uE74D", delete) : IconButton(label, "\uE74D", delete))
-            .Foreground(Theme.Ref("SystemFillColorCriticalBrush")).IsEnabled(enabled);
-    }
-
-    private static VaultAction[] SortActions(UiText t, VaultItemSort sort, Action<VaultItemSort> change) =>
-        Enum.GetValues<VaultSortField>().SelectMany(field => new[] { new VaultItemSort(field, false), new VaultItemSort(field, true) })
+        var options = Enum.GetValues<VaultSortField>()
+            .SelectMany(field => new[] { new VaultItemSort(field, false), new VaultItemSort(field, true) })
             .Select(option => new VaultAction(SortLabel(t, option), option == sort ? "\uE73E" : SortDirectionGlyph(option.Descending),
                 () => change(option))).ToArray();
+        return advanced
+            ? [new VaultAction(t.Get("Vault.SortRelevance"), sort is null ? "\uE73E" : "\uE721", () => change(null)), .. options]
+            : options;
+    }
 
     private static string SortLabel(UiText t, VaultItemSort sort)
     {
@@ -1156,6 +1033,10 @@ internal sealed partial class VaultWindow
         if (item.IsDeleted) return false;
         if (filter == Archive) return item.IsArchived;
         if (item.IsArchived) return false;
+        if (filter.StartsWith(UnassignedPrefix, StringComparison.Ordinal))
+            return TryReadUnassignedRoute(filter, out var owner) && item.OrganizationId == owner
+                && item.IsUnassignedOrganizationItem && item.CanRead;
+        if (item.IsUnassignedOrganizationItem) return false;
         if (filter == Favorites) return item.Favorite;
         if (filter == NoFolder) return item.FolderId is null;
         if (filter == Personal) return item.OrganizationId is null;
@@ -1177,6 +1058,7 @@ internal sealed partial class VaultWindow
         if (filter == Favorites) return t.Get("Settings.Favorites");
         if (filter == NoFolder) return t.Get("Common.NoFolder");
         if (filter == Personal) return t.Get("Vault.MyVault");
+        if (filter.StartsWith(UnassignedPrefix, StringComparison.Ordinal)) return t.Get("Vault.Unassigned");
         if (filter.StartsWith(OrganizationPrefix, StringComparison.Ordinal) && Guid.TryParse(filter[OrganizationPrefix.Length..], out var organization))
             return vault.Organizations.FirstOrDefault(item => item.Id == organization)?.Name ?? t.Get("Vault.OrganizationVault");
         if (filter.StartsWith(CollectionPrefix, StringComparison.Ordinal) && Guid.TryParse(filter[CollectionPrefix.Length..], out var collection))

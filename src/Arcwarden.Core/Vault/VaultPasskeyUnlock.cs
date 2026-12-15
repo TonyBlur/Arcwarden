@@ -18,14 +18,14 @@ public sealed partial class VaultSession
 
     internal bool HasPasskeyUnlock
     {
-        get { lock (_state) return !_disposed && _key is null && ReadPasskeyEnvelopes().Length != 0; }
+        get { lock (_state) return !_disposed && _viewActive && _key is null && ReadPasskeyEnvelopes().Length != 0; }
     }
 
     internal PasskeyUnlockAttempt? BeginPasskeyUnlock()
     {
         lock (_state)
         {
-            if (_disposed || _key is not null) return null;
+            if (_disposed || !_viewActive || _key is not null) return null;
             var credentials = ReadPasskeyEnvelopes().Select(option => option.CredentialId).ToArray();
             return WebAuthnRequest.CreatePasskeyUnlock(_account, credentials) is { } request
                 ? new(this, _itemAccessEpoch, request) : null;
@@ -43,7 +43,7 @@ public sealed partial class VaultSession
         lock (_state)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (_disposed || _key is not null || _itemAccessEpoch != attempt.Epoch) return false;
+            if (_disposed || !_viewActive || _key is not null || _itemAccessEpoch != attempt.Epoch) return false;
             envelope = ReadPasskeyEnvelopes().FirstOrDefault(option => option.CredentialId.AsSpan().SequenceEqual(credential));
         }
         if (envelope is null) return false;

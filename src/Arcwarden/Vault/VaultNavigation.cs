@@ -24,6 +24,7 @@ internal sealed partial class VaultWindow
     private const string TypePrefix = "vault:type:";
     private const string Personal = "vault:personal";
     private const string OrganizationPrefix = "vault:organization:";
+    private const string UnassignedPrefix = "vault:unassigned:";
     private const string CollectionPrefix = "vault:collection:";
     private const string PinnedCollectionPrefix = "vault:pinned-collection:";
     private const string PinnedGroup = "sidebar:pinned";
@@ -118,6 +119,9 @@ internal sealed partial class VaultWindow
                         {
                             Children = [.. defaultCollections[organization.Id]
                                 .Select(folder => SidebarItem(t.Get("Vault.FilterMyItems"), "\uE77B", SharedFolderRoute(folder.Id))),
+                                .. (organization.CanViewUnassigned
+                                    ? new[] { SidebarItem(t.Get("Vault.Unassigned"), "\uE8B7", UnassignedRoute(organization.Id)) }
+                                    : []),
                                 .. tree.Roots.Select(SharedFolderItem)],
                         });
                     }
@@ -176,6 +180,10 @@ internal sealed partial class VaultWindow
             return canonical = FolderGroup;
         if (vault is null) return page;
         var sharedFallback = vault.Organizations.Count > 0 ? SharedFoldersPageRoute : Vault;
+        if (page.StartsWith(UnassignedPrefix, StringComparison.Ordinal))
+            return TryReadUnassignedRoute(page, out var organization)
+                && vault.Organizations.Any(owner => owner.Id == organization && owner.CanViewUnassigned)
+                ? page : canonical = sharedFallback;
         if (page.StartsWith(CollectionPrefix, StringComparison.Ordinal))
             return Guid.TryParseExact(page.AsSpan(CollectionPrefix.Length), "N", out var collection)
                 && VaultSharedFolders.FindVisible(vault, collection) is not null ? page : canonical = sharedFallback;
@@ -189,6 +197,15 @@ internal sealed partial class VaultWindow
     }
 
     private static string SharedFolderRoute(Guid id) => CollectionPrefix + id.ToString("N");
+
+    private static string UnassignedRoute(Guid organization) => UnassignedPrefix + organization.ToString("N");
+
+    private static bool TryReadUnassignedRoute(string page, out Guid organization)
+    {
+        organization = default;
+        return page.StartsWith(UnassignedPrefix, StringComparison.Ordinal)
+            && Guid.TryParseExact(page.AsSpan(UnassignedPrefix.Length), "N", out organization) && organization != Guid.Empty;
+    }
 
     private static string PinnedFolderRoute(Guid root, Guid id) => $"{PinnedCollectionPrefix}{root:N}/{id:N}";
 

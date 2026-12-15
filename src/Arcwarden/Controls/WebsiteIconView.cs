@@ -31,7 +31,7 @@ internal sealed partial class WebsiteIconView : Grid
         Children.Add(image);
         image.ImageOpened += (_, _) => UpdateFallback();
         image.ImageFailed += (_, _) => UpdateFallback();
-        image.Source = WebsiteIconCache.Get(uri, imageSize);
+        image.Source = WebsiteIconCache.Get(uri);
         UpdateFallback();
 
         void UpdateFallback() => fallback.Visibility = image.Source is BitmapImage { PixelWidth: > 0, PixelHeight: > 0 }
@@ -42,28 +42,30 @@ internal sealed partial class WebsiteIconView : Grid
 internal sealed class WebsiteIconCache
 {
     private const int Capacity = 128;
+    // The detail pane is the largest consumer. Smaller views scale this same decoded image.
+    private const int SharedDecodeWidth = 36;
     private const double FailureRetryMilliseconds = 30_000;
 
     // BitmapImage belongs to the UI thread that created it.
     [ThreadStatic]
     private static WebsiteIconCache? _current;
-    private readonly Dictionary<(string Uri, int Width), LinkedListNode<Entry>> _entries = [];
+    private readonly Dictionary<string, LinkedListNode<Entry>> _entries = new(StringComparer.Ordinal);
     private readonly LinkedList<Entry> _recency = [];
 
-    private sealed class Entry((string Uri, int Width) key, BitmapImage bitmap)
+    private sealed class Entry(string uri, BitmapImage bitmap)
     {
-        public (string Uri, int Width) Key { get; } = key;
+        public string Uri { get; } = uri;
         public BitmapImage Bitmap { get; } = bitmap;
         public long? FailedAt { get; set; }
     }
 
-    internal static BitmapImage Get(string uri, int width) => (_current ??= new()).Find((uri, width));
+    internal static BitmapImage Get(string uri) => (_current ??= new()).Find(uri);
 
     internal static void Clear() => _current = null;
 
-    private BitmapImage Find((string Uri, int Width) key)
+    private BitmapImage Find(string uri)
     {
-        if (_entries.TryGetValue(key, out var existing))
+        if (_entries.TryGetValue(uri, out var existing))
         {
             _recency.Remove(existing);
             if (existing.Value.FailedAt is not { } failedAt || Environment.TickCount64 - failedAt < FailureRetryMilliseconds)
@@ -71,17 +73,17 @@ internal sealed class WebsiteIconCache
                 _recency.AddFirst(existing);
                 return existing.Value.Bitmap;
             }
-            _entries.Remove(key);
+            _entries.Remove(uri);
         }
 
-        var bitmap = new BitmapImage { DecodePixelType = DecodePixelType.Logical, DecodePixelWidth = key.Width };
-        var entry = new Entry(key, bitmap);
+        var bitmap = new BitmapImage { DecodePixelType = DecodePixelType.Logical, DecodePixelWidth = SharedDecodeWidth };
+        var entry = new Entry(uri, bitmap);
         bitmap.ImageFailed += (_, _) => entry.FailedAt = Environment.TickCount64;
-        bitmap.UriSource = new Uri(key.Uri);
-        _entries.Add(key, _recency.AddFirst(entry));
+        bitmap.UriSource = new Uri(uri);
+        _entries.Add(uri, _recency.AddFirst(entry));
         if (_entries.Count > Capacity && _recency.Last is { } oldest)
         {
-            _entries.Remove(oldest.Value.Key);
+            _entries.Remove(oldest.Value.Uri);
             _recency.RemoveLast();
         }
         return bitmap;

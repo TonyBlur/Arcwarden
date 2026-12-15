@@ -25,33 +25,42 @@ internal static partial class WindowsWebAuthn
         return assertion is null ? null : new VerificationCode(assertion.Json, (int)TwoFactorMethod.WebAuthn);
     }
 
-    internal static async Task<WebAuthnAssertion?> GetAssertionAsync(Window window, WebAuthnRequest challenge, CancellationToken cancellation)
+    internal static Task<WebAuthnAssertion?> GetAssertionAsync(Window window, WebAuthnRequest challenge, CancellationToken cancellation)
+    {
+        var owner = WinRT.Interop.WindowNative.GetWindowHandle(window);
+        return RunCredentialPromptAsync(ct => GetResponse(owner, challenge, ct), challenge.TimeoutMilliseconds, cancellation);
+    }
+
+    private static async Task<T?> RunCredentialPromptAsync<T>(Func<CancellationToken, T?> prompt, uint timeout,
+        CancellationToken cancellation) where T : class
     {
         cancellation.ThrowIfCancellationRequested();
-        var owner = WinRT.Interop.WindowNative.GetWindowHandle(window);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        deadline.CancelAfter(TimeSpan.FromMilliseconds(challenge.TimeoutMilliseconds));
+        deadline.CancelAfter(TimeSpan.FromMilliseconds(timeout));
         var operationCancellation = deadline.Token;
         if (Interlocked.CompareExchange(ref _operationPending, 1, 0) != 0)
             throw new COMException("A Windows WebAuthn operation is still active.");
 
         var operation = Task.Run(() =>
         {
-            try { return GetResponse(owner, challenge, operationCancellation); }
+            try { return prompt(operationCancellation); }
             finally { Volatile.Write(ref _operationPending, 0); }
         });
         try { return await operation.WaitAsync(operationCancellation).ConfigureAwait(false); }
         catch (OperationCanceledException)
         {
-            _ = DisposeLateAssertionAsync(operation);
+            _ = DisposeLatePromptAsync(operation);
             if (cancellation.IsCancellationRequested) throw;
             throw new COMException("Windows WebAuthn verification timed out.");
         }
     }
 
-    private static async Task DisposeLateAssertionAsync(Task<WebAuthnAssertion?> operation)
+    private static async Task DisposeLatePromptAsync<T>(Task<T?> operation) where T : class
     {
-        try { (await operation.ConfigureAwait(false))?.Dispose(); }
+        try
+        {
+            if (await operation.ConfigureAwait(false) is IDisposable result) result.Dispose();
+        }
         catch (Exception error) when (error is OperationCanceledException or COMException or BitwardenException
             or DllNotFoundException or EntryPointNotFoundException) { }
     }

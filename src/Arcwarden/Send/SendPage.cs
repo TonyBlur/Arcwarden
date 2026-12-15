@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Arcwarden.Core;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hooks;
@@ -22,12 +23,16 @@ internal sealed partial class VaultWindow
         private static readonly TimeSpan[] Lifetimes = [TimeSpan.FromHours(1), TimeSpan.FromDays(1), TimeSpan.FromDays(2),
             TimeSpan.FromDays(3), TimeSpan.FromDays(7), TimeSpan.FromDays(30)];
 
+        private static readonly TimeSpan SearchDebounce = TimeSpan.FromMilliseconds(100);
+        private sealed record SearchResult(VaultSession.SendList List, string Query, int? Type, SendEntry[] Entries);
+
         public override Element Render()
         {
             var props = Props;
             var t = props.Text;
             var window = UseWindow();
-            var (entries, setEntries) = UseState<SendEntry[]?>(null);
+            var (list, setList) = UseState<VaultSession.SendList?>(null);
+            var (searchResult, setSearchResult) = UseState<SearchResult?>(null);
             var (busy, setBusy) = UseState(false);
             var (creating, setCreating) = UseState(false);
             var (editing, setEditing) = UseState<SendEditDraft?>(null);
@@ -75,6 +80,42 @@ internal sealed partial class VaultWindow
             var chosenAudience = formType == 2 ? SendAudience.Email
                 : readOnly || restrictions.AllowsAudience(requestedAudience) ? requestedAudience : audienceChoices[0];
             var policyHours = restrictions.DeletionHours;
+            var query = search.Trim();
+            int? selectedType = filter == 0 ? null : filter - 1;
+            var ready = searchResult is { } result && ReferenceEquals(list, result.List)
+                && result.Query == query && result.Type == selectedType ? result : null;
+            var searching = query.Length > 0 && list?.Entries.Length > 0 && ready is null;
+
+            UseEffect(() =>
+            {
+                if (!searching || list is null) return () => { };
+                var dispatcher = DispatcherQueue.GetForCurrentThread();
+                var source = new CancellationTokenSource();
+                var cancellation = source.Token;
+                _ = FindAsync();
+                return () =>
+                {
+                    source.Cancel();
+                    source.Dispose();
+                };
+
+                async Task FindAsync()
+                {
+                    try
+                    {
+                        await Task.Delay(SearchDebounce, cancellation).ConfigureAwait(false);
+                        var matches = await list.SearchAsync(query, selectedType, cancellation).ConfigureAwait(false);
+                        if (cancellation.IsCancellationRequested) return;
+                        dispatcher.TryEnqueue(() =>
+                        {
+                            if (props.Session.IsUnlocked && !cancellation.IsCancellationRequested)
+                                setSearchResult(new(list, query, selectedType, matches));
+                        });
+                    }
+                    catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+                    catch (BitwardenException error) when (error.Problem == BitwardenProblem.SessionExpired) { }
+                }
+            }, list ?? (object)"no-send-list", query, filter);
 
             UseEffect(() =>
             {
@@ -143,8 +184,14 @@ internal sealed partial class VaultWindow
 
             async Task Load(CancellationToken cancellation)
             {
-                var current = await props.Session.ListSendsAsync(cancellation);
-                if (!cancellation.IsCancellationRequested) setEntries(current);
+                var current = await props.Session.LoadSendListAsync(cancellation);
+                if (!cancellation.IsCancellationRequested) ReplaceList(current);
+            }
+
+            void ReplaceList(VaultSession.SendList? next)
+            {
+                setSearchResult(null);
+                setList(next);
             }
 
             void StartNew()
@@ -243,7 +290,7 @@ internal sealed partial class VaultWindow
                         setConfirmingPublicAccess(true);
                         return;
                     }
-                    var updated = await props.Session.UpdateSendAsync(original with
+                    var updated = await props.Session.UpdateSendRecordAsync(original with
                     {
                         Name = sendName, Text = sendText, DeletesAt = deletion, ExpiresAt = expires, MaxViews = max,
                         HideText = hideText, HideEmail = shouldHideEmail, Disabled = disabled,
@@ -251,7 +298,7 @@ internal sealed partial class VaultWindow
                     }, new SendAccessUpdate(chosenAudience, chosenAudience == SendAudience.Email ? sendRecipients : null,
                         accessPassword), cancellation);
                     if (cancellation.IsCancellationRequested) return;
-                    setEntries((entries ?? []).Select(entry => entry.Id == updated.Id ? updated : entry).ToArray());
+                    ReplaceList(list?.With(updated) ?? props.Session.NewSendList(updated));
                     CloseEditor();
                     props.Notify(t.Get("Send.SendSaved"), InfoBarSeverity.Success);
                     return;
@@ -263,9 +310,9 @@ internal sealed partial class VaultWindow
                     sendNote, deletion, expires, disabled);
                 using var progress = draft.FilePath is null || window is null ? null
                     : new FileTransferObserver(window.NativeWindow.DispatcherQueue, cancellation, value => setTransfer(value));
-                var created = await props.Session.CreateSendAsync(draft, cancellation, progress);
+                var created = await props.Session.CreateSendRecordAsync(draft, cancellation, progress);
                 if (cancellation.IsCancellationRequested) return;
-                setEntries([created, .. (entries ?? [])]);
+                ReplaceList(list?.With(created) ?? props.Session.NewSendList(created));
                 CloseEditor();
                 props.Notify(t.Get("Send.SendCreated"), InfoBarSeverity.Success);
             }
@@ -281,7 +328,7 @@ internal sealed partial class VaultWindow
                 await props.Session.DeleteSendAsync(id, cancellation);
                 if (cancellation.IsCancellationRequested) return;
                 confirmDelete(null);
-                setEntries(entries?.Where(entry => entry.Id != id).ToArray());
+                ReplaceList(list?.Without(id));
                 props.Notify(t.Get("Send.SendLinkRevoked"), InfoBarSeverity.Success);
             }
 
@@ -371,8 +418,10 @@ internal sealed partial class VaultWindow
                     Button(t.Get("Common.Cancel"), CloseEditor).AutomationName(t.Get("Common.Cancel"))
                         .CornerRadius(Radius).IsEnabled(!busy))));
 
-            var rows = (entries ?? []).Where(entry => (filter == 0 || entry.Type == filter - 1)
-                && entry.Name.Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase)).Select(entry =>
+            var visibleEntries = query.Length == 0
+                ? (list?.Entries ?? []).Where(entry => selectedType is null || entry.Type == selectedType)
+                : ready?.Entries ?? [];
+            var rows = visibleEntries.Select(entry =>
             {
                 var canEdit = restrictions.AllowsType(entry.Type);
                 var typeName = TypeLabel(entry.Type);
@@ -406,7 +455,7 @@ internal sealed partial class VaultWindow
             var refresh = offline
                 ? IconButton(t.Get("Vault.ReconnectAndSync"), "\uE895", props.Reconnect).IsEnabled(!busy && !props.Syncing)
                 : IconButton(t.Get("Common.Refresh"), "\uE895", () => _ = Run(Load)).IsEnabled(!busy);
-            var header = TrailingActionRow(null, HStack(12, Title(t.Get("Common.Send")), busy || props.Syncing ? BusyRing() : null),
+            var header = TrailingActionRow(null, HStack(12, Title(t.Get("Common.Send")), busy || props.Syncing || searching ? BusyRing() : null),
                 WrapActions(offline ? null : IconButton(t.Get("Send.New"), "\uE710", StartNew).AccentButton()
                     .IsEnabled(!busy && !creating && creatableTypes.Length > 0), refresh), stackBelow: 320);
             var page = ToolPage(VStack(16, header,
@@ -421,11 +470,11 @@ internal sealed partial class VaultWindow
                         next => { if (next is >= 0 and <= 3) setFilter(next); }).AutomationName(t.Get("Send.SendType"))
                         .CornerRadius(Radius).Margin(8, 0, 0, 0).Grid(row: 0, column: 1)),
                 form,
-                entries is not null && rows.Length == 0 && !busy && !creating
-                    ? Surface(Description(t.Get(entries.Length == 0 ? "Send.NoSendsYet" : "Send.NoMatchingSends")))
+                list is not null && rows.Length == 0 && !busy && !creating && !searching
+                    ? Surface(Description(t.Get(list.Entries.Length == 0 ? "Send.NoSendsYet" : "Send.NoMatchingSends")))
                     : null,
                 VStack(10, rows)))
-                .Set(control => props.ScrollPosition.Attach(control, ready: entries is not null && !creating
+                .Set(control => props.ScrollPosition.Attach(control, ready: list is not null && !creating
                     && editing is null && filter == 0 && string.IsNullOrWhiteSpace(search)));
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()], page,
                 offline || !confirmingPublicAccess ? null : (ContentDialog(t.Get("Send.AllowAccessByLink"),

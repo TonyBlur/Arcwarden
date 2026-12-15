@@ -9,7 +9,8 @@ public enum VaultImportFormat
 {
     BitwardenJson, BitwardenCsv, BrowserCsv, LastPassCsv, OnePasswordCsv, KeePassXml, ProtonPassJson,
     OnePassword1Pux, DashlaneCsv, DashlaneJson, KeePassKdbx, ApplePasswordsCsv, NordPassCsv, EnpassJson,
-    EnpassCsv, RoboFormCsv, KeeperCsv, KeeperJson, PasswordSafeXml,
+    EnpassCsv, RoboFormCsv, KeeperCsv, KeeperJson, PasswordSafeXml, SafeInCloudXml, StickyPasswordXml, OnePassword1Pif, MykiCsv, MSecureCsv, KeePassXCsv, PasswordBossJson, KasperskyTxt, PassboltCsv, ZohoVaultCsv, RememBearCsv,
+    TrueKeyCsv, PasskyJson, OnePasswordWindowsSv, DelineaCsv, DelineaXml,
 }
 
 public sealed class VaultImportUnconfirmedException(Exception inner)
@@ -84,19 +85,32 @@ public sealed partial class VaultSession
             var json = format switch
             {
                 VaultImportFormat.BitwardenJson => ParseJson(data),
-                VaultImportFormat.BitwardenCsv => ParseCsv(data),
-                VaultImportFormat.BrowserCsv or VaultImportFormat.OnePasswordCsv => ParseExternalCsv(data, format),
-                VaultImportFormat.ApplePasswordsCsv or VaultImportFormat.NordPassCsv or VaultImportFormat.LastPassCsv or VaultImportFormat.RoboFormCsv =>
+                VaultImportFormat.BitwardenCsv => ParseCsv(data, cancellation),
+                VaultImportFormat.BrowserCsv => ParseExternalCsv(data, cancellation),
+                VaultImportFormat.OnePasswordCsv or VaultImportFormat.OnePasswordWindowsSv =>
+                    ParseOnePasswordDelimited(data, format == VaultImportFormat.OnePasswordWindowsSv, cancellation),
+                VaultImportFormat.ApplePasswordsCsv or VaultImportFormat.NordPassCsv or VaultImportFormat.LastPassCsv
+                    or VaultImportFormat.RoboFormCsv or VaultImportFormat.MykiCsv or VaultImportFormat.MSecureCsv or VaultImportFormat.KeePassXCsv
+                    or VaultImportFormat.ZohoVaultCsv or VaultImportFormat.RememBearCsv or VaultImportFormat.TrueKeyCsv =>
                     ParseVendorCsv(data, format, cancellation),
                 VaultImportFormat.KeeperCsv => ParseKeeperCsv(data, cancellation),
                 VaultImportFormat.KeeperJson => ParseKeeperJson(data, cancellation),
+                VaultImportFormat.PasswordBossJson => ParsePasswordBossJson(data, cancellation),
+                VaultImportFormat.KasperskyTxt => ParseKasperskyText(data, cancellation),
+                VaultImportFormat.PassboltCsv => ParseVendorCsv(data, VaultImportFormat.LastPassCsv, cancellation),
                 VaultImportFormat.KeePassXml => ParseKeePassXml(data, cancellation),
                 VaultImportFormat.PasswordSafeXml => ParsePasswordSafeXml(data, cancellation),
+                VaultImportFormat.SafeInCloudXml => ParseSafeInCloudXml(data, cancellation),
+                VaultImportFormat.DelineaCsv => ParseDelineaCsv(data, cancellation),
+                VaultImportFormat.DelineaXml => ParseDelineaXml(data, cancellation),
+                VaultImportFormat.StickyPasswordXml => ParseStickyPasswordXml(data, cancellation),
                 VaultImportFormat.KeePassKdbx => ParseKeePassKdbx(data, password, keyFile, cancellation),
                 VaultImportFormat.ProtonPassJson => ParseProtonPass(data, cancellation),
+                VaultImportFormat.PasskyJson => ParsePassky(data, cancellation),
                 VaultImportFormat.EnpassJson => ParseEnpassJson(data, cancellation),
                 VaultImportFormat.EnpassCsv => ParseEnpassCsv(data, cancellation),
                 VaultImportFormat.OnePassword1Pux => ParseOnePassword(data, cancellation),
+                VaultImportFormat.OnePassword1Pif => ParseOnePasswordPif(data, cancellation),
                 VaultImportFormat.DashlaneCsv or VaultImportFormat.DashlaneJson =>
                     ParseDashlane(data, legacyJson: format == VaultImportFormat.DashlaneJson, cancellation),
                 _ => throw new VaultInputException(),
@@ -153,6 +167,8 @@ public sealed partial class VaultSession
         var importedTypes = ciphers.Select(item => item!["type"]!.GetValue<int>()).ToHashSet();
         _ = await WithAccessAsync(async token =>
         {
+            if (organization is not null)
+                await RefreshOwnershipSnapshotAsync(token, cancellation).ConfigureAwait(false);
             lock (_state)
             {
                 var validDestination = organization is null
@@ -171,7 +187,7 @@ public sealed partial class VaultSession
             }
             catch (Exception error) when (error is HttpRequestException network
                 && (network.StatusCode is null || (int)network.StatusCode >= 500)
-                || error is OperationCanceledException && !cancellation.IsCancellationRequested)
+                || error is OperationCanceledException)
             {
                 throw new VaultImportUnconfirmedException(error);
             }

@@ -3,9 +3,10 @@ using System.Text.Json;
 
 namespace Arcwarden.Core;
 
-public sealed record VaultOrganization(Guid Id, string Name);
+public sealed record VaultOrganization(Guid Id, string Name, bool CanCreateCollections = false, bool CanViewUnassigned = false);
 public sealed record VaultCollection(Guid Id, Guid OrganizationId, string Name, bool CanAddItems = false,
-    bool CanReassignItems = false, bool IsDefault = false, bool CanManage = false, bool CanExport = false);
+    bool CanReassignItems = false, bool IsDefault = false, bool CanManage = false, bool CanExport = false,
+    bool CanDelete = false, bool CanEdit = false);
 public sealed record VaultItemPermissions(bool Favorite, bool Archive, bool Delete, bool Restore, bool Attachments, bool Secrets = true);
 
 public sealed partial class VaultSession
@@ -40,6 +41,14 @@ public sealed partial class VaultSession
             && (value == 0 && exemptOwners || value == 1 && exemptAdmins);
         return !roleExempt && !Guid.TryParse(organization.Text("providerId"), out _);
     }
+
+    // Bitwarden currently uses authenticated field encryption for organizations even
+    // when the signed-in account writes whole-item blobs to its personal vault.
+    private bool SupportsOrganizationWrites(Guid organization) =>
+        _v2Keys is null || _organizationKeys.GetValueOrDefault(organization) is { Length: 64 };
+
+    private bool SupportsCollectionWrite(JsonElement organization) =>
+        Guid.TryParse(organization.Text("id"), out var id) && SupportsOrganizationWrites(id);
 
     private void ClearOrganizationKeys()
     {
@@ -133,16 +142,31 @@ public sealed partial class VaultSession
                 || !_organizationKeys.TryGetValue(organization, out var protectedKey) || protectedKey.Open() is not { } key) continue;
             try
             {
+                var canWrite = SupportsOrganizationWrites(organization);
                 if (BitwardenCrypto.DecryptText(collection.Text("name"), key) is { Length: > 0 } name)
-                    collections.Add(new(group.Key, organization, name, CanAddToCollection(collection),
-                        CanReassignCollection(collection), collection.Number("type") == 1, CanManageCollection(collection),
-                        CanExportCollection(collection)));
+                    collections.Add(new(group.Key, organization, name, canWrite && CanAddToCollection(collection),
+                        canWrite && CanReassignCollection(collection), collection.Number("type") == 1, CanManageCollection(collection),
+                        CanExportCollection(collection), CanDeleteOrganizationCollection(collection, organization),
+                        CanEditOrganizationCollection(collection, organization)));
             }
             catch (Exception error) when (error is CryptographicException or FormatException or BitwardenException) { }
             finally { CryptographicOperations.ZeroMemory(key); }
         }
         return collections.OrderBy(collection => collection.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
+
+    private bool CanViewUnassigned(Guid organizationId)
+    {
+        if (!_organizations.TryGetValue(organizationId, out var organization)
+            || !TryGetCollectionMembership(organization, out _, out var role, requireWriteAccess: false)) return false;
+        return role is 0 or 1
+            || role == 4
+                && organization.Object("permissions").Field("editAnyCollection").ValueKind == JsonValueKind.True;
+    }
+
+    private static Guid? UnassignedOwner(JsonElement cipher) =>
+        cipher.Field("collectionIds") is { ValueKind: JsonValueKind.Array } collections && collections.GetArrayLength() == 0
+        && Guid.TryParse(cipher.Text("organizationId"), out var owner) && owner != Guid.Empty ? owner : null;
 
     private static Guid[] CollectionIds(JsonElement cipher) => cipher.Array("collectionIds")
         .Where(value => value.ValueKind == JsonValueKind.String && Guid.TryParse(value.GetString(), out _))
@@ -162,7 +186,7 @@ public sealed partial class VaultSession
     {
         EnsureOrganizationKeys(userKey);
         if (selected is not { Count: > 0 and <= 500 } || selected.Distinct().Count() != selected.Count
-            || !_organizationKeys.TryGetValue(organization, out var protectedKey)) throw new VaultInputException();
+            || !SupportsOrganizationWrites(organization) || !_organizationKeys.TryGetValue(organization, out var protectedKey)) throw new VaultInputException();
         foreach (var id in selected)
         {
             var matches = _snapshot.Body.Array("collections").Where(collection => collection.Text("id") is { } value
@@ -176,8 +200,8 @@ public sealed partial class VaultSession
     private bool AllowsMutation(JsonElement cipher, VaultMutation change)
     {
         if (!HasReadPermission(cipher)) return false;
-        if (change == VaultMutation.Favorite) return true;
-        if (change is VaultMutation.Archive or VaultMutation.Unarchive) return cipher.Text("organizationId") is null;
+        // These operations update the signed-in user's metadata, including for shared items.
+        if (change is VaultMutation.Favorite or VaultMutation.Archive or VaultMutation.Unarchive) return true;
         var permission = change == VaultMutation.Restore ? "restore" : "delete";
         var explicitPermission = cipher.Object("permissions").Field(permission);
         if (explicitPermission.ValueKind is JsonValueKind.True or JsonValueKind.False)

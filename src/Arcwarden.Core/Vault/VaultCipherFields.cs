@@ -35,6 +35,12 @@ public sealed partial class VaultSession
             // Only known history/passkey timestamps are public metadata. A
             // similarly named field in another section remains encrypted.
             if (property.Equals(plainTimestamp, StringComparison.OrdinalIgnoreCase)) continue;
+            if (login && property.Equals("passwordRevisionDate", StringComparison.OrdinalIgnoreCase))
+            {
+                if (value is not null && (value is not JsonValue date || !date.TryGetValue<string>(out var timestamp)
+                    || ItemDate(timestamp) is null)) throw new VaultInputException();
+                continue;
+            }
             if (property.Equals("uriChecksum", StringComparison.OrdinalIgnoreCase)) { entry.Remove(property); continue; }
             if (encrypt && plainTimestamp == "creationDate" && property.Equals("counter", StringComparison.OrdinalIgnoreCase)
                 && value is JsonValue count && count.TryGetValue<ulong>(out var number))

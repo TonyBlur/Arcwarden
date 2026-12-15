@@ -6,18 +6,22 @@ namespace Arcwarden;
 
 internal static class Program
 {
-    private const string InstanceName = @"Local\Arcwarden.Desktop.120bd8599c7440a0";
+    private static readonly string InstanceName = AppStorage.PackageFamilyName is { } family
+        ? $@"Local\Arcwarden.Desktop.{family}" : @"Local\Arcwarden.Desktop.120bd8599c7440a0";
     internal static EventWaitHandle ActivationRequest { get; private set; } = null!;
+
+    internal static bool PasskeyActivation { get; private set; }
 
     [STAThread]
     private static void Main(string[] args)
     {
         if (BrowserBridge.TryRunNativeHost(args)) return;
+        PasskeyActivation = AppStorage.IsPackaged && args.Contains(WindowsPasskeyRegistration.ActivationArgument, StringComparer.Ordinal);
         using var instance = new Mutex(initiallyOwned: true, InstanceName, out var isPrimary);
         using var activation = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName + ".Activate");
         if (!isPrimary)
         {
-            activation.Set();
+            if (!PasskeyActivation) activation.Set();
             return;
         }
 

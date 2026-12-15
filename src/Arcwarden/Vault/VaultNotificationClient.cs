@@ -20,12 +20,13 @@ internal enum VaultServerUpdate
     DeviceLogin = 8,
 }
 
-internal readonly record struct VaultNotification(VaultServerUpdate Update, Guid? CipherId = null, Guid? FolderId = null);
+internal readonly record struct VaultNotification(VaultServerUpdate Update, Guid? CipherId = null, Guid? FolderId = null,
+    Guid? CipherOrganization = null);
 
 internal sealed class VaultNotificationBatch
 {
     private readonly object _gate = new();
-    private readonly HashSet<Guid> _cipherIds = [];
+    private readonly Dictionary<Guid, Guid?> _cipherIds = [];
     private readonly HashSet<Guid> _folderIds = [];
     private VaultServerUpdate _updates;
     private bool _fullVault;
@@ -39,9 +40,14 @@ internal sealed class VaultNotificationBatch
             _updates |= notification.Update;
             if ((notification.Update & VaultServerUpdate.Vault) != 0 && !_fullVault)
             {
-                if (notification.CipherId is { } cipher) _cipherIds.Add(cipher);
+                if (notification.CipherId is { } cipher)
+                {
+                    if (_cipherIds.TryGetValue(cipher, out var organization) && organization != notification.CipherOrganization)
+                        _fullVault = true;
+                    else _cipherIds[cipher] = notification.CipherOrganization;
+                }
                 if (notification.FolderId is { } folder) _folderIds.Add(folder);
-                if (notification is { CipherId: null, FolderId: null } ||
+                if (_fullVault || notification is { CipherId: null, FolderId: null } ||
                     _cipherIds.Count + _folderIds.Count > VaultSession.IncrementalChangeBatchLimit)
                 {
                     _fullVault = true;
@@ -65,7 +71,8 @@ internal sealed class VaultNotificationBatch
             }
 
             var changes = _fullVault || _cipherIds.Count + _folderIds.Count == 0 ? null
-                : new VaultIncrementalChanges(_cipherIds.ToArray(), _folderIds.ToArray());
+                : new VaultIncrementalChanges(_cipherIds.Keys.ToArray(), _folderIds.ToArray(),
+                    _cipherIds.Where(entry => entry.Value.HasValue).ToDictionary(entry => entry.Key, entry => entry.Value!.Value));
             var batch = (_updates, changes, false);
             _updates = VaultServerUpdate.None;
             _fullVault = false;

@@ -9,9 +9,9 @@ namespace Arcwarden.Core;
 
 public sealed partial class VaultSession
 {
-    private static XDocument ReadImportXml(byte[] data, LoadOptions options = LoadOptions.None)
+    private static XDocument ReadImportXml(byte[] data, LoadOptions options = LoadOptions.None, int offset = 0)
     {
-        using var input = new MemoryStream(data, writable: false);
+        using var input = new MemoryStream(data, offset, data.Length - offset, writable: false);
         using var reader = XmlReader.Create(input, new XmlReaderSettings
         {
             DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = MaxTransferBytes,
@@ -80,6 +80,28 @@ public sealed partial class VaultSession
         "line of credit" or "lineofcredit" => "lineOfCredit", "investment brokerage" or "investmentbrokerage" => "investmentBrokerage",
         "money market" or "moneymarket" => "moneyMarket", "other" => "other", _ => fallback ?? value,
     };
+
+    private static bool TryReadImportedCardExpiration(string expiration, JsonObject card)
+    {
+        var parts = expiration.Split('/', StringSplitOptions.TrimEntries);
+        if (parts is not [var monthText, var yearText] || monthText.Length is not (1 or 2) || yearText.Length is not (2 or 4)
+            || !int.TryParse(monthText, NumberStyles.None, CultureInfo.InvariantCulture, out var month) || month is < 1 or > 12
+            || !int.TryParse(yearText, NumberStyles.None, CultureInfo.InvariantCulture, out var year) || yearText.Length == 4 && year < 1900)
+            return false;
+
+        card["expMonth"] = month.ToString(CultureInfo.InvariantCulture);
+        card["expYear"] = (yearText.Length == 2 ? year + 2000 : year).ToString(CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    private static string NormalizeBareImportedUri(string input)
+    {
+        var url = input.Trim();
+        if (url.Contains("://", StringComparison.Ordinal)) return url;
+        var withScheme = "http://" + url;
+        return Uri.TryCreate(withScheme, UriKind.Absolute, out var address) && address.Host.Length > 0 && address.UserInfo.Length == 0
+            ? withScheme : url;
+    }
 
     private static string? InferImportedCardBrand(string? number)
     {

@@ -39,6 +39,7 @@ internal sealed record Preferences
     public bool SshAgentEnabled { get; init; }
     public SshAgentPrompt SshAgentPromptMode { get; init; }
     public bool AllowScreenCapture { get; init; }
+    public bool ShowVaultQuickCopy { get; init; }
     // Older profiles store one timeout for all accounts. Load copies it to each existing account.
     public int SessionTimeoutMinutes { get; init; } = DefaultTimeout;
     public int CustomTimeoutMinutes { get; init; } = DefaultTimeout;
@@ -131,14 +132,6 @@ internal sealed record Preferences
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
 
-        try
-        {
-            // Carry forward the theme from the earlier prototype.
-            var legacy = File.ReadAllText(Path.Combine(DirectoryPath, "appearance.txt")).Trim();
-            if (Enum.TryParse<Appearance>(legacy, out var appearance) && Enum.IsDefined(appearance))
-                return new Preferences { Appearance = appearance };
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         return new Preferences();
     }
 

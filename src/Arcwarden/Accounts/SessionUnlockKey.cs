@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Arcwarden.Core;
 using Microsoft.UI.Xaml;
 
@@ -24,8 +25,11 @@ internal sealed class SessionUnlockKey : IDisposable
         return result.Verified ? _protectedKey.Open() : null;
     }
 
-    public async Task<byte[]?> OpenWithPinAsync(string verifier, string pin) =>
-        await PinUnlock.MatchesAsync(verifier, pin) ? _protectedKey.Open() : null;
+    public async Task<byte[]?> OpenWithPinAsync(string verifier, string pin)
+    {
+        if (!await PinUnlock.MatchesAsync(verifier, pin)) return null;
+        return _protectedKey.Open() ?? throw new CryptographicException("The protected session key is unavailable.");
+    }
 
     public void Dispose() => _protectedKey.Dispose();
 }

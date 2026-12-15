@@ -8,11 +8,12 @@ public sealed partial class VaultSession
 {
     private readonly record struct DisplayItemChange(Guid Id, bool ReplacesExisting);
     private sealed record DisplayedItems(WeakReference<VaultItems> Items, int Revision, CultureInfo Culture);
+    private sealed record DisplayDelta(int FromRevision, int Revision, Dictionary<Guid, bool> Changes, bool FoldersChanged);
 
     // The window already retains its current list. Keep a weak reference to
     // avoid holding decrypted summaries after the window drops them.
     private DisplayedItems? _displayedItems;
-    private (int Revision, DisplayItemChange[] Changes, bool FoldersChanged)? _displayDelta;
+    private DisplayDelta? _displayDelta;
 
     internal VaultItems ReadItemsForDisplay()
     {
@@ -27,69 +28,111 @@ public sealed partial class VaultSession
             if (_key.Open() is not { } vaultKey) return new([], [], 0);
             try
             {
-                var items = previous is not null && cached!.Revision == _revision - 1
-                    && _displayDelta is { } delta && delta.Revision == _revision
+                var items = previous is not null && _displayDelta is { } delta
+                    && delta.FromRevision == cached!.Revision && delta.Revision == _revision
                     ? UpdateDisplayedItems(previous, delta.Changes, delta.FoldersChanged, vaultKey)
                     : ReadItems(vaultKey);
                 _displayedItems = new(new(items), _revision, culture);
+                _displayDelta = null;
                 return items;
             }
             finally { CryptographicOperations.ZeroMemory(vaultKey); }
         }
     }
 
-    private VaultItems UpdateDisplayedItems(VaultItems previous, DisplayItemChange[] changes, bool foldersChanged, byte[] vaultKey)
+    private void CaptureDisplayDelta(IEnumerable<DisplayItemChange> changes, bool foldersChanged)
+    {
+        var previousRevision = _revision++;
+        if (_displayedItems is not { } displayed || !displayed.Items.TryGetTarget(out _))
+        {
+            _displayDelta = null;
+            return;
+        }
+
+        var pending = _displayDelta;
+        if (displayed.Revision == previousRevision)
+            pending = new(previousRevision, previousRevision, [], false);
+        if (pending is null || pending.FromRevision != displayed.Revision || pending.Revision != previousRevision)
+        {
+            _displayDelta = null;
+            return;
+        }
+
+        // Keep whether each ID existed before its first update, including items which could not be displayed.
+        foreach (var change in changes) pending.Changes.TryAdd(change.Id, change.ReplacesExisting);
+        _displayDelta = pending with { Revision = _revision, FoldersChanged = pending.FoldersChanged || foldersChanged };
+    }
+
+    private VaultItems UpdateDisplayedItems(VaultItems previous, Dictionary<Guid, bool> changes, bool foldersChanged, byte[] vaultKey)
     {
         if (foldersChanged) previous = previous with { Folders = ReadFolders(vaultKey) };
-        if (changes.Length == 0) return previous;
+        if (changes.Count == 0) return previous;
 
         var canShareItems = CanShareListItems(vaultKey);
-        var replacements = new Dictionary<Guid, VaultItem?>(changes.Length);
+        var replacements = new List<VaultItem>(changes.Count);
         var replacedRecords = 0;
-        var invalidReplacements = 0;
-        foreach (var change in changes)
+        foreach (var (id, existed) in changes)
         {
-            var item = ReadListItem(change.Id, FindCipher(change.Id), vaultKey, canShareItems);
-            replacements.Add(change.Id, item);
-            if (change.ReplacesExisting) replacedRecords++;
-            if (item is null) invalidReplacements++;
+            if (ReadListItem(id, FindCipher(id), vaultKey, canShareItems) is { } item)
+                replacements.Add(item);
+            if (existed) replacedRecords++;
         }
 
-        var items = new List<VaultItem>(previous.Items.Count + changes.Length);
-        var replacedVisible = 0;
-        foreach (var original in previous.Items)
+        var replacedPositions = new List<int>(replacedRecords);
+        for (var index = 0; index < previous.Items.Count; index++)
+            if (changes.ContainsKey(previous.Items[index].Id)) replacedPositions.Add(index);
+
+        var comparison = CompareByDisplayName();
+        replacements.Sort(comparison);
+        var insertionPositions = new int[replacements.Count];
+        for (var index = 0; index < replacements.Count; index++)
+            insertionPositions[index] = FindDisplayPosition(previous.Items, replacements[index], comparison);
+
+        var items = new VaultItem[previous.Items.Count - replacedPositions.Count + replacements.Count];
+        var nextReplacement = 0;
+        var nextRemoved = 0;
+        var output = 0;
+        for (var index = 0; index <= previous.Items.Count; index++)
         {
-            if (!replacements.Remove(original.Id, out var replacement))
-                items.Add(original);
-            else
-            {
-                replacedVisible++;
-                if (replacement is not null) items.Add(replacement);
-            }
+            while (nextReplacement < replacements.Count && insertionPositions[nextReplacement] == index)
+                items[output++] = replacements[nextReplacement++];
+            if (index == previous.Items.Count) break;
+            if (nextRemoved < replacedPositions.Count && replacedPositions[nextRemoved] == index)
+                nextRemoved++;
+            else items[output++] = previous.Items[index];
         }
-        foreach (var item in replacements.Values)
-            if (item is not null) items.Add(item);
 
         return previous with
         {
-            Items = SortListItems(items),
-            Unavailable = previous.Unavailable - (replacedRecords - replacedVisible) + invalidReplacements,
+            Items = items,
+            Unavailable = previous.Unavailable - (replacedRecords - replacedPositions.Count) + changes.Count - replacements.Count,
         };
     }
 
     private bool CanShareListItems(byte[] vaultKey) =>
         (vaultKey.Length == 64 || _v2Keys is not null) && ItemShareRules().Allowed;
 
-    private static VaultItem[] SortListItems(List<VaultItem> items)
+    private static Comparison<VaultItem> CompareByDisplayName()
     {
-        // Use the same deterministic ordering for a full rebuild and updates.
         var comparer = StringComparer.CurrentCultureIgnoreCase;
-        items.Sort((left, right) =>
+        return (left, right) =>
         {
             var byName = comparer.Compare(left.Name, right.Name);
             return byName != 0 ? byName : left.Id.CompareTo(right.Id);
-        });
-        return items.ToArray();
+        };
+    }
+
+    private static int FindDisplayPosition(IReadOnlyList<VaultItem> items, VaultItem item, Comparison<VaultItem> compare)
+    {
+        var start = 0;
+        var end = items.Count;
+        while (start < end)
+        {
+            var middle = start + (end - start) / 2;
+            if (compare(items[middle], item) < 0) start = middle + 1;
+            else end = middle;
+        }
+        return start;
     }
 
     public VaultItems ReadItems()
@@ -113,9 +156,11 @@ public sealed partial class VaultSession
             if (ReadListItem(id, cipher, vaultKey, canShareItems) is { } item) items.Add(item);
             else unavailable++;
         }
-        return new(SortListItems(items), ReadFolders(vaultKey), unavailable)
+        items.Sort(CompareByDisplayName());
+        return new(items.ToArray(), ReadFolders(vaultKey), unavailable)
         {
-            Organizations = _organizations.Select(pair => new VaultOrganization(pair.Key, pair.Value.Text("name") ?? ""))
+            Organizations = _organizations.Select(pair => new VaultOrganization(pair.Key, pair.Value.Text("name") ?? "",
+                CollectionCreatorMembership(pair.Value).HasValue, CanViewUnassigned(pair.Key)))
                 .OrderBy(organization => organization.Name, StringComparer.CurrentCultureIgnoreCase).ToArray(),
             Collections = ReadCollections(),
         };
@@ -125,7 +170,9 @@ public sealed partial class VaultSession
     {
         try
         {
-            if (cipher.Field("partialData").ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)) return null;
+            var unassignedOwner = UnassignedOwner(cipher);
+            if (cipher.Field("partialData").ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
+                || unassignedOwner is { } unassigned && !CanViewUnassigned(unassigned)) return null;
 
             var type = cipher.Number("type");
             using var content = OpenCipherContent(cipher, vaultKey, type);
@@ -155,11 +202,12 @@ public sealed partial class VaultSession
                 ItemDate(cipher.Text("revisionDate")), ItemDate(cipher.Text("creationDate")), canRead,
                 canViewSecrets && content.Properties.Array("passwordHistory").Any(), ItemReprompt(cipher) == 1,
                 organization, organization is { } owner ? _organizations.GetValueOrDefault(owner).Text("name") : null,
-                CollectionIds(cipher), new(canWrite && canRead, canWrite && canRead && AllowsMutation(cipher, VaultMutation.Archive),
+                CollectionIds(cipher), new(canWrite && canRead, !_offline && AllowsMutation(cipher, VaultMutation.Archive),
                     canWrite && canDelete, canWrite && canRestore, canWrite && canViewSecrets && canWriteContent && SupportsAttachmentWrites(cipher), canViewSecrets),
                 IsSupportedItemType(type) ? QuickCopyFields[type - 1].Where(field => canRead && (canViewSecrets || !IsSensitiveField(field))
                     && content.Text(field == "notes" ? content.Properties : content.TypeData(type), field) is { Length: > 0 }).ToArray() : [],
-                CanLoadWebsiteIcon: canLoadIcon, CanShare: canShareItems && CanShareCipher(cipher));
+                CanLoadWebsiteIcon: canLoadIcon, CanShare: canShareItems && CanShareCipher(cipher),
+                IsUnassignedOrganizationItem: unassignedOwner.HasValue);
         }
         catch (Exception error) when (error is CryptographicException or FormatException or BitwardenException or VaultInputException)
         {

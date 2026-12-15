@@ -29,11 +29,15 @@ public sealed class SendInputException : Exception;
 
 public sealed partial class VaultSession
 {
-    public Task<SendEntry[]> ListSendsAsync(CancellationToken cancellation) => ListSendsAsync(null, cancellation);
+    public async Task<SendEntry[]> ListSendsAsync(CancellationToken cancellation) =>
+        (await LoadSendListAsync(cancellation).ConfigureAwait(false)).Entries;
 
-    public Task<SendEntry[]> ListItemSendsAsync(Guid itemId, CancellationToken cancellation) => ListSendsAsync(itemId, cancellation);
+    public async Task<SendEntry[]> ListItemSendsAsync(Guid itemId, CancellationToken cancellation) =>
+        (await LoadSendListAsync(itemId, cancellation).ConfigureAwait(false)).Entries;
 
-    private async Task<SendEntry[]> ListSendsAsync(Guid? itemId, CancellationToken cancellation)
+    internal Task<SendList> LoadSendListAsync(CancellationToken cancellation) => LoadSendListAsync(null, cancellation);
+
+    private async Task<SendList> LoadSendListAsync(Guid? itemId, CancellationToken cancellation)
     {
         var allowCached = itemId is null;
         var epoch = BeginSend(allowCached);
@@ -43,7 +47,7 @@ public sealed partial class VaultSession
             var key = RequireSendKey(epoch, allowCached);
             try
             {
-                var entries = new List<SendEntry>();
+                var records = new List<SendRecord>();
                 if (response.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var item in response.EnumerateArray())
@@ -54,15 +58,15 @@ public sealed partial class VaultSession
                             continue;
                         try
                         {
-                            if (ReadSend(item, key) is { } entry) entries.Add(entry);
+                            if (ReadSend(item, key) is { } entry) records.Add(SendRecord.From(entry, item));
                         }
                         catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
                     }
                 }
-                var sorted = entries.OrderBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+                var sorted = records.OrderBy(record => record.Entry.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
                 cancellation.ThrowIfCancellationRequested();
                 EnsureSendAccess(epoch, allowCached);
-                return sorted;
+                return new SendList(this, epoch, sorted);
             }
             finally { CryptographicOperations.ZeroMemory(key); }
         }, cancellation).ConfigureAwait(false);
@@ -147,7 +151,10 @@ public sealed partial class VaultSession
     public Task<SendEntry> UpdateSendAsync(SendEditDraft draft, CancellationToken cancellation) =>
         UpdateSendAsync(draft, new SendAccessUpdate(draft.Audience, draft.Recipients), cancellation);
 
-    public async Task<SendEntry> UpdateSendAsync(SendEditDraft draft, SendAccessUpdate access, CancellationToken cancellation)
+    public async Task<SendEntry> UpdateSendAsync(SendEditDraft draft, SendAccessUpdate access, CancellationToken cancellation) =>
+        (await UpdateSendRecordAsync(draft, access, cancellation).ConfigureAwait(false)).Entry;
+
+    internal async Task<SendRecord> UpdateSendRecordAsync(SendEditDraft draft, SendAccessUpdate access, CancellationToken cancellation)
     {
         ValidateSendDates(draft.DeletesAt, draft.ExpiresAt);
         if (draft.Id == Guid.Empty || draft.Type is not (0 or 1 or 2) || string.IsNullOrWhiteSpace(draft.Name)
@@ -218,7 +225,7 @@ public sealed partial class VaultSession
                 throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
             var entry = ReadSend(updated, key) ?? throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
             EnsureSendAccess(epoch);
-            return entry;
+            return SendRecord.From(entry, updated, payload);
         }
         finally
         {
@@ -250,7 +257,10 @@ public sealed partial class VaultSession
     public Task<SendEntry> CreateSendAsync(SendDraft draft, CancellationToken cancellation) =>
         CreateSendAsync(draft, cancellation, progress: null);
 
-    public async Task<SendEntry> CreateSendAsync(SendDraft draft, CancellationToken cancellation, IProgress<FileTransferProgress>? progress)
+    public async Task<SendEntry> CreateSendAsync(SendDraft draft, CancellationToken cancellation, IProgress<FileTransferProgress>? progress) =>
+        (await CreateSendRecordAsync(draft, cancellation, progress).ConfigureAwait(false)).Entry;
+
+    internal async Task<SendRecord> CreateSendRecordAsync(SendDraft draft, CancellationToken cancellation, IProgress<FileTransferProgress>? progress)
     {
         var deletion = draft.DeletesAt ?? DateTimeOffset.UtcNow + draft.Lifetime;
         ValidateSendDates(deletion, draft.ExpiresAt);
@@ -344,8 +354,9 @@ public sealed partial class VaultSession
 
             EnsureSendAccess(epoch);
             if (!Guid.TryParse(response.Text("id"), out var sendId)) throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
-            return new(sendId, name, draft.FilePath is null ? 0 : 1, 0, deletion, draft.Disabled,
+            var entry = new SendEntry(sendId, name, write.Type, 0, deletion, draft.Disabled,
                 draft.PrivateNote, draft.ExpiresAt, draft.Disabled);
+            return SendRecord.From(entry, response, payload);
         }
         finally
         {
@@ -571,7 +582,7 @@ public sealed partial class BitwardenClient
     };
 
     internal async Task<JsonElement> SendAsync(AccountProfile account, string token, HttpMethod method, string path,
-        JsonObject? payload, CancellationToken cancellation, bool expectJson = true)
+        JsonObject? payload, CancellationToken cancellation, bool expectJson = true, bool allowMissingDelete = true)
     {
         using var request = new HttpRequestMessage(method, Api(account, path));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -579,7 +590,8 @@ public sealed partial class BitwardenClient
         using var response = await _http.SendAsync(request, cancellation).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.Unauthorized) throw new BitwardenException(BitwardenProblem.SessionExpired);
         if (method != HttpMethod.Delete && expectJson) return await ReadAsync(response, cancellation).ConfigureAwait(false);
-        if (method != HttpMethod.Delete || response.StatusCode != HttpStatusCode.NotFound) response.EnsureSuccessStatusCode();
+        if (!allowMissingDelete || method != HttpMethod.Delete || response.StatusCode != HttpStatusCode.NotFound)
+            response.EnsureSuccessStatusCode();
         return default;
     }
 

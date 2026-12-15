@@ -11,7 +11,11 @@ internal static class Totp
     private const string Base32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     private const string Steam = "23456789BCDFGHJKMNPQRTVWXY";
 
-    public static TotpCode? Generate(string input, DateTimeOffset now)
+    public static TotpCode? Generate(string input, DateTimeOffset now) => Generate(input, now, strictImport: false);
+
+    internal static bool CanImportSecret(string input) => Generate(input, DateTimeOffset.UnixEpoch, strictImport: true) is not null;
+
+    private static TotpCode? Generate(string input, DateTimeOffset now, bool strictImport)
     {
         var secret = input.Trim();
         var seconds = now.ToUnixTimeSeconds();
@@ -35,14 +39,21 @@ internal static class Totp
                     case "secret": secret = value; break;
                     case "algorithm": algorithm = value.ToUpperInvariant(); break;
                     case "period":
-                        period = ParseUnsigned(value) is { } step ? Math.Max(1, step) : 30;
+                        var step = ParseUnsigned(value);
+                        if (strictImport && step is null or 0) return null;
+                        period = step is { } time ? Math.Max(1, time) : 30;
                         break;
                     case "digits":
-                        digits = ParseUnsigned(value) is { } length ? (int)Math.Min(10, length) : 6;
+                        var length = ParseUnsigned(value);
+                        if (strictImport && length is null or 0 or > 10) return null;
+                        digits = length is { } count ? (int)Math.Min(10, count) : 6;
                         break;
                 }
             }
         }
+
+        if (strictImport && (algorithm is not ("" or "SHA1" or "SHA256" or "SHA512") || !HasBase32Format(secret)))
+            return null;
 
         Span<byte> key = stackalloc byte[secret.Length * 5 / 8];
         Span<byte> digest = stackalloc byte[64];
@@ -95,6 +106,18 @@ internal static class Totp
             }
             if (bits != 0) output[index] = Base32[(buffer << (5 - bits)) & 31];
         });
+
+    private static bool HasBase32Format(string secret)
+    {
+        var padding = false;
+        foreach (var character in secret)
+        {
+            if (char.IsWhiteSpace(character) || character == '-') continue;
+            if (character == '=') padding = true;
+            else if (padding || !Base32.Contains(char.ToUpperInvariant(character))) return false;
+        }
+        return true;
+    }
 
     private static int DecodeBase32(string secret, Span<byte> result)
     {

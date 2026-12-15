@@ -8,13 +8,27 @@ internal sealed class SessionActivity : IDisposable
 {
     private UIElement? _element;
     private long _lastInput = Stopwatch.GetTimestamp();
+    private readonly Dictionary<Guid, long> _accountActivity = [];
+
+    public Guid? ActiveAccountId { get; set; }
+
+    public TimeSpan InactivityFor(Guid accountId) =>
+        Stopwatch.GetElapsedTime(_accountActivity.GetValueOrDefault(accountId, _lastInput));
+
+    public void Forget(Guid accountId) => _accountActivity.Remove(accountId);
 
     internal event Action? InputReceived;
 
     public void Mark()
     {
         _lastInput = Stopwatch.GetTimestamp();
+        if (ActiveAccountId is { } active) _accountActivity[active] = _lastInput;
         InputReceived?.Invoke();
+    }
+
+    public void MarkAccount(Guid accountId)
+    {
+        _accountActivity[accountId] = Stopwatch.GetTimestamp();
     }
 
     public TimeSpan Inactivity => Stopwatch.GetElapsedTime(_lastInput);

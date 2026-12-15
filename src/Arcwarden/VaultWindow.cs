@@ -14,7 +14,6 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.Windows.AppLifecycle;
-using Windows.Networking.Connectivity;
 using VirtualKey = Windows.System.VirtualKey;
 using static Arcwarden.UiStyle;
 using static Microsoft.UI.Reactor.Factories;
@@ -42,6 +41,7 @@ internal sealed partial class VaultWindow : Component
     private readonly AliasSettingsStore _aliasSettings = new(Path.Combine(Preferences.StorageDirectory, "aliases"));
     private readonly GeneratorOptionsStore _generatorOptions = new(Path.Combine(Preferences.StorageDirectory, "generator"));
     private readonly Dictionary<Guid, VaultSession> _sessions = [];
+    private readonly HashSet<Guid> _accountCleanups = [];
     private readonly Dictionary<Guid, SessionUnlockKey> _unlockKeys = [];
     private readonly Dictionary<Guid, int> _failedPins = [];
     private readonly Dictionary<(Guid Account, string Page), PageScrollPosition> _pageScrollPositions = [];
@@ -49,23 +49,17 @@ internal sealed partial class VaultWindow : Component
     private readonly HashSet<string> _expandedSettingsSections = [];
     private readonly SessionActivity _activity = new();
     private readonly GeneratorHistory _generatorHistory = new();
-    private WindowSignals? _signals;
-    private WindowEfficiencyMode? _windowEfficiency;
 
-    private BrowserRegistrations _browserRegistrations = BrowserBridge.Read();
     private Preferences _preferences;
     private bool _exitRequested;
     private int _securityEpoch;
     private int _vaultRevision;
     private long _notificationId;
-    private bool _browserPromptOpen;
-    private bool _vaultOperationPending;
-    private static readonly TimeSpan SystemIdleLimit = TimeSpan.FromMinutes(5);
+    private readonly VaultOperations _vaultOperations = new();
 
     internal VaultWindow(Preferences preferences) => _preferences = preferences;
 
     private sealed record Notice(long Id, string Message, InfoBarSeverity Severity);
-    private enum SyncTrigger { Manual, Periodic, Unlock, Reconnect, ServerNotification }
 
     private SessionTimeoutPolicy TimeoutPolicyFor(VaultSession? session)
     {
@@ -85,9 +79,9 @@ internal sealed partial class VaultWindow : Component
         var noticeSurface = this.UseElementRef<Microsoft.UI.Xaml.Controls.Border>();
         var navigationRef = this.UseElementRef<Microsoft.UI.Xaml.Controls.NavigationView>();
         var unlockSync = UseRef(new UnlockSyncGate<VaultSession>());
-        var lastSyncAttempt = UseRef<(VaultSession? Session, DateTimeOffset Time)>(default);
         var (_, renderPreferences) = UseState(_preferences);
         var preferences = _preferences;
+        _activity.ActiveAccountId = preferences.ActiveAccountId;
         var (startup, setStartup) = UseState(StartupState.Unavailable);
         var startupUpdating = UseRef(false);
         var startupRevision = UseRef(0);
@@ -95,24 +89,26 @@ internal sealed partial class VaultWindow : Component
         var (browserToggleRevision, setBrowserToggleRevision) = UseState(0);
         var (sshAgentUnavailable, setSshAgentUnavailable) = UseState(false);
         var (sshApproval, setSshApproval) = UseState<SshApproval?>(null);
-        var sshApprovalPassword = this.UseElementRef<PasswordBox>();
         var (page, setPage) = UseState(Vault);
         var (trayViewReleased, setTrayViewReleased) = UseState(false);
         var workspaceReleased = UseRef(false);
         workspaceReleased.Current = trayViewReleased;
-        var showWorkspaceRequested = UseRef(true);
+        var showWorkspaceRequested = UseRef(!Program.PasskeyActivation);
         var canReleaseView = UseRef(false);
         var retainVaultView = UseRef<Func<bool>?>(null);
         var deviceBackPage = UseRef(Settings);
         var (openItem, setOpenItem) = UseState<Guid?>(null);
+        var routedShortcut = UseRef<(VaultSession Session, int Epoch, VaultShortcut Command)?>(null);
         var (startRegistration, setStartRegistration) = UseState(false);
         var (loginAccount, setLoginAccount) = UseState<AccountProfile?>(null);
         var (notice, setNotice) = UseState<Notice?>(null);
-        var (_, renderVault) = UseState(0);
-        var (vaultBusy, setVaultBusy) = UseState(false);
+        var (vaultRevision, renderVault) = UseState(0);
+        var (authenticationBusy, setVaultBusy) = UseState(false);
+        var (_, renderOperationStatus) = UseState(VaultOperationStatus.Idle);
+        var vaultBusy = authenticationBusy || _vaultOperations.IsPending;
         var busyNow = UseRef(false);
         busyNow.Current = vaultBusy;
-        var (syncing, setSyncing) = UseState(false);
+        var syncing = _vaultOperations.Status == VaultOperationStatus.Syncing;
         var (sendRevision, setSendRevision) = UseState(0);
         var remoteSendRevision = UseRef(0);
         var (deviceLoginRevision, setDeviceLoginRevision) = UseState(0);
@@ -133,6 +129,12 @@ internal sealed partial class VaultWindow : Component
         var (browserSwitch, setBrowserSwitch) = UseState<int?>(null);
         var (accountFingerprint, setAccountFingerprint) = UseState<(VaultSession Session, int Epoch, string Phrase)?>(null);
         var (folderDialog, setFolderDialog) = UseState<FolderDialogState?>(null);
+        var (newCollection, setNewCollection) = UseState<NewCollectionState?>(null);
+        var (deleteCollection, setDeleteCollection) = UseState<DeleteCollectionState?>(null);
+        var (editCollection, setEditCollection) = UseState<EditCollectionState?>(null);
+        var (collectionAccess, setCollectionAccess) = UseState<CollectionAccessState?>(null);
+        var (passwordChangeSession, setPasswordChangeSession) = UseState<VaultSession?>(null);
+        var (passkeySession, setPasskeySession) = UseState<VaultSession?>(null);
         var (capturePolicy, setCapturePolicy) = UseState((Failed: false, Revision: 0));
         var systemDark = UseIsDarkTheme();
         var t = new UiText(preferences.Language);
@@ -144,12 +146,15 @@ internal sealed partial class VaultWindow : Component
         var pinEnabled = securityPolicy.AllowsConfiguredPin && !string.IsNullOrEmpty(account?.ProtectedPinVerifier);
         var quickUnlockAvailable = session is not null && _unlockKeys.ContainsKey(session.AccountId);
         var unlocked = session?.IsUnlocked == true;
+        Volatile.Write(ref _sitePasskeySession, session);
+        var accountStatuses = UseMemo(() => preferences.Accounts.ToDictionary(profile => profile.Id, AccountStatus),
+            preferences.Accounts, vaultRevision);
         var accountTimeout = timeoutPolicy.Apply(preferences.TimeoutFor(account));
         var canUnlockLive = session?.HasMasterPassword == true;
         var canUnlockPasskey = UseMemo(() => !unlocked && session?.HasPasskeyUnlock == true && WindowsWebAuthn.SupportsPrf,
             session ?? (object)"no-session", unlocked, session?.Revision ?? 0);
         var canUnlockWithPassword = !unlocked && (canUnlockLive
-            || account is not null && !accountTimeout.SignsOut && _cache.Exists(account));
+            || account is { RequireOnlineSignIn: false } && !accountTimeout.SignsOut && _cache.Exists(account));
         var vault = UseMemo(() => unlocked && !trayViewReleased ? session!.ReadItemsForDisplay() : null,
             session ?? (object)"no-session", unlocked, trayViewReleased, session?.Revision ?? 0, CultureInfo.CurrentCulture);
         var sharedFolderTrees = UseMemo(() => vault is null ? [] : VaultSharedFolders.Build(vault,
@@ -160,6 +165,21 @@ internal sealed partial class VaultWindow : Component
             if (sshApproval is not null && (!unlocked || sshApproval.Epoch != _securityEpoch))
                 sshApproval.Result.TrySetResult(null);
         }, sshApproval, unlocked, _securityEpoch);
+        var canShowCollectionEditor = editCollection is { } editedFolder && unlocked && editedFolder.AccountId == session!.AccountId
+            && vault is not null && VaultSharedFolders.FindVisible(vault, editedFolder.Folder.Id) is { CanEdit: true } editable
+            && editable.Name == editedFolder.Folder.Name;
+        UseEffect(() =>
+        {
+            if (editCollection is not null && !canShowCollectionEditor) setEditCollection(null);
+        }, editCollection, canShowCollectionEditor);
+        var canShowCollectionAccess = collectionAccess is { } accessFolder && unlocked && accessFolder.AccountId == session!.AccountId
+            && vault is not null && accessFolder.Folders.All(folder =>
+                VaultSharedFolders.FindVisible(vault, folder.Id) is { CanEdit: true } withAccess
+                && withAccess.OrganizationId == folder.OrganizationId && withAccess.Name == folder.Name);
+        UseEffect(() =>
+        {
+            if (collectionAccess is not null && !canShowCollectionAccess) setCollectionAccess(null);
+        }, collectionAccess, canShowCollectionAccess);
         var hasCodes = vault?.Items.Any(item => item.HasTotp && !item.IsDeleted) == true;
         var pinScope = UseMemo(() => account is not null && session is not null
             ? VaultSharedFolderPins.ScopeKey(account, session.UserId) : null, account, session ?? (object)"no-session");
@@ -169,7 +189,8 @@ internal sealed partial class VaultWindow : Component
         var renderSecurityEpoch = _securityEpoch;
         canReleaseView.Current = (visiblePage is Vault or Accounts or Settings or VerificationCodes
             || visiblePage.StartsWith("vault:", StringComparison.Ordinal))
-            && folderDialog is null && browserSwitch is null && accountFingerprint is null && !confirmReload;
+            && folderDialog is null && newCollection is null && deleteCollection is null && editCollection is null && collectionAccess is null
+            && browserSwitch is null && accountFingerprint is null && passwordChangeSession is null && passkeySession is null && !confirmReload;
 
         bool HasUnlockedActiveAccount() => !_exitRequested && _preferences.ActiveAccountId is { } active
             && _sessions.GetValueOrDefault(active)?.IsUnlocked == true;
@@ -271,6 +292,7 @@ internal sealed partial class VaultWindow : Component
                 sshApproval?.Result.TrySetResult(null);
             }
             _preferences = next;
+            _activity.ActiveAccountId = next.ActiveAccountId;
             renderPreferences(next);
             var text = new UiText(next.Language);
             var saved = next.TrySave();
@@ -281,7 +303,7 @@ internal sealed partial class VaultWindow : Component
 
         void SavePreferences(Preferences next) => PersistPreferences(next);
 
-        bool CanChangeSecurity() => IsCurrentUnlockedView() && !vaultBusy && !_vaultOperationPending;
+        bool CanChangeSecurity() => IsCurrentUnlockedView() && !vaultBusy && !_vaultOperations.IsPending;
 
         void SaveSessionTimeout(Func<SessionTimeoutSettings, SessionTimeoutSettings> change)
         {
@@ -310,13 +332,39 @@ internal sealed partial class VaultWindow : Component
             if (nextPage is null || nextPage == page || IsSidebarHeading(nextPage)
                 || !CanOpenPage(nextPage, HasUnlockedActiveAccount())) return;
             if (nextPage == DeviceRequests) deviceBackPage.Current = visiblePage;
+            routedShortcut.Current = null;
             setOpenItem(null);
             setPage(nextPage);
             Notify("");
         }
 
+        var shortcutsNeedNavigation = contentPage is Settings or Accounts or DeviceRequests or Generator or Send
+            or Import or Export or VerificationCodes or FolderGroup or SharedFoldersPageRoute;
+        var canRouteVaultShortcut = unlocked && shortcutsNeedNavigation;
+
+        void RouteVaultShortcut(VaultShortcut command)
+        {
+            if (!canRouteVaultShortcut || !IsCurrentUnlockedView() || session is null) return;
+            if (command == VaultShortcut.NewLogin && (busyNow.Current || _vaultOperations.IsPending
+                || !(session.CanWriteLegacyActions || session.CanCreatePersonalBlobItems || vault?.Collections.Any(folder => folder.CanAddItems) == true))) return;
+
+            routedShortcut.Current = (session, _securityEpoch, command);
+            setOpenItem(null);
+            setPage(Vault);
+            Notify("");
+        }
+
+        VaultShortcut? TakeVaultShortcut()
+        {
+            if (contentPage != Vault || routedShortcut.Current is not { } request) return null;
+            routedShortcut.Current = null;
+            return request.Epoch == _securityEpoch && ReferenceEquals(request.Session, session)
+                && IsCurrentUnlockedView() ? request.Command : null;
+        }
+
         void OpenLogin(AccountProfile? profile, bool create = false)
         {
+            if (profile is not null && _accountCleanups.Contains(profile.Id)) return;
             setLoginAccount(profile);
             setStartRegistration(create);
             Navigate(Login);
@@ -324,7 +372,7 @@ internal sealed partial class VaultWindow : Component
 
         async Task UnlockWithPassword(string password, CancellationToken cancellation)
         {
-            if (account is null || vaultBusy) return;
+            if (account is null || account.RequireOnlineSignIn || vaultBusy || _accountCleanups.Contains(account.Id)) return;
             var epoch = _securityEpoch;
             setVaultBusy(true);
             VaultSession? restored = null;
@@ -358,7 +406,7 @@ internal sealed partial class VaultWindow : Component
                     if (epoch == _securityEpoch) OpenLogin(account);
                     return;
                 }
-                _ = LockVaultAsync();
+                _ = ResetActiveVaultViewAsync();
                 if (_sessions.Remove(account.Id, out var previous)) previous.Dispose();
                 _sessions.Add(account.Id, restored);
                 CompleteLocalUnlock(account, restored);
@@ -406,24 +454,31 @@ internal sealed partial class VaultWindow : Component
             if (profile.WindowsHelloEnabled
                 || current.SecurityPolicy.AllowsConfiguredPin && !string.IsNullOrEmpty(profile.ProtectedPinVerifier))
                 ProtectUnlockKey(current);
+            _activity.MarkAccount(profile.Id);
             _activity.Mark();
             setPage(Vault);
             RefreshVault();
         }
 
-        async Task<bool> ClearCache(AccountProfile profile)
+        async Task<bool> ClearCache(AccountProfile profile, bool revoked = false)
         {
+            if (!_accountCleanups.Add(profile.Id)) return false;
+            var cleared = true;
             try
             {
-                await _cache.DeleteAsync(profile, CancellationToken.None);
-                await _aliasSettings.DeleteAsync(profile, null, CancellationToken.None);
-                await _generatorOptions.DeleteAsync(profile);
-                return true;
+                await Remove(() => revoked ? _cache.RevokeAsync(profile, CancellationToken.None)
+                    : _cache.DeleteAsync(profile, CancellationToken.None));
+                await Remove(() => _aliasSettings.DeleteAsync(profile, null, CancellationToken.None));
+                await Remove(() => _generatorOptions.DeleteAsync(profile));
+                if (!cleared && !revoked) Notify(t.Get("Vault.LocalAccountRemovalFailed"), InfoBarSeverity.Error);
+                return cleared;
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            finally { _accountCleanups.Remove(profile.Id); }
+
+            async Task Remove(Func<Task> action)
             {
-                Notify(t.Get("Vault.LocalAccountRemovalFailed"), InfoBarSeverity.Error);
-                return false;
+                try { await action(); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { cleared = false; }
             }
         }
 
@@ -458,23 +513,30 @@ internal sealed partial class VaultWindow : Component
 
         UseEffect(() =>
         {
-            if (unlockSync.Current.ShouldSync(session, unlocked, session?.IsOffline == true, vaultBusy || _vaultOperationPending))
+            if (unlockSync.Current.ShouldSync(session, unlocked, session?.IsOffline == true, vaultBusy || _vaultOperations.IsPending))
                 SyncVault(SyncTrigger.Unlock);
             return () => { };
         }, session, unlocked, vaultBusy);
 
-        Task LockVaultAsync()
+        Task ResetActiveVaultViewAsync(bool closing = false)
         {
             _securityEpoch++;
             ClearSshAuthorizations();
             sshApproval?.Result.TrySetResult(null);
             setFolderDialog(null);
+            setNewCollection(null);
+            setDeleteCollection(null);
+            setEditCollection(null);
+            setCollectionAccess(null);
             setBrowserSwitch(null);
             setAccountFingerprint(null);
+            setPasswordChangeSession(null);
+            setPasskeySession(null);
             setConfirmReload(false);
             setOpenItem(null);
+            routedShortcut.Current = null;
             _vaultBrowse.Clear();
-            foreach (var vault in _sessions.Values) vault.Lock();
+
             WebsiteIconCache.Clear();
             deviceLoginNotifications.Current?.Clear();
             _generatorHistory.Clear();
@@ -489,21 +551,54 @@ internal sealed partial class VaultWindow : Component
                     dialog.Hide();
                 }
             }
-            RefreshVault();
             Notify("");
-            return _clipboard.ClearIfOwnedAsync();
+            return _clipboard.ClearIfOwnedAsync(closing);
         }
 
         void Lock()
         {
-            _ = LockVaultAsync();
+            if (_preferences.ActiveAccountId is not { } id || !_sessions.TryGetValue(id, out var active)) return;
+            active.Lock();
+            _activity.Forget(id);
+            _ = ResetActiveVaultViewAsync();
             setPage(Vault);
+            RefreshVault();
+        }
+
+        void LockAll()
+        {
+            foreach (var active in _sessions.Values)
+            {
+                active.Lock();
+                _activity.Forget(active.AccountId);
+            }
+            _ = ResetActiveVaultViewAsync();
+            setPage(Vault);
+            RefreshVault();
         }
 
         void SelectAccount(Guid id)
         {
-            Lock();
+            if (_exitRequested || _preferences.ActiveAccountId == id || authenticationBusy
+                || _vaultOperations.Status == VaultOperationStatus.Writing || !_preferences.Accounts.Any(profile => profile.Id == id))
+                return;
+            CheckSessionTimeout();
+            if (_preferences.ActiveAccountId is { } previous)
+                _sessions.GetValueOrDefault(previous)?.DeactivateView();
+            _ = ResetActiveVaultViewAsync();
             SavePreferences(_preferences with { ActiveAccountId = id });
+            setPage(Vault);
+            ActivateAccountView(id);
+            RefreshVault();
+        }
+
+        void ActivateAccountView(Guid id)
+        {
+            if (!_sessions.TryGetValue(id, out var next)) return;
+            next.ActivateView();
+            if (!next.IsUnlocked) return;
+            _activity.MarkAccount(id);
+            unlockSync.Current.RequestOnActivation(next);
         }
 
         Task SignIn(string email, AccountServer server, string url, ServerOverrides? endpoints, string? password,
@@ -521,6 +616,7 @@ internal sealed partial class VaultWindow : Component
             var current = _preferences;
             var existing = current.Accounts.FirstOrDefault(profile =>
                 profile.Server == server && profile.Matches(email, url) && profile.Endpoints == endpoints);
+            if (existing is not null && _accountCleanups.Contains(existing.Id)) throw new VaultInputException();
             var profile = existing ?? new AccountProfile(Guid.NewGuid(), email, server, url)
             {
                 Endpoints = endpoints,
@@ -556,7 +652,9 @@ internal sealed partial class VaultWindow : Component
                 signedIn.Dispose();
                 return;
             }
-            _ = LockVaultAsync();
+            if (_preferences.ActiveAccountId is { } previousId && previousId != profile.Id)
+                _sessions.GetValueOrDefault(previousId)?.DeactivateView();
+            _ = ResetActiveVaultViewAsync();
             if (_sessions.Remove(profile.Id, out var previous)) previous.Dispose();
             DropUnlockKey(profile.Id);
             _failedPins.Remove(profile.Id);
@@ -569,10 +667,11 @@ internal sealed partial class VaultWindow : Component
                 MinimumSecurityVersion = Math.Max(currentProfile.MinimumSecurityVersion, signedIn.AccountSecurityVersion),
                 SessionTimeout = TimeoutPolicyFor(signedIn).Apply(current.TimeoutFor(currentProfile)),
                 ProtectedPinVerifier = policy.BlocksNewPin ? null : currentProfile.ProtectedPinVerifier,
+                RequireOnlineSignIn = false,
             };
             if (updated.WindowsHelloEnabled || !string.IsNullOrEmpty(updated.ProtectedPinVerifier))
                 ProtectUnlockKey(signedIn);
-            _activity.Mark();
+            _activity.MarkAccount(profile.Id);
             if (deviceLogin is null && authenticated is null) current = current.WithRememberedTwoFactor(tokenKey, protectedTwoFactor);
             var saved = PersistPreferences(current with
             {
@@ -581,6 +680,7 @@ internal sealed partial class VaultWindow : Component
                 ActiveAccountId = profile.Id,
                 RememberedEmail = rememberEmail ? email : null,
             });
+            _activity.Mark();
             setPage(Vault);
             RefreshVault();
             if (saved) Notify(t.Get(rememberFailed ? "Accounts.CouldNotRememberDevice" : "Vault.VaultUnlocked"),
@@ -598,30 +698,30 @@ internal sealed partial class VaultWindow : Component
 
         async void RemoveAccount(Guid id)
         {
-            if (!IsCurrentUnlockedView()) return;
+            if (!IsCurrentUnlockedView() || _accountCleanups.Contains(id)) return;
             var current = _preferences;
-            var accounts = current.Accounts.Where(profile => profile.Id != id).ToArray();
-            var removed = current.Accounts.FirstOrDefault(profile => profile.Id == id);
-            _securityEpoch++;
-            ClearSshAuthorizations();
+            if (current.Accounts.FirstOrDefault(profile => profile.Id == id) is not { } removed) return;
+            if (current.ActiveAccountId == id) _ = ResetActiveVaultViewAsync();
             if (_sessions.Remove(id, out var sessionToRemove)) sessionToRemove.Dispose();
+            _activity.Forget(id);
             foreach (var key in _pageScrollPositions.Keys.Where(key => key.Account == id).ToArray())
                 _pageScrollPositions.Remove(key);
             DropUnlockKey(id);
             _failedPins.Remove(id);
-            if (current.ActiveAccountId == id) _ = LockVaultAsync();
             RefreshVault();
-            if (removed is not null && !await ClearCache(removed)) { RefreshVault(); return; }
+            if (!await ClearCache(removed)) { RefreshVault(); return; }
             current = _preferences;
-            accounts = current.Accounts.Where(profile => profile.Id != id).ToArray();
+            var accounts = current.Accounts.Where(profile => profile.Id != id).ToArray();
             var active = current.ActiveAccountId;
             if (active == id)
             {
-                _ = LockVaultAsync();
                 active = accounts.FirstOrDefault()?.Id;
+                CheckSessionTimeout();
+                if (active is { } next) ActivateAccountView(next);
+                setPage(Vault);
             }
             if (PersistPreferences(current with { Accounts = accounts, ActiveAccountId = active }))
-                AccountAvatar.Remove(removed?.AvatarId);
+                AccountAvatar.Remove(removed.AvatarId);
         }
 
         void EditProfile(Guid id, string? name, Guid? avatar, bool changeAvatar)
@@ -638,138 +738,186 @@ internal sealed partial class VaultWindow : Component
                 AccountAvatar.Remove(profile.AvatarId);
         }
 
-        async void SyncVault(SyncTrigger trigger = SyncTrigger.Manual, CancellationToken cancellation = default,
-            VaultIncrementalChanges? changes = null)
+        void DiscardAccountSession(VaultSession expired)
         {
-            if (session?.IsUnlocked != true || _vaultOperationPending || cancellation.IsCancellationRequested) return;
+            expired.Dispose();
+            _sessions.Remove(expired.AccountId);
+            _activity.Forget(expired.AccountId);
+            DropUnlockKey(expired.AccountId);
+            _failedPins.Remove(expired.AccountId);
+        }
+
+        async Task ExpireOperationSession(VaultSession expired)
+        {
+            if (_exitRequested || !ReferenceEquals(_sessions.GetValueOrDefault(expired.AccountId), expired)) return;
+            var profile = expired.CacheAccount;
+            var active = _preferences.ActiveAccountId == profile.Id;
+            if (active)
+            {
+                _ = ResetActiveVaultViewAsync();
+                setPage(Vault);
+            }
+            DiscardAccountSession(expired);
+            var tokenKey = RememberedDevice.StorageKey(profile, _preferences.DeviceId);
+            var next = _preferences.WithRememberedTwoFactor(tokenKey, null);
+            var saved = PersistPreferences(next with
+            {
+                Accounts = next.Accounts.Select(item => item.Id == profile.Id
+                    ? item with { RequireOnlineSignIn = true, ProtectedPinVerifier = null } : item).ToArray(),
+            }, preserveNotice: true);
             var epoch = _securityEpoch;
-            _vaultOperationPending = true;
+            RefreshVault();
+
+            var cleared = await ClearCache(profile, revoked: true);
+            if (!active || epoch != _securityEpoch || _exitRequested || _preferences.ActiveAccountId != profile.Id) return;
+            if (!cleared) Notify(t.Get(saved ? "Vault.SessionRevokedCleanupFailed" : "Vault.SessionRevokedStorageFailed"),
+                InfoBarSeverity.Error);
+            else if (saved) Notify(t.Get("Vault.SessionRevoked"), InfoBarSeverity.Error);
+        }
+
+        async Task SignOutAfterPinFailures(AccountProfile profile, VaultSession current)
+        {
+            _ = ResetActiveVaultViewAsync();
+            setPage(Vault);
+            DiscardAccountSession(current);
+            // Persist the requirement before deleting cache files so a cleanup failure cannot offer offline unlock.
+            var tokenKey = RememberedDevice.StorageKey(profile, _preferences.DeviceId);
+            var preferences = _preferences.WithRememberedTwoFactor(tokenKey, null);
+            var saved = PersistPreferences(preferences with
+            {
+                Accounts = preferences.Accounts.Select(item => item.Id == profile.Id
+                    ? item with { ProtectedPinVerifier = null, RequireOnlineSignIn = true } : item).ToArray(),
+            }, preserveNotice: true);
+            var epoch = _securityEpoch;
+            RefreshVault();
+            if (await ClearCache(profile) && saved && epoch == _securityEpoch && !_exitRequested)
+                Notify(t.Get("Pin.SignedOutAfterFailedAttempts"), InfoBarSeverity.Error);
+        }
+
+        async Task<string?> ChangeMasterPassword(string current, string replacement, string hint, CancellationToken cancellation)
+        {
+            if (!CanChangeSecurity() || session is not { CanChangeMasterPassword: true } changing || account is null
+                || _accountCleanups.Contains(account.Id))
+                return "MasterPassword.Unavailable";
+
+            busyNow.Current = true;
             setVaultBusy(true);
-            setSyncing(true);
+            var finishSignIn = false;
+            var id = account.Id;
             try
             {
-                if (changes is not null && await session.TrySyncPersonalChangesAsync(changes, cancellation))
-                    return;
-                if (epoch != _securityEpoch || cancellation.IsCancellationRequested) return;
-                lastSyncAttempt.Current = (session, DateTimeOffset.UtcNow);
-                await session.SyncAsync(cancellation);
-                if (epoch != _securityEpoch || cancellation.IsCancellationRequested) return;
-                var version = session.AccountSecurityVersion;
-                var saved = !_preferences.Accounts.Any(item => item.Id == session.AccountId && item.MinimumSecurityVersion < version)
-                    || PersistPreferences(_preferences with
+                // Persist the login requirement before the server can commit. A restart
+                // after a lost response must never offer the old encrypted cache.
+                if (!SaveUnlockOptions(id, profile => profile with { RequireOnlineSignIn = true }, preserveNotice: true))
+                    return "MasterPassword.PrepareFailed";
+
+                var result = await changing.ChangeMasterPasswordAsync(current, replacement, hint, cancellation);
+                finishSignIn = result is MasterPasswordChangeResult.Changed or MasterPasswordChangeResult.Unconfirmed;
+                if (!finishSignIn)
+                    return result switch
                     {
-                        Accounts = _preferences.Accounts.Select(item => item.Id == session.AccountId
-                            ? item with { MinimumSecurityVersion = Math.Max(item.MinimumSecurityVersion, version) } : item).ToArray(),
-                    });
-                if (saved && trigger is not (SyncTrigger.Periodic or SyncTrigger.ServerNotification))
-                    Notify(trigger switch
-                    {
-                        SyncTrigger.Unlock => t.Get("Vault.VaultUnlocked"),
-                        SyncTrigger.Reconnect => t.Get("Vault.ConnectionRestoredVaultSynced"),
-                        _ => t.Get("Vault.VaultSynced"),
-                    }, InfoBarSeverity.Success);
-            }
-            catch (Exception error) when (error is BitwardenException or HttpRequestException or OperationCanceledException)
-            {
-                if (epoch != _securityEpoch || cancellation.IsCancellationRequested) return;
-                if (error is BitwardenException { Problem: BitwardenProblem.SessionExpired })
+                        MasterPasswordChangeResult.IncorrectCurrentPassword => "MasterPassword.IncorrectCurrent",
+                        MasterPasswordChangeResult.PolicyRejected => "MasterPassword.InvalidReplacement",
+                        MasterPasswordChangeResult.Unsupported => "MasterPassword.Unavailable",
+                        _ => "MasterPassword.ServerRejected",
+                    };
+
+                if (ReferenceEquals(_sessions.GetValueOrDefault(id), changing))
+                    DiscardAccountSession(changing);
+                var auth = _preferences.WithRememberedTwoFactor(RememberedDevice.StorageKey(account, _preferences.DeviceId), null);
+                PersistPreferences(auth with
                 {
-                    session.Dispose();
-                    _sessions.Remove(session.AccountId);
-                    DropUnlockKey(session.AccountId);
-                    _failedPins.Remove(session.AccountId);
-                    await ClearCache(session.CacheAccount);
+                    Accounts = auth.Accounts.Select(profile => profile.Id == id
+                        ? profile with { ProtectedPinVerifier = null, RequireOnlineSignIn = true } : profile).ToArray(),
+                }, preserveNotice: true);
+                if (_preferences.ActiveAccountId == id && !_exitRequested)
+                {
+                    _ = ResetActiveVaultViewAsync();
+                    OpenLogin(account);
+                    RefreshVault();
                 }
-                if (epoch != _securityEpoch) return;
-                if (trigger == SyncTrigger.Unlock && session.IsOffline && error is HttpRequestException { StatusCode: null } or OperationCanceledException)
-                    Notify(t.Get("Vault.OfflineUnlockNotice"));
-                else if (trigger is SyncTrigger.Unlock or SyncTrigger.Manual || error is BitwardenException { Problem: BitwardenProblem.SessionExpired })
-                    Notify(error is HttpRequestException { StatusCode: not null }
-                        ? t.Get("Vault.VaultSyncFailed")
-                        : SignInError(t, error), InfoBarSeverity.Error);
+                try { await _cache.DeleteAsync(account, CancellationToken.None); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    if (!_exitRequested && _preferences.ActiveAccountId == id)
+                        Notify(t.Get("MasterPassword.CacheCleanupFailed"), InfoBarSeverity.Error);
+                    return null;
+                }
+
+                if (!_exitRequested && _preferences.ActiveAccountId == id && !_sessions.ContainsKey(id))
+                    Notify(t.Get(result == MasterPasswordChangeResult.Changed ? "MasterPassword.Changed" : "MasterPassword.Unconfirmed"),
+                        result == MasterPasswordChangeResult.Changed ? InfoBarSeverity.Success : InfoBarSeverity.Error);
+                return null;
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return null; }
+            catch (Exception error) when (error is BitwardenException or VaultInputException or CryptographicException or FormatException
+                or IOException or HttpRequestException or OperationCanceledException)
+            {
+                return "MasterPassword.Unavailable";
             }
             finally
             {
-                _vaultOperationPending = false;
+                if (!finishSignIn && ReferenceEquals(_sessions.GetValueOrDefault(id), changing))
+                    SaveUnlockOptions(id, profile => profile with { RequireOnlineSignIn = account.RequireOnlineSignIn }, preserveNotice: true);
+                busyNow.Current = false;
                 setVaultBusy(false);
-                setSyncing(false);
-                RefreshVault();
             }
         }
 
-        async Task RunEditorSave(Func<Task> save, CancellationToken cancellation)
+
+        bool PersistSecurityVersion(VaultSession current)
         {
-            if (session?.IsUnlocked != true || _vaultOperationPending) throw new VaultInputException();
-            var epoch = _securityEpoch;
-            _vaultOperationPending = true;
-            setVaultBusy(true);
-            try
-            {
-                cancellation.ThrowIfCancellationRequested();
-                await save();
-            }
-            catch (BitwardenException error) when (error.Problem == BitwardenProblem.SessionExpired)
-            {
-                if (epoch == _securityEpoch)
+            var version = current.AccountSecurityVersion;
+            return !_preferences.Accounts.Any(item => item.Id == current.AccountId && item.MinimumSecurityVersion < version)
+                || PersistPreferences(_preferences with
                 {
-                    session.Dispose();
-                    _sessions.Remove(session.AccountId);
-                    DropUnlockKey(session.AccountId);
-                    _failedPins.Remove(session.AccountId);
-                    await ClearCache(session.CacheAccount);
-                }
-                throw;
-            }
-            finally { _vaultOperationPending = false; setVaultBusy(false); RefreshVault(); }
+                    Accounts = _preferences.Accounts.Select(item => item.Id == current.AccountId
+                        ? item with { MinimumSecurityVersion = Math.Max(item.MinimumSecurityVersion, version) } : item).ToArray(),
+                });
         }
 
-        async void WriteVault(Func<VaultSession, Task> write, string success, Action? completed = null, Action? settled = null,
-            bool synchronize = true)
+        VaultOperationScope OperationScope() => new(session, t,
+            () => !_exitRequested && renderSecurityEpoch == _securityEpoch && _preferences.ActiveAccountId == session?.AccountId,
+            target => ReferenceEquals(_sessions.GetValueOrDefault(target.AccountId), target),
+            renderOperationStatus, RefreshVault, PersistSecurityVersion, ExpireOperationSession, Notify);
+
+        void SyncVault(SyncTrigger trigger = SyncTrigger.Manual, CancellationToken cancellation = default,
+            VaultIncrementalChanges? changes = null) => _vaultOperations.Sync(OperationScope(), trigger, cancellation, changes);
+
+        Task RunEditorSave(Func<Task> save, CancellationToken cancellation) =>
+            _vaultOperations.SaveEditorAsync(OperationScope(), save, cancellation);
+
+        void WriteVault(Func<VaultSession, Task> write, string success, Action? completed = null, Action? settled = null,
+            bool synchronize = true, Func<VaultSession, string?>? unconfirmed = null) =>
+            _vaultOperations.Write(OperationScope(), write, success, completed, settled, synchronize, unconfirmed);
+
+        void WriteItemMutation(Guid[] ids, VaultMutation change, Action? settled)
         {
-            if (session?.IsUnlocked != true || _vaultOperationPending) { settled?.Invoke(); return; }
-            var epoch = _securityEpoch;
-            var saved = false;
-            _vaultOperationPending = true;
-            setVaultBusy(true);
-            try
+            var single = ids.Length == 1;
+            var success = t.Get(change switch
             {
-                await write(session);
-                saved = true;
-                if (epoch != _securityEpoch) return;
-                completed?.Invoke();
-                if (synchronize) await session.SyncAsync(CancellationToken.None);
-                if (epoch == _securityEpoch) Notify(success, InfoBarSeverity.Success);
-            }
-            catch (Exception error) when (error is VaultInputException or BitwardenException or HttpRequestException
-                or CryptographicException or FormatException or InvalidOperationException or OperationCanceledException
-                or IOException or UnauthorizedAccessException or VaultOperationCommittedException
-                or VaultCreationUnconfirmedException or VaultFolderMoveIncompleteException or VaultOwnershipMoveIncompleteException
-                or VaultCollectionAssignmentIncompleteException)
+                VaultMutation.PermanentDelete => single ? "Vault.ItemPermanentlyDeleted" : "Vault.SelectedItemsPermanentlyDeleted",
+                VaultMutation.Restore => single ? "Vault.ItemRestored" : "Vault.SelectedItemsRestored",
+                VaultMutation.Archive => single ? "Vault.ItemArchived" : "Vault.SelectedItemsArchived",
+                VaultMutation.Unarchive => single ? "Vault.ItemUnarchived" : "Vault.SelectedItemsUnarchived",
+                _ => single ? "Vault.ItemUpdated" : "Vault.SelectedItemsUpdated",
+            });
+            string? Unconfirmed(VaultSession current)
             {
-                if (epoch != _securityEpoch) return;
-                if (error is BitwardenException { Problem: BitwardenProblem.SessionExpired }
-                    or VaultFolderMoveIncompleteException { InnerException: BitwardenException { Problem: BitwardenProblem.SessionExpired } }
-                    or VaultOwnershipMoveIncompleteException { InnerException: BitwardenException { Problem: BitwardenProblem.SessionExpired } }
-                    or VaultCollectionAssignmentIncompleteException { InnerException: BitwardenException { Problem: BitwardenProblem.SessionExpired } })
+                var confirmed = current.CountConfirmedArchiveAndRestore(ids, change);
+                if (confirmed == ids.Length) return null;
+                var key = change switch
                 {
-                    session.Dispose();
-                    _sessions.Remove(session.AccountId);
-                    DropUnlockKey(session.AccountId);
-                    await ClearCache(session.CacheAccount);
-                }
-                if (error is VaultOperationCommittedException or VaultOwnershipMoveIncompleteException or VaultCollectionAssignmentIncompleteException)
-                    completed?.Invoke();
-                Notify(error is VaultOwnershipMoveIncompleteException transfer
-                    ? t.Format(transfer.Unconfirmed ? "Ownership.BatchUnconfirmed" : "Ownership.BatchIncomplete", transfer.Moved, transfer.Total)
-                    : error is VaultCollectionAssignmentIncompleteException ? t.Get("Ownership.BatchCollectionUpdateUnconfirmed")
-                    : error is VaultFolderMoveIncompleteException ? t.Get("Vault.FolderMoveIncomplete")
-                    : error is VaultCreationUnconfirmedException ? t.Get("Vault.FolderCreationUnconfirmed")
-                    : saved || error is VaultOperationCommittedException ? t.Get("Vault.TheServerSavedTheChangeSyncAgain")
-                    : error is VaultInputException ? t.Get("Vault.CheckTheInputOrSyncAndTryAgain")
-                    : t.Get("Vault.VaultOperationFailed"),
-                    InfoBarSeverity.Error);
+                    VaultMutation.Restore => "Vault.RestoreConfirmationCount",
+                    VaultMutation.Archive => "Vault.ArchiveConfirmationCount",
+                    _ => "Vault.UnarchiveConfirmationCount",
+                };
+                return t.Format(key, confirmed, ids.Length);
             }
-            finally { _vaultOperationPending = false; settled?.Invoke(); setVaultBusy(false); RefreshVault(); }
+
+            WriteVault(value => single ? value.ModifyItemAsync(ids[0], change, CancellationToken.None)
+                : value.ModifyItemsAsync(ids, change, CancellationToken.None), success, settled: settled,
+                unconfirmed: change is VaultMutation.Restore or VaultMutation.Archive or VaultMutation.Unarchive ? Unconfirmed : null);
         }
 
         async void VerifyHello(bool enroll)
@@ -833,7 +981,7 @@ internal sealed partial class VaultWindow : Component
 
         async void VerifyPin(bool enroll)
         {
-            if (session is null || window is null || account is null || vaultBusy || _browserPromptOpen) return;
+            if (session is null || window is null || account is null || busyNow.Current || _browserPromptOpen) return;
             if (!PinAllowed()) return;
             var cached = _unlockKeys.GetValueOrDefault(session.AccountId);
             if (!enroll && (cached is null || account.ProtectedPinVerifier is null)) return;
@@ -845,6 +993,7 @@ internal sealed partial class VaultWindow : Component
             }
 
             var epoch = _securityEpoch;
+            busyNow.Current = true;
             setVaultBusy(true);
             byte[]? key = null;
             try
@@ -864,8 +1013,9 @@ internal sealed partial class VaultWindow : Component
                 {
                     key = await cached!.OpenWithPinAsync(account.ProtectedPinVerifier!, pin);
                     if (epoch != _securityEpoch || !PinAllowed()) return;
-                    if (key is not null && session.Unlock(key))
+                    if (key is not null)
                     {
+                        if (!session.Unlock(key)) throw new CryptographicException();
                         _failedPins.Remove(account.Id);
                         _activity.Mark();
                         return;
@@ -874,9 +1024,7 @@ internal sealed partial class VaultWindow : Component
                     _failedPins[account.Id] = attempts;
                     if (attempts >= PinUnlock.MaxAttempts)
                     {
-                        DropUnlockKey(account.Id);
-                        Notify(t.Get("Vault.PINAttemptsExhaustedUseYourMasterPassword"),
-                            InfoBarSeverity.Error);
+                        await SignOutAfterPinFailures(account, session);
                     }
                     else
                     {
@@ -895,6 +1043,7 @@ internal sealed partial class VaultWindow : Component
             finally
             {
                 if (key is not null) CryptographicOperations.ZeroMemory(key);
+                busyNow.Current = _vaultOperations.IsPending;
                 setVaultBusy(false);
                 RefreshVault();
             }
@@ -1006,9 +1155,7 @@ internal sealed partial class VaultWindow : Component
                 return;
             }
 
-            var result = BrowserBridge.Set(enabled, replaceExisting);
-            _browserRegistrations = BrowserBridge.Read();
-            renderBrowserRegistrations(_browserRegistrations);
+            var result = UpdateBrowserRegistration(enabled, replaceExisting, renderBrowserRegistrations);
             if (result == BrowserRegistration.Unavailable)
             {
                 setBrowserToggleRevision(browserToggleRevision + 1);
@@ -1029,7 +1176,7 @@ internal sealed partial class VaultWindow : Component
             var dialogsOpen = window.NativeWindow.Content is FrameworkElement { XamlRoot: { } root }
                 && VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Count != 0;
             if (canReleaseView.Current && retainVaultView.Current?.Invoke() != true && !busyNow.Current &&
-                !_vaultOperationPending && !_browserPromptOpen && !_sshApprovalOpen && !dialogsOpen)
+                !_vaultOperations.IsPending && !_browserPromptOpen && !_sshApprovalOpen && !dialogsOpen)
                 setTrayViewReleased(true);
             window.SavePlacement();
             window.Hide();
@@ -1039,9 +1186,11 @@ internal sealed partial class VaultWindow : Component
 
         async Task ShutdownAsync(bool restart)
         {
-            if (_exitRequested || window is null || restart && (busyNow.Current || _vaultOperationPending)) return;
+            if (_exitRequested || window is null || restart && (busyNow.Current || _vaultOperations.IsPending)) return;
             _exitRequested = true;
-            await LockVaultAsync();
+            foreach (var active in _sessions.Values) active.Lock();
+            await StopSitePasskeyDiscoveryAsync();
+            await ResetActiveVaultViewAsync(closing: true);
             foreach (var profile in _preferences.Accounts.Where(profile =>
                 TimeoutPolicyFor(_sessions.GetValueOrDefault(profile.Id)).Apply(_preferences.TimeoutFor(profile)).SignsOut
                 && (_sessions.ContainsKey(profile.Id) || _cache.Exists(profile))))
@@ -1058,6 +1207,7 @@ internal sealed partial class VaultWindow : Component
                 try { _ = AppInstance.Restart(""); }
                 catch (System.Runtime.InteropServices.COMException) { }
                 _exitRequested = false;
+                RestartSitePasskeyDiscovery();
                 Notify(t.Get("Vault.ReloadFailed"), InfoBarSeverity.Error);
                 return;
             }
@@ -1079,379 +1229,76 @@ internal sealed partial class VaultWindow : Component
             SavePreferences(_preferences with { QuickLockShortcut = result.Shortcut });
         }
 
-        async void CheckSessionTimeout(int? deviceEvent = null)
+        void CheckSessionTimeout(int? deviceEvent = null)
         {
-            if (_exitRequested || _preferences.ActiveAccountId is not { } activeId
-                || _sessions.GetValueOrDefault(activeId) is not { IsUnlocked: true } active
-                || _preferences.Accounts.FirstOrDefault(profile => profile.Id == activeId) is not { } profile) return;
-
-            var timeout = TimeoutPolicyFor(active).Apply(_preferences.TimeoutFor(profile));
-            var expired = deviceEvent is { } signal ? timeout.MatchesDeviceEvent(signal)
-                : timeout.HasElapsed(_activity.Inactivity, timeout.Option == SessionTimeoutSettings.WhenSystemIdle
-                    && WindowSignals.TimeUntilSystemIdle(SystemIdleLimit) <= TimeSpan.Zero);
-            if (!expired) return;
-
-            Lock();
-            if (timeout.SignsOut)
+            if (_exitRequested) return;
+            var expired = FindExpiredAccounts(deviceEvent);
+            if (expired.Length == 0) return;
+            var activeId = _preferences.ActiveAccountId;
+            var activeExpired = expired.Any(entry => entry.Profile.Id == activeId);
+            if (activeExpired)
             {
-                _sessions.Remove(activeId);
-                active.Dispose();
-                DropUnlockKey(activeId);
-                _failedPins.Remove(activeId);
-                RefreshVault();
-                var epoch = _securityEpoch;
-                if (!await ClearCache(profile) || epoch != _securityEpoch) return;
+                _ = ResetActiveVaultViewAsync();
+                setPage(Vault);
             }
-            var text = new UiText(_preferences.Language);
-            Notify(timeout.SignsOut ? text.Get("Vault.SessionTimedOutSignedOut")
-                : text.Get("Vault.SessionTimedOutVaultLocked"));
+            foreach (var (profile, owner, timeout) in expired)
+            {
+                _activity.Forget(profile.Id);
+                if (timeout.SignsOut)
+                {
+                    _sessions.Remove(profile.Id);
+                    owner.Dispose();
+                    DropUnlockKey(profile.Id);
+                    _failedPins.Remove(profile.Id);
+                    _ = FinishTimeoutSignOut(profile, _securityEpoch);
+                }
+                else
+                {
+                    owner.Lock();
+                    if (profile.Id == activeId) Notify(t.Get("Vault.SessionTimedOutVaultLocked"));
+                }
+            }
+            RefreshVault();
         }
 
-        UseEffect(() =>
+        async Task FinishTimeoutSignOut(AccountProfile profile, int epoch)
         {
-            if (window is null) return () => { };
-            var signals = new WindowSignals(window.NativeWindow);
-            _signals = signals;
-            if (!signals.HasSessionLockMonitor) RefreshVault();
-            if (!signals.TrySetScreenCaptureAllowed(_preferences.AllowScreenCapture))
-            {
-                setCapturePolicy((true, capturePolicy.Revision));
-                Notify(t.Get("Settings.ScreenCaptureSettingFailed"),
-                    InfoBarSeverity.Error);
-            }
-            signals.HotkeyPressed += Lock;
-            signals.DeviceTimeout += trigger => CheckSessionTimeout(trigger);
-            if (!signals.SetShortcut(_preferences.QuickLockShortcut))
-                Notify(t.Get("Vault.TheSavedQuickLockShortcutIsUnavailable"),
-                    InfoBarSeverity.Error);
-            var dispatcher = window.NativeWindow.DispatcherQueue;
-            signals.Resumed += () => dispatcher.TryEnqueue(() => CheckSessionTimeout());
-            var efficiency = new WindowEfficiencyMode(window.NativeWindow, _activity, TimeSpan.FromMinutes(5));
-            _windowEfficiency = efficiency;
-            return () =>
-            {
-                _windowEfficiency = null;
-                efficiency.Dispose();
-                _activity.Dispose();
-                signals.Dispose();
-                _signals = null;
-            };
-        }, window ?? (object)"no-window");
+            if (await ClearCache(profile) && epoch == _securityEpoch && !_exitRequested
+                && _preferences.ActiveAccountId == profile.Id)
+                Notify(t.Get("Vault.SessionTimedOutSignedOut"));
+        }
 
-        UseEffect(() =>
+        UseEffect(() => window is null ? () => { } : BindWindowSignals(window.NativeWindow, RefreshVault, () =>
         {
-            if (window is null || _signals is not { } signals || session is null || !unlocked || !preferences.AutomaticSync)
-                return () => { };
+            setCapturePolicy((true, capturePolicy.Revision));
+            Notify(t.Get("Settings.ScreenCaptureSettingFailed"), InfoBarSeverity.Error);
+        }, () => Notify(t.Get("Vault.TheSavedQuickLockShortcutIsUnavailable"), InfoBarSeverity.Error),
+            LockAll, trigger => CheckSessionTimeout(trigger), () => CheckSessionTimeout()), window ?? (object)"no-window");
 
-            var appWindow = window.AppWindow;
-            var timer = window.NativeWindow.DispatcherQueue.CreateTimer();
-            timer.IsRepeating = false;
+        void SignOutRevokedSession()
+        {
+            if (session is { IsOffline: false } && IsCurrentUnlockedView())
+                _ = ExpireOperationSession(session);
+        }
 
-            bool CanSchedule() => !_exitRequested && !signals.IsSuspended && _preferences.AutomaticSync
-                && session.IsUnlocked && _preferences.ActiveAccountId == session.AccountId;
+        void ReviewDeviceLogins(Func<bool> isCurrent, CancellationToken listener, CancellationToken lifetime)
+        {
+            if (window is null || account is null || session is null) return;
+            _ = ShowDeviceLoginNotificationsAsync(window.AppWindow, account, session, preferences.DeviceId, t,
+                deviceLoginNotifications.Current, () => setDeviceLoginRevision(++remoteDeviceLoginRevision.Current),
+                isCurrent, Notify, listener, lifetime);
+        }
 
-            TimeSpan UntilNextSync()
-            {
-                var inBackground = !appWindow.IsVisible
-                    || appWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
-                var interval = TimeSpan.FromMinutes(inBackground && signals.EnergySaverOn ? 30 : 15);
-                var last = session.LastSynced;
-                var (lastSession, lastAttempt) = lastSyncAttempt.Current;
-                if (ReferenceEquals(lastSession, session) && lastAttempt > last) last = lastAttempt;
-                return interval - (DateTimeOffset.UtcNow - last);
-            }
-
-            void Schedule()
-            {
-                timer.Stop();
-                if (!CanSchedule()) return;
-                var remaining = UntilNextSync();
-                timer.Interval = remaining > TimeSpan.FromSeconds(1) ? remaining : TimeSpan.FromSeconds(1);
-                timer.Start();
-            }
-
-            timer.Tick += (_, _) =>
-            {
-                if (!CanSchedule()) return;
-                if (UntilNextSync() <= TimeSpan.Zero)
-                {
-                    if (_vaultOperationPending || busyNow.Current)
-                    {
-                        timer.Interval = TimeSpan.FromMinutes(1);
-                        timer.Start();
-                        return;
-                    }
-                    SyncVault(SyncTrigger.Periodic);
-                }
-                Schedule();
-            };
-            void WindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
-            {
-                if (args.DidVisibilityChange || args.DidPresenterChange) Schedule();
-            }
-            appWindow.Changed += WindowChanged;
-            signals.PowerStateChanged += Schedule;
-            Schedule();
-            return () =>
-            {
-                appWindow.Changed -= WindowChanged;
-                signals.PowerStateChanged -= Schedule;
-                timer.Stop();
-            };
-        }, window ?? (object)"no-window", session ?? (object)"no-session", unlocked, session?.LastSynced ?? default,
-            preferences.AutomaticSync);
+        UseVaultSynchronization(window?.NativeWindow, account, OperationScope(), renderSecurityEpoch,
+            () => _vaultOperations.IsPending || busyNow.Current,
+            new VaultPushHandlers(SignOutRevokedSession, () => setSendRevision(++remoteSendRevision.Current),
+                ReviewDeviceLogins, (cancellation, changes) => SyncVault(SyncTrigger.ServerNotification, cancellation, changes)));
 
         UseEffect(() =>
         {
-            if (window is null || _signals is not { } signals || session is null || account is null || !unlocked) return () => { };
-            var epoch = _securityEpoch;
-            var dispatcher = window.NativeWindow.DispatcherQueue;
-            var timer = dispatcher.CreateTimer();
-            timer.Interval = TimeSpan.FromMilliseconds(450);
-            timer.IsRepeating = false;
-            var hadNetwork = HasUsableNetwork(account.Server);
-            var subscribed = true;
-            DateTimeOffset? pendingSince = null;
-
-            bool IsCurrent() => subscribed && !_exitRequested && epoch == _securityEpoch
-                && _preferences.ActiveAccountId == session.AccountId && session.IsUnlocked;
-
-            void ObserveNetwork(bool available)
-            {
-                if (!IsCurrent()) return;
-                var restored = available && !hadNetwork;
-                hadNetwork = available;
-                if (!available)
-                {
-                    pendingSince = null;
-                    timer.Stop();
-                }
-                else if (restored || session.IsOffline || pendingSince is not null)
-                {
-                    pendingSince ??= session.LastSynced;
-                    timer.Stop();
-                    if (!signals.IsSuspended) timer.Start();
-                }
-            }
-
-            void RecheckNetwork() => dispatcher.TryEnqueue(() =>
-            {
-                if (IsCurrent()) ObserveNetwork(HasUsableNetwork(account.Server));
-            });
-
-            void NetworkChanged(object sender) => RecheckNetwork();
-
-            timer.Tick += (_, _) =>
-            {
-                if (!IsCurrent() || signals.IsSuspended || pendingSince is not { } previousSync) return;
-                if (!session.IsOffline && session.LastSynced != previousSync)
-                {
-                    pendingSince = null;
-                    return;
-                }
-                if (_vaultOperationPending || busyNow.Current)
-                {
-                    timer.Start();
-                    return;
-                }
-                pendingSince = null;
-                SyncVault(SyncTrigger.Reconnect);
-            };
-            signals.Resumed += RecheckNetwork;
-            NetworkInformation.NetworkStatusChanged += NetworkChanged;
-            return () =>
-            {
-                subscribed = false;
-                NetworkInformation.NetworkStatusChanged -= NetworkChanged;
-                signals.Resumed -= RecheckNetwork;
-                timer.Stop();
-            };
-        }, window, session, unlocked);
-
-        UseEffect(() =>
-        {
-            if (window is null || _signals is not { } signals || account is null || session is null
-                || !unlocked || session.IsOffline) return () => { };
-
-            var dispatcher = window.NativeWindow.DispatcherQueue;
-            var appWindow = window.AppWindow;
-            var timer = dispatcher.CreateTimer();
-            timer.Interval = TimeSpan.FromMilliseconds(600);
-            timer.IsRepeating = false;
-            var epoch = _securityEpoch;
-            var active = true;
-            var catchUp = false;
-            var sessionLifetime = new CancellationTokenSource();
-            var sessionCancellation = sessionLifetime.Token;
-            CancellationTokenSource? listener = null;
-            Task? listening = null;
-            VaultNotificationBatch? pending = null;
-
-            bool IsCurrent() => active && !_exitRequested && epoch == _securityEpoch
-                && _preferences.ActiveAccountId == session.AccountId
-                && ReferenceEquals(_sessions.GetValueOrDefault(session.AccountId), session)
-                && session.IsUnlocked && !session.IsOffline;
-
-            bool CanListen() => IsCurrent() && !signals.IsSuspended && HasUsableNetwork(account.Server);
-
-            void StopListening()
-            {
-                if (listener is not { } source || listening is not { } task) return;
-                listener = null;
-                listening = null;
-                timer.Stop();
-                pending = null;
-                source.Cancel();
-                _ = task.ContinueWith(completed =>
-                {
-                    _ = completed.Exception;
-                    source.Dispose();
-                }, TaskScheduler.Default);
-            }
-
-            async void SignOutRevokedSession()
-            {
-                if (!IsCurrent()) return;
-                StopListening();
-                _ = LockVaultAsync();
-                session.Dispose();
-                _sessions.Remove(session.AccountId);
-                DropUnlockKey(session.AccountId);
-                _failedPins.Remove(session.AccountId);
-                var key = RememberedDevice.StorageKey(account, _preferences.DeviceId);
-                PersistPreferences(_preferences.WithRememberedTwoFactor(key, null), preserveNotice: true);
-                RefreshVault();
-                var signedOutEpoch = _securityEpoch;
-                if (await ClearCache(account) && signedOutEpoch == _securityEpoch && !_exitRequested)
-                    Notify(t.Get("Vault.SessionRevoked"), InfoBarSeverity.Error);
-            }
-
-            void Reconcile()
-            {
-                if (!CanListen())
-                {
-                    StopListening();
-                    return;
-                }
-                if (listener is not null) return;
-                var source = listener = new CancellationTokenSource();
-                var cancellation = source.Token;
-                var refreshOnConnect = catchUp;
-                var batch = pending = new VaultNotificationBatch();
-                void OnUpdate(VaultNotification notification)
-                {
-                    if (notification.Update == VaultServerUpdate.SignOut)
-                    {
-                        dispatcher.TryEnqueue(() =>
-                        {
-                            if (IsCurrent() && !cancellation.IsCancellationRequested) SignOutRevokedSession();
-                        });
-                        return;
-                    }
-                    if (!batch.Add(notification)) return;
-                    dispatcher.TryEnqueue(() =>
-                    {
-                        if (IsCurrent() && !cancellation.IsCancellationRequested && !timer.IsRunning) timer.Start();
-                    });
-                }
-
-                listening = Task.Run(() => _notifications.ListenAsync(account, session.UserId, preferences.DeviceId,
-                    session.NotificationAccessToken, OnUpdate, refreshOnConnect, cancellation), cancellation);
-                catchUp = true;
-            }
-
-            async Task NotifyDeviceLoginAsync(CancellationToken cancellation)
-            {
-                bool Current() => IsCurrent() && !cancellation.IsCancellationRequested;
-                bool InBackground() => !appWindow.IsVisible
-                    || appWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
-                if (!Current()) return;
-                try
-                {
-                    using var interactive = _windowEfficiency?.KeepResponsive();
-                    var requests = await session.ReadDeviceLoginRequestsAsync(cancellation);
-                    if (!Current()) return;
-                    setDeviceLoginRevision(++remoteDeviceLoginRevision.Current);
-                    if (requests.Length == 0) return;
-                    if (!InBackground())
-                    {
-                        Notify(t.Get("DeviceLogin.NewRequest"));
-                        return;
-                    }
-                    if (deviceLoginNotifications.Current is not { } manager) return;
-                    foreach (var request in requests)
-                        manager.Show(request, request.Fingerprint(account.Email, EffWords.Value), t, async approve =>
-                        {
-                            if (!IsCurrent()) return;
-                            try
-                            {
-                                using var approvalPriority = _windowEfficiency?.KeepResponsive();
-                                await session.RespondToDeviceLoginAsync(request, preferences.DeviceId, approve, sessionCancellation);
-                                if (IsCurrent()) manager.ShowResult(t.Get("DeviceLogin.Title"),
-                                    t.Get(approve ? "DeviceLogin.Approved" : "DeviceLogin.Denied"));
-                            }
-                            catch (Exception error) when (DeviceLoginPage.IsRequestError(error))
-                            {
-                                if (IsCurrent()) manager.ShowResult(t.Get("DeviceLogin.Title"), t.Get("DeviceLogin.ResponseUnconfirmed"));
-                            }
-                            if (IsCurrent()) setDeviceLoginRevision(++remoteDeviceLoginRevision.Current);
-                        });
-                }
-                catch (Exception error) when (DeviceLoginPage.IsRequestError(error)) { }
-            }
-
-            timer.Tick += (_, _) =>
-            {
-                if (!IsCurrent() || listener is not { } source) return;
-                if (pending is not { } batch || signals.IsSuspended) return;
-                var autoSync = _preferences.AutomaticSync;
-                var (updates, changes, syncDeferred) = batch.Take(autoSync && (_vaultOperationPending || busyNow.Current));
-                if ((updates & VaultServerUpdate.DeviceLogin) != 0) _ = NotifyDeviceLoginAsync(source.Token);
-                if (!autoSync) return;
-                if (syncDeferred) timer.Start();
-                if ((updates & VaultServerUpdate.Sends) != 0) setSendRevision(++remoteSendRevision.Current);
-                if ((updates & VaultServerUpdate.Vault) != 0) SyncVault(SyncTrigger.ServerNotification, source.Token, changes);
-            };
-            void NetworkChanged(object sender) => dispatcher.TryEnqueue(Reconcile);
-            NetworkInformation.NetworkStatusChanged += NetworkChanged;
-            signals.PowerStateChanged += Reconcile;
-            Reconcile();
-            return () =>
-            {
-                active = false;
-                NetworkInformation.NetworkStatusChanged -= NetworkChanged;
-                signals.PowerStateChanged -= Reconcile;
-                StopListening();
-                sessionLifetime.Cancel();
-                sessionLifetime.Dispose();
-            };
-        }, window ?? (object)"no-window", session ?? (object)"no-session", unlocked, session?.IsOffline ?? false,
-            renderSecurityEpoch);
-
-        UseEffect(() =>
-        {
-            var duration = accountTimeout.InactivityLimit;
-            var systemIdle = accountTimeout.Option == SessionTimeoutSettings.WhenSystemIdle;
-            if (window is null || !unlocked || (!systemIdle && duration is null)) return () => { };
-
-            var timer = window.NativeWindow.DispatcherQueue.CreateTimer();
-            timer.IsRepeating = false;
-            void Schedule()
-            {
-                var remaining = systemIdle ? WindowSignals.TimeUntilSystemIdle(SystemIdleLimit)
-                    : duration.GetValueOrDefault() - _activity.Inactivity;
-                timer.Interval = remaining < TimeSpan.FromMilliseconds(50) ? TimeSpan.FromMilliseconds(50) : remaining;
-                timer.Start();
-            }
-
-            timer.Tick += (_, _) =>
-            {
-                CheckSessionTimeout();
-                if (session?.IsUnlocked == true) Schedule();
-            };
-            Schedule();
-            return timer.Stop;
-        }, window ?? (object)"no-window", session ?? (object)"no-session", unlocked, accountTimeout);
+            if (window is null || NextAccountTimeout() is null) return () => { };
+            return ScheduleSessionTimeout(window.NativeWindow.DispatcherQueue, NextAccountTimeout, () => CheckSessionTimeout());
+        }, window ?? (object)"no-window", preferences.Accounts, vaultRevision);
 
         UseEffect(() =>
         {
@@ -1465,13 +1312,7 @@ internal sealed partial class VaultWindow : Component
                 if (active && !startupUpdating.Current && revision == startupRevision.Current) setStartup(state);
             }
 
-            void RefreshBrowserRegistrations()
-            {
-                var registrations = BrowserBridge.Read();
-                if (registrations == _browserRegistrations) return;
-                _browserRegistrations = registrations;
-                renderBrowserRegistrations(registrations);
-            }
+            void RefreshBrowserRegistrations() => ReadBrowserRegistrations(renderBrowserRegistrations);
             void OnActivated(object sender, WindowActivatedEventArgs args)
             {
                 if (args.WindowActivationState == WindowActivationState.Deactivated) return;
@@ -1506,6 +1347,23 @@ internal sealed partial class VaultWindow : Component
             window.AppWindow.TitleBar.PreferredTheme = dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
         }, window ?? (object)"no-window", preferences.Appearance, systemDark);
 
+        UseEffect(() =>
+        {
+            if (window is null) return () => { };
+            return StartSitePasskeyServer(window.NativeWindow, () =>
+            {
+                if (workspaceReleased.Current)
+                {
+                    showWorkspaceRequested.Current = true;
+                    setTrayViewReleased(false);
+                }
+                else ShowWorkspace();
+            }, () => !workspaceReleased.Current && !showWorkspaceRequested.Current, () => RefreshVault());
+        }, window ?? (object)"no-window");
+
+        UseEffect(() => _sitePasskeyDiscovery?.Update(unlocked ? session : null),
+            session ?? (object)"no-session", session?.SitePasskeyVersion ?? default, unlocked);
+
         async Task<string?> ShowSshApproval(SshApproval approval, CancellationToken cancellation)
         {
             if (window is null || _exitRequested) return null;
@@ -1528,26 +1386,9 @@ internal sealed partial class VaultWindow : Component
             finally { setSshApproval(null); }
         }
 
-        UseEffect(() =>
-        {
-            if (window is null || !preferences.SshAgentEnabled || session is null) return () => { };
-            var native = window.NativeWindow;
-            try
-            {
-                var agent = new WindowsSshAgent(client => new SshAgentProtocol(
-                    cancellation => DispatchAsync(native.DispatcherQueue, () => ListSshKeysAsync(cancellation), cancellation),
-                    (request, cancellation) => DispatchAsync(native.DispatcherQueue,
-                        () => ApproveSshUseAsync(client, request, ShowSshApproval, cancellation), cancellation)));
-                setSshAgentUnavailable(false);
-                return agent.Dispose;
-            }
-            catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException
-                or UnauthorizedAccessException or IOException)
-            {
-                setSshAgentUnavailable(true);
-                return () => { };
-            }
-        }, window ?? (object)"no-window", preferences.SshAgentEnabled, session is not null);
+        UseEffect(() => window is null || !preferences.SshAgentEnabled || session is null ? () => { }
+            : StartSshAgent(window.NativeWindow.DispatcherQueue, ShowSshApproval, setSshAgentUnavailable),
+            window ?? (object)"no-window", preferences.SshAgentEnabled, session is not null);
 
         void ShowWorkspace()
         {
@@ -1643,7 +1484,7 @@ internal sealed partial class VaultWindow : Component
             if (folderDialogEpoch == _securityEpoch) setFolderDialog(next);
         }
 
-        bool CanWriteFolder() => folderDialogEpoch == _securityEpoch && !_exitRequested && !_vaultOperationPending
+        bool CanWriteFolder() => folderDialogEpoch == _securityEpoch && !_exitRequested && !_vaultOperations.IsPending
             && session is { IsUnlocked: true, CanWriteFolders: true } && session.AccountId == _preferences.ActiveAccountId;
 
         void SaveFolder(Guid id, string name)
@@ -1679,6 +1520,103 @@ internal sealed partial class VaultWindow : Component
                 });
         }
 
+        var canCreateCollections = unlocked && vault?.Organizations.Any(organization => organization.CanCreateCollections) == true;
+        void OpenCollectionCreation(Guid? organization, Guid? parent)
+        {
+            if (!canCreateCollections || !IsCurrentUnlockedView() || _vaultOperations.IsPending || session is null) return;
+            setNewCollection(new(session.AccountId, organization, parent));
+        }
+
+        void CreateSharedFolder(Guid organization, VaultCollection? parent, string name)
+        {
+            if (!IsCurrentUnlockedView()) return;
+            var created = Guid.Empty;
+            WriteVault(async current =>
+                {
+                    created = await current.CreateOrganizationCollectionAsync(organization, parent, name, CancellationToken.None);
+                },
+                t.Get("Vault.SharedFolderCreated"), unconfirmed: current =>
+                    current.ReadItems().Collections.Any(folder => folder.Id == created && folder.OrganizationId == organization)
+                        ? null : t.Get("Vault.TheServerSavedTheChangeSyncAgain"));
+        }
+
+        void OpenCollectionAccess(Guid id) => OpenSharedFolderAccess([id]);
+
+        void OpenSharedFolderAccess(Guid[] ids)
+        {
+            if (!IsCurrentUnlockedView() || _vaultOperations.IsPending || session is null || vault is null || ids.Length == 0) return;
+            var folders = ids.Select(id => VaultSharedFolders.FindVisible(vault, id))
+                .Where(folder => folder is { CanEdit: true }).Select(folder => folder!).ToArray();
+            if (folders.Length != ids.Length || folders.Any(folder => folder.OrganizationId != folders[0].OrganizationId)) return;
+            setCollectionAccess(new(session.AccountId, folders));
+        }
+
+        void SaveCollectionAccess(CollectionAccessSnapshot basis, CollectionGrant[] grants, bool keepExisting, Action close, Action settled) =>
+            WriteVault(current => current.SaveCollectionAccessAsync(basis, grants, CancellationToken.None, keepExisting),
+                basis.Entries.Length == 1 ? t.Get("CollectionAccess.Saved")
+                    : t.Format("CollectionAccess.BulkSaved", basis.Entries.Length), close, settled);
+
+        void OpenCollectionEditor(Guid id)
+        {
+            if (!IsCurrentUnlockedView() || _vaultOperations.IsPending || session is null || vault is null
+                || VaultSharedFolders.FindVisible(vault, id) is not { CanEdit: true } folder) return;
+            setEditCollection(new(session.AccountId, folder));
+        }
+
+        void UpdateSharedFolder(VaultCollection folder, string name, bool keepParent, VaultCollection? parent)
+        {
+            if (!IsCurrentUnlockedView()) return;
+            string? updated = null;
+            WriteVault(async current =>
+                {
+                    updated = await current.EditOrganizationCollectionAsync(folder, name, keepParent, parent, CancellationToken.None);
+                },
+                t.Get("Vault.SharedFolderUpdated"), unconfirmed: current =>
+                    current.ReadItems().Collections.Any(value => value.Id == folder.Id && value.OrganizationId == folder.OrganizationId
+                        && value.Name == updated) ? null : t.Get("Vault.EditSharedFolderUnconfirmed"));
+        }
+
+        void OpenCollectionDeletion(Guid id) => OpenSharedFolderDeletion([id]);
+
+        void OpenSharedFolderDeletion(Guid[] ids)
+        {
+            if (!IsCurrentUnlockedView() || _vaultOperations.IsPending || session is null || vault is null
+                || deleteCollection is not null || ids.Length == 0) return;
+            var uniqueIds = ids.ToHashSet();
+            var folders = vault.Collections.Where(folder => uniqueIds.Contains(folder.Id) && folder.CanDelete && !folder.IsDefault).ToArray();
+            if (folders.Length != ids.Length || folders.Any(folder => folder.OrganizationId != folders[0].OrganizationId)
+                || vault.Organizations.FirstOrDefault(owner => owner.Id == folders[0].OrganizationId) is not { } organization) return;
+            setDeleteCollection(new(session.AccountId, folders, organization.Name));
+        }
+
+        void RemoveSharedFolders(VaultCollection[] folders)
+        {
+            if (!IsCurrentUnlockedView()) return;
+            var bulk = folders.Length > 1;
+            WriteVault(current => current.DeleteOrganizationCollectionsAsync(folders, CancellationToken.None),
+                bulk ? t.Format("Vault.SharedFoldersDeleted", folders.Length) : t.Get("Vault.SharedFolderDeleted"),
+                unconfirmed: current =>
+                {
+                    var remaining = current.ReadItems().Collections.Select(value => value.Id).ToHashSet();
+                    var removed = folders.Select(folder => folder.Id).Where(id => !remaining.Contains(id)).ToHashSet();
+                    if (pinScope is { } scope) RemoveSharedFolderPins(scope, removed);
+                    return removed.Count == folders.Length ? null : t.Get(bulk
+                        ? "Vault.BulkDeleteSharedFoldersRefreshed" : "Vault.DeleteSharedFolderUnconfirmed");
+                });
+        }
+
+        void RemoveSharedFolderPins(string scope, IReadOnlySet<Guid> removed)
+        {
+            var current = _preferences.PinnedSharedFolders.GetValueOrDefault(scope);
+            if (current is null) return;
+            var updated = current.Where(id => !removed.Contains(id)).ToArray();
+            if (updated.Length == current.Length) return;
+            var pins = new Dictionary<string, Guid[]>(_preferences.PinnedSharedFolders);
+            if (updated.Length == 0) pins.Remove(scope);
+            else pins[scope] = updated;
+            PersistPreferences(_preferences with { PinnedSharedFolders = pins }, preserveNotice: true);
+        }
+
         void OpenSharedFolder(Guid id)
         {
             if (!IsCurrentUnlockedView() || vault is null || VaultSharedFolders.FindVisible(vault, id) is not { } folder) return;
@@ -1692,16 +1630,22 @@ internal sealed partial class VaultWindow : Component
         {
             if (pinScope is null || !IsCurrentUnlockedView() || vault is null
                 || VaultSharedFolders.FindVisible(vault, id) is not { IsDefault: false }) return;
+            if (UpdateSharedFolderPin(pinScope, id, pinned) && !pinned
+                && visiblePage.StartsWith($"{PinnedCollectionPrefix}{id:N}/", StringComparison.Ordinal))
+                setPage(contentPage);
+        }
+
+        bool UpdateSharedFolderPin(string scope, Guid id, bool pinned)
+        {
             var currentPreferences = _preferences;
-            var current = currentPreferences.PinnedSharedFolders.GetValueOrDefault(pinScope) ?? [];
-            if (current.Contains(id) == pinned) return;
+            var current = currentPreferences.PinnedSharedFolders.GetValueOrDefault(scope) ?? [];
+            if (current.Contains(id) == pinned) return false;
             var next = new Dictionary<string, Guid[]>(currentPreferences.PinnedSharedFolders);
             var updated = pinned ? [.. current, id] : current.Where(folder => folder != id).ToArray();
-            if (updated.Length == 0) next.Remove(pinScope);
-            else next[pinScope] = updated;
+            if (updated.Length == 0) next.Remove(scope);
+            else next[scope] = updated;
             SavePreferences(currentPreferences with { PinnedSharedFolders = next });
-            if (!pinned && visiblePage.StartsWith($"{PinnedCollectionPrefix}{id:N}/", StringComparison.Ordinal))
-                setPage(contentPage);
+            return true;
         }
 
         var invokingFolder = UseRef<NavigationViewItem?>(null);
@@ -1778,6 +1722,19 @@ internal sealed partial class VaultWindow : Component
         if (!_pageScrollPositions.TryGetValue(pageKey, out var pageScroll))
             _pageScrollPositions.Add(pageKey, pageScroll = new PageScrollPosition());
 
+        async void ManageSitePasskeys()
+        {
+            if (!CanChangeSecurity() || !_passkeyServerAvailable || _passkeyRegistration is not { } registration) return;
+            if (!await Task.Run(registration.Register))
+            {
+                if (IsCurrentUnlockedView()) Notify(t.Get("SitePasskeys.RegistrationFailed"), InfoBarSeverity.Error);
+                return;
+            }
+            if (!IsCurrentUnlockedView()) return;
+            _sitePasskeyDiscovery?.Signal();
+            await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:passkeys-advancedoptions"));
+        }
+
         Element content = contentPage switch
         {
             Settings => SettingsPage(t, preferences, next =>
@@ -1789,7 +1746,14 @@ internal sealed partial class VaultWindow : Component
                 mode => { if (CanChangeSecurity() && _preferences.SshAgentEnabled) SavePreferences(_preferences with { SshAgentPromptMode = mode }); },
                 new SecuritySettings(helloEnabled, pinEnabled, securityPolicy.BlocksNewPin,
                     !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangePin, ChangeShortcut, accountTimeout, timeoutPolicy, SaveSessionTimeout,
-                    capturePolicy.Failed, capturePolicy.Revision, ChangeScreenCapture, () => Navigate(DeviceRequests)), account!, pageScroll,
+                    capturePolicy.Failed, capturePolicy.Revision, ChangeScreenCapture, () => Navigate(DeviceRequests),
+                    session?.CanChangeMasterPassword == true ? () =>
+                    {
+                        if (CanChangeSecurity() && session.CanChangeMasterPassword) setPasswordChangeSession(session);
+                    } : null, session?.CanListAccountPasskeys == true && window?.NativeWindow is not null ? () =>
+                    {
+                        if (CanChangeSecurity() && session.CanListAccountPasskeys) setPasskeySession(session);
+                    } : null), _passkeyServerAvailable ? ManageSitePasskeys : null, account!, pageScroll,
                 _expandedSettingsSections, change =>
                 {
                     if (IsCurrentUnlockedView()) PersistPreferences(change(_preferences), preserveNotice: true);
@@ -1809,7 +1773,7 @@ internal sealed partial class VaultWindow : Component
                 _client, preferences.DeviceId, startRegistration, SignIn, RequestLoginVerificationEmail, RequestPasswordHint,
                 () => Navigate(HasUnlockedActiveAccount() ? Accounts : Vault), Notify, _notifications, UnlockAuthenticated))
                 .WithKey(loginAccount?.Id.ToString() ?? "new-account"),
-            Accounts => AccountsPage(t, preferences, pageScroll, () => OpenLogin(null), SelectAccount, RemoveAccount, EditProfile, Notify),
+            Accounts => AccountsPage(t, preferences, pageScroll, accountStatuses, () => OpenLogin(null), SelectAccount, RemoveAccount, EditProfile, Notify),
             Generator => new ComponentElement(typeof(GeneratorPage),
                 new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, session!, IsCurrentUnlockedView, session!.GeneratorPolicy,
                     AliasSettings: _aliasSettings, OptionsStore: _generatorOptions, ScrollPosition: pageScroll))
@@ -1823,7 +1787,8 @@ internal sealed partial class VaultWindow : Component
                     RefreshVault, () => SyncVault(), syncing))
                 .WithKey(session.AccountId.ToString("N")),
             Import or Export when unlocked => new ComponentElement(typeof(TransferPage),
-                new TransferProps(t, session!, visiblePage == Export, Notify, RefreshVault, vault!, pageScroll))
+                new TransferProps(t, session!, visiblePage == Export, Notify, RefreshVault, vault!, pageScroll,
+                    new GeneratorProps(t, CopyField, Notify, null, preferences.Theme, session!, IsCurrentUnlockedView, session!.GeneratorPolicy)))
                 .WithKey($"{session!.AccountId:N}:{visiblePage}"),
             VerificationCodes when vault is not null => CodesPage(t, session!, account!, vault, pageScroll, CopyField, id =>
             {
@@ -1834,22 +1799,20 @@ internal sealed partial class VaultWindow : Component
                 new PersonalFoldersProps(t, vault, pageScroll, Navigate, () => EditFolder(Guid.Empty), canEditFolders && !vaultBusy))
                 .WithKey(session!.AccountId.ToString("N")),
             SharedFoldersPageRoute when vault is not null => new ComponentElement(typeof(SharedFoldersPage),
-                new SharedFoldersProps(t, vault, sharedFolderTrees, pageScroll, OpenSharedFolder, pinnedSharedFolders, SetSharedFolderPinned))
+                new SharedFoldersProps(t, vault, sharedFolderTrees, pageScroll, OpenSharedFolder, pinnedSharedFolders, SetSharedFolderPinned,
+                    canCreateCollections ? () => OpenCollectionCreation(null, null) : null, OpenSharedFolderDeletion, OpenSharedFolderAccess, preferences.Material, vaultBusy))
                 .WithKey(session!.AccountId.ToString("N")),
             _ when vault is not null => new ComponentElement(typeof(UnlockedVault),
                 new VaultProps(t, session!, vault, account!, contentPage, _vaultBrowse, pageScroll, vaultBusy, syncing, Lock, () => SyncVault(), CopyPassword, CopyField,
-                    (id, change, settled) => WriteVault(value => value.ModifyItemAsync(id, change, CancellationToken.None),
-                        change == VaultMutation.PermanentDelete ? t.Get("Vault.ItemPermanentlyDeleted")
-                            : t.Get("Vault.ItemUpdated"), settled: settled),
-                    (ids, change, settled) => WriteVault(value => value.ModifyItemsAsync(ids, change, CancellationToken.None),
-                        change == VaultMutation.PermanentDelete ? t.Get("Vault.SelectedItemsPermanentlyDeleted")
-                            : t.Get("Vault.SelectedItemsUpdated"), settled: settled),
+                    (id, change, settled) => WriteItemMutation([id], change, settled),
+                    WriteItemMutation,
                     (ids, folder, name, completed, settled) => WriteVault(
                         value => value.MoveItemsToFolderAsync(ids, folder, name, CancellationToken.None),
                         ids.Length == 1 ? t.Get("Vault.ItemMovedToFolder") : t.Get("Vault.ItemsMovedToFolder"),
                         completed, settled),
                     RunEditorSave,
-                    EditFolder, Navigate, OpenSharedFolder, sharedFolderTrees, pinnedSharedFolders, SetSharedFolderPinned,
+                    EditFolder, OpenCollectionCreation, OpenCollectionEditor, OpenCollectionAccess, OpenCollectionDeletion,
+                    Navigate, OpenSharedFolder, sharedFolderTrees, pinnedSharedFolders, SetSharedFolderPinned,
                     (change, completed, settled) =>
                     {
                         var item = change.Items[0];
@@ -1865,7 +1828,7 @@ internal sealed partial class VaultWindow : Component
                                 : "Vault.CollectionsUpdated"),
                             completed, settled, synchronize: false);
                     },
-                    Notify, openItem, new(preferences.VaultSortField, preferences.VaultSortDescending),
+                    Notify, openItem, TakeVaultShortcut, new(preferences.VaultSortField, preferences.VaultSortDescending),
                     sort =>
                     {
                         if (IsCurrentUnlockedView() && !busyNow.Current)
@@ -1874,7 +1837,7 @@ internal sealed partial class VaultWindow : Component
                     },
                     new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, session!, IsCurrentUnlockedView, session!.GeneratorPolicy,
                         AliasSettings: _aliasSettings, OptionsStore: _generatorOptions),
-                    preferences.Material, preferences.VaultPaneWidth,
+                    preferences.Material, preferences.ShowVaultQuickCopy, preferences.VaultPaneWidth,
                     width => SavePreferences(_preferences with { VaultPaneWidth = width }),
                     retain => retainVaultView.Current = retain))
                 .WithKey($"{session!.AccountId:N}:{contentPage}"),
@@ -1949,8 +1912,38 @@ internal sealed partial class VaultWindow : Component
         var viewport = new CanvasElement([workspace]);
         var shell = Border(Grid(
             columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
+            newCollection is { } collection && unlocked && collection.AccountId == session!.AccountId && vault is not null
+                ? new ComponentElement(typeof(NewCollectionDialog), new NewCollectionProps(t, vault, collection, preferences.Theme,
+                    () => { if (IsCurrentUnlockedView()) setNewCollection(null); }, CreateSharedFolder))
+                    .WithKey($"new-collection:{collection.AccountId:N}")
+                : null,
+            canShowCollectionAccess && collectionAccess is { } access
+                ? new ComponentElement(typeof(CollectionAccessDialog), new CollectionAccessProps(t, session!, access.Folders,
+                    preferences.Theme, vaultBusy, IsCurrentUnlockedView,
+                    () => { if (IsCurrentUnlockedView()) setCollectionAccess(null); }, SaveCollectionAccess))
+                    .WithKey($"collection-access:{access.AccountId:N}:{access.Folders[0].Id:N}:{access.Folders.Length}")
+                : null,
+            canShowCollectionEditor && editCollection is { } editing && vault is not null
+                ? new ComponentElement(typeof(EditCollectionDialog), new EditCollectionProps(t, vault, editing.Folder, preferences.Theme,
+                    () => { if (IsCurrentUnlockedView()) setEditCollection(null); }, UpdateSharedFolder))
+                    .WithKey($"edit-collection:{editing.AccountId:N}:{editing.Folder.Id:N}")
+                : null,
+            deleteCollection is { } deleting && unlocked && deleting.AccountId == session!.AccountId
+                ? ConfirmSharedFolderDeletion(t, deleting, preferences.Theme,
+                    () => { if (IsCurrentUnlockedView()) setDeleteCollection(null); }, RemoveSharedFolders)
+                : null,
             folderDialog is { } folder && canEditFolders && folder.AccountId == session!.AccountId
                 ? FolderDialog(t, folder, preferences.Theme, ChangeFolderDialog, SaveFolder, DeleteFolder)
+                : null,
+            passwordChangeSession is { IsUnlocked: true } changing && ReferenceEquals(changing, session) && account is not null
+                ? new ComponentElement(typeof(MasterPasswordDialog), new MasterPasswordDialogProps(t, preferences.Theme, account.Email,
+                    IsCurrentUnlockedView, ChangeMasterPassword, () => setPasswordChangeSession(null))).WithKey("change-master-password")
+                : null,
+            passkeySession is { IsUnlocked: true } passkeys && ReferenceEquals(passkeys, session) && account is not null
+                && window?.NativeWindow is { } passkeyWindow
+                ? new ComponentElement(typeof(AccountPasskeyDialog), new AccountPasskeyDialogProps(t, preferences.Theme, passkeyWindow,
+                    account, passkeys, IsCurrentUnlockedView, Notify, () => SyncVault(), () => setPasskeySession(null)))
+                    .WithKey("account-passkeys")
                 : null,
             accountFingerprint is { } fingerprint && CanShowAccountFingerprint(fingerprint.Session, fingerprint.Epoch)
                 ? DialogChrome.Create(t, t.Get("Accounts.FingerprintPhrase"), VStack(12,
@@ -1965,34 +1958,8 @@ internal sealed partial class VaultWindow : Component
                     .Closed(_ => setAccountFingerprint(null)).WithKey("account-fingerprint")
                 : null,
             sshApproval is { } request && unlocked && request.Epoch == _securityEpoch
-                ? (ContentDialog(t.Get("SshAgent.Authorize"), VStack(12,
-                    Body(t.Format("SshAgent.AllowRequest", request.Client, request.Key.Name)).TextWrapping(),
-                    Description(request.Key.Fingerprint),
-                    request.Context.Forwarded ? Description(t.Get("SshAgent.Forwarded")) : null,
-                    request.Context.HostFingerprint is { } host ? Description(t.Format("SshAgent.Destination", host)).TextWrapping() : null,
-                    request.Context.SignatureNamespace is { } signatureNamespace
-                        ? Description(t.Format("SshAgent.SignatureNamespace", signatureNamespace)).TextWrapping() : null,
-                    request.Key.RequiresMasterPassword
-                        ? PasswordBox().Header(t.Get("Common.MasterPassword")).Ref(sshApprovalPassword).MaxLength(1024)
-                            .CornerRadius(Radius).Set(control => EnterToSubmit.Bind(control, () =>
-                            {
-                                if (control.Password.Length > 0) request.Result.TrySetResult(control.Password);
-                                control.Password = "";
-                            }))
-                        : null), t.Get(request.Remember ? "SshAgent.AllowUntilLocked" : "SshAgent.AllowOnce")).Closed(result =>
-                    {
-                        var input = sshApprovalPassword.Current;
-                        request.Result.TrySetResult(result == ContentDialogResult.Primary
-                            ? request.Key.RequiresMasterPassword ? input?.Password : ""
-                            : null);
-                        if (input is not null) input.Password = "";
-                    }) with
-                    {
-                        IsOpen = true,
-                        CloseButtonText = t.Get("Common.Cancel"),
-                        DefaultButton = ContentDialogButton.Close,
-                    }).Set((ContentDialog native) => native.RequestedTheme = preferences.Theme).WithKey(request.Id.ToString("N"))
-                : null,
+                ? new ComponentElement(typeof(SshApprovalDialog), new SshApprovalProps(t, preferences.Theme, request))
+                    .WithKey(request.Id.ToString("N")) : null,
             browserSwitch is { } switchEpoch && unlocked && switchEpoch == _securityEpoch
                 ? (ContentDialog(t.Get("Settings.SwitchBrowserHost"), Description(t.Get("Settings.ConfirmBrowserHostSwitch")),
                     t.Get("Settings.SwitchBrowserHost")).Closed(result =>
@@ -2019,8 +1986,9 @@ internal sealed partial class VaultWindow : Component
                     DefaultButton = ContentDialogButton.Close,
                 }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = preferences.Theme)
                 .WithKey("reload-confirmation") : null,
-            Header(t, account, preferences.Accounts, () => OpenLogin(null), unlocked ? () => Navigate(Accounts) : null,
+            Header(t, account, preferences.Accounts, accountStatuses, () => OpenLogin(null), unlocked ? () => Navigate(Accounts) : null,
                 unlocked ? () => Navigate(DeviceRequests) : null, unlocked ? ShowAccountFingerprint : null, SelectAccount,
+                preferences.Accounts.Length > 1 && accountStatuses.Values.Contains("Accounts.StatusUnlocked") ? LockAll : null,
                 () => SavePreferences(_preferences with { PaneOpen = !_preferences.PaneOpen }), accountTrigger, window?.AppWindow)
                 .Grid(row: 0, column: 0),
             viewport.Set(control => LayoutWorkspace(control, control.ActualWidth, control.ActualHeight))
@@ -2031,9 +1999,13 @@ internal sealed partial class VaultWindow : Component
                 _activity.Attach(control);
                 DesktopAccelerators.Update(control,
                 [
-                    new(VirtualKey.L, Lock, Enabled: _sessions.Values.Any(active => active.IsUnlocked)),
+                    new(VirtualKey.L, Lock, Enabled: unlocked),
                     new(DesktopAccelerators.Comma, () => Navigate(Settings), Enabled: unlocked),
                     new(VirtualKey.G, () => Navigate(Generator), Enabled: unlocked),
+                    new(VirtualKey.F, () => RouteVaultShortcut(VaultShortcut.FocusSearch), Enabled: canRouteVaultShortcut),
+                    new(VirtualKey.N, () => RouteVaultShortcut(VaultShortcut.NewLogin), Enabled: canRouteVaultShortcut
+                        && !vaultBusy && session is { } shortcutSession
+                        && (shortcutSession.CanWriteLegacyActions || shortcutSession.CanCreatePersonalBlobItems || vault?.Collections.Any(folder => folder.CanAddItems) == true)),
                     new(DesktopAccelerators.Plus, () => ChangeZoom(_preferences.ZoomPercent + Preferences.ZoomStep), Enabled: unlocked),
                     new(DesktopAccelerators.Plus, () => ChangeZoom(_preferences.ZoomPercent + Preferences.ZoomStep), Enabled: unlocked, Shift: true),
                     new(VirtualKey.Add, () => ChangeZoom(_preferences.ZoomPercent + Preferences.ZoomStep), Enabled: unlocked),
@@ -2042,7 +2014,7 @@ internal sealed partial class VaultWindow : Component
                     new(VirtualKey.Number0, () => ChangeZoom(Preferences.DefaultZoom), Enabled: unlocked),
                     new(VirtualKey.NumberPad0, () => ChangeZoom(Preferences.DefaultZoom), Enabled: unlocked),
                     new(VirtualKey.R, () => { if (IsCurrentUnlockedView()) setConfirmReload(true); },
-                        Enabled: unlocked && !vaultBusy && !_vaultOperationPending, Shift: true),
+                        Enabled: unlocked && !vaultBusy && !_vaultOperations.IsPending, Shift: true),
                     new(VirtualKey.Q, Exit),
                     new(VirtualKey.W, () => { if (_preferences.CloseToTray) HideToTray(); else Exit(); }),
                     new(VirtualKey.M, () => (window?.AppWindow.Presenter as OverlappedPresenter)?.Minimize()),
@@ -2078,7 +2050,8 @@ internal sealed partial class VaultWindow : Component
     }
 
     private static Element Header(UiText t, AccountProfile? account, AccountProfile[] profiles,
-        Action login, Action? manage, Action? devices, Action? showFingerprint, Action<Guid> select, Action togglePane,
+        IReadOnlyDictionary<Guid, string> accountStatuses, Action login, Action? manage, Action? devices,
+        Action? showFingerprint, Action<Guid> select, Action? lockAll, Action togglePane,
         ElementRef<Microsoft.UI.Xaml.Controls.Button> accountTrigger, AppWindow? appWindow)
     {
         Element accountButton = IconButton(t.Get("Common.SignIn"), "\uE77B", login);
@@ -2096,16 +2069,20 @@ internal sealed partial class VaultWindow : Component
             {
                 var selected = profile.Id == active.Id;
                 var name = profile.DisplayName ?? profile.Email.Split('@', 2)[0];
+                var status = t.Get(accountStatuses[profile.Id]);
+                var server = ServerLabel(t, profile);
                 return Button(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         Avatar(profile, 32).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                         VStack(3, BodyStrong(name).TextTrimming(TextTrimming.CharacterEllipsis),
-                                Caption(ServerLabel(t, profile)).Foreground(Theme.SecondaryText).TextTrimming(TextTrimming.CharacterEllipsis))
+                                Caption(server).Foreground(Theme.SecondaryText).TextTrimming(TextTrimming.CharacterEllipsis))
                             .Margin(10, 0).Grid(row: 0, column: 1),
-                        selected ? Glyph("\uE73E", 14).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2) : null),
+                        VStack(3, selected ? Glyph("\uE73E", 14).HAlign(HorizontalAlignment.Right) : null,
+                                Caption(status).Foreground(Theme.SecondaryText))
+                            .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2)),
                         () => CloseThen(() => { if (!selected) select(profile.Id); }))
                     .SubtleButton().CornerRadius(Radius).HAlign(HorizontalAlignment.Stretch)
                     .HorizontalContentAlignment(HorizontalAlignment.Stretch)
-                    .AutomationName($"{ProfileName(profile)} · {ServerLabel(t, profile)}");
+                    .AutomationName($"{ProfileName(profile)} · {server} · {status}");
             }).ToArray();
             accountButton = Flyout(
                 Button(Avatar(active, 28)).Padding(4).CornerRadius(Radius).SubtleButton().Ref(accountTrigger)
@@ -2113,6 +2090,7 @@ internal sealed partial class VaultWindow : Component
                 VStack(6, Caption(switchLabel).Foreground(Theme.SecondaryText).Margin(6, 0),
                     ScrollView(VStack(2, accounts)).MaxHeight(300),
                     IconButton(t.Get("Accounts.AddAccount"), "\uE710", () => CloseThen(login)).SubtleButton(),
+                    lockAll is null ? null : IconButton(t.Get("Accounts.LockAllVaults"), "\uE72E", () => CloseThen(lockAll)).SubtleButton(),
                     devices is null ? null : IconButton(t.Get("DeviceLogin.Devices"), "\uE7F4", () => CloseThen(devices)).SubtleButton(),
                     showFingerprint is null ? null : IconButton(t.Get("Accounts.FingerprintPhrase"), "\uE928", () => CloseThen(showFingerprint)).SubtleButton(),
                     manage is null ? null : IconButton(t.Get("Accounts.ManageAction"), "\uE713", () => CloseThen(manage)).SubtleButton()).Width(265))
@@ -2145,10 +2123,11 @@ internal sealed partial class VaultWindow : Component
         {
             anchor.LayoutUpdated += (_, _) =>
             {
+                // The template presenter can be projected as a base type in Native AOT.
                 if (_window is null || anchor.XamlRoot is not { } xaml
-                    || VisualTreeHelper.GetParent(anchor) is not ContentPresenter { Name: "PART_RightHeaderPresenter" } header
+                    || VisualTreeHelper.GetParent(anchor) is not { } header
                     || VisualTreeHelper.GetParent(header) is not Grid { Name: "PART_LayoutRoot" } layout
-                    || Microsoft.UI.Xaml.Controls.Grid.GetColumn(header) != layout.ColumnDefinitions.Count - 3) return;
+                    || layout.ColumnDefinitions.Count < 3) return;
                 var inset = _window.TitleBar.RightInset / xaml.RasterizationScale;
                 if (inset <= 0) inset = 144;
                 // AppWindow reports physical pixels; the TitleBar template measures in DIPs.
@@ -2168,14 +2147,6 @@ internal sealed partial class VaultWindow : Component
     private static Element Tile(string glyph, double size) => Border(Glyph(glyph, size < 45 ? 16 : 23)
         .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center))
         .Width(size).Height(size).CornerRadius(Radius).Background(Theme.ControlFillSecondary);
-
-    private static bool HasUsableNetwork(AccountServer server)
-    {
-        var level = NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel() ?? NetworkConnectivityLevel.None;
-        if (level == NetworkConnectivityLevel.InternetAccess) return true;
-        return server == AccountServer.SelfHosted && (level != NetworkConnectivityLevel.None
-            || NetworkInformation.GetConnectionProfiles().Any(profile => profile.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None));
-    }
 
     private static TextBlockElement Description(string text) => Body(text).TextWrapping().Foreground(Theme.SecondaryText);
 

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Arcwarden.Core;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
 namespace Arcwarden;
@@ -34,10 +35,12 @@ internal sealed partial class WindowSignals : IDisposable
     private const nuint SubclassId = 0x4257;
 
     private readonly nint _window;
+    private readonly DispatcherQueue _dispatcher;
     private readonly SubclassCallback _callback;
     private readonly bool _attached;
     private readonly nint _powerNotification;
     private readonly nint _suspendNotification;
+    private bool _disposed;
     private int _hotkey;
     private LockShortcut? _shortcut;
     public event Action? HotkeyPressed;
@@ -52,6 +55,7 @@ internal sealed partial class WindowSignals : IDisposable
     public WindowSignals(Window window)
     {
         _window = WinRT.Interop.WindowNative.GetWindowHandle(window);
+        _dispatcher = window.DispatcherQueue;
         _callback = ProcessMessage;
         _attached = SetWindowSubclass(_window, _callback, SubclassId, 0);
         HasSessionLockMonitor = _attached && WTSRegisterSessionNotification(_window, 0);
@@ -124,6 +128,7 @@ internal sealed partial class WindowSignals : IDisposable
 
     private void OnPowerMessage(nuint reason, nint data)
     {
+        var resumed = false;
         switch (reason)
         {
             case PowerSuspend when !IsSuspended:
@@ -135,7 +140,7 @@ internal sealed partial class WindowSignals : IDisposable
             case PowerResumeAutomatic:
                 IsSuspended = false;
                 EnergySaverOn = ReadEnergySaver();
-                Resumed?.Invoke();
+                resumed = true;
                 break;
             case PowerSettingChange when data != 0 && Marshal.PtrToStructure<PowerSetting>(data) is
                 { DataLength: sizeof(int) } setting && setting.Setting == PowerSavingStatus:
@@ -147,11 +152,20 @@ internal sealed partial class WindowSignals : IDisposable
             default:
                 return;
         }
-        PowerStateChanged?.Invoke();
+        // Power broadcasts can be delivered by a synchronous window message.
+        // WinRT network and window calls must run after the native callback returns.
+        _dispatcher.TryEnqueue(() =>
+        {
+            if (_disposed) return;
+            if (resumed && !IsSuspended) Resumed?.Invoke();
+            PowerStateChanged?.Invoke();
+        });
     }
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         SetShortcut(null);
         if (!_attached) return;
         if (HasSessionLockMonitor) _ = WTSUnRegisterSessionNotification(_window);

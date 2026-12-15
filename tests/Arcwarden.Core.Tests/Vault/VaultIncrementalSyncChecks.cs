@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -136,7 +137,10 @@ internal static class VaultIncrementalSyncChecks
             var invalidId = Guid.NewGuid();
             var invalid = Cipher(invalidId, "Invalid username", revision);
             invalid["login"]!["username"] = "not ciphertext";
-            full["ciphers"] = new JsonArray(first.DeepClone(), Cipher(untouchedId, "Unchanged", revision), invalid);
+            const string searchTerm = "synthetic notes marker";
+            var stableRecord = Cipher(untouchedId, "Unchanged", revision);
+            stableRecord["notes"] = Encrypt(searchTerm);
+            full["ciphers"] = new JsonArray(first.DeepClone(), stableRecord, invalid);
             await session.SyncAsync(cancellation);
             var firstView = session.ReadItemsForDisplay();
             Check(firstView.Unavailable == 1 && firstView.Items.Count == 2 && ReferenceEquals(firstView, session.ReadItemsForDisplay()),
@@ -144,6 +148,7 @@ internal static class VaultIncrementalSyncChecks
             var untouched = firstView.Items.Single(item => item.Id == untouchedId);
 
             handler.Responses[existing] = Cipher(existing, "Unchanged", revision.AddHours(4));
+            handler.Responses[existing]["notes"] = Encrypt(searchTerm);
             handler.Responses[invalidId] = Cipher(invalidId, "Repaired", revision.AddHours(4));
             Check(await session.TrySyncPersonalCiphersAsync([existing, invalidId], cancellation), "The corrected fixture batch applies.");
             var updatedView = session.ReadItemsForDisplay();
@@ -154,12 +159,63 @@ internal static class VaultIncrementalSyncChecks
                 && updatedView.Items.All(item => !item.RequiresMasterPassword),
                 "Only affected summaries change, with correct order, permissions and unavailable count.");
 
-            handler.Responses[existing] = Cipher(existing, "First missed revision", revision.AddHours(5));
-            Check(await session.TrySyncPersonalCiphersAsync([existing], cancellation), "The first unseen update succeeds.");
-            handler.Responses[invalidId] = Cipher(invalidId, "Second missed revision", revision.AddHours(5));
-            Check(await session.TrySyncPersonalCiphersAsync([invalidId], cancellation), "The second unseen update succeeds.");
-            Check(session.ReadItemsForDisplay().Items.Any(item => item.Name == "First missed revision"),
-                "A display reader that skips a revision includes all updates through the current revision.");
+            var priorMatches = await session.SearchItemsAsync(updatedView, updatedView.Items, searchTerm, cancellation);
+            Check(priorMatches?.Length == 2 && priorMatches.Any(item => item.Id == existing)
+                && priorMatches.Any(item => ReferenceEquals(item, untouched)), "The initial search finds both encrypted notes.");
+            var priorSearch = new VaultSearchResult(updatedView.Items, searchTerm, session.Revision, priorMatches!);
+
+            var addedBeforeDisplay = Guid.NewGuid();
+            handler.Responses[existing] = Cipher(existing, "First unseen revision", revision.AddHours(5));
+            handler.Responses[addedBeforeDisplay] = Cipher(addedBeforeDisplay, "First unseen title", revision.AddHours(5));
+            Check(await session.TrySyncPersonalCiphersAsync([existing, addedBeforeDisplay], cancellation), "The first unseen update succeeds.");
+            handler.Responses[existing] = Cipher(existing, "Åland", revision.AddHours(6), reprompt: 1);
+            handler.Responses[existing]["notes"] = Encrypt(searchTerm);
+            handler.Responses[addedBeforeDisplay] = Cipher(addedBeforeDisplay, "UNCHANGED", revision.AddHours(6));
+            handler.Responses[addedBeforeDisplay]["notes"] = Encrypt(searchTerm);
+            var unreadable = Cipher(invalidId, "Reduced access display", revision.AddHours(6));
+            unreadable["login"]!["username"] = "ambiguous ciphertext";
+            handler.Responses[invalidId] = unreadable;
+            Check(await session.TrySyncPersonalCiphersAsync([existing, invalidId, addedBeforeDisplay], cancellation),
+                "A separate update arrives before the display reads the first one.");
+            var unseenFolder = Guid.NewGuid();
+            handler.Folders[unseenFolder] = Folder(unseenFolder, "Unseen folder", revision.AddHours(6));
+            Check(await session.TrySyncIncrementalChangesAsync(new([], [unseenFolder]), cancellation),
+                "A folder-only update follows both unseen item updates.");
+            var afterBatch = session.ReadItemsForDisplay();
+            var fullBatch = session.ReadItems();
+            Check(ReferenceEquals(untouched, afterBatch.Items.Single(item => item.Id == untouchedId))
+
+                && afterBatch.Items.Select(item => (item.Id, item.Name)).SequenceEqual(fullBatch.Items.Select(item => (item.Id, item.Name)))
+                && afterBatch.Items.Single(item => item.Id == existing).Name == "Åland"
+                && afterBatch.Items.Single(item => item.Id == addedBeforeDisplay).Name == "UNCHANGED"
+                && afterBatch.Folders.Any(folder => folder.Id == unseenFolder)
+                && afterBatch.Unavailable == fullBatch.Unavailable && afterBatch.Unavailable == 1,
+                "Multiple unseen revisions reuse the same unaffected row and merge names, ties, counts and folders from the latest records.");
+            var incrementalSearch = await session.SearchItemsAsync(afterBatch, afterBatch.Items, searchTerm, cancellation, priorSearch);
+            var rebuiltSearch = await session.SearchItemsAsync(afterBatch, afterBatch.Items, searchTerm, cancellation);
+            Check(incrementalSearch is { Length: 2 } && rebuiltSearch is not null
+                && incrementalSearch.Select(item => item.Id).SequenceEqual(rebuiltSearch.Select(item => item.Id))
+                && incrementalSearch.Any(item => ReferenceEquals(item, untouched))
+                && incrementalSearch.Any(item => item.Id == addedBeforeDisplay),
+                "A refreshed search reuses an unchanged match, includes a new match and loses a now-protected note.");
+            var scopedSearch = await session.SearchItemsAsync(afterBatch,
+                afterBatch.Items.Where(item => item.Id != untouchedId).ToArray(), searchTerm, cancellation, priorSearch);
+            Check(scopedSearch is [var newlyMatched] && newlyMatched.Id == addedBeforeDisplay,
+                "A cached match cannot reenter a narrower scope.");
+            var changedSearch = await session.SearchItemsAsync(afterBatch, afterBatch.Items, "Åland", cancellation, priorSearch);
+            Check(changedSearch is [var renamedMatch] && renamedMatch.Id == existing,
+                "A different query cannot reuse cached decisions.");
+            Check(await session.SearchItemsAsync(updatedView, updatedView.Items, searchTerm, cancellation, priorSearch) is null,
+                "An obsolete view cannot return its cached results.");
+            var originalCulture = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("sv-SE");
+                var sorted = session.ReadItemsForDisplay();
+                Check(!ReferenceEquals(sorted, afterBatch) && sorted.Items.Last().Name == "Åland",
+                    "Switching culture rebuilds the cached list and applies current collation.");
+            }
+            finally { CultureInfo.CurrentCulture = originalCulture; }
 
             var oldFolder = Guid.NewGuid();
             var newFolder = Guid.NewGuid();
@@ -170,10 +226,12 @@ internal static class VaultIncrementalSyncChecks
             full["ciphers"] = new JsonArray(first.DeepClone(), Cipher(untouchedId, "Unchanged", revision), Cipher(invalidId, "Repaired", revision));
             await session.SyncAsync(cancellation);
             var beforeFolderView = session.ReadItemsForDisplay();
+            Check(await session.SearchItemsAsync(beforeFolderView, beforeFolderView.Items, searchTerm, cancellation, priorSearch) is { Length: 0 },
+                "Full sync invalidates earlier matches even when the names of the rows stay the same.");
             var beforeFolderRevision = session.Revision;
             var beforeFolderSync = session.LastSynced;
             handler.Folders[oldFolder] = Folder(oldFolder, "Renamed folder", revision.AddHours(1));
-            Check(await session.TrySyncPersonalChangesAsync(new([], [oldFolder]), cancellation),
+            Check(await session.TrySyncIncrementalChangesAsync(new([], [oldFolder]), cancellation),
                 "An authenticated folder rename applies independently.");
             var renamedView = session.ReadItemsForDisplay();
             Check(renamedView.Folders.Single() == new VaultFolder(oldFolder, "Renamed folder")
@@ -186,28 +244,28 @@ internal static class VaultIncrementalSyncChecks
             moving["folderId"] = newFolder;
             handler.Folders[newFolder] = Folder(newFolder, "Created folder", revision.AddHours(2));
             handler.Responses[existing] = Cipher(Guid.NewGuid(), "Wrong cipher", revision.AddHours(2));
-            Check(!await session.TrySyncPersonalChangesAsync(new([existing], [newFolder]), cancellation)
+            Check(!await session.TrySyncIncrementalChangesAsync(new([existing], [newFolder]), cancellation)
                 && session.ReadFolders().Count == 1, "Mixed batches fail atomically.");
 
             handler.Responses[existing] = moving;
-            Check(await session.TrySyncPersonalChangesAsync(new([existing], [newFolder]), cancellation)
+            Check(await session.TrySyncIncrementalChangesAsync(new([existing], [newFolder]), cancellation)
                 && session.ReadItemsForDisplay().Items.Single(item => item.Id == existing).FolderId == newFolder
                 && session.ReadFolders().Any(folder => folder.Id == newFolder),
                 "An item can refer to a folder created within the same batch.");
             handler.Folders[oldFolder] = Folder(oldFolder, "Outdated folder", revision);
-            Check(await session.TrySyncPersonalChangesAsync(new([], [oldFolder]), cancellation)
+            Check(await session.TrySyncIncrementalChangesAsync(new([], [oldFolder]), cancellation)
                 && session.ReadFolders().Single(folder => folder.Id == oldFolder).Name == "Renamed folder",
                 "A stale folder response cannot replace a newer record.");
             handler.Folders[oldFolder] = Folder(oldFolder, "Ambiguous rename", revision.AddHours(1));
-            Check(!await session.TrySyncPersonalChangesAsync(new([], [oldFolder]), cancellation),
+            Check(!await session.TrySyncIncrementalChangesAsync(new([], [oldFolder]), cancellation),
                 "Conflicting folder names with the same revision require a full refresh.");
 
             handler.Folders[oldFolder]["name"] = "invalid encrypted name";
-            Check(!await session.TrySyncPersonalChangesAsync(new([], [oldFolder]), cancellation)
+            Check(!await session.TrySyncIncrementalChangesAsync(new([], [oldFolder]), cancellation)
                 && session.ReadFolders().Single(folder => folder.Id == oldFolder).Name == "Renamed folder",
                 "An unauthenticated folder name cannot enter the vault snapshot.");
             handler.Folders.Remove(oldFolder);
-            Check(!await session.TrySyncPersonalChangesAsync(new([], [oldFolder]), cancellation) && !session.IsOffline,
+            Check(!await session.TrySyncIncrementalChangesAsync(new([], [oldFolder]), cancellation) && !session.IsOffline,
                 "A missing folder endpoint asks the caller to sync without marking the vault offline.");
 
             using (var output = new MemoryStream())
@@ -231,6 +289,62 @@ internal static class VaultIncrementalSyncChecks
             await session.SyncAsync(cancellation);
             Check(session.ReadFolders().Count == 0, "Full synchronization replaces previously merged folders.");
 
+            var beforeMetadata = session.ReadItemsForDisplay();
+            var metadataRevision = session.Revision;
+            var metadataSyncTime = session.LastSynced;
+            handler.Folders[newFolder] = Folder(newFolder, "Metadata folder", revision);
+            var metadata = first.DeepClone().AsObject();
+            metadata["object"] = "cipher";
+            metadata["favorite"] = true;
+            metadata["archivedDate"] = revision.AddMinutes(2);
+            metadata["folderId"] = newFolder;
+            handler.Responses[existing] = metadata;
+            Check(await session.TrySyncIncrementalChangesAsync(new([existing], [newFolder]), cancellation)
+                && session.Revision == metadataRevision + 1 && session.LastSynced == metadataSyncTime,
+                "Same-revision archive, favorite and folder changes apply in one authenticated detail batch.");
+            var withMetadata = session.ReadItemsForDisplay();
+            Check(withMetadata.Items.Single(item => item.Id == existing) is { IsArchived: true, Favorite: true } item
+                && item.FolderId == newFolder
+                && ReferenceEquals(beforeMetadata.Items.Single(item => item.Id == untouchedId),
+                    withMetadata.Items.Single(item => item.Id == untouchedId)),
+                "The changed row has its new personal state and unrelated display rows are reused.");
+            Check(await session.TrySyncPersonalCiphersAsync([existing], cancellation)
+                && session.Revision == metadataRevision + 1 && ReferenceEquals(withMetadata, session.ReadItemsForDisplay()),
+                "A duplicate notification does not redraw or publish another vault revision.");
+            using (var stream = new MemoryStream())
+            {
+                await session.EncodeCache().WriteAsync(stream, cancellation);
+                using var offlineMetadata = await VaultSession.DecodeCacheAsync(client, account, password, stream.ToArray(), cancellation);
+                Check(offlineMetadata?.ReadItems().Items.Single(record => record.Id == existing) is
+                    { IsArchived: true, Favorite: true } cached && cached.FolderId == newFolder,
+                    "Same-revision personal state survives an encrypted offline restart.");
+            }
+
+            var conflict = metadata.DeepClone().AsObject();
+            conflict["reprompt"] = 0;
+            handler.Responses[existing] = conflict;
+            Check(!await session.TrySyncPersonalCiphersAsync([existing], cancellation)
+                && session.Revision == metadataRevision + 1, "A same-revision permission change requires full reconciliation.");
+            conflict = metadata.DeepClone().AsObject();
+            conflict["name"] = Encrypt("Conflicting ciphertext");
+            handler.Responses[existing] = conflict;
+            Check(!await session.TrySyncPersonalCiphersAsync([existing], cancellation)
+                && session.Revision == metadataRevision + 1, "Same-revision encrypted content cannot be applied speculatively.");
+            conflict = metadata.DeepClone().AsObject();
+            conflict["archivedDate"] = "invalid date";
+            handler.Responses[existing] = conflict;
+            Check(!await session.TrySyncPersonalCiphersAsync([existing], cancellation)
+                && session.Revision == metadataRevision + 1, "Malformed personal metadata requests full reconciliation.");
+
+            metadata.Remove("archivedDate");
+            metadata["favorite"] = false;
+            metadata["folderId"] = null;
+            handler.Responses[existing] = metadata;
+            Check(await session.TrySyncPersonalCiphersAsync([existing], cancellation)
+                && session.Revision == metadataRevision + 2
+                && session.ReadItemsForDisplay().Items.Single(item => item.Id == existing) is { IsArchived: false, Favorite: false, FolderId: null },
+                "An unarchive notification with the same revision can clear the personal state.");
+
             handler.FailRequests = true;
             try
             {
@@ -252,7 +366,7 @@ internal static class VaultIncrementalSyncChecks
             CryptographicOperations.ZeroMemory(master);
             CryptographicOperations.ZeroMemory(key);
         }
-        Console.WriteLine("PASS: authenticated item and folder batches, stale and invalid responses, atomic mixed updates, encrypted offline restore, exports, display row reuse, and lock/full-sync races.");
+        Console.WriteLine("PASS: authenticated item and folder batches, same-revision personal metadata, stale and invalid responses, atomic mixed updates, encrypted offline restore, exports, display row reuse, and lock/full-sync races.");
     }
 
     private static void Check(bool condition, string message)

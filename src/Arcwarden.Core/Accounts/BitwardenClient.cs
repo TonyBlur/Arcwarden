@@ -266,8 +266,14 @@ public sealed partial class BitwardenClient
             request.Headers.TryAddWithoutValidation("Auth-Email",
                 Convert.ToBase64String(Encoding.UTF8.GetBytes(email)).TrimEnd('=').Replace('+', '-').Replace('/', '_'));
         using var response = await _http.SendAsync(request, cancellation).ConfigureAwait(false);
-        var body = await ReadAsync(response, cancellation, allowTokenError: true).ConfigureAwait(false);
+        var refresh = form.GetValueOrDefault("grant_type") == "refresh_token";
+        if (refresh && response.StatusCode == HttpStatusCode.Unauthorized)
+            throw new BitwardenException(BitwardenProblem.SessionExpired);
+        var body = await ReadAsync(response, cancellation,
+            allowTokenError: !refresh || response.StatusCode == HttpStatusCode.BadRequest).ConfigureAwait(false);
         if (response.IsSuccessStatusCode) return body;
+        if (refresh && body.Text("error") != "invalid_grant")
+            throw new HttpRequestException("Bitwarden refresh endpoint request failed.", null, response.StatusCode);
         if (email is null) throw new BitwardenException(BitwardenProblem.SessionExpired);
         if (ReadTwoFactorChallenge(account, body) is { } challenge) throw challenge;
         if (body.Text("error_description") == "new_device_verification_required"

@@ -10,7 +10,10 @@ internal static partial class OrganizationChecks
     public static async Task RunAsync()
     {
         await CheckOrganizationImportAsync();
+        await CheckV2OrganizationImportAsync();
         await CheckOrganizationExportAsync();
+        await CheckSharedArchiveAsync();
+        await CheckSharedIncrementalSyncAsync();
         using var server = new OrganizationServer();
         using var http = new HttpClient(server);
         using var session = server.Open(http);
@@ -23,7 +26,6 @@ internal static partial class OrganizationChecks
         Check(item.OrganizationId == server.Organization && item.OrganizationName == "Fixture team"
             && item.CollectionIds!.Single() == server.Collection && item.Editable && !item.CanDelete && !item.CanRestore
             && item.CanEditAttachments && !item.CanDeleteAttachments && item.CanClone, "Ownership, collections and independent operation permissions must be preserved");
-        Check(!item.CanArchive, "Organization projects must not expose personal-vault archiving");
         Check(session.ReadPassword(server.Editable) == "fixture org password"
             && session.ReadPassword(server.Legacy) == "fixture legacy password"
             && session.ReadTotp(server.Editable, DateTimeOffset.UtcNow) is not null,
@@ -51,7 +53,6 @@ internal static partial class OrganizationChecks
         Check(session.ReadPassword(server.Editable) == "fixture changed password", "Organization edit must round-trip through sync");
         var writes = server.Writes;
         await RejectAsync(() => session.ModifyItemAsync(server.Editable, VaultMutation.Trash, token));
-        await RejectAsync(() => session.ModifyItemAsync(server.Editable, VaultMutation.Archive, token));
         await RejectAsync(() => session.ModifyItemsAsync([server.Editable, server.Legacy], VaultMutation.Trash, token));
         await RejectAsync(() => session.RemoveAttachmentAsync(server.Editable, "fixture-file", token));
         await RejectAsync(() => session.RemoveAttachmentAsync(server.ReadOnly, "fixture-file", token));
@@ -306,6 +307,124 @@ internal static partial class OrganizationChecks
         catch (VaultInputException) { }
     }
 
+    private static async Task CheckSharedArchiveAsync()
+    {
+        using var server = new OrganizationServer();
+        using var http = new HttpClient(server);
+        using var member = server.Open(http);
+        using var other = server.Open(http, secondMember: true);
+        var token = CancellationToken.None;
+        Guid[] ids = [server.ReadOnly, server.Hidden];
+        var original = ids.Select(id => server.Cipher(id).ToJsonString()).ToArray();
+
+        var viewOnly = member.ReadItems().Items.Single(item => item.Id == server.ReadOnly);
+        Check(viewOnly.CanArchive && !viewOnly.Editable && !viewOnly.CanDelete,
+            "Read-only shared ciphers can be archived without gaining write or delete permission");
+
+        await member.ModifyItemAsync(server.ReadOnly, VaultMutation.Archive, token);
+        await member.SyncAsync(token);
+        await other.SyncAsync(token);
+        Check(member.ReadItems().Items.Single(item => item.Id == server.ReadOnly).IsArchived
+            && !other.ReadItems().Items.Single(item => item.Id == server.ReadOnly).IsArchived,
+            "Archiving a shared cipher affects only the requesting member");
+
+        await member.ModifyItemsAsync(ids, VaultMutation.Archive, token);
+        await member.SyncAsync(token);
+        Check(member.CountConfirmedArchiveAndRestore(ids, VaultMutation.Archive) == 2
+            && member.ReadItems().Items.Single(item => item.Id == server.Hidden) is { IsArchived: true, CanReadSensitive: false },
+            "Batch archive confirms synced state and cannot reveal restricted secrets");
+        await other.ModifyItemAsync(server.Hidden, VaultMutation.Archive, token);
+        await member.ModifyItemsAsync(ids, VaultMutation.Unarchive, token);
+        await member.SyncAsync(token);
+        await other.SyncAsync(token);
+        Check(member.CountConfirmedArchiveAndRestore(ids, VaultMutation.Unarchive) == 2
+            && other.ReadItems().Items.Single(item => item.Id == server.Hidden).IsArchived
+            && ids.Select(id => server.Cipher(id).ToJsonString()).SequenceEqual(original),
+            "Batch unarchive preserves another member's preference and the shared ciphertext");
+
+        var writes = server.Writes;
+        server.Cipher(server.ReadOnly)["deletedDate"] = DateTimeOffset.UtcNow.ToString("O");
+        await member.SyncAsync(token);
+        await RejectAsync(() => member.ModifyItemAsync(server.ReadOnly, VaultMutation.Archive, token));
+        server.Revoke();
+        await member.SyncAsync(token);
+        await RejectAsync(() => member.ModifyItemsAsync(ids, VaultMutation.Archive, token));
+        Check(server.Writes == writes, "Deleted items and revoked organization access block archive writes");
+    }
+
+    private static async Task CheckSharedIncrementalSyncAsync()
+    {
+        using var server = new OrganizationServer();
+        using var http = new HttpClient(server);
+        const string password = "Synthetic shared cache password!";
+        var kdf = new KdfParameters(0, 6000, 0, 0, "org@example.invalid");
+        using var session = await server.OpenWithPasswordAsync(http, password, kdf);
+        var cancellation = CancellationToken.None;
+        var edited = server.Cipher(server.Hidden);
+        var baseline = session.ReadItemsForDisplay();
+        var initialRevision = session.Revision;
+        var initialSync = session.LastSynced;
+        var batch = new VaultIncrementalChanges([server.Hidden], [], new Dictionary<Guid, Guid> { [server.Hidden] = server.Organization });
+        var wrongOwner = batch with { CipherOrganizations = new Dictionary<Guid, Guid> { [server.Hidden] = Guid.NewGuid() } };
+        var newId = Guid.NewGuid();
+        var newShared = new VaultIncrementalChanges([newId], [], new Dictionary<Guid, Guid> { [newId] = server.Organization });
+        Check(!await session.TrySyncIncrementalChangesAsync(newShared, cancellation)
+            && !await session.TrySyncIncrementalChangesAsync(wrongOwner, cancellation)
+            && !await session.TrySyncPersonalCiphersAsync([server.Hidden], cancellation)
+            && server.DetailsReads == 0, "New shared records and mismatched or missing owner hints require full reconciliation.");
+
+        edited["name"] = BitwardenCrypto.EncryptText("Shared remote rename"u8, server.OrganizationKey);
+        edited["revisionDate"] = DateTimeOffset.UtcNow.AddSeconds(1);
+        Check(await session.TrySyncIncrementalChangesAsync(batch, cancellation) && server.DetailsReads == 1
+            && session.Revision == initialRevision + 1 && session.LastSynced == initialSync,
+            "A known readable shared cipher can be updated through the account-scoped details endpoint.");
+        var updated = session.ReadItemsForDisplay();
+        Check(updated.Items.Single(item => item.Id == server.Hidden) is
+                { Name: "Shared remote rename", CanReadSensitive: false, CanCopyPassword: false }
+            && session.ReadPassword(server.Hidden) is null
+            && ReferenceEquals(updated.Organizations, baseline.Organizations)
+            && ReferenceEquals(updated.Collections, baseline.Collections)
+            && ReferenceEquals(updated.Items.Single(item => item.Id == server.ReadOnly),
+                baseline.Items.Single(item => item.Id == server.ReadOnly)),
+            "Shared updates preserve access restrictions, the organization tree and unrelated rows.");
+        edited["archivedDate"] = DateTimeOffset.UtcNow;
+        Check(await session.TrySyncIncrementalChangesAsync(batch, cancellation)
+            && session.ReadItemsForDisplay().Items.Single(item => item.Id == server.Hidden).IsArchived,
+            "User-specific shared archive can apply even when the content revision does not change.");
+        using (var output = new MemoryStream())
+        {
+            await session.EncodeCache().WriteAsync(output, cancellation);
+            var bytes = output.ToArray();
+            using var offline = await VaultSession.DecodeCacheAsync(new BitwardenClient(http), session.CacheAccount, password, bytes, cancellation);
+            Check(!Encoding.UTF8.GetString(bytes).Contains("Shared remote rename", StringComparison.Ordinal)
+                && offline?.ReadItems().Items.Single(item => item.Id == server.Hidden) is
+                    { Name: "Shared remote rename", IsArchived: true, CanReadSensitive: false }
+                && offline.ReadPassword(server.Hidden) is null,
+                "The authenticated cache preserves updated shared items and their secret restrictions.");
+        }
+
+        var beforeConflict = session.Revision;
+        edited["collectionIds"] = new JsonArray(server.ReadOnlyCollection.ToString());
+        edited["revisionDate"] = DateTimeOffset.UtcNow.AddSeconds(2);
+        Check(!await session.TrySyncIncrementalChangesAsync(batch, cancellation) && session.Revision == beforeConflict,
+            "Changed collections require a complete authorized sync.");
+        edited["collectionIds"] = new JsonArray(server.Collection.ToString());
+        edited["viewPassword"] = true;
+        Check(!await session.TrySyncIncrementalChangesAsync(batch, cancellation) && session.Revision == beforeConflict
+            && session.ReadPassword(server.Hidden) is null, "Changed permissions cannot expand secret access in the incremental path.");
+        edited["viewPassword"] = false;
+        edited["partialData"] = new JsonObject();
+        Check(!await session.TrySyncIncrementalChangesAsync(batch, cancellation) && session.Revision == beforeConflict,
+            "A partial record requires full reconciliation.");
+        edited.Remove("partialData");
+        server.DenyDetails = true;
+        Check(!await session.TrySyncIncrementalChangesAsync(batch, cancellation), "A withdrawn shared record requires full reconciliation.");
+        server.Revoke();
+        await session.SyncAsync(cancellation);
+        Check(session.ReadItems().Items.All(item => item.OrganizationId != server.Organization),
+            "After full reconciliation, revoked shared records disappear from the account.");
+    }
+
     internal sealed class OrganizationServer : HttpMessageHandler
     {
         internal readonly byte[] UserKey;
@@ -314,27 +433,47 @@ internal static partial class OrganizationChecks
         internal readonly Guid Organization = Guid.NewGuid(), Collection = Guid.NewGuid(), ReadOnlyCollection = Guid.NewGuid();
         private readonly Guid _folder = Guid.NewGuid();
         internal readonly Guid Editable = Guid.NewGuid(), Legacy = Guid.NewGuid(), ReadOnly = Guid.NewGuid(), Hidden = Guid.NewGuid(), Limited = Guid.NewGuid();
-        private readonly Guid _user = Guid.NewGuid(), _second = Guid.NewGuid();
+        private readonly Guid _user = Guid.NewGuid(), _second = Guid.NewGuid(), _otherMember = Guid.NewGuid();
+        private const string FirstMemberToken = "fixture-org-token";
+        private const string SecondMemberToken = "fixture-second-member-token";
+        private readonly Dictionary<(string Member, Guid Id), string> _archives = [];
         private readonly AccountProfile _account = new(Guid.NewGuid(), "org@example.invalid", AccountServer.SelfHosted, "https://organization.invalid");
-        private readonly JsonArray _organizations = [], _collections = [], _ciphers = [];
+        private readonly JsonArray _organizations = [], _collections = [], _ciphers = [], _importedFolders = [];
         private readonly string _wrappedPrivate;
+        private readonly JsonObject? _modernKeys;
+        internal Guid AlternateCollection { get; } = Guid.NewGuid();
         private bool _accountKeys;
         private bool _ownershipPolicy;
         private string _userEnvelope = "fixture-envelope";
         internal Func<CancellationToken, Task>? BeforeSync;
         internal int Writes;
+        internal int DetailsReads;
+        internal bool DenyDetails;
+        internal bool PersistOrganizationImports { get; init; }
         internal JsonObject? LastWrite;
         internal JsonArray? LastCollections;
         internal string? LastPath;
         internal Guid Created;
 
-        internal OrganizationServer(int userKeyBytes = 64)
+        internal OrganizationServer(int userKeyBytes = 64, bool modern = false)
         {
-            UserKey = RandomNumberGenerator.GetBytes(userKeyBytes);
-            using var rsa = RSA.Create(2048);
-            var privateKey = rsa.ExportPkcs8PrivateKey();
-            try { _wrappedPrivate = BitwardenCrypto.EncryptMessage(privateKey, UserKey); }
-            finally { CryptographicOperations.ZeroMemory(privateKey); }
+            UserKey = modern ? BitwardenCoseCrypto.CreateAccountKey() : RandomNumberGenerator.GetBytes(userKeyBytes);
+            using var rsa = RSA.Create();
+            if (modern)
+            {
+                _otherKey = RandomNumberGenerator.GetBytes(32);
+                _modernKeys = BitwardenV2AccountState.CreateRegistrationKeys(UserKey);
+                _wrappedPrivate = _modernKeys["userKeyEncryptedAccountPrivateKey"]!.GetValue<string>();
+                rsa.ImportSubjectPublicKeyInfo(Convert.FromBase64String(_modernKeys["accountPublicKey"]!.GetValue<string>()), out _);
+                _userEnvelope = "encrypted-fixture-envelope";
+            }
+            else
+            {
+                rsa.KeySize = 2048;
+                var privateKey = rsa.ExportPkcs8PrivateKey();
+                try { _wrappedPrivate = BitwardenCrypto.EncryptMessage(privateKey, UserKey); }
+                finally { CryptographicOperations.ZeroMemory(privateKey); }
+            }
             JsonObject Org(Guid id, string name, byte[] key, bool sha256 = true) => new()
             {
                 ["id"] = id.ToString(), ["name"] = name, ["status"] = 2, ["enabled"] = true, ["type"] = 2, ["usePolicies"] = true,
@@ -351,6 +490,7 @@ internal static partial class OrganizationChecks
             AddCollection(Collection, Organization, "Engineering", OrganizationKey);
             AddCollection(ReadOnlyCollection, Organization, "Read only", OrganizationKey);
             _collections[1]!["readOnly"] = true;
+            if (modern) AddCollection(AlternateCollection, Organization, "Operations", OrganizationKey);
             AddCollection(Guid.NewGuid(), _second, "Shared", _otherKey);
             var itemKey = RandomNumberGenerator.GetBytes(64);
             try
@@ -371,7 +511,7 @@ internal static partial class OrganizationChecks
             Add(Guid.NewGuid(), revoked, OrganizationKey, null, "fixture revoked password");
             Add(Guid.NewGuid(), duplicate, OrganizationKey, null, "fixture duplicate password");
             Add(Guid.NewGuid(), Guid.NewGuid(), OrganizationKey, null, "fixture unknown password");
-            Add(Guid.NewGuid(), Organization, UserKey, null, "fixture incorrectly wrapped password");
+            if (!modern) Add(Guid.NewGuid(), Organization, UserKey, null, "fixture incorrectly wrapped password");
         }
 
         private void AddCollection(Guid id, Guid owner, string name, byte[] key) => _collections.Add((JsonNode)new JsonObject
@@ -400,8 +540,14 @@ internal static partial class OrganizationChecks
         }
 
         private static string Encrypt(string value, byte[] key) => BitwardenCrypto.EncryptMessage(Encoding.UTF8.GetBytes(value), key);
-        internal VaultSession Open(HttpClient http) => new(new BitwardenClient(http), _account, "fixture-org-token", null,
-            new VaultSnapshot(_user, Snapshot()), UserKey.ToArray(), _userEnvelope);
+        internal VaultSession Open(HttpClient http, bool secondMember = false)
+        {
+            var member = secondMember ? SecondMemberToken : FirstMemberToken;
+            var user = secondMember ? _otherMember : _user;
+            return new(new BitwardenClient(http), _account, member, null,
+                new VaultSnapshot(user, Snapshot(member)), UserKey.ToArray(), _userEnvelope,
+                v2Keys: _modernKeys is null ? null : V2AccountKeys.Parse(JsonElement.Parse(AccountKeysResponse())));
+        }
         internal async Task<VaultSession> OpenWithPasswordAsync(HttpClient http, string password, KdfParameters kdf)
         {
             var secret = Encoding.UTF8.GetBytes(password);
@@ -409,7 +555,7 @@ internal static partial class OrganizationChecks
             try
             {
                 _userEnvelope = BitwardenCrypto.EncryptMessage(UserKey, master);
-                return new VaultSession(new BitwardenClient(http), _account, "fixture-org-token", "fixture-refresh-token",
+                return new VaultSession(new BitwardenClient(http), _account, FirstMemberToken, "fixture-refresh-token",
                     new VaultSnapshot(_user, Snapshot()), UserKey.ToArray(), _userEnvelope, kdf);
             }
             finally { CryptographicOperations.ZeroMemory(secret); CryptographicOperations.ZeroMemory(master); }
@@ -430,37 +576,100 @@ internal static partial class OrganizationChecks
         internal void SetRole(int type) => _organizations[0]!["type"] = type;
         internal string OriginalItemKey() => _ciphers.Single(c => c!["id"]!.GetValue<string>() == Editable.ToString())!["key"]!.GetValue<string>();
         internal JsonObject Cipher(Guid id) => _ciphers.Single(c => c!["id"]!.GetValue<string>() == id.ToString())!.AsObject();
-        private JsonElement Snapshot()
+        private JsonElement Snapshot(string member = FirstMemberToken)
         {
-            var profile = new JsonObject { ["id"] = _user.ToString(), ["email"] = _account.Email,
+            var user = member == SecondMemberToken ? _otherMember : _user;
+            var ciphers = _ciphers.DeepClone().AsArray();
+            foreach (var cipher in ciphers.OfType<JsonObject>())
+                if (_archives.TryGetValue((member, Guid.Parse(cipher["id"]!.GetValue<string>())), out var archived))
+                    cipher["archivedDate"] = archived;
+            var profile = new JsonObject { ["id"] = user.ToString(), ["email"] = _account.Email,
                 ["key"] = _userEnvelope, ["organizations"] = _organizations.DeepClone() };
-            if (_accountKeys) profile["accountKeys"] = new JsonObject { ["publicKeyEncryptionKeyPair"] = new JsonObject { ["wrappedPrivateKey"] = _wrappedPrivate } };
+            if (_modernKeys is not null) profile["accountKeys"] = _modernKeys.DeepClone();
+            else if (_accountKeys) profile["accountKeys"] = new JsonObject { ["publicKeyEncryptionKeyPair"] = new JsonObject { ["wrappedPrivateKey"] = _wrappedPrivate } };
             else profile["privateKey"] = _wrappedPrivate;
+            var folders = _importedFolders.DeepClone().AsArray();
+            folders.Add(new JsonObject { ["id"] = _folder, ["name"] = BitwardenCrypto.EncryptText("Personal fixture folder"u8, UserKey) });
             using var document = JsonDocument.Parse(new JsonObject
             {
-                ["profile"] = profile, ["ciphers"] = _ciphers.DeepClone(), ["collections"] = _collections.DeepClone(), ["folders"] = new JsonArray(new JsonObject
-                {
-                    ["id"] = _folder, ["name"] = BitwardenCrypto.EncryptText("Personal fixture folder"u8, UserKey),
-                }),
+                ["profile"] = profile, ["userDecryption"] = _modernKeys is null ? null
+                    : new JsonObject { ["userKeyId"] = BitwardenCoseCrypto.KeyId(UserKey) },
+                ["ciphers"] = ciphers, ["collections"] = _collections.DeepClone(), ["folders"] = folders,
                 ["policies"] = new JsonArray((JsonNode)new JsonObject { ["type"] = 5, ["enabled"] = _ownershipPolicy, ["organizationId"] = Organization.ToString() }),
             }.ToJsonString());
             return document.RootElement.Clone();
         }
 
+        private void ApplyOrganizationImport(JsonObject payload)
+        {
+            var collections = ReadGroups("collections", _collections, Organization);
+            var folders = ReadGroups("folders", _importedFolders);
+            var links = payload["collectionRelationships"]!.AsArray().OfType<JsonObject>()
+                .ToLookup(link => link["key"]!.GetValue<int>(), link => collections[link["value"]!.GetValue<int>()]);
+            var folderLinks = payload["folderRelationships"]!.AsArray().OfType<JsonObject>()
+                .ToDictionary(link => link["key"]!.GetValue<int>(), link => folders[link["value"]!.GetValue<int>()]);
+            var index = 0;
+            foreach (var request in payload["ciphers"]!.AsArray().OfType<JsonObject>())
+            {
+                var cipher = request.DeepClone().AsObject();
+                cipher["id"] = Guid.NewGuid().ToString();
+                cipher["revisionDate"] = DateTimeOffset.UtcNow.ToString("O");
+                cipher["edit"] = true;
+                cipher["viewPassword"] = true;
+                cipher["collectionIds"] = new JsonArray(links[index].Select(id => (JsonNode?)JsonValue.Create(id.ToString())).ToArray());
+                if (folderLinks.TryGetValue(index, out var folder)) cipher["folderId"] = folder;
+                _ciphers.Add(cipher);
+                index++;
+            }
+
+            Guid[] ReadGroups(string property, JsonArray target, Guid? owner = null)
+            {
+                return payload[property]!.AsArray().OfType<JsonObject>().Select(group =>
+                {
+                    if (Guid.TryParse(group["id"]?.ToString(), out var existing)) return existing;
+                    var id = Guid.NewGuid();
+                    var created = new JsonObject { ["id"] = id, ["name"] = group["name"]?.DeepClone() };
+                    if (owner is { } organization)
+                    {
+                        created["organizationId"] = organization;
+                        created["readOnly"] = false;
+                        created["manage"] = true;
+                    }
+                    target.Add(created);
+                    return id;
+                }).ToArray();
+            }
+        }
+
+        private string AccountKeysResponse() => new JsonObject { ["accountKeys"] = _modernKeys?.DeepClone() }.ToJsonString();
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
         {
             if (request.RequestUri?.Host != "organization.invalid") throw new Exception("Unexpected organization test destination");
             var path = request.RequestUri.AbsolutePath;
+            var member = request.Headers.Authorization?.Parameter ?? FirstMemberToken;
+            if (request.Method == HttpMethod.Get && path == "/api/accounts/keys" && _modernKeys is not null)
+                return new(HttpStatusCode.OK) { Content = new StringContent(AccountKeysResponse(), Encoding.UTF8, "application/json") };
             if (request.Method == HttpMethod.Get && path.EndsWith("/sync", StringComparison.Ordinal))
             {
                 if (BeforeSync is { } wait) await wait(cancellation);
-                return new(HttpStatusCode.OK) { Content = new StringContent(Snapshot().GetRawText(), Encoding.UTF8, "application/json") };
+                return new(HttpStatusCode.OK) { Content = new StringContent(Snapshot(member).GetRawText(), Encoding.UTF8, "application/json") };
+            }
+            if (request.Method == HttpMethod.Get && path.Split('/') is ["", "api", "ciphers", var item, "details"]
+                && Guid.TryParse(item, out var detailId))
+            {
+                Check(request.Headers.Authorization?.Parameter == FirstMemberToken, "Shared details use the active account credential.");
+                DetailsReads++;
+                if (DenyDetails) return new(HttpStatusCode.NotFound);
+                var details = Cipher(detailId).DeepClone();
+                return new(HttpStatusCode.OK) { Content = new StringContent(details.ToJsonString(), Encoding.UTF8, "application/json") };
             }
             if (request.Method == HttpMethod.Post && path.EndsWith("/ciphers/import-organization", StringComparison.Ordinal))
             {
                 Check(request.RequestUri.Query == $"?organizationId={Organization:D}", "The import selects the destination organization");
                 Writes++;
                 LastWrite = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellation))!.AsObject();
+                if (PersistOrganizationImports) ApplyOrganizationImport(LastWrite);
                 return new(HttpStatusCode.NoContent);
             }
             if (request.Method == HttpMethod.Post && path.EndsWith("/ciphers/import", StringComparison.Ordinal))
@@ -487,6 +696,28 @@ internal static partial class OrganizationChecks
                 return new(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
             }
             var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (request.Method == HttpMethod.Put && segments is ["api", "ciphers", var source, "collections_v2"])
+            {
+                var assignment = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellation))!;
+                Cipher(Guid.Parse(source))["collectionIds"] = assignment["collectionIds"]!.DeepClone();
+                Writes++;
+                return new(HttpStatusCode.NoContent);
+            }
+            if (request.Method == HttpMethod.Post && path == "/api/ciphers/bulk-collections")
+            {
+                var assignment = JsonElement.Parse(await request.Content!.ReadAsStringAsync(cancellation));
+                var add = assignment.Array("collectionIds").Select(entry => entry.GetGuid()).ToArray();
+                foreach (var itemId in assignment.Array("cipherIds"))
+                {
+                    var itemRow = Cipher(itemId.GetGuid());
+                    var original = itemRow["collectionIds"]!.AsArray().Select(entry => Guid.Parse(entry!.ToString()));
+                    var next = assignment.Field("removeCollections").ValueKind == JsonValueKind.True
+                        ? original.Except(add) : original.Union(add);
+                    itemRow["collectionIds"] = new JsonArray(next.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray());
+                }
+                Writes++;
+                return new(HttpStatusCode.NoContent);
+            }
             if (request.Method == HttpMethod.Delete && segments.Length == 5 && segments[1] == "ciphers" && segments[3] == "attachment")
             {
                 Writes++;
@@ -498,7 +729,27 @@ internal static partial class OrganizationChecks
                 throw new Exception("Unexpected organization test request");
             Writes++;
             LastWrite = request.Content is null ? null : JsonNode.Parse(await request.Content.ReadAsStringAsync(cancellation))!.AsObject();
-            if (segments is ["api", "ciphers", "move"])
+            if (segments[^1] is "archive" or "unarchive")
+            {
+                Guid[] ids;
+                if (segments.Length == 3)
+                {
+                    Check(LastWrite is { Count: 1 } && LastWrite["ids"] is JsonArray,
+                        "Batch archive and unarchive send only IDs");
+                    ids = LastWrite!["ids"]!.AsArray().Select(item => Guid.Parse(item!.GetValue<string>())).ToArray();
+                }
+                else
+                {
+                    Check(segments.Length == 4 && LastWrite is null, "Individual archive sends the ID in the URL and no payload");
+                    ids = [Guid.Parse(segments[2])];
+                }
+                foreach (var id in ids)
+                {
+                    if (segments[^1] == "archive") _archives[(member, id)] = DateTimeOffset.UtcNow.ToString("O");
+                    else _archives.Remove((member, id));
+                }
+            }
+            else if (segments is ["api", "ciphers", "move"])
             {
                 Check(LastWrite is { Count: 2 } && LastWrite["folderId"]?.GetValue<string>() == _folder.ToString(),
                     "A legacy bulk move sends only the selected IDs and the personal folder ID");
@@ -515,8 +766,6 @@ internal static partial class OrganizationChecks
                 var original = _ciphers.Single(c => c!["id"]!.GetValue<string>() == id.ToString())!.AsObject();
                 if (path.EndsWith("/delete", StringComparison.Ordinal)) original["deletedDate"] = DateTimeOffset.UtcNow;
                 if (path.EndsWith("/restore", StringComparison.Ordinal)) original["deletedDate"] = null;
-                if (path.EndsWith("/archive", StringComparison.Ordinal)) original["archivedDate"] = DateTimeOffset.UtcNow.ToString("O");
-                if (path.EndsWith("/unarchive", StringComparison.Ordinal)) original["archivedDate"] = null;
             }
             return new(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
         }

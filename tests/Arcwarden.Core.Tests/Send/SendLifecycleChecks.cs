@@ -118,6 +118,58 @@ internal static class SendLifecycleChecks
             Assert(await session.SendLinkAsync(created.Id, token) == link, "Every access change keeps the same URL");
             passed++;
 
+            var currentText = server.Current;
+            server.SeedFile();
+            var secondaryId = Guid.NewGuid();
+            server.Current["id"] = secondaryId;
+            server.Current["accessId"] = "sendaccx-factor-id";
+            server.Extra = server.Current;
+            server.Current = currentText;
+
+            var searchList = await session.LoadSendListAsync(token);
+            var searchRequests = server.Requests;
+            async Task<Guid[]> Search(string query, int? type = null) =>
+                (await searchList.SearchAsync(query, type, token)).Select(entry => entry.Id).ToArray();
+
+            Assert(searchList.Entries[0].Id == secondaryId
+                && (await Search(" changed name ")).SequenceEqual([created.Id, secondaryId]),
+                "Title matches rank above another Send's private note");
+            Assert((await Search("chánged text")).SequenceEqual([created.Id])
+                && (await Search("changed note")).SequenceEqual([created.Id]), "Search finds accented text and private notes");
+            Assert((await Search("fixture-file.txt", 1)).SequenceEqual([secondaryId])
+                && (await Search("fixture-file.txt", 0)).Length == 0
+                && (await Search("file-identifier")).SequenceEqual([secondaryId]), "File metadata respects the selected type");
+            Assert((await Search(created.Id.ToString("D")[..8])).SequenceEqual([created.Id])
+                && (await Search("sendaccx-factor")).SequenceEqual([secondaryId])
+                && (await Search("sendacc")).Length == 0, "Identifier searches require at least eight characters");
+            Assert((await Search("protect this link")).Length == 0 && server.Requests == searchRequests,
+                "Search excludes access passwords and uses the loaded records without HTTP");
+            using (var cancelled = new CancellationTokenSource())
+            {
+                cancelled.Cancel();
+                try
+                {
+                    _ = await searchList.SearchAsync("changed text", null, cancelled.Token);
+                    throw new Exception("Canceled Send search returned a result");
+                }
+                catch (OperationCanceledException) when (cancelled.IsCancellationRequested) { }
+            }
+
+            var draftAfterSearch = await session.ReadSendDraftAsync(created.Id, token);
+            var updatedRecord = await session.UpdateSendRecordAsync(draftAfterSearch with { Text = "new searchable content" },
+                new SendAccessUpdate(draftAfterSearch.Audience, draftAfterSearch.Recipients), token);
+            var locallyUpdated = searchList.With(updatedRecord);
+            Assert((await locallyUpdated.SearchAsync("new searchable content", 0, token)).Single().Id == created.Id
+                && (await locallyUpdated.SearchAsync("changed text", 0, token)).Length == 0,
+                "The edited text is immediately searchable and the old text is removed");
+            Assert((await locallyUpdated.Without(created.Id).SearchAsync("new searchable content", null, token)).Length == 0,
+                "Removing a Send removes its search result without fetching the list");
+            var newRecord = await session.CreateSendRecordAsync(new("another record", "added searchable content", null,
+                TimeSpan.FromDays(7), "", null, false, false), token, progress: null);
+            Assert((await session.NewSendList(newRecord).SearchAsync("added searchable content", 0, token)).Single().Id == newRecord.Entry.Id,
+                "A newly created Send is searchable using its encrypted write data");
+
+            server.Extra = null;
             server.SeedFile();
             var fileDraft = await session.ReadSendDraftAsync(server.Id, token);
             var fileCiphertext = server.Current["file"]!.ToJsonString();
@@ -134,7 +186,10 @@ internal static class SendLifecycleChecks
             server.ServicesUnavailable = false;
             server.Unreachable = true;
             var requests = server.Requests;
-            var cached = (await session.ListSendsAsync(token)).Single();
+            var cachedList = await session.LoadSendListAsync(token);
+            var cached = cachedList.Entries.Single();
+            Assert((await cachedList.SearchAsync("fixture-file.txt", 1, token)).Single().Id == cached.Id,
+                "Offline search finds encrypted file metadata from the synchronized snapshot");
             var cachedFile = await session.ReadSendDraftAsync(cached.Id, token);
             Assert(session.IsOffline && server.Requests == requests + 1 && cached.Name == "renamed file Send"
                 && cachedFile.FileName == "fixture-file.txt" && cachedFile.Disabled,
@@ -151,6 +206,8 @@ internal static class SendLifecycleChecks
             passed++;
 
             session.Lock();
+            try { await cachedList.SearchAsync("fixture-file.txt", null, token); throw new Exception("Locked session searched Send contents"); }
+            catch (BitwardenException error) when (error.Problem == BitwardenProblem.SessionExpired) { }
             try { await session.ReadSendDraftAsync(server.Id, token); throw new Exception("Locked session returned decrypted Send data"); }
             catch (BitwardenException error) when (error.Problem == BitwardenProblem.SessionExpired) { }
             passed++;
@@ -179,6 +236,7 @@ internal static class SendLifecycleChecks
         public bool ServicesUnavailable;
         public int Requests;
         public JsonObject Current = new();
+        public JsonObject? Extra;
         public JsonObject? LastWrite;
         public int Writes;
         private int _revision;
@@ -194,8 +252,9 @@ internal static class SendLifecycleChecks
                 Current = new JsonObject
                 {
                     ["type"] = 1, ["key"] = BitwardenCrypto.EncryptMessage(secret, VaultKey),
-                    ["name"] = BitwardenCrypto.EncryptMessage("fixture file Send"u8, key),
-                    ["file"] = new JsonObject { ["fileName"] = BitwardenCrypto.EncryptMessage("fixture-file.txt"u8, key), ["id"] = "file-id" },
+                    ["name"] = BitwardenCrypto.EncryptMessage("A file Send"u8, key),
+                    ["notes"] = BitwardenCrypto.EncryptMessage("changed name in secondary note"u8, key),
+                    ["file"] = new JsonObject { ["fileName"] = BitwardenCrypto.EncryptMessage("fixture-file.txt"u8, key), ["id"] = "file-identifier" },
                     ["deletionDate"] = DateTimeOffset.UtcNow.AddDays(7), ["disabled"] = false,
                 };
                 Enrich();
@@ -218,7 +277,8 @@ internal static class SendLifecycleChecks
                     ["ciphers"] = new JsonArray(),
                     ["sends"] = new JsonArray(Current.DeepClone()) });
             if (request.Method == HttpMethod.Get && path == "sends")
-                return Reply(new JsonObject { ["data"] = new JsonArray(Current.DeepClone()) });
+                return Reply(new JsonObject { ["data"] = Extra is null
+                    ? new JsonArray(Current.DeepClone()) : new JsonArray(Current.DeepClone(), Extra.DeepClone()) });
             if (request.Method == HttpMethod.Get && path == $"sends/{Id}") return Reply(Current);
             if (request.Method == HttpMethod.Put && path == $"sends/{Id}/remove-password")
             {

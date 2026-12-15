@@ -32,7 +32,7 @@ public sealed partial class VaultSession
                     EnsureSendAccess(epoch);
                     var restrictions = ReadSendRestrictions();
                     var cipher = FindCipher(itemId);
-                    if (!restrictions.AllowsType(2) || !HasItemShareEntitlement() || !CanShareCipher(cipher)
+                    if (!restrictions.AllowsType(2) || !HasPremiumVaultFeatures() || !CanShareCipher(cipher)
                         || !CanReadSecrets(cipher) || ItemDate(cipher.Text("revisionDate")) != expectedRevision)
                         throw new VaultInputException();
 
@@ -115,10 +115,10 @@ public sealed partial class VaultSession
     private (bool Allowed, int? Hours) ItemShareRules()
     {
         var restrictions = ReadSendRestrictions();
-        return restrictions.AllowsType(2) && HasItemShareEntitlement() ? (true, restrictions.DeletionHours) : (false, null);
+        return restrictions.AllowsType(2) && HasPremiumVaultFeatures() ? (true, restrictions.DeletionHours) : (false, null);
     }
 
-    private bool HasItemShareEntitlement()
+    private bool HasPremiumVaultFeatures()
     {
         var profile = _snapshot.Body.Object("profile");
         return profile.Field("premium").ValueKind == JsonValueKind.True

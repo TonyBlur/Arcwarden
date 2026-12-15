@@ -82,6 +82,10 @@ internal sealed partial class VaultWindow
             var initialFields = UseMemo(() => Rows(Props.Draft.CustomFields), []);
             var (websites, setWebsites) = UseState(initialWebsites);
             var (customFields, setCustomFields) = UseState(initialFields);
+            var latestFields = UseRef(initialFields);
+            var fieldDrag = UseMemo(() => new CustomFieldDrag(), []);
+            UseEffect(() => fieldDrag.Clear, []);
+            var focusFieldGrip = UseRef<Guid?>(null);
             var (removedPasskeys, setRemovedPasskeys) = UseState(UseMemo<IReadOnlySet<int>>(() => new HashSet<int>(), []));
             var activeFolder = Props.Folders.FirstOrDefault(entry => entry.Id == folder);
             var folderIds = new Guid?[] { null }.Concat(Props.Folders.Select(entry => (Guid?)entry.Id)).ToList();
@@ -103,8 +107,8 @@ internal sealed partial class VaultWindow
                     CollectionIds = creating ? collections.ToArray() : Props.Draft.CollectionIds,
                     Websites = Props.Draft.Type == 1 && (creating || !ReferenceEquals(websites, initialWebsites))
                         ? websites.Select(row => row.Value).ToArray() : null,
-                    CustomFields = creating || !ReferenceEquals(customFields, initialFields)
-                        ? customFields.Select(row => row.Value).ToArray() : null,
+                    CustomFields = creating || !ReferenceEquals(latestFields.Current, initialFields)
+                        ? latestFields.Current.Select(row => row.Value).ToArray() : null,
                     RemovedPasskeys = removedPasskeys,
                 };
 
@@ -385,14 +389,68 @@ internal sealed partial class VaultWindow
                     .WithKey(row.Id.ToString("N"));
             }
 
+            bool IsProtected(EditRow<VaultCustomField> row) =>
+                secretsHidden && VaultSession.IsProtectedCustomField(row.Value.Type);
+
+            void SetFields(EditRow<VaultCustomField>[] rows)
+            {
+                latestFields.Current = rows;
+                setCustomFields(rows);
+            }
+
+            bool MoveField(Guid id, int step, Guid? destination = null, bool keepFocus = true)
+            {
+                if (inputBusy || Props.ReadOnly) return false;
+                var current = latestFields.Current;
+                var positions = Enumerable.Range(0, current.Length).Where(index => !IsProtected(current[index])).ToArray();
+                var start = Array.FindIndex(positions, index => current[index].Id == id);
+                var end = destination is { } target
+                    ? Array.FindIndex(positions, index => current[index].Id == target) : start + step;
+                if (start < 0 || end < 0 || end >= positions.Length || start == end) return false;
+
+                var changed = (EditRow<VaultCustomField>[])current.Clone();
+                var direction = Math.Sign(end - start);
+                for (var index = start; index != end; index += direction)
+                    changed[positions[index]] = current[positions[index + direction]];
+                changed[positions[end]] = current[positions[start]];
+                if (keepFocus) focusFieldGrip.Current = id;
+                SetFields(changed);
+                return true;
+            }
+
+            var movableFields = customFields.Where(row => !IsProtected(row)).Select((row, index) => (row.Id, index))
+                .ToDictionary(entry => entry.Id, entry => entry.index);
+
+            Element? ReorderField(EditRow<VaultCustomField> row)
+            {
+                if (movableFields.Count < 2 || !movableFields.TryGetValue(row.Id, out var position)) return null;
+                var actions = new List<VaultAction>(2);
+                if (position > 0) actions.Add(new(t.Get("Editor.MoveFieldUp"), "\uE74A", () => MoveField(row.Id, -1)));
+                if (position < movableFields.Count - 1)
+                    actions.Add(new(t.Get("Editor.MoveFieldDown"), "\uE74B", () => MoveField(row.Id, 1)));
+                var displayName = string.IsNullOrWhiteSpace(row.Value.Name) ? t.Get("Editor.FieldName") : row.Value.Name;
+                var enabled = !inputBusy && !Props.ReadOnly;
+                return ActionMenu(ActionGlyph(t.Format("Editor.ReorderField", displayName), "\uE76F").IsEnabled(enabled), actions)
+                    .Set(control =>
+                    {
+                        fieldDrag.BindHandle(control, row.Id, enabled, direction => MoveField(row.Id, direction));
+                        if (focusFieldGrip.Current != row.Id) return;
+                        focusFieldGrip.Current = null;
+                        control.DispatcherQueue.TryEnqueue(() =>
+                        {
+                            if (control.IsLoaded && control.IsEnabled) control.Focus(FocusState.Keyboard);
+                        });
+                    });
+            }
+
             Element CustomFieldRow(EditRow<VaultCustomField> row)
             {
                 var field = row.Value;
-                if (secretsHidden && VaultSession.IsProtectedCustomField(field.Type))
+                if (IsProtected(row))
                     return Surface(HiddenField(string.IsNullOrEmpty(field.Name) ? t.Get("Editor.Hidden") : field.Name), 12)
                         .WithKey(row.Id.ToString("N"));
                 var valueLabel = t.Get("Editor.Value");
-                void Change(VaultCustomField value) => setCustomFields(UpdateRow(customFields, row, value));
+                void Change(VaultCustomField value) => SetFields(UpdateRow(latestFields.Current, row, value));
                 var linkIndex = Array.FindIndex(links, entry => entry.Id == field.LinkedId);
                 var editor = field.Type switch
                 {
@@ -405,8 +463,12 @@ internal sealed partial class VaultWindow
                         index => Change(field with { LinkedId = links[index].Id }), inputBusy),
                     _ => Description(t.Get("Editor.ExistingFieldValueIsPreserved")),
                 };
-                return Surface(VStack(8,
-                    EditBox(field.Name, t.Get("Editor.FieldName"), name => Change(field with { Name = name }), Save, inputBusy),
+                var grip = ReorderField(row);
+                var nameInput = EditBox(field.Name, t.Get("Editor.FieldName"), name => Change(field with { Name = name }), Save, inputBusy);
+                return Border(Surface(VStack(8,
+                    grip is null ? nameInput : (Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                        nameInput.Grid(row: 0, column: 0),
+                        grip.VAlign(VerticalAlignment.Bottom).Grid(row: 0, column: 1)) with { ColumnSpacing = 6 }),
                     HStack(8, EditorChoice(t.Get("Editor.FieldType"), fieldTypeLabels, Array.IndexOf(fieldTypes, field.Type), index =>
                     {
                         var type = fieldTypes[index];
@@ -417,9 +479,11 @@ internal sealed partial class VaultWindow
                                 Value = type == VaultFieldType.Boolean ? "false" : "",
                                 LinkedId = type == VaultFieldType.Linked ? links[0].Id : null,
                             });
-                    }, inputBusy), IconButton(remove, "\uE74D", () => setCustomFields(RemoveRow(customFields, row.Id)))
+                    }, inputBusy), IconButton(remove, "\uE74D", () => SetFields(RemoveRow(latestFields.Current, row.Id)))
                         .IsEnabled(!inputBusy).VAlign(VerticalAlignment.Bottom)),
-                    editor), 12).WithKey(row.Id.ToString("N"));
+                    editor), 12)).CornerRadius(Radius).BorderThickness(1)
+                    .Set(control => fieldDrag.BindTarget(control, row.Id, grip is not null && !inputBusy && !Props.ReadOnly,
+                        source => MoveField(source, 0, row.Id, keepFocus: false))).WithKey(row.Id.ToString("N"));
             }
 
             var options = VStack(10,
@@ -493,7 +557,7 @@ internal sealed partial class VaultWindow
                 VStack(8, BodyStrong(t.Get("Vault.CustomFields")),
                     VStack(8, customFields.Select(CustomFieldRow).ToArray()),
                     IconButton(t.Get("Editor.AddField"), "\uE710",
-                        () => setCustomFields([.. customFields, new(Guid.NewGuid(), new(""))])).IsEnabled(!inputBusy)),
+                        () => SetFields([.. latestFields.Current, new(Guid.NewGuid(), new(""))])).IsEnabled(!inputBusy)),
                 !creating ? Props.AddAttachment is null ? null : IconButton(t.Get("Attachments.AddAttachment"), "\uE723", Props.AddAttachment)
                     .IsEnabled(!busy && !Props.ReadOnly && savedId is null)
                     : VStack(8, BodyStrong(t.Get("Common.Attachments")),

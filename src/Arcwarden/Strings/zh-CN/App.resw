@@ -317,6 +317,18 @@
   <data name="Accounts.UseSecurityKey" xml:space="preserve">
     <value>使用安全密钥</value>
   </data>
+  <data name="Accounts.LockAllVaults" xml:space="preserve">
+    <value>锁定所有密码库</value>
+  </data>
+  <data name="Accounts.StatusLocked" xml:space="preserve">
+    <value>已锁定</value>
+  </data>
+  <data name="Accounts.StatusSignInRequired" xml:space="preserve">
+    <value>需要登录</value>
+  </data>
+  <data name="Accounts.StatusUnlocked" xml:space="preserve">
+    <value>已解锁</value>
+  </data>
   <data name="Accounts.VaultLocked" xml:space="preserve">
     <value>密码库已锁定</value>
   </data>
@@ -673,6 +685,15 @@
   </data>
   <data name="Editor.Favorite" xml:space="preserve">
     <value>收藏</value>
+  </data>
+  <data name="Editor.ReorderField" xml:space="preserve">
+    <value>调整“{0}”的顺序</value>
+  </data>
+  <data name="Editor.MoveFieldUp" xml:space="preserve">
+    <value>上移</value>
+  </data>
+  <data name="Editor.MoveFieldDown" xml:space="preserve">
+    <value>下移</value>
   </data>
   <data name="Editor.FieldName" xml:space="preserve">
     <value>字段名</value>
@@ -1046,6 +1067,9 @@
   <data name="Generator.GenerateAlias" xml:space="preserve">
     <value>生成别名</value>
   </data>
+  <data name="Generator.GeneratedValueTooShort" xml:space="preserve">
+    <value>请选择至少 {0} 个字符的值。</value>
+  </data>
   <data name="Generator.GeneratedValue" xml:space="preserve">
     <value>生成结果</value>
   </data>
@@ -1270,6 +1294,9 @@
   </data>
   <data name="Pin.EnrollmentHint" xml:space="preserve">
     <value>使用 6–12 位数字。每次重启后仍需要主密码。</value>
+  </data>
+  <data name="Pin.SignedOutAfterFailedAttempts" xml:space="preserve">
+    <value>PIN 连续输错五次，已退出账户。请重新登录。</value>
   </data>
   <data name="Pin.IncorrectAttemptsRemaining" xml:space="preserve">
     <value>PIN 错误，还可尝试 {0} 次。</value>
@@ -1733,6 +1760,12 @@
   <data name="Settings.Theme" xml:space="preserve">
     <value>主题</value>
   </data>
+  <data name="Settings.ShowVaultQuickCopy" xml:space="preserve">
+    <value>显示快速复制按钮</value>
+  </data>
+  <data name="Settings.ShowVaultQuickCopyHint" xml:space="preserve">
+    <value>悬停或使用键盘聚焦项目时，显示用户名、密码和验证码的复制按钮。</value>
+  </data>
   <data name="Settings.ThemeBackgroundAndZoom" xml:space="preserve">
     <value>主题、材质和缩放。</value>
   </data>
@@ -1854,10 +1887,22 @@
     <value>备份密码（仅密码保护的文件）</value>
   </data>
   <data name="Transfer.BackupPasswordRequired" xml:space="preserve">
-    <value>请填写主密码并确认至少 12 个字符的备份密码。</value>
+    <value>请填写主密码并确认至少 {0} 个字符的备份密码。</value>
   </data>
   <data name="Transfer.ApplePasswordsCsv" xml:space="preserve">
     <value>Apple 密码／Safari（.csv）</value>
+  </data>
+  <data name="Transfer.KasperskyImportHint" xml:space="preserve">
+    <value>请从 Kaspersky Password Manager 导出英文版的文本文件。支持网站登录、应用登录和备注。</value>
+  </data>
+  <data name="Transfer.ZohoVaultImportHint" xml:space="preserve">
+    <value>从 Zoho Vault 导出时选择 Zoho Vault CSV。</value>
+  </data>
+  <data name="Transfer.RememBearImportHint" xml:space="preserve">
+    <value>选择 RememBear 导出的 CSV。会跳过回收站中的项目。</value>
+  </data>
+  <data name="Transfer.PassboltImportHint" xml:space="preserve">
+    <value>请在 Passbolt 导出时选择 LastPass CSV 格式。</value>
   </data>
   <data name="Transfer.LastPassImportHint" xml:space="preserve">
     <value>请选择 LastPass 密码库或表单资料的 CSV 文件。可识别的模板会导入为对应的项目类型。</value>
@@ -1867,6 +1912,9 @@
   </data>
   <data name="Transfer.BrowsersCsv" xml:space="preserve">
     <value>浏览器 (.csv)</value>
+  </data>
+  <data name="Transfer.GenerateBackupPassword" xml:space="preserve">
+    <value>生成备份密码</value>
   </data>
   <data name="Transfer.ConfirmBackupPassword" xml:space="preserve">
     <value>确认备份密码</value>
@@ -1919,6 +1967,9 @@
   <data name="Transfer.FileFormat" xml:space="preserve">
     <value>文件格式</value>
   </data>
+  <data name="Transfer.ImportCanceled" xml:space="preserve">
+    <value>已取消导入。</value>
+  </data>
   <data name="Transfer.ImportPersonalVault" xml:space="preserve">
     <value>导入个人密码库</value>
   </data>
@@ -1943,6 +1994,22 @@
   <data name="Transfer.PasswordProtectedJSON" xml:space="preserve">
     <value>密码保护的 JSON</value>
   </data>
+  <data name="Transfer.ClearPastedData" xml:space="preserve">
+    <value>清除粘贴内容</value>
+  </data>
+  <data name="Transfer.PasteFromClipboard" xml:space="preserve">
+    <value>粘贴</value>
+  </data>
+  <data name="Transfer.PasteNoText" xml:space="preserve">
+    <value>剪贴板没有文本。</value>
+  </data>
+  <data name="Transfer.PasteStaged" xml:space="preserve">
+    <value>已粘贴 {0:N0} 个字符，可以导入。</value>
+    <comment>{0:N0} = character count.</comment>
+  </data>
+  <data name="Transfer.PasteTooLarge" xml:space="preserve">
+    <value>粘贴内容超过 64 MB 的导入上限。</value>
+  </data>
   <data name="Transfer.PasteData" xml:space="preserve">
     <value>粘贴内容</value>
   </data>
@@ -1952,17 +2019,32 @@
   <data name="Transfer.KeePassCredentialsFailed" xml:space="preserve">
     <value>无法解锁 KeePass 数据库。请检查数据库密码和密钥文件。</value>
   </data>
+  <data name="Transfer.KeePassXCsvImportHint" xml:space="preserve">
+    <value>请从 KeePassX 或 KeePassXC 导出 CSV。导入会保留分组路径和已有的验证码密钥。</value>
+  </data>
   <data name="Transfer.KeePassImportHint" xml:space="preserve">
     <value>输入 KeePass 密码，并按需选择密钥文件。附件需另行迁移。</value>
   </data>
   <data name="Transfer.KeePassPassword" xml:space="preserve">
     <value>KeePass 密码</value>
   </data>
+  <data name="Transfer.PasswordBossImportHint" xml:space="preserve">
+    <value>请从 Password Boss 导出未加密的 JSON。支持新版和旧版导出格式。</value>
+  </data>
   <data name="Transfer.KeeperImportHint" xml:space="preserve">
     <value>导入银行卡、证件和 SSH 密钥时，请使用 Keeper 的 JSON 导出文件。</value>
   </data>
   <data name="Transfer.DashlaneImportHint" xml:space="preserve">
     <value>选择 Dashlane 导出的 ZIP 一次导入其中所有 CSV，也可以选择单个 CSV 文件。</value>
+  </data>
+  <data name="Transfer.MSecureImportHint" xml:space="preserve">
+    <value>选择或粘贴从 mSecure 导出的 CSV 文件。支持新版和旧版 CSV 格式。</value>
+  </data>
+  <data name="Transfer.MykiImportHint" xml:space="preserve">
+    <value>每次选择或粘贴一个 Myki CSV 文件。应用会自动识别桌面端和移动端导出的列标题。</value>
+  </data>
+  <data name="Transfer.OnePasswordPifImportHint" xml:space="preserve">
+    <value>选择 .1pif 文件。如果是 Mac 导出的文件夹，请选择其中的 data.1pif。</value>
   </data>
   <data name="Transfer.OnePasswordImportHint" xml:space="preserve">
     <value>请选择 1Password 8 的 .1pux 导出文件或其中的 export.data。附件和通行密钥需单独迁移。</value>
@@ -1993,6 +2075,9 @@
   </data>
   <data name="Transfer.UnencryptedJSON" xml:space="preserve">
     <value>明文 JSON</value>
+  </data>
+  <data name="Transfer.VaultExportedWithMissingAttachments" xml:space="preserve">
+    <value>密码库已导出，缺少 {0} 个附件。</value>
   </data>
   <data name="Transfer.VaultExported" xml:space="preserve">
     <value>已导出密码库。</value>
@@ -2077,6 +2162,15 @@
   </data>
   <data name="Vault.Clone" xml:space="preserve">
     <value>克隆</value>
+  </data>
+  <data name="Vault.ClonePasskeysTitle" xml:space="preserve">
+    <value>克隆登录</value>
+  </data>
+  <data name="Vault.ClonePasskeysPrompt" xml:space="preserve">
+    <value>通行密钥将保留在原登录项目中。要继续克隆其他字段吗？</value>
+  </data>
+  <data name="Vault.CloneSourceChanged" xml:space="preserve">
+    <value>此项目已变更或无法访问。请重新打开后克隆最新版本。</value>
   </data>
   <data name="Vault.CloneName" xml:space="preserve">
     <value>{0}（副本）</value>
@@ -2237,6 +2331,36 @@
   <data name="Vault.ItemTypes" xml:space="preserve">
     <value>项目类型</value>
   </data>
+  <data name="Vault.ItemRestored" xml:space="preserve">
+    <value>已恢复项目。</value>
+  </data>
+  <data name="Vault.SelectedItemsRestored" xml:space="preserve">
+    <value>已恢复选中的项目。</value>
+  </data>
+  <data name="Vault.ItemArchived" xml:space="preserve">
+    <value>已归档项目。</value>
+  </data>
+  <data name="Vault.SelectedItemsArchived" xml:space="preserve">
+    <value>已归档所选项目。</value>
+  </data>
+  <data name="Vault.ArchiveConfirmationCount" xml:space="preserve">
+    <value>服务器确认已归档 {1} 个项目中的 {0} 个。</value>
+  </data>
+  <data name="Vault.SharedArchiveScope" xml:space="preserve">
+    <value>共享项目的归档状态只对你生效。</value>
+  </data>
+  <data name="Vault.ItemUnarchived" xml:space="preserve">
+    <value>项目已取消归档。</value>
+  </data>
+  <data name="Vault.SelectedItemsUnarchived" xml:space="preserve">
+    <value>选中的项目已取消归档。</value>
+  </data>
+  <data name="Vault.RestoreConfirmationCount" xml:space="preserve">
+    <value>同步确认已恢复 {0}/{1} 个项目。</value>
+  </data>
+  <data name="Vault.UnarchiveConfirmationCount" xml:space="preserve">
+    <value>同步确认已取消归档 {0}/{1} 个项目。</value>
+  </data>
   <data name="Vault.ItemUpdated" xml:space="preserve">
     <value>已更新项目。</value>
   </data>
@@ -2285,6 +2409,108 @@
   <data name="Vault.NewFolder" xml:space="preserve">
     <value>新建文件夹</value>
   </data>
+  <data name="Vault.Unassigned" xml:space="preserve">
+    <value>未分配</value>
+  </data>
+  <data name="Vault.NoUnassignedItems" xml:space="preserve">
+    <value>该组织没有未分配的项目。</value>
+  </data>
+  <data name="CollectionAccess.BulkTitle" xml:space="preserve">
+    <value>管理所选文件夹的访问权限</value>
+  </data>
+  <data name="CollectionAccess.FolderCount" xml:space="preserve">
+    <value>已选择 {0} 个文件夹</value>
+  </data>
+  <data name="CollectionAccess.SelectedFolders" xml:space="preserve">
+    <value>所选文件夹</value>
+  </data>
+  <data name="CollectionAccess.BulkScope" xml:space="preserve">
+    <value>为所选文件夹批量设置指定成员和群组的权限。</value>
+  </data>
+  <data name="CollectionAccess.KeepExisting" xml:space="preserve">
+    <value>保留现有授权</value>
+  </data>
+  <data name="CollectionAccess.NoCandidates" xml:space="preserve">
+    <value>暂无可授权的成员或群组。</value>
+  </data>
+  <data name="CollectionAccess.BulkNeedsManager" xml:space="preserve">
+    <value>每个所选文件夹至少需要保留一名可管理权限的成员或群组。</value>
+  </data>
+  <data name="CollectionAccess.BulkSaved" xml:space="preserve">
+    <value>已为 {0} 个文件夹应用权限。</value>
+  </data>
+  <data name="CollectionAccess.BulkIncomplete" xml:space="preserve">
+    <value>已确认 {0}/{1} 个文件夹。请重新打开权限设置检查其余文件夹。</value>
+  </data>
+  <data name="CollectionAccess.Title" xml:space="preserve">
+    <value>管理访问权限</value>
+  </data>
+  <data name="CollectionAccess.Loading" xml:space="preserve">
+    <value>正在加载访问权限…</value>
+  </data>
+  <data name="CollectionAccess.LoadFailed" xml:space="preserve">
+    <value>无法加载访问权限。请检查连接后重新加载。</value>
+  </data>
+  <data name="CollectionAccess.Empty" xml:space="preserve">
+    <value>暂无成员或群组获得直接授权。</value>
+  </data>
+  <data name="CollectionAccess.View" xml:space="preserve">
+    <value>可查看</value>
+  </data>
+  <data name="CollectionAccess.ViewHidden" xml:space="preserve">
+    <value>可查看（隐藏密码）</value>
+  </data>
+  <data name="CollectionAccess.Edit" xml:space="preserve">
+    <value>可编辑</value>
+  </data>
+  <data name="CollectionAccess.EditHidden" xml:space="preserve">
+    <value>可编辑（隐藏密码）</value>
+  </data>
+  <data name="CollectionAccess.Manage" xml:space="preserve">
+    <value>可管理</value>
+  </data>
+  <data name="CollectionAccess.Custom" xml:space="preserve">
+    <value>自定义权限</value>
+  </data>
+  <data name="CollectionAccess.Group" xml:space="preserve">
+    <value>群组</value>
+  </data>
+  <data name="CollectionAccess.Member" xml:space="preserve">
+    <value>成员</value>
+  </data>
+  <data name="CollectionAccess.UnknownGroup" xml:space="preserve">
+    <value>群组 {0}</value>
+  </data>
+  <data name="CollectionAccess.UnknownMember" xml:space="preserve">
+    <value>成员 {0}</value>
+  </data>
+  <data name="CollectionAccess.PermissionFor" xml:space="preserve">
+    <value>{0} 的访问权限</value>
+  </data>
+  <data name="CollectionAccess.Remove" xml:space="preserve">
+    <value>移除 {0} 的访问权限</value>
+  </data>
+  <data name="CollectionAccess.AddPrincipal" xml:space="preserve">
+    <value>选择成员或群组</value>
+  </data>
+  <data name="CollectionAccess.Add" xml:space="preserve">
+    <value>添加授权</value>
+  </data>
+  <data name="CollectionAccess.NeedsManager" xml:space="preserve">
+    <value>请至少保留一个具有「可管理」权限的成员或群组。</value>
+  </data>
+  <data name="CollectionAccess.Reload" xml:space="preserve">
+    <value>重新加载授权</value>
+  </data>
+  <data name="CollectionAccess.Saved" xml:space="preserve">
+    <value>共享文件夹的访问权限已更新。</value>
+  </data>
+  <data name="CollectionAccess.Changed" xml:space="preserve">
+    <value>服务器上的授权已变更。请重新加载后再保存。</value>
+  </data>
+  <data name="CollectionAccess.Unconfirmed" xml:space="preserve">
+    <value>服务器尚未确认更新结果。请重新加载授权以核对。</value>
+  </data>
   <data name="Vault.NoMatchingItems" xml:space="preserve">
     <value>没有符合条件的项目。</value>
   </data>
@@ -2315,9 +2541,6 @@
   <data name="Vault.Ownership" xml:space="preserve">
     <value>归属</value>
   </data>
-  <data name="Vault.PINAttemptsExhaustedUseYourMasterPassword" xml:space="preserve">
-    <value>PIN 尝试次数已用完，请使用主密码。</value>
-  </data>
   <data name="Vault.PINUnlockEnabled" xml:space="preserve">
     <value>已启用 PIN 解锁。</value>
   </data>
@@ -2335,6 +2558,15 @@
   </data>
   <data name="Vault.PasswordCopied" xml:space="preserve">
     <value>密码已复制。</value>
+  </data>
+  <data name="Vault.WeakPassword" xml:space="preserve">
+    <value>此密码强度较低。</value>
+  </data>
+  <data name="Vault.ReusedPassword" xml:space="preserve">
+    <value>此密码也用于其他登录项目。</value>
+  </data>
+  <data name="Vault.WeakAndReusedPassword" xml:space="preserve">
+    <value>此密码强度较低，也用于其他登录项目。</value>
   </data>
   <data name="Vault.PasswordHistory" xml:space="preserve">
     <value>密码历史记录</value>
@@ -2411,6 +2643,12 @@
   <data name="Vault.SessionRevoked" xml:space="preserve">
     <value>服务器已撤销当前会话。请重新登录。</value>
   </data>
+  <data name="Vault.SessionRevokedCleanupFailed" xml:space="preserve">
+    <value>请联网重新登录。部分本地账户文件无法清除。</value>
+  </data>
+  <data name="Vault.SessionRevokedStorageFailed" xml:space="preserve">
+    <value>无法保存重新登录要求或清除全部本地文件。请在重启前检查文件权限。</value>
+  </data>
   <data name="Vault.SessionTimedOutSignedOut" xml:space="preserve">
     <value>会话超时，已退出登录。</value>
   </data>
@@ -2431,6 +2669,9 @@
   </data>
   <data name="Vault.SortDescending" xml:space="preserve">
     <value>降序</value>
+  </data>
+  <data name="Vault.SortRelevance" xml:space="preserve">
+    <value>相关性</value>
   </data>
   <data name="Vault.SortOption" xml:space="preserve">
     <value>{0} · {1}</value>
@@ -2792,6 +3033,63 @@
   <data name="Vault.ShowFewerFolders" xml:space="preserve">
     <value>收起</value>
   </data>
+  <data name="Vault.NewSharedFolder" xml:space="preserve">
+    <value>新建共享文件夹</value>
+  </data>
+  <data name="Vault.EditSharedFolder" xml:space="preserve">
+    <value>编辑共享文件夹</value>
+  </data>
+  <data name="Vault.SharedFolderUpdated" xml:space="preserve">
+    <value>已更新共享文件夹。</value>
+  </data>
+  <data name="Vault.EditSharedFolderUnconfirmed" xml:space="preserve">
+    <value>更新结果待确认。请先同步并检查此文件夹。</value>
+  </data>
+  <data name="Vault.SharedFolderNestedPathEffect" xml:space="preserve">
+    <value>子文件夹会保留原有路径。</value>
+  </data>
+  <data name="Vault.SharedFolderParent" xml:space="preserve">
+    <value>上级文件夹</value>
+  </data>
+  <data name="Vault.OrganizationRoot" xml:space="preserve">
+    <value>组织根目录</value>
+  </data>
+  <data name="Vault.SharedFolderCreatorAccess" xml:space="preserve">
+    <value>创建后你拥有管理权限。组织级权限继续生效。</value>
+  </data>
+  <data name="Vault.SelectSharedFolders" xml:space="preserve">
+    <value>选择共享文件夹</value>
+  </data>
+  <data name="Vault.DeleteSharedFolders" xml:space="preserve">
+    <value>删除共享文件夹</value>
+  </data>
+  <data name="Vault.ConfirmDeleteSharedFolders" xml:space="preserve">
+    <value>永久删除「{1}」中的 {0} 个共享文件夹？项目和未选中的子文件夹仍归组织所有。成员可能无法继续访问仅分配给所选文件夹的项目。</value>
+  </data>
+  <data name="Vault.SharedFoldersDeleted" xml:space="preserve">
+    <value>已删除 {0} 个共享文件夹。</value>
+  </data>
+  <data name="Vault.BulkDeleteSharedFoldersUnconfirmed" xml:space="preserve">
+    <value>删除结果待确认。请先同步并检查共享文件夹。</value>
+  </data>
+  <data name="Vault.BulkDeleteSharedFoldersRefreshed" xml:space="preserve">
+    <value>删除结果待确认。列表已同步，显示当前仍可访问的共享文件夹。</value>
+  </data>
+  <data name="Vault.DeleteSharedFolder" xml:space="preserve">
+    <value>删除共享文件夹</value>
+  </data>
+  <data name="Vault.ConfirmDeleteSharedFolder" xml:space="preserve">
+    <value>永久删除「{0}」？项目和子文件夹仍归组织所有。仅分配到此文件夹的项目可能需要重新分配，成员才能继续访问。</value>
+  </data>
+  <data name="Vault.SharedFolderDeleted" xml:space="preserve">
+    <value>已删除共享文件夹。</value>
+  </data>
+  <data name="Vault.DeleteSharedFolderUnconfirmed" xml:space="preserve">
+    <value>删除结果待确认。请同步并检查共享文件夹后再试。</value>
+  </data>
+  <data name="Vault.SharedFolderCreated" xml:space="preserve">
+    <value>已创建共享文件夹。</value>
+  </data>
   <data name="Vault.NoSharedFolders" xml:space="preserve">
     <value>没有可访问的共享文件夹。</value>
   </data>
@@ -2803,4 +3101,168 @@
     <value>下移{0}</value>
     <comment>{0} = sidebar entry name.</comment>
   </data>
+  <data name="Settings.CheckPasswordExposure" xml:space="preserve">
+    <value>检查已泄露密码</value>
+  </data>
+  <data name="Settings.CheckPasswordExposureHint" xml:space="preserve">
+    <value>打开登录项目时检查。Have I Been Pwned 仅接收密码哈希的前五个字符。</value>
+  </data>
+  <data name="Vault.CheckPasswordExposure" xml:space="preserve">
+    <value>检查泄露</value>
+  </data>
+  <data name="Vault.CheckPasswordExposureHint" xml:space="preserve">
+    <value>Have I Been Pwned 仅接收密码哈希的前五个字符。</value>
+  </data>
+  <data name="Vault.CheckingPasswordExposure" xml:space="preserve">
+    <value>正在检查泄露记录…</value>
+  </data>
+  <data name="Vault.PasswordExposureFound" xml:space="preserve">
+    <value>此密码曾出现在已知的数据泄露中。</value>
+  </data>
+  <data name="Vault.NoKnownPasswordExposure" xml:space="preserve">
+    <value>在已知的泄露记录中未发现此密码。</value>
+  </data>
+  <data name="Vault.PasswordExposureFailed" xml:space="preserve">
+    <value>暂时无法检查泄露记录，请重试。</value>
+  </data>
+  <data name="Vault.PasswordChangeWebsite" xml:space="preserve">
+    <value>选择要更改密码的网站</value>
+  </data>
+  <data name="Vault.ChangePassword" xml:space="preserve">
+    <value>更改密码</value>
+  </data>
+  <data name="Vault.OpenPasswordChangeWebsite" xml:space="preserve">
+    <value>打开网站首页</value>
+  </data>
+  <data name="MasterPassword.Change" xml:space="preserve">
+    <value>更改主密码</value>
+  </data>
+  <data name="MasterPassword.SettingsHint" xml:space="preserve">
+    <value>更新用于登录此账户的密码。</value>
+  </data>
+  <data name="MasterPassword.SignInAgainHint" xml:space="preserve">
+    <value>保存后请使用新密码重新登录。</value>
+  </data>
+  <data name="MasterPassword.Current" xml:space="preserve">
+    <value>当前主密码</value>
+  </data>
+  <data name="MasterPassword.New" xml:space="preserve">
+    <value>新主密码</value>
+  </data>
+  <data name="MasterPassword.EnterCurrent" xml:space="preserve">
+    <value>请输入当前主密码。</value>
+  </data>
+  <data name="MasterPassword.RequireDifferent" xml:space="preserve">
+    <value>请选择不同的主密码。</value>
+  </data>
+  <data name="MasterPassword.IncorrectCurrent" xml:space="preserve">
+    <value>当前主密码不正确。</value>
+  </data>
+  <data name="MasterPassword.InvalidReplacement" xml:space="preserve">
+    <value>请选择符合组织要求的新密码。</value>
+  </data>
+  <data name="MasterPassword.ServerRejected" xml:space="preserve">
+    <value>服务器拒绝了更改，请检查密码和提示要求。</value>
+  </data>
+  <data name="MasterPassword.Unavailable" xml:space="preserve">
+    <value>暂时无法更改主密码，请检查连接或服务器支持情况。</value>
+  </data>
+  <data name="MasterPassword.PrepareFailed" xml:space="preserve">
+    <value>无法保存本地登录设置，请重试后再更改密码。</value>
+  </data>
+  <data name="MasterPassword.CacheCleanupFailed" xml:space="preserve">
+    <value>无法清除本地密码库缓存，请先联网重新登录。</value>
+  </data>
+  <data name="MasterPassword.Changed" xml:space="preserve">
+    <value>主密码已更改，请用新密码重新登录。</value>
+  </data>
+  <data name="MasterPassword.Unconfirmed" xml:space="preserve">
+    <value>服务器可能已更改密码，请先尝试用新密码登录。</value>
+  </data>
+  <data name="Transfer.PasskyImportHint" xml:space="preserve">
+    <value>请在 Passky 中导出未加密的 JSON 备份。</value>
+  </data>
+  <data name="Transfer.OnePasswordWindowsSv" xml:space="preserve">
+    <value>1Password 6 和 7 Windows 版 (.sv)</value>
+  </data>
+  <data name="Transfer.OnePasswordWindowsSvHint" xml:space="preserve">
+    <value>请选择 1Password 6 或 7 Windows 版导出的 .sv 文件。</value>
+  </data>
+  <data name="AccountPasskeys.Title" xml:space="preserve">
+    <value>账户通行密钥</value>
+  </data>
+  <data name="AccountPasskeys.SettingsHint" xml:space="preserve">
+    <value>管理用于登录此账户的通行密钥。</value>
+  </data>
+  <data name="AccountPasskeys.Loading" xml:space="preserve">
+    <value>正在加载通行密钥…</value>
+  </data>
+  <data name="AccountPasskeys.Working" xml:space="preserve">
+    <value>正在等待验证…</value>
+  </data>
+  <data name="AccountPasskeys.Empty" xml:space="preserve">
+    <value>此账户尚未注册通行密钥。</value>
+  </data>
+  <data name="AccountPasskeys.New" xml:space="preserve">
+    <value>新增通行密钥</value>
+  </data>
+  <data name="AccountPasskeys.Create" xml:space="preserve">
+    <value>在 Windows 中创建</value>
+  </data>
+  <data name="AccountPasskeys.OpenWeb" xml:space="preserve">
+    <value>在网页管理或移除</value>
+  </data>
+  <data name="AccountPasskeys.Reload" xml:space="preserve">
+    <value>重新加载</value>
+  </data>
+  <data name="AccountPasskeys.EncryptionEnabled" xml:space="preserve">
+    <value>已启用解锁</value>
+  </data>
+  <data name="AccountPasskeys.EncryptionAvailable" xml:space="preserve">
+    <value>支持解锁</value>
+  </data>
+  <data name="AccountPasskeys.AuthenticationOnly" xml:space="preserve">
+    <value>仅用于登录</value>
+  </data>
+  <data name="AccountPasskeys.EncryptionUnknown" xml:space="preserve">
+    <value>无法确认解锁状态</value>
+  </data>
+  <data name="AccountPasskeys.Name" xml:space="preserve">
+    <value>通行密钥名称</value>
+  </data>
+  <data name="AccountPasskeys.EnableEncryption" xml:space="preserve">
+    <value>同时用于密码库解锁</value>
+  </data>
+  <data name="AccountPasskeys.EncryptionUnavailable" xml:space="preserve">
+    <value>验证器未返回解锁密钥。取消解锁选项后，可保存为仅用于登录。</value>
+  </data>
+  <data name="AccountPasskeys.Created" xml:space="preserve">
+    <value>账户通行密钥已创建。</value>
+  </data>
+  <data name="AccountPasskeys.Unconfirmed" xml:space="preserve">
+    <value>服务端未确认新增通行密钥。请先核对列表，再创建新的密钥。</value>
+  </data>
+  <data name="AccountPasskeys.Unsupported" xml:space="preserve">
+    <value>当前服务器或离线状态下无法管理通行密钥。</value>
+  </data>
+  <data name="AccountPasskeys.WindowsFailed" xml:space="preserve">
+    <value>Windows 无法创建或验证通行密钥。</value>
+  </data>
+  <data name="AccountPasskeys.Rejected" xml:space="preserve">
+    <value>服务端拒绝了请求。请检查账户策略后重试。</value>
+  </data>
+  <data name="AccountPasskeys.Failed" xml:space="preserve">
+    <value>无法完成通行密钥操作。</value>
+  </data>
+  <data name="SitePasskeys.Title" xml:space="preserve"><value>Windows 通行密钥提供程序</value></data>
+  <data name="SitePasskeys.Summary" xml:space="preserve"><value>密码库解锁时，Windows 可建议已保存的网站账户。</value></data>
+  <data name="SitePasskeys.Manage" xml:space="preserve"><value>在 Windows 中管理</value></data>
+  <data name="SitePasskeys.RegistrationFailed" xml:space="preserve"><value>Windows 无法将 Arcwarden 注册为通行密钥提供程序。</value></data>
+  <data name="SitePasskeys.SignIn" xml:space="preserve"><value>使用通行密钥登录</value></data>
+  <data name="SitePasskeys.Save" xml:space="preserve"><value>保存通行密钥</value></data>
+  <data name="SitePasskeys.Replace" xml:space="preserve"><value>替换通行密钥</value></data>
+  <data name="SitePasskeys.SaveTo" xml:space="preserve"><value>保存到</value></data>
+  <data name="SitePasskeys.UseLogin" xml:space="preserve"><value>使用的登录项目</value></data>
+  <data name="SitePasskeys.NewLogin" xml:space="preserve"><value>创建新的登录项目</value></data>
+  <data name="SitePasskeys.ReplaceItem" xml:space="preserve"><value>{0}（替换现有通行密钥）</value></data>
 </root>

@@ -85,7 +85,13 @@ internal static partial class V2SignInChecks
         await VerifyOfflineSendsAsync(restored, server, client, password);
         await VerifyVendorCsvImportsAsync(restored, server);
         await VerifyPasswordSafeV2Async(restored, server);
+        await VerifyVendorXmlV2Async(restored, server);
+        await VerifyDelineaV2Async(restored, server);
+        await VerifyOnePasswordPifV2Async(restored, server);
+        await VerifyOnePasswordDelimitedV2Async(restored, server);
         await VerifyKeeperV2Async(restored, server);
+        await VerifyPasswordBossV2Async(restored, server);
+        await VerifyDesktopMigrationV2Async(restored, server);
         server.UseOldSignedState = true;
         await ExpectProblem(() => restored.SyncAsync(CancellationToken.None), BitwardenProblem.SessionExpired);
         Assert(!restored.IsUnlocked, "Replayed signed version closes the unlocked session");
@@ -114,6 +120,15 @@ internal static partial class V2SignInChecks
             {
                 fields["username"] = "created user";
                 fields["password"] = "created fixture password";
+                draft = draft with
+                {
+                    CustomFields =
+                    [
+                        new("Duplicate label", VaultFieldType.Hidden, "first fixture"),
+                        new("Duplicate label", VaultFieldType.Text, "second fixture"),
+                    ],
+                    Websites = [new("https://private-authority-fixture@xn--bcher-kva.example.invalid/caf%C3%A9/資料")],
+                };
             }
             var id = await session.CreateItemWithIdAsync(draft with { Fields = fields }, token);
             ids.Add(id);
@@ -159,9 +174,31 @@ internal static partial class V2SignInChecks
         }
         catch (VaultInputException) { }
 
-        var latest = session.ReadEditDraft(login.Id)!;
-        var clone = latest with { Id = Guid.Empty, CloneSource = latest.Id,
-            Fields = new Dictionary<string, string>(latest.Fields) { ["name"] = "Cloned V2 login" } };
+        var reorderedId = ids[0];
+        var searchView = session.ReadItemsForDisplay();
+        async Task<Guid[]> Find(string query) => (await session.SearchItemsAsync(searchView, searchView.Items, query, token))!
+            .Select(item => item.Id).ToArray();
+        Assert((await Find("bücher.example.invalid")).SequenceEqual([reorderedId])
+            && (await Find(">login.uris:*cafe/資料*")).SequenceEqual([reorderedId])
+            && (await Find(">login.uris:*private\\-authority\\-fixture*")).Length == 0,
+            "International URL searches over authenticated V2 content exclude embedded credentials.");
+
+        var created = session.ReadEditDraft(reorderedId)!;
+        var originalFields = created.CustomFields!;
+        await session.UpdateItemAsync(created with { CustomFields = [originalFields[1], originalFields[0]] }, token);
+        await session.SyncAsync(token);
+        Assert(session.ReadEditDraft(reorderedId)!.CustomFields is
+            [{ Type: VaultFieldType.Text, Value: "second fixture" }, { Type: VaultFieldType.Hidden, Value: "first fixture" }]
+            && session.ReadPasswordHistory(reorderedId).Count == 0, "V2 preserves duplicate-name fields in their new order without adding password history");
+
+        var preview = session.ReadClonePreview(login.Id) ?? throw new InvalidOperationException("V2 clone preview unavailable.");
+        Assert(preview.HasPasskeys, "A passkey in an authenticated blob triggers the clone warning");
+        var cloneDraft = session.ReadCloneDraft(preview) ?? throw new InvalidOperationException("V2 clone draft unavailable.");
+        Assert(cloneDraft.Passkeys is null && cloneDraft.CloneSource == login.Id, "Clone form omits the source passkey");
+        var clone = cloneDraft with
+        {
+            Fields = new Dictionary<string, string>(cloneDraft.Fields) { ["name"] = "Cloned V2 login" },
+        };
         var cloneId = await session.CreateItemWithIdAsync(clone, token);
         var sourceKey = BitwardenCrypto.UnwrapSymmetricKey(payload["key"]!.GetValue<string>(), userKey);
         var cloneKey = BitwardenCrypto.UnwrapSymmetricKey(server.Payloads[cloneId]["key"]!.GetValue<string>(), userKey);
@@ -172,7 +209,31 @@ internal static partial class V2SignInChecks
             CryptographicOperations.ZeroMemory(cloneKey);
         }
         await session.SyncAsync(token);
-        Assert(session.ReadItemDetails(cloneId)!.Passkeys.Count == 0, "Clone never duplicates passkey private material");
+        Assert(session.ReadItemDetails(cloneId)!.Passkeys.Count == 0 && session.ReadItemDetails(login.Id)!.Passkeys.Count == 1,
+            "Clone never duplicates passkey private material and leaves the source unchanged");
+
+        var beforeQueuedClone = server.Payloads.Count;
+        var hadFavorite = server.Payloads[login.Id].TryGetPropertyValue("favorite", out var originalFavorite);
+        var pausedCloneSync = server.PauseNextSync();
+        var cloneSync = session.SyncAsync(token);
+        await pausedCloneSync.Entered.WaitAsync(TimeSpan.FromSeconds(5), token);
+        var queuedClone = session.CreateItemWithIdAsync(clone, token);
+        try { server.Payloads[login.Id]["favorite"] = !session.ReadItems().Items.Single(item => item.Id == login.Id).Favorite; }
+        finally { pausedCloneSync.Release(); }
+        await cloneSync;
+        try
+        {
+            await queuedClone;
+            throw new InvalidOperationException("A queued clone sent its payload after the source changed.");
+        }
+        catch (VaultInputException) { }
+        Assert(server.Payloads.Count == beforeQueuedClone && session.ReadCloneDraft(preview) is null
+            && session.ReadEditDraft(login.Id)!.Revision == preview.Revision,
+            "Same-revision source changes invalidate a warning and block a clone queued behind sync");
+        if (hadFavorite) server.Payloads[login.Id]["favorite"] = originalFavorite;
+        else server.Payloads[login.Id].Remove("favorite");
+        await session.SyncAsync(token);
+        var beforeLockPreview = session.ReadClonePreview(login.Id)!;
 
         var (entered, release) = server.PauseNextSync();
         var sync = session.SyncAsync(token);
@@ -183,6 +244,7 @@ internal static partial class V2SignInChecks
             queued = session.UpdateItemAsync(session.ReadEditDraft(login.Id)!, token);
             session.Lock();
             Assert(session.Unlock(userKey), "The fixture can unlock again while a write is queued");
+            Assert(session.ReadCloneDraft(beforeLockPreview) is null, "The original preview expires at vault lock");
         }
         finally { release(); }
         await sync;
@@ -214,13 +276,44 @@ internal static partial class V2SignInChecks
         Assert(Read(login).IsArchived && Read(other).IsArchived, "V2 personal items can be archived together");
         await session.ModifyItemsAsync([login, other], VaultMutation.Unarchive, token);
         await session.SyncAsync(token);
-        Assert(!Read(login).IsArchived && !Read(other).IsArchived, "V2 personal items can be unarchived together");
+        Assert(!Read(login).IsArchived && !Read(other).IsArchived && server.BatchUnarchiveRequests == 1
+            && server.SingleUnarchiveRequests == 0
+            && session.CountConfirmedArchiveAndRestore([login, other], VaultMutation.Unarchive) == 2,
+            "A compatible server handles both unarchives in one request");
+
+        await session.ModifyItemsAsync([login, other], VaultMutation.Archive, token);
+        await session.SyncAsync(token);
+        server.UnsupportedBatchUnarchive = HttpStatusCode.BadRequest;
+        try
+        {
+            await session.ModifyItemsAsync([login, other], VaultMutation.Unarchive, token);
+            throw new InvalidOperationException("Server validation errors must be returned");
+        }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.BadRequest) { }
+        Assert(server.SingleUnarchiveRequests == 0, "Do not retry validation errors with individual writes");
+
+        server.UnsupportedBatchUnarchive = HttpStatusCode.MethodNotAllowed;
+        await session.ModifyItemsAsync([login, other], VaultMutation.Unarchive, token);
+        server.UnsupportedBatchUnarchive = null;
+        await session.SyncAsync(token);
+        Assert(server.BatchUnarchiveRequests == 3 && server.SingleUnarchiveRequests == 2
+            && session.CountConfirmedArchiveAndRestore([login, other], VaultMutation.Unarchive) == 2,
+            "An older self-hosted server can use the individual unarchive routes");
 
         await ExpectInput(() => session.ModifyItemAsync(other, VaultMutation.PermanentDelete, token));
         await session.ModifyItemsAsync([login, other], VaultMutation.Trash, token);
         await session.SyncAsync(token);
         Assert(Read(login).IsDeleted && Read(other).IsDeleted, "V2 personal items can be moved to trash");
-        await session.ModifyItemsAsync([login], VaultMutation.Restore, token);
+        server.SkipBatchRestoreId = other;
+        await session.ModifyItemsAsync([login, other], VaultMutation.Restore, token);
+        await session.SyncAsync(token);
+        server.SkipBatchRestoreId = null;
+        Assert(session.CountConfirmedArchiveAndRestore([login, other, Guid.NewGuid()], VaultMutation.Restore) == 1,
+            "Only the visible item with a cleared deletion timestamp is confirmed restored");
+        server.RestoreFromAnotherClient(other);
+        await ExpectInput(() => session.ModifyItemAsync(other, VaultMutation.PermanentDelete, token));
+        Assert(server.PermanentDeleteRequests == 0, "A fresh preflight must never delete an item restored on another client");
+        await session.ModifyItemAsync(other, VaultMutation.Trash, token);
         await session.ModifyItemAsync(other, VaultMutation.PermanentDelete, token);
         Assert(!Read(login).IsDeleted, "A V2 personal item can be restored");
         await session.SyncAsync(token);
@@ -397,9 +490,16 @@ internal static partial class V2SignInChecks
         public JsonArray OrganizationFixtures { get; } = [];
         public bool OmitPlaceholderAttachment { get; set; }
         public string? AttachmentName { get; private set; }
+        public int BatchUnarchiveRequests { get; private set; }
+        public int SingleUnarchiveRequests { get; private set; }
+        public int PermanentDeleteRequests { get; private set; }
+        public HttpStatusCode? UnsupportedBatchUnarchive { get; set; }
+        public Guid? SkipBatchRestoreId { get; set; }
+        public void RestoreFromAnotherClient(Guid id) => ApplyMetadata(id, "restore");
         public bool FailNextFolderMove { get; set; }
         public bool FailNextAttachmentUpload { get; set; }
         public Action? BeforeAttachmentDownload { get; set; }
+        public string? UnavailableAttachmentDownload { get; set; }
         public Dictionary<Guid, JsonObject> Folders { get; } = [];
         public Dictionary<string, (Guid Item, JsonObject Metadata)> AttachmentSlots { get; } = [];
         public Dictionary<string, byte[]> Uploads { get; } = [];
@@ -532,6 +632,7 @@ internal static partial class V2SignInChecks
                 if (method == HttpMethod.Get)
                 {
                     BeforeAttachmentDownload?.Invoke();
+                    if (UnavailableAttachmentDownload == fileId) return new(HttpStatusCode.NotFound);
                     return new(HttpStatusCode.OK) { Content = new ByteArrayContent(Uploads[fileId]) };
                 }
                 if (method != HttpMethod.Put) return null;
@@ -549,6 +650,11 @@ internal static partial class V2SignInChecks
             if (parts is ["api", "ciphers", var batchAction] && method == HttpMethod.Put)
             {
                 if (Guid.TryParse(batchAction, out _)) return null;
+                if (batchAction == "unarchive")
+                {
+                    BatchUnarchiveRequests++;
+                    if (UnsupportedBatchUnarchive is { } unsupported) return new(unsupported);
+                }
                 var body = await Body();
                 var ids = body["ids"]!.AsArray().Select(node => Guid.Parse(node!.GetValue<string>())).ToArray();
                 if (batchAction == "move")
@@ -569,12 +675,15 @@ internal static partial class V2SignInChecks
                     }
                 }
                 else
-                    foreach (var id in ids) ApplyMetadata(id, batchAction);
+                    foreach (var id in ids)
+                        if (batchAction != "restore" || id != SkipBatchRestoreId)
+                            ApplyMetadata(id, batchAction);
                 return new(HttpStatusCode.NoContent);
             }
             if (parts is ["api", "ciphers", var deletedId] && method == HttpMethod.Delete)
             {
                 var id = Guid.Parse(deletedId);
+                PermanentDeleteRequests++;
                 Assert(Cipher(id)["deletedDate"] is JsonValue, "Hard delete must target a trashed item");
                 _removed.Add(id);
                 return new(HttpStatusCode.NoContent);
@@ -590,7 +699,11 @@ internal static partial class V2SignInChecks
                         "Favorite request must only contain editable metadata");
                     Metadata(item)["favorite"] = body["favorite"]?.DeepClone();
                 }
-                else ApplyMetadata(item, action);
+                else
+                {
+                    if (action == "unarchive") SingleUnarchiveRequests++;
+                    ApplyMetadata(item, action);
+                }
                 return new(HttpStatusCode.NoContent);
             }
             if (parts is [_, _, _, "attachment", "v2"] && method == HttpMethod.Post)
