@@ -31,6 +31,7 @@ internal sealed partial class VaultWindow : Component
     private const string Import = "import";
     private const string Export = "export";
     private const string VerificationCodes = "verification-codes";
+    private const string PasswordHealth = "password-health";
     private static readonly WindowIcon TrayIcon = WindowIcon.FromPath(Program.AssetPath("Arcwarden.ico"));
     private static readonly WindowIcon LockedTrayIcon = WindowIcon.FromPath(Program.AssetPath("Arcwarden.Locked.ico"));
     private static readonly string Logo = new Uri(Program.AssetPath("Arcwarden.png")).AbsoluteUri;
@@ -187,7 +188,7 @@ internal sealed partial class VaultWindow : Component
         var availablePage = CanOpenPage(page, unlocked) && (page != VerificationCodes || hasCodes) ? page : Vault;
         var visiblePage = ResolveVaultPage(availablePage, vault, pinnedSharedFolders, out var contentPage);
         var renderSecurityEpoch = _securityEpoch;
-        canReleaseView.Current = (visiblePage is Vault or Accounts or Settings or VerificationCodes
+        canReleaseView.Current = (visiblePage is Vault or Accounts or Settings or VerificationCodes or PasswordHealth
             || visiblePage.StartsWith("vault:", StringComparison.Ordinal))
             && folderDialog is null && newCollection is null && deleteCollection is null && editCollection is null && collectionAccess is null
             && browserSwitch is null && accountFingerprint is null && passwordChangeSession is null && passkeySession is null && !confirmReload;
@@ -339,7 +340,7 @@ internal sealed partial class VaultWindow : Component
         }
 
         var shortcutsNeedNavigation = contentPage is Settings or Accounts or DeviceRequests or Generator or Send
-            or Import or Export or VerificationCodes or FolderGroup or SharedFoldersPageRoute;
+            or Import or Export or VerificationCodes or PasswordHealth or FolderGroup or SharedFoldersPageRoute;
         var canRouteVaultShortcut = unlocked && shortcutsNeedNavigation;
 
         void RouteVaultShortcut(VaultShortcut command)
@@ -1795,6 +1796,12 @@ internal sealed partial class VaultWindow : Component
                 Navigate(vault.Items.Any(item => item.Id == id && item.IsArchived) ? Archive : Vault);
                 setOpenItem(id);
             }),
+            PasswordHealth when vault is not null => new ComponentElement(typeof(PasswordHealthPage),
+                new PasswordHealthProps(t, session!, account!, vault, session!.Revision, pageScroll, id =>
+                {
+                    Navigate(vault.Items.Any(item => item.Id == id && item.IsArchived) ? Archive : Vault);
+                    setOpenItem(id);
+                })).WithKey(session!.AccountId.ToString("N")),
             FolderGroup when vault is not null => new ComponentElement(typeof(PersonalFoldersPage),
                 new PersonalFoldersProps(t, vault, pageScroll, Navigate, () => EditFolder(Guid.Empty), canEditFolders && !vaultBusy))
                 .WithKey(session!.AccountId.ToString("N")),
@@ -1937,6 +1944,7 @@ internal sealed partial class VaultWindow : Component
                 : null,
             passwordChangeSession is { IsUnlocked: true } changing && ReferenceEquals(changing, session) && account is not null
                 ? new ComponentElement(typeof(MasterPasswordDialog), new MasterPasswordDialogProps(t, preferences.Theme, account.Email,
+                    changing.ReadMasterPasswordPolicy(), changing.IsOffline,
                     IsCurrentUnlockedView, ChangeMasterPassword, () => setPasswordChangeSession(null))).WithKey("change-master-password")
                 : null,
             passkeySession is { IsUnlocked: true } passkeys && ReferenceEquals(passkeys, session) && account is not null

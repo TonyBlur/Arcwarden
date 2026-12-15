@@ -8,11 +8,58 @@ namespace Arcwarden.Core;
 
 internal enum MasterPasswordChangeResult { Changed, Unconfirmed, IncorrectCurrentPassword, PolicyRejected, Rejected, Unsupported }
 
+internal sealed record MasterPasswordPolicySummary(
+    int MinLength,
+    int MinComplexity,
+    bool RequireUpper,
+    bool RequireLower,
+    bool RequireNumbers,
+    bool RequireSpecial)
+{
+    internal int EffectiveMinLength => Math.Max(BitwardenClient.RegistrationPasswordMinimum, MinLength);
+
+    internal bool HasRules => MinLength > BitwardenClient.RegistrationPasswordMinimum
+        || MinComplexity > 0 || RequireUpper || RequireLower || RequireNumbers || RequireSpecial;
+
+    internal bool IsSatisfiedBy(string password, string? email) =>
+        password.Length >= EffectiveMinLength
+        && password.Length <= BitwardenClient.RegistrationPasswordMaximum
+        && (!RequireUpper || password.Any(char.IsAsciiLetterUpper))
+        && (!RequireLower || password.Any(char.IsAsciiLetterLower))
+        && (!RequireNumbers || password.Any(char.IsAsciiDigit))
+        && (!RequireSpecial || password.Any(character => !char.IsLetterOrDigit(character) && !char.IsWhiteSpace(character)))
+        && (MinComplexity <= 0 || VaultSession.EvaluateMasterPasswordStrength(password, email) >= MinComplexity);
+}
+
 public sealed partial class VaultSession
 {
     internal bool CanChangeMasterPassword
     {
         get { lock (_state) return _key is not null && !_offline && _unlockKdf is not null; }
+    }
+
+    internal static int EvaluateMasterPasswordStrength(string password, string? email)
+    {
+        if (string.IsNullOrEmpty(password)) return 0;
+        var input = password.Length <= 256 ? password : password[..256];
+        string[]? context = string.IsNullOrWhiteSpace(email) ? null : [email];
+        return Zxcvbn.Core.EvaluatePassword(input, context).Score;
+    }
+
+    internal static Task<bool> CheckMasterPasswordExposureAsync(string password, PasswordExposureClient client, CancellationToken cancellation)
+    {
+        if (string.IsNullOrEmpty(password)) return Task.FromResult(false);
+        var range = PasswordExposureClient.GetRange(password);
+        return client.IsExposedAsync(range, cancellation);
+    }
+
+    internal MasterPasswordPolicySummary ReadMasterPasswordPolicy()
+    {
+        lock (_state)
+        {
+            if (_key is null) return new(BitwardenClient.RegistrationPasswordMinimum, 0, false, false, false, false);
+            return ReadMasterPasswordPolicyLocked();
+        }
     }
 
     internal async Task<MasterPasswordChangeResult> ChangeMasterPasswordAsync(string current, string replacement,
@@ -59,24 +106,30 @@ public sealed partial class VaultSession
         }, allowV2: true, accessEpoch: epoch).ConfigureAwait(false);
     }
 
-    private bool MeetsMasterPasswordPolicies(string password)
+    private MasterPasswordPolicySummary ReadMasterPasswordPolicyLocked()
     {
+        var minLength = BitwardenClient.RegistrationPasswordMinimum;
+        var minComplexity = 0;
+        var requireUpper = false;
+        var requireLower = false;
+        var requireNumbers = false;
+        var requireSpecial = false;
         foreach (var policy in _snapshot.Body.Array("policies"))
         {
             if (policy.Number("type") != 1 || !PolicyApplies(policy, exemptOwners: false, exemptAdmins: false)) continue;
             var rules = policy.Object("data");
-            if (password.Length < rules.Number("minLength")
-                || rules.Field("requireUpper").ValueKind == System.Text.Json.JsonValueKind.True && !password.Any(char.IsAsciiLetterUpper)
-                || rules.Field("requireLower").ValueKind == System.Text.Json.JsonValueKind.True && !password.Any(char.IsAsciiLetterLower)
-                || rules.Field("requireNumbers").ValueKind == System.Text.Json.JsonValueKind.True && !password.Any(char.IsAsciiDigit)
-                || rules.Field("requireSpecial").ValueKind == System.Text.Json.JsonValueKind.True && !password.Any(character => !char.IsLetterOrDigit(character) && !char.IsWhiteSpace(character)))
-                return false;
-            var minimum = rules.Number("minComplexity");
-            if (minimum > 0 && Zxcvbn.Core.EvaluatePassword(password.Length <= 256 ? password : password[..256], [_account.Email]).Score < minimum)
-                return false;
+            minLength = Math.Max(minLength, rules.Number("minLength"));
+            minComplexity = Math.Max(minComplexity, rules.Number("minComplexity"));
+            requireUpper |= rules.Field("requireUpper").ValueKind == System.Text.Json.JsonValueKind.True;
+            requireLower |= rules.Field("requireLower").ValueKind == System.Text.Json.JsonValueKind.True;
+            requireNumbers |= rules.Field("requireNumbers").ValueKind == System.Text.Json.JsonValueKind.True;
+            requireSpecial |= rules.Field("requireSpecial").ValueKind == System.Text.Json.JsonValueKind.True;
         }
-        return true;
+        return new(minLength, minComplexity, requireUpper, requireLower, requireNumbers, requireSpecial);
     }
+
+    private bool MeetsMasterPasswordPolicies(string password) =>
+        ReadMasterPasswordPolicyLocked().IsSatisfiedBy(password, _account.Email);
 }
 
 public sealed partial class BitwardenClient

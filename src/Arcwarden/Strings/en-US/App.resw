@@ -3305,4 +3305,44 @@
   <data name="SitePasskeys.UseLogin" xml:space="preserve"><value>Use login</value></data>
   <data name="SitePasskeys.NewLogin" xml:space="preserve"><value>Create a new login</value></data>
   <data name="SitePasskeys.ReplaceItem" xml:space="preserve"><value>{0} (replace existing passkey)</value></data>
+  <data name="PasswordHealth.Title" xml:space="preserve"><value>Password health</value></data>
+  <data name="PasswordHealth.Hint" xml:space="preserve"><value>Review weak, reused, and exposed login passwords across your vault.</value></data>
+  <data name="PasswordHealth.PremiumRequiredTitle" xml:space="preserve"><value>Bitwarden Premium required</value></data>
+  <data name="PasswordHealth.PremiumRequired" xml:space="preserve"><value>Vault-wide password health reports are available for accounts with Bitwarden Premium features.</value></data>
+  <data name="PasswordHealth.FilterAll" xml:space="preserve"><value>All issues ({0})</value></data>
+  <data name="PasswordHealth.FilterWeak" xml:space="preserve"><value>Weak ({0})</value></data>
+  <data name="PasswordHealth.FilterReused" xml:space="preserve"><value>Reused ({0})</value></data>
+  <data name="PasswordHealth.FilterExposed" xml:space="preserve"><value>Exposed ({0})</value></data>
+  <data name="PasswordHealth.FilterExposedUnchecked" xml:space="preserve"><value>Exposed</value></data>
+  <data name="PasswordHealth.SummaryChecked" xml:space="preserve"><value>{0} logins checked</value></data>
+  <data name="PasswordHealth.SummaryExcluded" xml:space="preserve"><value>{0} skipped</value></data>
+  <data name="PasswordHealth.ExposurePartialFailure" xml:space="preserve"><value>{0} could not be checked for breaches</value></data>
+  <data name="PasswordHealth.NoExposuresFound" xml:space="preserve"><value>No known breaches found</value></data>
+  <data name="PasswordHealth.ExposureProgress" xml:space="preserve"><value>Checking breaches… {0} / {1}</value></data>
+  <data name="PasswordHealth.CheckBreaches" xml:space="preserve"><value>Check for breaches</value></data>
+  <data name="PasswordHealth.RecheckBreaches" xml:space="preserve"><value>Check again</value></data>
+  <data name="PasswordHealth.Scanning" xml:space="preserve"><value>Checking vault passwords…</value></data>
+  <data name="PasswordHealth.ExposedPromptTitle" xml:space="preserve"><value>Breach check hasn't run yet</value></data>
+  <data name="PasswordHealth.ExposedPrompt" xml:space="preserve"><value>Select Check for breaches to look up password hash prefixes against Have I Been Pwned.</value></data>
+  <data name="PasswordHealth.AllClearTitle" xml:space="preserve"><value>No password issues found</value></data>
+  <data name="PasswordHealth.AllClear" xml:space="preserve"><value>Checked login passwords look strong and unique.</value></data>
+  <data name="PasswordHealth.NoMatchingIssuesTitle" xml:space="preserve"><value>No items in this category</value></data>
+  <data name="PasswordHealth.NoMatchingIssues" xml:space="preserve"><value>No checked logins match the selected filter.</value></data>
+  <data name="PasswordHealth.TagExposed" xml:space="preserve"><value>Exposed</value></data>
+  <data name="PasswordHealth.TagWeak" xml:space="preserve"><value>Weak</value></data>
+  <data name="PasswordHealth.TagReused" xml:space="preserve"><value>Reused in {0} logins</value></data>
+  <data name="PasswordHealth.OpenItem" xml:space="preserve"><value>Open in vault</value></data>
+  <data name="MasterPassword.PolicyRequirements" xml:space="preserve"><value>Organization requirements: {0}</value></data>
+  <data name="MasterPassword.PolicyMinLength" xml:space="preserve"><value>at least {0} characters</value></data>
+  <data name="MasterPassword.PolicyMinStrength" xml:space="preserve"><value>strength: {0}</value></data>
+  <data name="MasterPassword.PolicyUpper" xml:space="preserve"><value>uppercase letter</value></data>
+  <data name="MasterPassword.PolicyLower" xml:space="preserve"><value>lowercase letter</value></data>
+  <data name="MasterPassword.PolicyNumbers" xml:space="preserve"><value>number</value></data>
+  <data name="MasterPassword.PolicySpecial" xml:space="preserve"><value>special character</value></data>
+  <data name="MasterPassword.StrengthStatus" xml:space="preserve"><value>Strength: {0}</value></data>
+  <data name="MasterPassword.StrengthVeryWeak" xml:space="preserve"><value>Very weak</value></data>
+  <data name="MasterPassword.StrengthWeak" xml:space="preserve"><value>Weak</value></data>
+  <data name="MasterPassword.StrengthFair" xml:space="preserve"><value>Fair</value></data>
+  <data name="MasterPassword.StrengthGood" xml:space="preserve"><value>Good</value></data>
+  <data name="MasterPassword.StrengthStrong" xml:space="preserve"><value>Strong</value></data>
 </root>

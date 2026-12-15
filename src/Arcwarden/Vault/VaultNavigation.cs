@@ -60,6 +60,7 @@ internal sealed partial class VaultWindow
     [
         new(Send, t.Get("Common.Send"), "\uE724"),
         new(Generator, t.Get("Generator.Generator"), "\uE72C"),
+        new(PasswordHealth, t.Get("PasswordHealth.Title"), "\uE83D"),
         new(Import, t.Get("Settings.Import"), "\uE898"),
         new(Export, t.Get("Settings.Export"), "\uE896"),
     ];
