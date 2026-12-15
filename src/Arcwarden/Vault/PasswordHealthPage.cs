@@ -144,7 +144,7 @@ internal sealed partial class VaultWindow
                         Title(t.Get("PasswordHealth.Title")),
                         Description(t.Get("PasswordHealth.Hint"))),
                     Surface(HStack(14,
-                        Tile("\uE83D", 40).VAlign(VerticalAlignment.Top),
+                        Tile("\uEA18", 40).VAlign(VerticalAlignment.Top),
                         VStack(4,
                             BodyStrong(t.Get("PasswordHealth.PremiumRequiredTitle")).TextWrapping(),
                             Description(t.Get("PasswordHealth.PremiumRequired")).TextWrapping())))).Padding(PagePadding);
@@ -193,7 +193,7 @@ internal sealed partial class VaultWindow
                     Title(t.Get("PasswordHealth.Title")),
                     Description(t.Get("PasswordHealth.Hint"))),
                 WrapActions(
-                    FilterChip(PasswordHealthFilter.All, t.Format("PasswordHealth.FilterAll", allRows.Length), "\uE83D"),
+                    FilterChip(PasswordHealthFilter.All, t.Format("PasswordHealth.FilterAll", allRows.Length), "\uEA18"),
                     FilterChip(PasswordHealthFilter.Weak, t.Format("PasswordHealth.FilterWeak", weakCount), "\uE7BA"),
                     FilterChip(PasswordHealthFilter.Reused, t.Format("PasswordHealth.FilterReused", reusedCount), "\uE8C8"),
                     FilterChip(PasswordHealthFilter.Exposed, exposedLabel, "\uE730")),
