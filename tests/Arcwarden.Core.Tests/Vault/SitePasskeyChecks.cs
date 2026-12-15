@@ -173,11 +173,11 @@ internal static class SitePasskeyChecks
         create.WriteInt32(5); WriteDescriptor(create, id);
         create.WriteEndMap();
 
-        var creation = WindowsPasskeyRequest.DecodeMakeCredential(create.Encode());
-        Check(creation is not null && creation.RelyingParty == Site && creation.RelyingPartyName == "Synthetic site"
+        var decoded = WindowsPasskeyRequest.TryDecodeMakeCredential(create.Encode(), out var creation, out var failure);
+        Check(decoded && creation is not null && creation.RelyingParty == Site && creation.RelyingPartyName == "Synthetic site"
             && creation.UserName == AccountName && creation.DisplayName == "Synthetic user"
             && creation.UserHandle.AsSpan().SequenceEqual(UserId) && creation.ExcludedCredentials.Single().AsSpan().SequenceEqual(id),
-            "The native Windows makeCredential decoder must return the signed request fields and exclusion list.");
+            $"The native Windows makeCredential decoder must return the signed request fields and exclusion list ({failure ?? "field-mismatch"}).");
 
         var get = new CborWriter(CborConformanceMode.Ctap2Canonical);
         get.WriteStartMap(3);

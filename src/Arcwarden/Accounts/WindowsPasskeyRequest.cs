@@ -55,28 +55,67 @@ internal sealed unsafe class WindowsPasskeyRequest
 
     internal static bool IsSupported => Platform.Value is not null;
 
-    internal static MakeCredentialOptions? DecodeMakeCredential(ReadOnlySpan<byte> payload)
+    internal static MakeCredentialOptions? DecodeMakeCredential(ReadOnlySpan<byte> payload) =>
+        TryDecodeMakeCredential(payload, out var options, out _) ? options : null;
+
+    internal static bool TryDecodeMakeCredential(ReadOnlySpan<byte> payload, out MakeCredentialOptions? options, out string? failure)
     {
-        if (payload.Length is < 1 or > MaximumRequestBytes || Platform.Value is not { } broker) return null;
+        options = null;
+        if (payload.Length is < 1 or > MaximumRequestBytes || Platform.Value is not { } broker)
+        {
+            failure = Platform.Value is null ? "broker-unavailable" : $"payload-length={payload.Length}";
+            return false;
+        }
         NativeMakeCredential* request = null;
         try
         {
             fixed (byte* encoded = payload)
             {
-                if (broker.DecodeMakeCredential((uint)payload.Length, encoded, &request) != 0 || request == null
-                    || request->Version != 1 || request->RelyingParty == null || request->User == null
-                    || request->ClientDataHashLength != 32 || request->ClientDataHash == null
-                    || !SupportsEs256(request->Parameters) || ReadRelyingParty(request->RelyingPartyId, request->RelyingPartyIdLength) is not { } rpId
-                    || ReadCredentials(request->ExcludedCredentials) is not { } excluded
-                    || request->User->Id == null || request->User->IdLength is < 1 or > 64) return null;
+                var hr = broker.DecodeMakeCredential((uint)payload.Length, encoded, &request);
+                if (hr != 0 || request == null)
+                {
+                    failure = $"hr=0x{unchecked((uint)hr):X8},ptr={(request == null ? "null" : "ok")}";
+                    return false;
+                }
+                if (request->Version != 1 || request->RelyingParty == null || request->User == null
+                    || request->ClientDataHashLength != 32 || request->ClientDataHash == null)
+                {
+                    failure = $"version={request->Version},rp={(request->RelyingParty == null ? "null" : "ok")},user={(request->User == null ? "null" : "ok")},hashLen={request->ClientDataHashLength}";
+                    return false;
+                }
+                if (!SupportsEs256(request->Parameters))
+                {
+                    failure = $"es256-missing(paramCount={request->Parameters.Count})";
+                    return false;
+                }
+                if (ReadRelyingParty(request->RelyingPartyId, request->RelyingPartyIdLength) is not { } rpId)
+                {
+                    failure = $"rpId-invalid(len={request->RelyingPartyIdLength},rpInfoId={(request->RelyingParty->Id == null ? "null" : Marshal.PtrToStringUni((nint)request->RelyingParty->Id))})";
+                    return false;
+                }
+                if (ReadCredentials(request->ExcludedCredentials) is not { } excluded)
+                {
+                    failure = $"excluded-invalid(count={request->ExcludedCredentials.Count})";
+                    return false;
+                }
+                if (request->User->Id == null || request->User->IdLength is < 1 or > 64)
+                {
+                    failure = $"userId-invalid(len={request->User->IdLength})";
+                    return false;
+                }
 
                 var userName = Marshal.PtrToStringUni((nint)request->User->Name) ?? "";
                 var userDisplayName = Marshal.PtrToStringUni((nint)request->User->DisplayName) ?? "";
                 var rpName = Marshal.PtrToStringUni((nint)request->RelyingParty->Name) ?? "";
                 if (string.IsNullOrWhiteSpace(userName) || userName.Length > 200 || userDisplayName.Length > 200 || rpName.Length > 200)
-                    return null;
-                return new(rpId, rpName, new ReadOnlySpan<byte>(request->User->Id, (int)request->User->IdLength).ToArray(),
+                {
+                    failure = $"names-invalid(userNameLen={userName.Length},displayLen={userDisplayName.Length},rpNameLen={rpName.Length})";
+                    return false;
+                }
+                options = new(rpId, rpName, new ReadOnlySpan<byte>(request->User->Id, (int)request->User->IdLength).ToArray(),
                     userName, userDisplayName, excluded);
+                failure = null;
+                return true;
             }
         }
         finally { if (request != null) broker.FreeMakeCredential(request); }
