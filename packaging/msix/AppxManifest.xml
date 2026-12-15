@@ -32,7 +32,7 @@
   <Applications>
     <Application Id="Arcwarden" Executable="Arcwarden.exe"
                  uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
-      <uap:VisualElements DisplayName="Arcwarden" Description="Native Windows password manager"
+      <uap:VisualElements DisplayName="Arcwarden" Description="ms-resource:AppDescription"
                           BackgroundColor="transparent" Square44x44Logo="Assets\Square44x44Logo.png"
                           Square150x150Logo="Assets\Square150x150Logo.png" />
       <Extensions>
@@ -46,6 +46,9 @@
           <com:ComServer>
             <com:ExeServer Executable="Arcwarden.exe" Arguments="----AppNotificationActivated:" DisplayName="Arcwarden">
               <com:Class Id="362F8ED6-BCF1-41EE-9754-A352AFE1A90C" />
+            </com:ExeServer>
+            <com:ExeServer Executable="Arcwarden.exe" Arguments="--passkey-activated" DisplayName="Arcwarden">
+              <com:Class Id="36ABB981-0DF8-4B3C-915F-550BA7249C7D" />
             </com:ExeServer>
           </com:ComServer>
         </com:Extension>

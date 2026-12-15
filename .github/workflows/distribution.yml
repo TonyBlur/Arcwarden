@@ -1,0 +1,197 @@
+name: Build Windows distribution
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Distribution channel
+        type: choice
+        options: [Both, Store, GitHub]
+        default: GitHub
+      store_mode:
+        description: Runtime for the Store submission package
+        type: choice
+        options: [NativeAot, Managed]
+        default: NativeAot
+      github_draft:
+        description: Attach GitHub packages to a new unpublished release draft
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-distribution-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    defaults:
+      run:
+        shell: powershell
+    env:
+      CHANNEL: ${{ inputs.channel }}
+      STORE_MODE: ${{ inputs.store_mode }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Read the project version
+        id: version
+        run: |
+          $version = dotnet msbuild src/Arcwarden/Arcwarden.csproj -getProperty:Version
+          if ($LASTEXITCODE -ne 0 -or $version -cnotmatch '^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$' -or
+              ($version.Split('.') | Where-Object { [int]$_ -gt 65535 })) {
+            throw 'Set the project version to major.minor.patch with components in the MSIX range.'
+          }
+          if ($env:CHANNEL -ne 'GitHub' -and ([version]$version).Major -eq 0) {
+            throw 'Microsoft Store submission packages start at version 1.0.0. Select GitHub for preview builds.'
+          }
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "version=$version" + [Environment]::NewLine)
+
+      - name: Publish self-contained application
+        run: |
+          $buildRoot = Join-Path $env:RUNNER_TEMP 'arcwarden-distribution'
+          $project = 'src/Arcwarden/Arcwarden.csproj'
+          foreach ($mode in @('Managed', 'NativeAot')) {
+            if ($env:CHANNEL -eq 'Store' -and $env:STORE_MODE -ne $mode) { continue }
+            $publishArgs = @('publish', $project, '-c', 'Release', '-r', 'win-x64', '-p:Platform=x64',
+              '-p:SelfContained=true', '--artifacts-path',
+              (Join-Path $buildRoot "build-$mode"), '-o', (Join-Path $buildRoot $mode))
+            if ($mode -eq 'NativeAot') { $publishArgs += '-p:PublishAot=true' }
+            dotnet @publishArgs
+            if ($LASTEXITCODE -ne 0) { throw "Publish failed for $mode." }
+          }
+
+      - name: Build Store submission package
+        if: inputs.channel != 'GitHub'
+        run: |
+          $buildRoot = Join-Path $env:RUNNER_TEMP 'arcwarden-distribution'
+          $options = @{
+            Channel = 'Store'
+            Mode = $env:STORE_MODE
+            PublishDirectory = Join-Path $buildRoot $env:STORE_MODE
+            OutputDirectory = 'distribution/store'
+          }
+          ./scripts/Build-Distribution.ps1 @options
+
+      - name: Sign and assemble GitHub packages
+        if: inputs.channel != 'Store'
+        env:
+          MSIX_CERTIFICATE_BASE64: ${{ secrets.MSIX_CERTIFICATE_BASE64 }}
+          MSIX_CERTIFICATE_PASSWORD: ${{ secrets.MSIX_CERTIFICATE_PASSWORD }}
+        run: |
+          if (!$env:MSIX_CERTIFICATE_BASE64 -or !$env:MSIX_CERTIFICATE_PASSWORD) {
+            throw 'Configure the GitHub MSIX signing certificate and its password before building this channel.'
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP ("Arcwarden-" + [guid]::NewGuid().ToString('N') + '.pfx')
+          $buildRoot = Join-Path $env:RUNNER_TEMP 'arcwarden-distribution'
+          $certificate = $null
+          try {
+            $password = ConvertTo-SecureString $env:MSIX_CERTIFICATE_PASSWORD -AsPlainText -Force
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:MSIX_CERTIFICATE_BASE64))
+            $env:MSIX_CERTIFICATE_BASE64 = ''
+            $env:MSIX_CERTIFICATE_PASSWORD = ''
+            $signer = Get-PfxData -FilePath $pfx -Password $password
+            $identity = (Import-PowerShellDataFile './packaging/msix/Channels.psd1').GitHub
+            if (@($signer.EndEntityCertificates).Count -ne 1 -or
+                $signer.EndEntityCertificates[0].Subject -cne $identity.Publisher) {
+              throw 'The PFX must contain one certificate for the Arcwarden GitHub publisher.'
+            }
+            $thumbprint = $signer.EndEntityCertificates[0].Thumbprint
+            $entry = "Cert:\CurrentUser\My\$thumbprint"
+            if (Test-Path -LiteralPath $entry) { throw 'The runner already has this signing certificate.' }
+            $certificate = $entry
+            Import-PfxCertificate -FilePath $pfx -CertStoreLocation 'Cert:\CurrentUser\My' -Password $password | Out-Null
+            [IO.File]::Delete($pfx)
+            foreach ($mode in @('Managed', 'NativeAot')) {
+              $options = @{
+                Channel = 'GitHub'
+                Mode = $mode
+                PublishDirectory = Join-Path $buildRoot $mode
+                OutputDirectory = 'distribution/github'
+                SigningThumbprint = $thumbprint
+                TimestampUrl = 'http://timestamp.digicert.com'
+              }
+              ./scripts/Build-Distribution.ps1 @options
+            }
+          } finally {
+            [IO.File]::Delete($pfx)
+            if ($certificate -and (Test-Path -LiteralPath $certificate)) {
+              Remove-Item -LiteralPath $certificate -DeleteKey
+            }
+          }
+
+      - name: Write artifact checksums
+        run: |
+          foreach ($directory in Get-ChildItem -LiteralPath 'distribution' -Directory) {
+            Get-ChildItem -LiteralPath $directory.FullName -File | Sort-Object Name | ForEach-Object {
+              $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$hash  $($_.Name)"
+            } | Set-Content -LiteralPath (Join-Path $directory.FullName 'SHA256SUMS.txt') -Encoding Ascii
+          }
+
+      - name: Upload Store submission artifacts
+        if: inputs.channel != 'GitHub'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arcwarden-store
+          path: distribution/store/
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Upload GitHub sideload artifacts
+        if: inputs.channel != 'Store'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arcwarden-github
+          path: distribution/github/
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    if: inputs.github_draft && inputs.channel != 'Store'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download GitHub sideload artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arcwarden-github
+          path: distribution
+
+      - name: Create unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          cd distribution
+          sha256sum --check SHA256SUMS.txt
+          tag="v$APP_VERSION"
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            target=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+            if [ "$target" != "$GITHUB_SHA" ]; then
+              printf '%s\n' "Existing tag $tag points to a different commit." >&2
+              exit 1
+            fi
+          fi
+          args=(--draft --target "$GITHUB_SHA" --title "Arcwarden $APP_VERSION" --generate-notes)
+          if [[ "$APP_VERSION" == 0.* ]]; then args+=(--prerelease); fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${args[@]}" ./*.zip SHA256SUMS.txt
