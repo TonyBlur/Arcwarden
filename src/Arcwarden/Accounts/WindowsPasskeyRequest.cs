@@ -357,13 +357,41 @@ internal sealed unsafe class WindowsPasskeyRequest
             finally { if (data != null) _freeKey(data); }
         }
 
+        private const int NotImplemented = unchecked((int)0x80004001);
+        private const int NotSupported = unchecked((int)0x80090029);
+        private const int Win32NotSupported = unchecked((int)0x80070032);
+
+        private bool IsImplemented()
+        {
+            byte emptyMap = 0xa0;
+            NativeMakeCredential* create = null;
+            NativeGetAssertion* get = null;
+            try
+            {
+                var createResult = DecodeMakeCredential(1, &emptyMap, &create);
+                if (createResult is NotImplemented or NotSupported or Win32NotSupported) return false;
+                var getResult = DecodeGetAssertion(1, &emptyMap, &get);
+                return getResult is not (NotImplemented or NotSupported or Win32NotSupported);
+            }
+            finally
+            {
+                if (create != null) FreeMakeCredential(create);
+                if (get != null) FreeGetAssertion(get);
+            }
+        }
+
         internal static Broker? Load()
         {
             foreach (var name in new[] { "webauthnplugin.dll", "webauthn.dll" })
             {
                 if (!NativeLibrary.TryLoad(name, Assembly.GetExecutingAssembly(), DllImportSearchPath.System32, out var library)) continue;
-                try { return new(library); }
-                catch (EntryPointNotFoundException) { NativeLibrary.Free(library); }
+                try
+                {
+                    var broker = new Broker(library);
+                    if (broker.IsImplemented()) return broker;
+                }
+                catch (EntryPointNotFoundException) { }
+                NativeLibrary.Free(library);
             }
             return null;
         }
