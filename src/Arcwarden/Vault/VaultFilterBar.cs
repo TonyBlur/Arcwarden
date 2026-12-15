@@ -18,6 +18,7 @@ internal sealed partial class VaultWindow
         private readonly Dictionary<string, PageScrollPosition> _filteredScroll = new(StringComparer.Ordinal);
 
         public string Search { get; set; } = "";
+        public VaultItemSort? AdvancedSort { get; set; }
         public VaultListFilters Filters { get; set; } = VaultListFilters.None;
 
         public PageScrollPosition ScrollFor(string page)
@@ -32,6 +33,7 @@ internal sealed partial class VaultWindow
         public void Clear()
         {
             Search = "";
+            AdvancedSort = null;
             Filters = VaultListFilters.None;
             ResetFilteredScroll();
         }

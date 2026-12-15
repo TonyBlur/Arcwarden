@@ -10,7 +10,7 @@ public sealed record VaultItem(Guid Id, string Name, int Type, string? UserName,
     DateTimeOffset? Modified = null, DateTimeOffset? Created = null, bool CanRead = false, bool HasPasswordHistory = false,
     bool RequiresMasterPassword = false, Guid? OrganizationId = null, string? OrganizationName = null,
     IReadOnlyList<Guid>? CollectionIds = null, VaultItemPermissions? Permissions = null, IReadOnlyList<string>? CopyFields = null,
-    bool CanLoadWebsiteIcon = true, bool CanShare = false)
+    bool CanLoadWebsiteIcon = true, bool CanShare = false, bool IsUnassignedOrganizationItem = false)
 {
     public bool CanFavorite => Permissions?.Favorite ?? CanModify;
     public bool CanArchive => Permissions?.Archive ?? CanModify;
@@ -45,6 +45,8 @@ public sealed partial class VaultSession : IDisposable
     private readonly KdfParameters? _unlockKdf;
     private readonly byte[] _unlockKeyDigest;
     private ProcessProtectedKey? _key;
+    private ProcessProtectedKey? _inactiveKey;
+    private bool _viewActive = true;
     private int _revision;
     private DateTimeOffset _lastSynced = DateTimeOffset.UtcNow;
     private bool _disposed;
@@ -81,6 +83,7 @@ public sealed partial class VaultSession : IDisposable
     public Guid AccountId => _account.Id;
     public Guid UserId => _snapshot.UserId;
     public bool IsUnlocked { get { lock (_state) return _key is not null; } }
+    internal bool HasUnlockedSession { get { lock (_state) return _key is not null || _inactiveKey is not null; } }
     public bool IsOffline { get { lock (_state) return _offline; } }
     public bool CanWriteLegacyActions { get { lock (_state) return !_offline && _v2Keys is null; } }
     public bool CanWriteFolders { get { lock (_state) return !_offline && (_v2Keys is null || WritesPersonalBlobs); } }
@@ -158,7 +161,7 @@ public sealed partial class VaultSession : IDisposable
         if (_unlockKdf is not { } kdf) return false;
         lock (_state)
         {
-            if (_disposed || _key is not null) return false;
+            if (_disposed || !_viewActive || _key is not null) return false;
             wrapped = _wrappedKey;
             epoch = _itemAccessEpoch;
             allowV2 = _v2Keys is not null;
@@ -181,7 +184,7 @@ public sealed partial class VaultSession : IDisposable
     {
         lock (_state)
         {
-            if (_disposed || (_v2Keys is null) != (key.Length is 32 or 64)) return false;
+            if (_disposed || !_viewActive || (_v2Keys is null) != (key.Length is 32 or 64)) return false;
             if (_key is not null) return true;
 
             // A validly padded legacy CBC envelope does not authenticate the unwrapped key.
@@ -206,15 +209,48 @@ public sealed partial class VaultSession : IDisposable
         {
             _key?.Dispose();
             _key = null;
-            _displayedItems = null;
-            _displayDelta = null;
-            ClearAdvancedSearchIndexLocked();
-            ClearOrganizationKeys();
-            _itemGrants.Clear();
-            _itemGrantCounts.Clear();
-            _itemAccessEpoch++;
-            _revision++;
+            _inactiveKey?.Dispose();
+            _inactiveKey = null;
+            ClearViewStateLocked();
         }
+    }
+
+    internal void DeactivateView()
+    {
+        lock (_state)
+        {
+            if (_disposed || !_viewActive) return;
+            _viewActive = false;
+            // Park the protected key outside all read, write, browser and SSH credential paths.
+            _inactiveKey = _key;
+            _key = null;
+            ClearViewStateLocked();
+        }
+    }
+
+    internal void ActivateView()
+    {
+        lock (_state)
+        {
+            if (_disposed || _viewActive) return;
+            _viewActive = true;
+            _key = _inactiveKey;
+            _inactiveKey = null;
+        }
+    }
+
+    private void ClearViewStateLocked()
+    {
+        _displayedItems = null;
+        _displayDelta = null;
+        ClearAdvancedSearchIndexLocked();
+        _reusedPasswords = null;
+        ClearPasswordExposureLocked();
+        ClearOrganizationKeys();
+        _itemGrants.Clear();
+        _itemGrantCounts.Clear();
+        _itemAccessEpoch++;
+        _revision++;
     }
 
     public void Dispose()
@@ -347,7 +383,7 @@ public sealed partial class VaultSession : IDisposable
                     ["client_id"] = "desktop",
                     ["refresh_token"] = refresh,
                 }, null, cancellation).ConfigureAwait(false);
-                token = tokens.Text("access_token") ?? throw new BitwardenException(BitwardenProblem.SessionExpired);
+                token = tokens.Text("access_token") ?? throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
                 lock (_state)
                 {
                     if (_disposed) throw new BitwardenException(BitwardenProblem.SessionExpired);
@@ -448,6 +484,7 @@ public sealed partial class VaultSession : IDisposable
 
     private bool HasReadPermission(JsonElement cipher) => cipher.ValueKind == JsonValueKind.Object
         && HasOrganizationAccess(cipher) && ItemReprompt(cipher) is 0 or 1
+        && (UnassignedOwner(cipher) is not { } organization || CanViewUnassigned(organization))
         && (cipher.Text("organizationId") is not null || CanViewPasswords(cipher))
         && cipher.Field("partialData").ValueKind is JsonValueKind.Null or JsonValueKind.Undefined;
 

@@ -131,7 +131,16 @@ internal static class VaultTypeChecks
             await session.ModifyItemAsync(id, VaultMutation.Restore, token); await session.SyncAsync(token);
         }
 
-        var login = VaultSession.NewDraft(1) with { Fields = new Dictionary<string, string> { ["name"] = "Synthetic timestamp regression login" } };
+        var login = VaultSession.NewDraft(1) with
+        {
+            Fields = new Dictionary<string, string> { ["name"] = "Synthetic timestamp regression login" },
+            CustomFields =
+            [
+                new("Duplicate label", VaultFieldType.Text, "visible fixture"),
+                new("Duplicate label", VaultFieldType.Hidden, "hidden fixture"),
+                new("Linked username", VaultFieldType.Linked, LinkedId: 100),
+            ],
+        };
         await session.CreateItemAsync(login, token);
         var loginKey = BitwardenCrypto.Decrypt(server.Cipher(server.Created)["key"]!.GetValue<string>(), server.UserKey);
         try
@@ -145,6 +154,16 @@ internal static class VaultTypeChecks
         }
         finally { CryptographicOperations.ZeroMemory(loginKey); }
         await session.SyncAsync(token);
+        var loginId = server.Created;
+        var editable = session.ReadEditDraft(loginId)!;
+        var originalFields = editable.CustomFields!;
+        await session.UpdateItemAsync(editable with { CustomFields = [originalFields[2], originalFields[1], originalFields[0]] }, token);
+        await session.SyncAsync(token);
+        Check(session.ReadEditDraft(loginId)!.CustomFields is
+            [{ Type: VaultFieldType.Linked, LinkedId: 100 }, { Type: VaultFieldType.Hidden, Value: "hidden fixture" },
+                { Type: VaultFieldType.Text, Value: "visible fixture" }]
+            && session.ReadPasswordHistory(loginId).Count == 0, "Reordering must preserve linked and duplicate-name field values without adding password history");
+
         foreach (var format in new[] { VaultExportFormat.Json, VaultExportFormat.AccountRestrictedJson, VaultExportFormat.PasswordProtectedJson, VaultExportFormat.Zip })
         {
             using var output = new MemoryStream();

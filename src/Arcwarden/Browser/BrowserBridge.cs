@@ -19,7 +19,8 @@ internal static partial class BrowserBridge
     {
         using var user = WindowsIdentity.GetCurrent();
         using var process = Process.GetCurrentProcess();
-        return $"Arcwarden.Browser.{family}.v2.{user.User!.Value}.{process.SessionId}";
+        var name = $"Arcwarden.Browser.{family}.v2.{user.User!.Value}.{process.SessionId}";
+        return AppStorage.PackageFamilyName is { } package ? $"{name}.{package}" : name;
     }
 
     public static bool TryRunNativeHost(string[] args)

@@ -15,6 +15,8 @@ internal static partial class V2SignInChecks
         var cancellation = CancellationToken.None;
         var directory = Path.Combine(Path.GetTempPath(), "arcwarden-v2-export-" + Guid.NewGuid().ToString("N"));
         var path = Path.Combine(directory, attachmentName);
+        var unavailablePath = Path.Combine(directory, "unavailable-fixture.txt");
+        var corruptPath = Path.Combine(directory, "corrupt-fixture.txt");
         Directory.CreateDirectory(directory);
 
         async Task<byte[]> Export(VaultExportFormat format)
@@ -45,6 +47,12 @@ internal static partial class V2SignInChecks
             server.MigrationItems.Add(organization);
             await session.SyncAsync(cancellation);
 
+            await File.WriteAllTextAsync(unavailablePath, "An unavailable synthetic attachment.", cancellation);
+            await File.WriteAllTextAsync(corruptPath, "A corrupt synthetic attachment.", cancellation);
+            await session.AddAttachmentAsync(login, unavailablePath, cancellation);
+            await session.SyncAsync(cancellation);
+            await session.AddAttachmentAsync(login, corruptPath, cancellation);
+            await session.SyncAsync(cancellation);
             await File.WriteAllTextAsync(path, attachmentText, cancellation);
             await session.AddAttachmentAsync(login, path, cancellation);
             await session.SyncAsync(cancellation);
@@ -110,6 +118,54 @@ internal static partial class V2SignInChecks
                 && await fileReader.ReadToEndAsync(cancellation) == attachmentText,
                 "ZIP includes the same personal items and the authenticated attachment bytes");
 
+            var descriptors = session.ReadAttachments(login);
+            var unavailableId = descriptors.Single(file => file.Name == Path.GetFileName(unavailablePath)).Id;
+            var corruptId = descriptors.Single(file => file.Name == Path.GetFileName(corruptPath)).Id;
+            JsonObject recoveredVault;
+            server.UnavailableAttachmentDownload = unavailableId;
+            server.Uploads[corruptId][17] ^= 0xff;
+            try
+            {
+                try
+                {
+                    await Export(VaultExportFormat.Zip);
+                    throw new InvalidOperationException("The strict export API must fail for an unavailable attachment.");
+                }
+                catch (HttpRequestException) { }
+
+                using var partial = new MemoryStream();
+                Assert(await session.ExportVaultWithSkippedAttachmentsAsync(VaultExportFormat.Zip, null, partial, cancellation) == 2,
+                    "The desktop export counts both a missing and a tampered attachment");
+                partial.Position = 0;
+                using var partialZip = new ZipArchive(partial, ZipArchiveMode.Read);
+                using var partialData = new StreamReader(partialZip.GetEntry("data.json")!.Open());
+                var paths = partialZip.Entries.Select(entry => entry.FullName).ToArray();
+                using var healthyFile = new StreamReader(partialZip.GetEntry("attachments/Edited V2 login/" + attachmentName)!.Open());
+                recoveredVault = JsonNode.Parse(await partialData.ReadToEndAsync(cancellation))!.AsObject();
+                Assert(JsonNode.DeepEquals(json, recoveredVault)
+                    && paths.Length == 3 && !paths.Any(name => name.EndsWith("fixture.txt", StringComparison.Ordinal))
+                    && await healthyFile.ReadToEndAsync(cancellation) == attachmentText,
+                    "A partial export keeps the exact vault JSON and valid later attachment, without empty or partial entries");
+            }
+            finally
+            {
+                server.UnavailableAttachmentDownload = null;
+                server.Uploads[corruptId][17] ^= 0xff;
+            }
+
+            using (var abort = new CancellationTokenSource())
+            using (var target = new MemoryStream())
+            {
+                server.BeforeAttachmentDownload = abort.Cancel;
+                try
+                {
+                    await session.ExportVaultWithSkippedAttachmentsAsync(VaultExportFormat.Zip, null, target, abort.Token);
+                    throw new InvalidOperationException("Cancelled attachment export returned a success result.");
+                }
+                catch (OperationCanceledException) when (abort.IsCancellationRequested) { }
+                finally { server.BeforeAttachmentDownload = null; }
+            }
+
             if (Environment.GetEnvironmentVariable("ARCWARDEN_V2_EXPORT_FIXTURE") is { Length: > 0 } fixture)
             {
                 await File.WriteAllTextAsync(fixture, new JsonObject
@@ -157,21 +213,25 @@ internal static partial class V2SignInChecks
                     session.Lock();
                     Assert(session.Unlock(key), "The fixture can unlock during a ZIP download");
                 };
-                await ExpectProblem(() => Export(VaultExportFormat.Zip), BitwardenProblem.SessionExpired);
+                using var interrupted = new MemoryStream();
+                await ExpectProblem(() => session.ExportVaultWithSkippedAttachmentsAsync(VaultExportFormat.Zip, null, interrupted, cancellation),
+                    BitwardenProblem.SessionExpired);
                 server.BeforeAttachmentDownload = null;
                 session.Lock();
                 await ExpectProblem(() => Export(VaultExportFormat.Json), BitwardenProblem.SessionExpired);
                 Assert(session.Unlock(key), "The fixture can unlock after the export checks");
             }
             finally { CryptographicOperations.ZeroMemory(key); }
-            await VerifyImportsAsync(session, server, login, json, restricted, passwordProtected, backupPassword, csv, masterPassword);
+            await VerifyImportsAsync(session, server, login, recoveredVault, restricted, passwordProtected, backupPassword, csv, masterPassword);
         }
         finally
         {
             server.BeforeAttachmentDownload = null;
             File.Delete(path);
+            File.Delete(unavailablePath);
+            File.Delete(corruptPath);
             Directory.Delete(directory);
         }
-        Console.WriteLine("PASS: all five V2 personal export formats, mixed-format records, policies, ZIP attachment bytes, and lock cancellation.");
+        Console.WriteLine("PASS: all five V2 personal export formats, mixed-format records, policies, ZIP attachment authentication, partial exports, and cancellation.");
     }
 }

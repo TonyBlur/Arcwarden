@@ -6,6 +6,24 @@ namespace Arcwarden;
 
 internal sealed partial class VaultWindow
 {
+    private BrowserRegistrations _browserRegistrations = BrowserBridge.Read();
+    private bool _browserPromptOpen;
+
+    private void ReadBrowserRegistrations(Action<BrowserRegistrations> refresh)
+    {
+        var registrations = BrowserBridge.Read();
+        if (registrations == _browserRegistrations) return;
+        _browserRegistrations = registrations;
+        refresh(registrations);
+    }
+
+    private BrowserRegistration UpdateBrowserRegistration(bool enabled, bool replaceExisting, Action<BrowserRegistrations> refresh)
+    {
+        var result = BrowserBridge.Set(enabled, replaceExisting);
+        ReadBrowserRegistrations(refresh);
+        return result;
+    }
+
     private Action ListenBrowser(DispatcherQueue? dispatcher, BrowserFamily family)
     {
         if (dispatcher is null || _browserRegistrations[family] != BrowserRegistration.On) return () => { };

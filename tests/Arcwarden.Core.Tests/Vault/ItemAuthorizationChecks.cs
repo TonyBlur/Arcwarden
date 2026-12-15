@@ -20,7 +20,9 @@ internal static class ItemAuthorizationChecks
             "Protected items must expose their available actions without disclosing secrets");
         Check(session.ReadItemDetails(server.Protected) is null && session.ReadEditDraft(server.Protected) is null
             && session.ReadPassword(server.Protected) is null && session.ReadTotp(server.Protected, DateTimeOffset.UtcNow) is null
-            && session.ReadPasswordHistory(server.Protected).Count == 0, "All secret readers must deny unapproved re-prompt access");
+            && session.ReadPasswordHistory(server.Protected).Count == 0
+            && session.ReadClonePreview(server.Protected) is null, "All secret readers must deny unapproved re-prompt access");
+        Check(session.ReadClonePreview(server.Unprotected) is { HasPasskeys: false }, "Plain logins can clone without a passkey warning");
         Reject(() => session.ReadAttachments(server.Protected));
         Reject(() => session.AcquireItemAccess(ids));
         await RejectAsync(() => session.ModifyItemAsync(server.Protected, VaultMutation.Favorite, token));
@@ -42,13 +44,46 @@ internal static class ItemAuthorizationChecks
             && session.ReadAttachments(server.Protected).Single().Name == "fixture.txt"
             && session.ReadTotp(server.Protected, DateTimeOffset.UtcNow) is not null, "Authorized readers must work across all secret types");
 
+        var clonePreview = session.ReadClonePreview(server.Protected);
+        Check(clonePreview is { HasPasskeys: true }
+            && session.ReadCloneDraft(clonePreview) is { Passkeys: null, RequireMasterPassword: true } clone
+            && clone.Id == Guid.Empty && clone.CloneSource == server.Protected
+            && clone.Fields["password"] == "fixture item password",
+            "An authorized legacy clone is newly editable, omits passkeys, and keeps the source re-prompt requirement");
+
         using (var sibling = server.Open(http))
             Check(sibling.ReadPassword(server.Protected) is null, "Authorization must not cross sessions");
         var nested = session.AcquireItemAccess(ids);
         scope.Dispose();
         Check(session.ReadPassword(server.Protected) is not null, "Closing a parent scope must preserve an active attachment/history scope");
         nested.Dispose(); nested.Dispose();
-        Check(session.ReadPassword(server.Protected) is null, "The final scope must revoke access, including repeated Dispose");
+        Check(session.ReadPassword(server.Protected) is null && session.ReadCloneDraft(clonePreview!) is null,
+            "The final scope revokes access to a previously confirmed clone preview");
+
+        using (var inactiveScope = await session.AuthorizeItemsAsync(ids, ItemServer.Password, token))
+        {
+            Check(inactiveScope is not null && session.ReadPassword(server.Protected) is not null, "Initial account grants its re-prompt");
+            session.DeactivateView();
+            Check(session.HasUnlockedSession && !session.IsUnlocked && session.ExportUnlockKey() is null
+                && session.ReadPassword(server.Protected) is null && session.ReadItemDetails(server.Unprotected) is null,
+                "An inactive account retains a sealed session without permitting key export or vault reads");
+            Check(!await session.UnlockWithMasterPasswordAsync(ItemServer.Password, token),
+                "A background account cannot be opened by a stale password operation");
+            await RejectAsync(() => session.ModifyItemAsync(server.Protected, VaultMutation.Favorite, token));
+            session.ActivateView();
+            Check(session.IsUnlocked && session.ReadPassword(server.Protected) is null
+                && session.ReadItemDetails(server.Unprotected) is not null && server.Writes == 0,
+                "Returning restores the session without restoring prior item grants or allowing background writes");
+        }
+
+        using (var switchedAway = server.Open(http))
+        {
+            switchedAway.DeactivateView();
+            switchedAway.Lock();
+            switchedAway.ActivateView();
+            Check(!switchedAway.HasUnlockedSession && !switchedAway.IsUnlocked,
+                "Locking a background account destroys its parked key");
+        }
 
         using (var multiple = await session.AuthorizeItemsAsync([server.Protected, server.Other], ItemServer.Password, token))
         {
@@ -147,7 +182,12 @@ internal static class ItemAuthorizationChecks
                 _wrapped = BitwardenCrypto.EncryptMessage(Key, stretched);
             }
             finally { CryptographicOperations.ZeroMemory(master); CryptographicOperations.ZeroMemory(stretched); }
-            Add(Protected, 1); Add(Other, 1); Add(Unprotected, 0);
+            Add(Protected, 1)["login"]!["fido2Credentials"] = new JsonArray(new JsonObject
+            {
+                ["rpName"] = BitwardenCrypto.EncryptText("Synthetic relying party"u8, Key),
+                ["userName"] = BitwardenCrypto.EncryptText("synthetic passkey user"u8, Key),
+            });
+            Add(Other, 1); Add(Unprotected, 0);
             Add(Denied, 1)["viewPassword"] = false;
             Add(Organization, 1)["organizationId"] = Guid.NewGuid().ToString();
             Add(Malformed, 1)["reprompt"] = "1";

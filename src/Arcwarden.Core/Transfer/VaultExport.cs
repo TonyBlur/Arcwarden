@@ -39,15 +39,19 @@ public sealed partial class VaultSession
         }
     }
 
-    public async Task ExportVaultAsync(VaultExportFormat format, string? password, Stream output, CancellationToken cancellation)
+    public Task ExportVaultAsync(VaultExportFormat format, string? password, Stream output, CancellationToken cancellation) =>
+        ExportVaultAsync(format, password, output, skipUnavailableAttachments: false, cancellation);
+
+    internal Task<int> ExportVaultWithSkippedAttachmentsAsync(VaultExportFormat format, string? password, Stream output,
+        CancellationToken cancellation) => ExportVaultAsync(format, password, output, skipUnavailableAttachments: true, cancellation);
+
+    private async Task<int> ExportVaultAsync(VaultExportFormat format, string? password, Stream output,
+        bool skipUnavailableAttachments, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         var epoch = BeginExport();
         if (format == VaultExportFormat.Zip)
-        {
-            await ExportZipAsync(output, epoch, cancellation).ConfigureAwait(false);
-            return;
-        }
+            return await ExportZipAsync(output, epoch, skipUnavailableAttachments, cancellation).ConfigureAwait(false);
         var result = format switch
         {
             VaultExportFormat.PasswordProtectedJson => await ExportBackupAsync(password ?? "", epoch, cancellation).ConfigureAwait(false),
@@ -59,6 +63,7 @@ public sealed partial class VaultSession
         EnsureExportAccess(epoch);
         await WriteExportAsync(output, result, cancellation).ConfigureAwait(false);
         EnsureExportAccess(epoch);
+        return 0;
     }
 
     private static async Task WriteExportAsync(Stream output, string result, CancellationToken cancellation)
@@ -83,7 +88,7 @@ public sealed partial class VaultSession
     private static async Task<string> ProtectExportAsync(string password, Func<JsonObject> readExport, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        if (password.Length < 12) throw new VaultInputException();
+        if (password.Length < MinimumBackupPasswordLength) throw new VaultInputException();
         var salt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
         var key = await BackupKeyAsync(password, new(0, BackupIterations, 0, 0, salt)).ConfigureAwait(false);
         try
@@ -115,7 +120,8 @@ public sealed partial class VaultSession
         finally { CryptographicOperations.ZeroMemory(key); }
     }
 
-    private JsonObject ExportItems(long epoch, CancellationToken cancellation, bool accountRestricted = false)
+    private JsonObject ExportItems(long epoch, CancellationToken cancellation, bool accountRestricted = false,
+        Dictionary<Guid, JsonElement>? exportAttachments = null)
     {
         JsonElement snapshot;
         IEnumerable<JsonElement> ciphers, folderRecords;
@@ -154,6 +160,12 @@ public sealed partial class VaultSession
                 if (!IsSupportedItemType(type) || !HasReadPermission(cipher) || !CanViewPasswords(cipher))
                     throw new VaultInputException();
 
+                if (exportAttachments is not null && cipher.Field("attachments") is { ValueKind: JsonValueKind.Array } attachments
+                    && attachments.GetArrayLength() > 0)
+                {
+                    if (!Guid.TryParse(cipher.Text("id"), out var id) || !exportAttachments.TryAdd(id, attachments))
+                        throw new VaultInputException();
+                }
                 if (BitwardenCipherBlob.IsPresent(cipher))
                 {
                     items.Add((JsonNode)ExportBlob(cipher, type, vaultKey, accountRestricted));
@@ -240,35 +252,75 @@ public sealed partial class VaultSession
         item[TypeNames[type - 1]] = data;
     }
 
-    private async Task ExportZipAsync(Stream output, long epoch, CancellationToken cancellation)
+    private async Task<int> ExportZipAsync(Stream output, long epoch, bool skipUnavailableAttachments, CancellationToken cancellation)
     {
-        var vault = ExportItems(epoch, cancellation);
-        using var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
-        await using (var entry = zip.CreateEntry("data.json").Open())
-        await using (var writer = new StreamWriter(entry, new UTF8Encoding(false), leaveOpen: true))
-            await writer.WriteAsync(vault.ToJsonString().AsMemory(), cancellation).ConfigureAwait(false);
-        zip.CreateEntry("attachments/");
-        var itemNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var value in vault["items"]!.AsArray())
+        var expectedAttachments = new Dictionary<Guid, JsonElement>();
+        var vault = ExportItems(epoch, cancellation, exportAttachments: expectedAttachments);
+        var items = vault["items"]!.AsArray();
+        var types = items.Select(item => item!["type"]!.GetValue<int>()).ToHashSet();
+        var skipped = 0;
+        using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            await using (var entry = zip.CreateEntry("data.json").Open())
+            await using (var writer = new StreamWriter(entry, new UTF8Encoding(false), leaveOpen: true))
+                await writer.WriteAsync(vault.ToJsonString().AsMemory(), cancellation).ConfigureAwait(false);
+            zip.CreateEntry("attachments/");
+            var itemNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var value in items)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (!Guid.TryParse(value?["id"]?.ToString(), out var item)) throw new VaultInputException();
+                if (!expectedAttachments.TryGetValue(item, out var files)) continue;
+                var itemName = UniqueZipName(itemNames, SafeZipName(value?["name"]?.ToString() ?? "", "item"));
+                var attachmentNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var attachmentIds = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var attachment in files.EnumerateArray())
+                {
+                    EnsureZipAccess();
+                    var writingEntry = false;
+                    try
+                    {
+                        if (attachment.Text("id") is not { } id || !attachmentIds.Add(id))
+                            throw new VaultInputException();
+                        await ProcessAttachmentAsync(item, id, async (encrypted, key, fileName) =>
+                        {
+                            // Validate the entire file before creating an entry. The staging file remains encrypted.
+                            if (skipUnavailableAttachments)
+                                await SendFile.DecryptAsync(encrypted, Stream.Null, key, cancellation).ConfigureAwait(false);
+                            EnsureZipAccess();
+                            var safeName = SafeZipName(fileName ?? "attachment", "attachment");
+                            var ext = Path.GetExtension(safeName);
+                            var name = UniqueZipName(attachmentNames, Path.GetFileNameWithoutExtension(safeName), ext);
+                            writingEntry = true;
+                            await using var entry = zip.CreateEntry($"attachments/{itemName}/{name}").Open();
+                            await SendFile.DecryptAsync(encrypted, entry, key, cancellation).ConfigureAwait(false);
+                        }, cancellation, exportRecord: attachment).ConfigureAwait(false);
+                    }
+                    catch (Exception error) when (skipUnavailableAttachments && !writingEntry && IsUnavailableZipAttachment(error))
+                    {
+                        EnsureZipAccess();
+                        skipped++;
+                    }
+                }
+            }
+        }
+        EnsureZipAccess();
+        return skipped;
+
+        void EnsureZipAccess()
         {
             cancellation.ThrowIfCancellationRequested();
-            EnsureExportAccess(epoch);
-            if (!Guid.TryParse(value?["id"]?.ToString(), out var item)) throw new VaultInputException();
-            var files = ReadAttachments(item, forExport: true);
-            if (files.Count == 0) continue;
-            var itemName = UniqueZipName(itemNames, SafeZipName(value?["name"]?.ToString() ?? "", "item"));
-            var attachmentNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var attachment in files)
+            lock (_state)
             {
-                var safeName = SafeZipName(attachment.Name, "attachment");
-                var ext = Path.GetExtension(safeName);
-                var name = UniqueZipName(attachmentNames, Path.GetFileNameWithoutExtension(safeName), ext);
-                await using var entry = zip.CreateEntry($"attachments/{itemName}/{name}").Open();
-                await DownloadAttachmentAsync(item, attachment.Id, entry, cancellation, forExport: true).ConfigureAwait(false);
                 EnsureExportAccess(epoch);
+                if (RestrictedPersonalItemTypes().Overlaps(types)) throw new VaultInputException();
             }
         }
     }
+
+    private static bool IsUnavailableZipAttachment(Exception error) => error is HttpRequestException or CryptographicException
+        or VaultInputException or FormatException or OperationCanceledException
+        or BitwardenException { Problem: BitwardenProblem.InvalidServerResponse or BitwardenProblem.Offline or BitwardenProblem.UnsupportedEncryption };
 
     private static string SafeZipName(string value, string fallback)
     {

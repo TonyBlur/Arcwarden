@@ -42,6 +42,8 @@ internal static class OfflineCacheChecks
 
                 connection.Offline = true;
                 var requests = connection.Requests;
+                Check(await store.UnlockAsync(new BitwardenClient(http), account with { RequireOnlineSignIn = true }, Password, token) is null
+                    && store.Exists(account), "A signed-out profile cannot restore a remaining cache even with the correct password");
                 Check(await store.UnlockAsync(new BitwardenClient(http), account, "Wrong synthetic password", token) is null,
                     "An incorrect password must not unlock even a legacy unauthenticated user-key envelope");
                 using var offline = await store.UnlockAsync(new BitwardenClient(http), account, Password, token)
@@ -88,6 +90,14 @@ internal static class OfflineCacheChecks
                     ?? throw new Exception("Offline cache must survive locking");
                 connection.Offline = false;
                 connection.RequireRefresh = true;
+                connection.RefreshStatus = HttpStatusCode.TooManyRequests;
+                await Reject<HttpRequestException>(() => reopened.SyncAsync(token));
+                Check(reopened.IsUnlocked && reopened.IsOffline && store.Exists(account),
+                    "A temporarily throttled refresh must keep the local session and cache intact.");
+                connection.RefreshStatus = HttpStatusCode.BadRequest;
+                await Reject<BitwardenException>(() => reopened.SyncAsync(token), BitwardenProblem.SessionExpired);
+                connection.RefreshStatus = HttpStatusCode.OK;
+                connection.Refreshes = 0;
                 await reopened.SyncAsync(token);
                 Check(!reopened.IsOffline && connection.Refreshes == 1 && reopened.ReadItems().Items.Any(item => item.Editable),
                     "Reconnection must refresh cached tokens, synchronize and restore editing permissions");
@@ -150,6 +160,26 @@ internal static class OfflineCacheChecks
                     "Copies must remain bound to the original profile and service endpoints");
                 await store.DeleteAsync(other, token);
                 Check(store.Exists(account), "Deleting another profile must retain this account's cache");
+                if (OperatingSystem.IsWindows())
+                {
+                    using var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    await Reject<IOException>(() => store.RevokeAsync(account, token));
+                    var afterRestart = new VaultCacheStore(directory);
+                    Check(File.Exists(file) && !afterRestart.Exists(account)
+                        && await afterRestart.UnlockAsync(new BitwardenClient(http), account, Password, token) is null,
+                        "The on-disk revocation marker must block offline restore after a held cache could not be removed.");
+                    await Reject<VaultInputException>(() => afterRestart.SaveAsync(offline, token));
+                }
+                await store.RevokeAsync(account, token);
+                Check(!File.Exists(file) && File.Exists(file + ".revoked"), "Successful revoked-cache deletion keeps its marker until sign-in.");
+                connection.RequireRefresh = false;
+                using (var fresh = await server.OpenWithPasswordAsync(http, Password, kdf))
+                {
+                    await store.SaveAsync(fresh, token);
+                    using var current = await new VaultCacheStore(directory).UnlockAsync(new BitwardenClient(http), account, Password, token);
+                    Check(current?.IsUnlocked == true && !File.Exists(file + ".revoked"),
+                        "A fresh authenticated snapshot replaces the blocked cache and re-enables local unlock.");
+                }
                 reopened.Dispose();
                 var rejectedSave = Reject<BitwardenException>(() => store.SaveAsync(reopened, token));
                 await store.DeleteAsync(account, token);
@@ -163,12 +193,13 @@ internal static class OfflineCacheChecks
             foreach (var file in Directory.GetFiles(directory)) File.Delete(file);
             Directory.Delete(directory);
         }
-        Console.WriteLine("PASS: authenticated offline vault cache; 32/64-byte user keys, PBKDF2/Argon2id, local password/re-prompt, organizations/TOTP, read-only guards, token refresh/reconnection, rotated-token persistence, tamper/profile binding, cancellation, low-space preservation and sign-out cleanup.");
+        Console.WriteLine("PASS: authenticated offline vault cache; 32/64-byte user keys, PBKDF2/Argon2id, local password/re-prompt, organizations/TOTP, read-only guards, token refresh/reconnection, rotated-token persistence, tamper/profile binding, cancellation, low-space preservation, throttled refresh, durable revocation, and fresh sign-in recovery.");
     }
 
     private sealed class Connection(HttpMessageHandler inner) : DelegatingHandler(inner)
     {
         internal bool Offline, RequireRefresh;
+        internal HttpStatusCode RefreshStatus = HttpStatusCode.OK;
         internal int Requests, Refreshes;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
         {
@@ -177,8 +208,15 @@ internal static class OfflineCacheChecks
             if (request.RequestUri!.AbsolutePath.EndsWith("/connect/token", StringComparison.Ordinal))
             {
                 Refreshes++;
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                { Content = new StringContent("{\"access_token\":\"fresh-cache-token\",\"refresh_token\":\"rotated-cache-refresh\"}", Encoding.UTF8, "application/json") });
+                return Task.FromResult(new HttpResponseMessage(RefreshStatus)
+                {
+                    Content = new StringContent(RefreshStatus switch
+                    {
+                        HttpStatusCode.OK => """{"access_token":"fresh-cache-token","refresh_token":"rotated-cache-refresh"}""",
+                        HttpStatusCode.BadRequest => """{"error":"invalid_grant"}""",
+                        _ => """{"error":"temporarily_unavailable"}""",
+                    }, Encoding.UTF8, "application/json"),
+                });
             }
             if (RequireRefresh && request.Headers.Authorization?.Parameter != "fresh-cache-token")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
@@ -191,9 +229,10 @@ internal static class OfflineCacheChecks
         catch (BitwardenException error) when (error.Problem == BitwardenProblem.Offline) { return; }
         throw new Exception("An offline mutation was not blocked");
     }
-    private static async Task Reject<T>(Func<Task> action) where T : Exception
+    private static async Task Reject<T>(Func<Task> action, BitwardenProblem? problem = null) where T : Exception
     {
-        try { await action(); } catch (T) { return; }
+        try { await action(); }
+        catch (T error) when (problem is null || error is BitwardenException bitwarden && bitwarden.Problem == problem) { return; }
         throw new Exception("Expected cache operation to be rejected: " + typeof(T).Name);
     }
     private static void Check(bool value, string message) { if (!value) throw new Exception(message); }

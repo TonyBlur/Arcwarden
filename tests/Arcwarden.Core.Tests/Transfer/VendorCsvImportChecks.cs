@@ -17,6 +17,27 @@ internal static class VendorCsvImportChecks
         ["Apple fixture", "https://apple-fixture.invalid", "apple-user", AppleSecret, AppleNotes, AppleTotp]);
     internal static byte[] LegacyApple => Csv(["Title", "Url", "Username", "Password"],
         ["Safari fixture", "https://safari-fixture.invalid", "safari-user", "legacy synthetic password"]);
+    internal const string KeePassCsvSecret = " password with \"quotes\", and spaces ";
+    internal const string KeePassCsvNotes = "First line\nSecond line, with quotes \"inside\"";
+    internal const string KeePassCsvUrl = "https://keepass-fixture.invalid/a?list=x,y";
+    internal const string KeePassCsvTotp = "otpauth://totp/Fixture?secret=JBSWY3DPEHPK3PXP&digits=8&period=45";
+    internal static byte[] KeePassCsv => Csv(
+        ["Group", "Title", "Username", "Password", "URL", "Notes", "TOTP", "Icon", "Last Modified", "Created"],
+        ["Root/Work/Team", "KeePassXC fixture", "csv user", KeePassCsvSecret, KeePassCsvUrl, KeePassCsvNotes, KeePassCsvTotp, "0", "2026-11-02T12:00:00Z", "2026-11-01T12:00:00Z"],
+        ["Root/Work/Team", "Same group", "other", "second synthetic password", "", "", "", "", "", ""],
+        ["", "Ungrouped", "", "", "", "Synthetic note", "", "", "", ""],
+        ["Root/Unused", "", "", "", "", "", "", "", "", ""]);
+
+    internal const string MykiSecret = "  Myki password, with \"quotes\"  ";
+    internal static byte[] MykiLogin => Csv(
+        ["Nickname", "Url", "Username", "Password", "Additional Info", "Two Factor Secret", "Status"],
+        ["旧账号", "https://myki-fixture.invalid", "fixture-login", MykiSecret, "Line one\nLine two, here", "JBSWY3DPEHPK3PXP", "Active"]);
+    internal static byte[] MykiIdCards => Csv(
+        ["nickname", "status", "tags", "idType", "idNumber", "idName", "idIssuanceDate", "idExpirationDate", "idCountry", "additionalInfo"],
+        ["Travel fixture", "Active", "Work,Travel", "Passport", "00001234", "First Middle Last", "2020-2-3", "2030-02-03", "Example", "Document note"],
+        ["License fixture", "Active", "", "Driver's Licence", "00004567", "First Last", "", "April 23, 2032", "Example", ""],
+        ["ID fixture", "Inactive", "", "National ID", "00007890", "Other Last", "2019-01-22", "", "Example", ""]);
+
     private static readonly string[] NordHeader = ["name", "url", "additional_urls", "username", "password", "note",
         "cardholdername", "cardnumber", "cvc", "expirydate", "zipcode", "folder", "full_name", "phone_number", "email",
         "address1", "address2", "city", "country", "state", "type", "custom_fields"];
@@ -61,6 +82,15 @@ internal static class VendorCsvImportChecks
 
     private static string[] LastPassNoteRow(string type, string content) =>
         ["http://sn", "", "", "", content, $"LastPass {type}", @"Work\Shared", "0"];
+
+    internal const string MSecurePassword = "  fixture | password, \"quotes\"  ";
+    internal static byte[] MSecure => Csv(["mSecure6 CSV export file"],
+        ["mSecure login|19195", "Login", "Work,Travel", "First line\nSecond, \"quoted\" line",
+            "Recovery|8|fixture | recovery", "Website|2|https://msecure-fixture.invalid", "TOTP|8|JBSWY3DPEHPK3PXP",
+            "Username|7|msecure-user", "Password|8|" + MSecurePassword, "Login URL|2|https://msecure-fixture.invalid/signin"],
+        ["mSecure card", "Credit Card", "", "Billing note", "PIN|8|0004", "CVV|8|007",
+            "Name on Card|0|Fixture Holder", "Card Number|8|4111111111111111", "Expiration Date|0|09-2031"],
+        ["mSecure note", "Custom template", "", "plain\nnote", "Unlock code|8|00043", "Label|0|Preserved"]);
 
     internal static async Task RunAsync()
     {
@@ -171,12 +201,161 @@ internal static class VendorCsvImportChecks
                 && transport.Payload["folderRelationships"]!.AsArray().Select(entry => entry!["value"]!.GetValue<int>()).Distinct().Count() == 1,
                 "LastPass form restores the original card expiration and places both items in the same folder");
 
+            Check(await Import(MykiLogin, VaultImportFormat.MykiCsv) == 1, "Raw Myki mobile login CSV");
+            var mykiLogin = Items()["旧账号"];
+            Check(Read(mykiLogin, mykiLogin["login"]!["password"]!) == MykiSecret
+                && Read(mykiLogin, mykiLogin["login"]!["username"]!) == "fixture-login"
+                && Read(mykiLogin, mykiLogin["login"]!["uris"]![0]!["uri"]!) == "https://myki-fixture.invalid"
+                && Read(mykiLogin, mykiLogin["login"]!["totp"]!) == "JBSWY3DPEHPK3PXP"
+                && Read(mykiLogin, mykiLogin["notes"]!).Replace("`r`n", "`n", StringComparison.Ordinal) == "Line one\nLine two, here"
+                && !transport.Payload!.ToJsonString().Contains("Myki password", StringComparison.Ordinal)
+                && transport.Payload["folderRelationships"]!.AsArray().Count == 1,
+                "Myki login retains exact password, URL, TOTP, quoted multiline notes and destination");
+
+            var mykiCards = Csv(["Nickname", "Card Number", "CardName", "Exp Month", "Exp Year", "CVV", "Additional Info", "Status"],
+                ["Myki card", "4111111111111111", "Fixture Person", "09", "32", "007", "Billing note", "Active"]);
+            Check(await Import(mykiCards, VaultImportFormat.MykiCsv) == 1, "Myki credit card CSV");
+            var mykiCard = Items()["Myki card"];
+            Check(mykiCard["type"]!.GetValue<int>() == 3 && Read(mykiCard, mykiCard["card"]!["brand"]!) == "Visa"
+                && Read(mykiCard, mykiCard["card"]!["expMonth"]!) == "9" && Read(mykiCard, mykiCard["card"]!["expYear"]!) == "2032"
+                && Read(mykiCard, mykiCard["card"]!["code"]!) == "007", "Myki card expiry and code retain their meaning");
+
+            Check(await Import(MykiIdCards, VaultImportFormat.MykiCsv) == 3, "Normalized Myki ID cards CSV");
+            var mykiIds = Items();
+            var travel = mykiIds["Travel fixture"];
+            var mykiLicense = mykiIds["License fixture"];
+            var genericId = mykiIds["ID fixture"];
+            Check(travel["type"]!.GetValue<int>() == 8 && Read(travel, travel["passport"]!["passportNumber"]!) == "00001234"
+                && Read(travel, travel["passport"]!["issueDate"]!) == "2020-02-03"
+                && Read(travel, travel["passport"]!["expirationDate"]!) == "2030-02-03"
+                && Field(travel, "Myki tags", 0) == "Work,Travel"
+                && mykiLicense["type"]!.GetValue<int>() == 7 && Field(mykiLicense, "ID expiration date", 0) == "April 23, 2032"
+                && genericId["type"]!.GetValue<int>() == 4 && Field(genericId, "ID number", 1) == "00007890"
+                && Field(genericId, "Myki status", 0) == "Inactive", "Myki documents keep native types when identifiable and retain the original status and dates");
+
+            var addresses = Csv(["nickname", "status", "tags", "firstName", "lastName", "firstAddressLine", "secondAddressLine",
+                "title", "gender", "number", "city", "country", "zipCode"],
+                ["Myki address", "Active", "", "Fixture", "Person", "001 Main Street", "Unit 1", "Dr", "X", "+1 555 0101", "Fixture City", "Example", "00100"]);
+            Check(await Import(addresses, VaultImportFormat.MykiCsv) == 1, "Normalized Myki address CSV");
+            var address = Items()["Myki address"];
+            Check(address["type"]!.GetValue<int>() == 4 && Read(address, address["identity"]!["title"]!) == "Dr"
+                && Read(address, address["identity"]!["address2"]!) == "Unit 1"
+                && Read(address, address["identity"]!["postalCode"]!) == "00100" && Field(address, "Gender", 0) == "X",
+                "Myki address keeps all applicable native fields");
+
+            Check(await Import(Csv(["Title", "Content", "Status"], ["Myki note", "Note text", "Active"]), VaultImportFormat.MykiCsv) == 1,
+                "Raw Myki note headers are accepted");
+            var mykiNote = Items()["Myki note"];
+            Check(mykiNote["type"]!.GetValue<int>() == 2 && Read(mykiNote, mykiNote["notes"]!) == "Note text", "Myki note body is preserved");
+
+            var authenticators = Csv(["nickname", "status", "tags", "authToken", "additionalInfo"],
+                ["Myki code", "Active", "", AppleTotp, "Authenticator note"],
+                ["Unsupported code", "Active", "", "not an OTP seed!", ""],
+                ["Unsupported algorithm", "Active", "", AppleTotp + "&algorithm=SHA3", ""],
+                ["Grouped seed", "Active", "", "JBSW-Y3DP EHPK3PXP", ""]);
+            Check(await Import(authenticators, VaultImportFormat.MykiCsv) == 4, "Myki authenticator CSV");
+            var mykiCodes = Items();
+            Check(Read(mykiCodes["Myki code"], mykiCodes["Myki code"]["login"]!["totp"]!) == AppleTotp
+                && mykiCodes["Unsupported code"]["login"]!["totp"] is null
+                && Field(mykiCodes["Unsupported code"], "Myki two-factor secret", 1) == "not an OTP seed!"
+                && mykiCodes["Unsupported algorithm"]["login"]!["totp"] is null
+                && Field(mykiCodes["Unsupported algorithm"], "Myki two-factor secret", 1) == AppleTotp + "&algorithm=SHA3"
+                && Read(mykiCodes["Grouped seed"], mykiCodes["Grouped seed"]["login"]!["totp"]!) == "JBSW-Y3DP EHPK3PXP",
+                "Supported standalone codes work and unsupported data stays masked");
+
+            Check(await Import(MSecure, VaultImportFormat.MSecureCsv) == 3, "mSecure 6 batch imports three records");
+            var msecure = Items();
+            var msLogin = msecure["mSecure login"];
+            Check(Read(msLogin, msLogin["login"]!["password"]!) == MSecurePassword
+                && Read(msLogin, msLogin["login"]!["totp"]!) == "JBSWY3DPEHPK3PXP"
+                && Read(msLogin, msLogin["login"]!["username"]!) == "msecure-user"
+                && msLogin["login"]!["uris"]!.AsArray().Count == 2
+                && Field(msLogin, "Recovery", 1) == "fixture | recovery"
+                && Field(msLogin, "mSecure tags", 0) == "Work,Travel"
+                && Read(msLogin, msLogin["notes"]!).Replace("\r\n", "\n", StringComparison.Ordinal) == "First line\nSecond, \"quoted\" line"
+                && !transport.Payload!.ToJsonString().Contains("fixture | password", StringComparison.Ordinal),
+                "mSecure preserves multiple URLs, exact credential bytes, TOTP, tags, multi-line notes and masked fields");
+            var msCard = msecure["mSecure card"];
+            Check(Read(msCard, msCard["card"]!["expMonth"]!) == "9" && Read(msCard, msCard["card"]!["expYear"]!) == "2031"
+                && Read(msCard, msCard["card"]!["code"]!) == "007" && Field(msCard, "PIN", 1) == "0004"
+                && Read(msCard, msCard["card"]!["cardholderName"]!) == "Fixture Holder",
+                "Labeled mSecure card fields map independently of order");
+            var msNote = msecure["mSecure note"];
+            Check(msNote["type"]!.GetValue<int>() == 2 && Field(msNote, "mSecure template", 0) == "Custom template"
+                && Field(msNote, "Unlock code", 1) == "00043" && Field(msNote, "Label", 0) == "Preserved",
+                "An unfamiliar template retains its label and field visibility in a secure note");
+
+            var msLegacy = Csv(["Work", "Login", "mSecure legacy", "", "https://legacy-msecure.invalid", "old-user", "left|8|right"],
+                ["Unassigned", "Credit Card", "mSecure legacy card", "", "4111111111111111", "01/32", "Old Holder", "1234", "Bank", "009"],
+                ["Unassigned", "Credit Card", "mSecure code first", "", "4111111111111111", "02/32", "008", "Second Holder", "1235"],
+                ["Unassigned", "Credit Card", "mSecure ambiguous", "", "4111111111111111", "02/32", "1235", "008"]);
+            Check(await Import(msLegacy, VaultImportFormat.MSecureCsv) == 4, "mSecure documented group-first CSV loads");
+            var legacyRecords = Items();
+            var legacyRecord = legacyRecords["mSecure legacy"];
+            var legacyCard = legacyRecords["mSecure legacy card"];
+            var codeFirst = legacyRecords["mSecure code first"];
+            var ambiguous = legacyRecords["mSecure ambiguous"];
+            Check(Read(codeFirst, codeFirst["card"]!["code"]!) == "008" && Field(codeFirst, "PIN", 1) == "1235"
+                && Read(codeFirst, codeFirst["card"]!["cardholderName"]!) == "Second Holder"
+                && ambiguous["card"]!["code"] is null && Field(ambiguous, "mSecure field 3", 1) == "1235"
+                && Field(ambiguous, "mSecure field 4", 1) == "008",
+                "The two legacy card layouts work and ambiguous credentials stay hidden without guessing");
+            Check(Read(legacyRecord, legacyRecord["login"]!["password"]!) == "left|8|right"
+                && Read(legacyRecord, legacyRecord["login"]!["uris"]![0]!["uri"]!) == "https://legacy-msecure.invalid"
+                && Read(legacyCard, legacyCard["card"]!["code"]!) == "009" && Field(legacyCard, "PIN", 1) == "1234"
+                && transport.Payload!["folders"]!.AsArray().Count == 2
+                && BitwardenCrypto.DecryptText(transport.Payload["folders"]![1]!["name"]!.ToString(), key) == "Parent/Work"
+                && transport.Payload["folderRelationships"]![0]!["value"]!.GetValue<int>() == 1
+                && transport.Payload["folderRelationships"]![1]!["value"]!.GetValue<int>() == 0,
+                "Legacy groups nest in the selected destination and credentials and card fields retain their positions");
+
+            var msHeaderless = Csv(["Site|271", "Web Logins", "Unassigned", @"first\nsecond", "Website|2|https://old-msecure.invalid",
+                "Username|7|headerless", "Password|8|hello|world"]);
+            Check(await Import(msHeaderless, VaultImportFormat.MSecureCsv) == 1, "mSecure title-first export without a header loads");
+            var headerless = Items()["Site"];
+            Check(Read(headerless, headerless["notes"]!) == "first\nsecond"
+                && Read(headerless, headerless["login"]!["password"]!) == "hello|world"
+                && transport.Payload!["folders"]!.AsArray().Count == 1
+                && transport.Payload["folders"]![0]!["id"]!.ToString() == folderId.ToString(),
+                "Headerless mSecure record ID, absent group and escaped line breaks are handled");
+
+            Check(await Import([.. Encoding.UTF8.GetPreamble(), .. KeePassCsv], VaultImportFormat.KeePassXCsv) == 3,
+                "Current KeePassXC CSV imports titled rows and accepts a UTF-8 BOM");
+            var keepass = Items()["KeePassXC fixture"];
+            Check(Read(keepass, keepass["login"]!["password"]!) == KeePassCsvSecret
+                && Read(keepass, keepass["login"]!["username"]!) == "csv user"
+                && Read(keepass, keepass["login"]!["totp"]!) == KeePassCsvTotp
+                && Read(keepass, keepass["login"]!["uris"]!.AsArray().Single()!["uri"]!) == KeePassCsvUrl
+                && Read(keepass, keepass["notes"]!).Replace("\r\n", "\n", StringComparison.Ordinal) == KeePassCsvNotes,
+                "KeePassXC exports retain quoted passwords, multiline notes, exact URL and TOTP settings");
+            Check(transport.Payload!["folders"]!.AsArray().Count == 2
+                && BitwardenCrypto.DecryptText(transport.Payload["folders"]![1]!["name"]!.ToString(), key) == "Parent/Work/Team"
+                && transport.Payload["folderRelationships"]!.AsArray().Select(link => link!["value"]!.GetValue<int>())
+                    .SequenceEqual(new[] { 1, 1, 0 })
+                && !transport.Payload.ToJsonString().Contains("JBSWY3DPEHPK3PXP", StringComparison.Ordinal),
+                "Group paths are shared and nested, ungrouped items use the destination, and TOTP stays encrypted on the wire");
+            var oldKeePass = Csv(["Group", "Title", "Username", "Password", "URL", "Notes"],
+                ["Accounts", "KeePassX fixture", "old user", "old synthetic password", "", ""]);
+            Check(await Import(oldKeePass, VaultImportFormat.KeePassXCsv) == 1 && Items()["KeePassX fixture"]["login"]!["totp"] is null,
+                "Legacy KeePassX CSV does not require a TOTP column");
+
             var before = transport.Requests;
             foreach (var (bytes, format) in new[]
             {
                 (Csv(["Title", "Url", "URL", "Username", "Password"], ["a", "b", "c", "d", "e"]), VaultImportFormat.ApplePasswordsCsv),
                 ("Title,URL,Username,Password\nSample,https://bad.invalid,user,\"unclosed"u8.ToArray(), VaultImportFormat.ApplePasswordsCsv),
                 (Nord, VaultImportFormat.ApplePasswordsCsv),
+                (Apple, VaultImportFormat.MykiCsv),
+                (Apple, VaultImportFormat.MSecureCsv),
+                (Apple, VaultImportFormat.KeePassXCsv),
+                (KeePassCsv.Concat("\nRoot/Work,Malformed,too short"u8.ToArray()).ToArray(), VaultImportFormat.KeePassXCsv),
+                (KeePassCsv.Concat("\nRoot/Work,Malformed,\"unclosed"u8.ToArray()).ToArray(), VaultImportFormat.KeePassXCsv),
+                ("mSecure6 CSV export file"u8.ToArray(), VaultImportFormat.MSecureCsv),
+                (MSecure.Concat("\nIncomplete,Login,Tag"u8.ToArray()).ToArray(), VaultImportFormat.MSecureCsv),
+                (MSecure.Concat("\nBad,Login,,\"unclosed"u8.ToArray()).ToArray(), VaultImportFormat.MSecureCsv),
+                (Csv(["Nickname", "Title", "Content", "Card Number"], ["Name", "Other", "Note", "4111111111111111"]), VaultImportFormat.MykiCsv),
+                (Csv(["Nickname", "authToken", "Two Factor Secret"], ["Code", AppleTotp, "JBSWY3DPEHPK3PXP"]), VaultImportFormat.MykiCsv),
+                ("Title,Content,Status\nValid,Note,Active\nMalformed,Row"u8.ToArray(), VaultImportFormat.MykiCsv),
                 (LastPass.Concat("\n\"a\",\"unclosed"u8.ToArray()).ToArray(), VaultImportFormat.LastPassCsv),
                 (Apple.Concat(new byte[] { 0xff }).ToArray(), VaultImportFormat.ApplePasswordsCsv),
                 (Csv(NordHeader, NordRow(("name", "Good"), ("type", "note")),
@@ -209,7 +388,7 @@ internal static class VendorCsvImportChecks
             }
         }
         finally { CryptographicOperations.ZeroMemory(key); }
-        Console.WriteLine("PASS: Apple Passwords/Safari, NordPass and LastPass CSV types, legacy form fills, encrypted payloads and malformed input.");
+        Console.WriteLine("PASS: Apple Passwords/Safari, NordPass, LastPass, Myki, mSecure and KeePassX/KeePassXC CSV, encrypted import and malformed input.");
     }
 
     internal static async Task VerifyLastPassV2Async(VaultSession session, IReadOnlyList<Guid> importedIds)
@@ -289,6 +468,42 @@ internal static partial class V2SignInChecks
             && drafts.Select(draft => draft.Type).Order().SequenceEqual(new[] { 1, 2, 3, 4 }),
             "V2 sync restores every NordPass type, additional URLs and hidden fields");
         await VendorCsvImportChecks.VerifyLastPassV2Async(session, server.LastImportedIds);
-        Console.WriteLine("PASS: Apple Passwords/Safari, NordPass and LastPass CSV sync and encrypted V2 round-trip.");
+        Assert(await session.ImportBackupAsync(VendorCsvImportChecks.MykiLogin, VaultImportFormat.MykiCsv, null, token) == 1,
+            "Myki login imports into V2");
+        await session.SyncAsync(token);
+        var myki = session.ReadEditDraft(server.LastImportedIds.Single())!;
+        Assert(myki.Fields["password"] == VendorCsvImportChecks.MykiSecret && myki.Fields["totp"] == "JBSWY3DPEHPK3PXP",
+            "V2 restores exact Myki password and TOTP from encrypted import");
+        Assert(await session.ImportBackupAsync(VendorCsvImportChecks.MykiIdCards, VaultImportFormat.MykiCsv, null, token) == 3,
+            "Myki documents import into V2");
+        await session.SyncAsync(token);
+        var documents = server.LastImportedIds.Select(id => session.ReadEditDraft(id)!).ToArray();
+        Assert(documents.Single(draft => draft.Type == 8).Fields["issueDate"] == "2020-02-03"
+            && documents.Single(draft => draft.Type == 7).Fields["licenseNumber"] == "00004567"
+            && documents.Single(draft => draft.Type == 4).CustomFields!.Any(field =>
+                field is { Name: "ID number", Type: VaultFieldType.Hidden, Value: "00007890" }),
+            "V2 restores native document types, dates and masked ID numbers");
+        Assert(await session.ImportBackupAsync(VendorCsvImportChecks.MSecure, VaultImportFormat.MSecureCsv, null, token) == 3,
+            "mSecure batch imports into V2");
+        await session.SyncAsync(token);
+        var ms = server.LastImportedIds.Select(id => session.ReadEditDraft(id)!).ToArray();
+        var msLogin = ms.Single(draft => draft.Type == 1);
+        Assert(msLogin.Fields["password"] == VendorCsvImportChecks.MSecurePassword && msLogin.Fields["totp"] == "JBSWY3DPEHPK3PXP"
+            && msLogin.Websites!.Count == 2 && ms.Single(draft => draft.Type == 3).Fields["code"] == "007"
+            && ms.Single(draft => draft.Type == 2).CustomFields!.Any(field =>
+                field is { Name: "Unlock code", Type: VaultFieldType.Hidden, Value: "00043" }),
+            "V2 restores imported mSecure login, card and masked custom note fields from ciphertext");
+        Assert(await session.ImportBackupAsync(VendorCsvImportChecks.KeePassCsv, VaultImportFormat.KeePassXCsv, null, token) == 3,
+            "KeePassXC CSV imports into V2");
+        await session.SyncAsync(token);
+        var keepassId = session.ReadItems().Items.Single(item => item.Name == "KeePassXC fixture").Id;
+        var keepass = session.ReadEditDraft(keepassId)!;
+        Assert(keepass.Fields["password"] == VendorCsvImportChecks.KeePassCsvSecret
+            && keepass.Fields["notes"].Replace("\r\n", "\n", StringComparison.Ordinal) == VendorCsvImportChecks.KeePassCsvNotes
+            && keepass.Websites!.Single().Address == VendorCsvImportChecks.KeePassCsvUrl
+            && session.ReadTotp(keepassId, DateTimeOffset.FromUnixTimeSeconds(135)) is { Period: 45, Value.Length: 8 }
+            && session.ReadFolders().Single(folder => folder.Name == "Work/Team").Id == keepass.FolderId,
+            "V2 sync restores imported credentials, TOTP parameters and the nested group from ciphertext");
+        Console.WriteLine("PASS: Apple Passwords/Safari, NordPass, LastPass, Myki, mSecure and KeePassX/KeePassXC CSV sync and encrypted V2 round-trip.");
     }
 }

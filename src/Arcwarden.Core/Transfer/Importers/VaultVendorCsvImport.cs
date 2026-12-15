@@ -20,12 +20,14 @@ public sealed partial class VaultSession
                 TrimWhiteSpace = false,
             };
             csv.SetDelimiters(",");
+            if (format == VaultImportFormat.MSecureCsv) return ParseMSecureCsv(csv, cancellation);
             var header = csv.ReadFields() ?? throw new VaultInputException();
             var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var myki = format == VaultImportFormat.MykiCsv;
             if (header.Length is < 1 or > 1000) throw new VaultInputException();
             for (var index = 0; index < header.Length; index++)
             {
-                var name = header[index].Trim();
+                var name = myki ? MykiHeader(header[index]) : header[index].Trim();
                 if (name.Length == 0 || !columns.TryAdd(name, index)) throw new VaultInputException();
             }
 
@@ -35,14 +37,25 @@ public sealed partial class VaultSession
                 || overflowColumn.Equals("rffieldsv2", StringComparison.OrdinalIgnoreCase));
             var lastPassForm = format == VaultImportFormat.LastPassCsv
                 && columns.ContainsKey("profilename") && columns.ContainsKey("profilelanguage");
+            var mykiKind = myki ? DetectMykiKind(columns) : null;
             var validHeader = format switch
             {
                 VaultImportFormat.NordPassCsv => columns.ContainsKey("name") && columns.ContainsKey("type"),
+                VaultImportFormat.MykiCsv => mykiKind is not null,
+                VaultImportFormat.KeePassXCsv => new[] { "Group", "Title", "Username", "Password", "URL", "Notes" }.All(columns.ContainsKey),
                 VaultImportFormat.RoboFormCsv => columns.ContainsKey("Name")
                     && new[] { "Url", "Login", "Pwd", "Password", "Note", "Rf_fields", "RfFieldsV2" }.Any(columns.ContainsKey),
                 VaultImportFormat.LastPassCsv => lastPassForm || columns.ContainsKey("password")
                     && (columns.ContainsKey("url") || columns.ContainsKey("website")),
                 VaultImportFormat.ApplePasswordsCsv => new[] { "Title", "URL", "Username", "Password" }.All(columns.ContainsKey),
+                VaultImportFormat.ZohoVaultCsv => (columns.ContainsKey("Password Name") || columns.ContainsKey("Secret Name"))
+                    && (columns.ContainsKey("SecretData") || columns.ContainsKey("CustomData") || columns.ContainsKey("Password")
+                        || columns.ContainsKey("Password URL") || columns.ContainsKey("Secret URL") || columns.ContainsKey("Notes")),
+                VaultImportFormat.RememBearCsv => columns.ContainsKey("name") && columns.ContainsKey("type")
+                    && new[] { "website", "password", "number", "notes" }.Any(columns.ContainsKey),
+                VaultImportFormat.TrueKeyCsv => columns.ContainsKey("kind")
+                    && (columns.ContainsKey("name") || columns.ContainsKey("title"))
+                    && new[] { "login", "password", "url", "note", "document_content", "number" }.Any(columns.ContainsKey),
                 _ => false,
             };
             if (!validHeader) throw new VaultInputException();
@@ -64,8 +77,28 @@ public sealed partial class VaultSession
 
                 switch (format)
                 {
+                    case VaultImportFormat.KeePassXCsv:
+                        if (Read("Title") is { } title && !string.IsNullOrWhiteSpace(title))
+                        {
+                            var group = Read("Group")?.Trim();
+                            if (group?.StartsWith("Root/", StringComparison.Ordinal) == true) group = group[5..];
+                            Append(ImportKeePassXCsvRecord(title, Read), group);
+                        }
+                        break;
+                    case VaultImportFormat.MykiCsv:
+                        Append(ImportMykiRecord(mykiKind!.Value, Read), null);
+                        break;
                     case VaultImportFormat.ApplePasswordsCsv:
                         Append(ImportApplePasswordsRecord(Read), null);
+                        break;
+                    case VaultImportFormat.ZohoVaultCsv:
+                        if (ImportZohoVaultRecord(Read) is { } zoho) Append(zoho, Read("Folder Name")?.Trim());
+                        break;
+                    case VaultImportFormat.RememBearCsv:
+                        if (ImportRememBearRecord(Read) is { } bear) Append(bear, null);
+                        break;
+                    case VaultImportFormat.TrueKeyCsv:
+                        Append(ImportTrueKeyRecord(Read, header), null);
                         break;
                     case VaultImportFormat.NordPassCsv:
                         var type = Read("type")?.Trim().ToLowerInvariant();
@@ -116,6 +149,20 @@ public sealed partial class VaultSession
             // Parser errors can contain the original CSV line or JSON value.
             throw new VaultInputException();
         }
+    }
+
+    private static JsonObject ImportKeePassXCsvRecord(string title, Func<string, string?> read)
+    {
+        var url = read("URL");
+        return new JsonObject
+        {
+            ["name"] = title, ["type"] = 1, ["notes"] = read("Notes"),
+            ["login"] = new JsonObject
+            {
+                ["username"] = read("Username"), ["password"] = read("Password"), ["totp"] = read("TOTP"),
+                ["uris"] = string.IsNullOrWhiteSpace(url) ? null : new JsonArray(new JsonObject { ["uri"] = url }),
+            },
+        };
     }
 
     private static JsonObject ImportApplePasswordsRecord(Func<string, string?> read)
@@ -173,7 +220,8 @@ public sealed partial class VaultSession
                     ["cardholderName"] = read("cardholdername"), ["number"] = number,
                     ["code"] = read("cvc"), ["brand"] = InferImportedCardBrand(number),
                 };
-                if (read("expirydate") is { } expiration) ReadNordPassExpiration(expiration, card, fields);
+                if (read("expirydate") is { } expiration && !TryReadImportedCardExpiration(expiration, card))
+                    AddImportedField(fields, "Expiration date", expiration);
                 AddImportedField(fields, "Billing postal code", read("zipcode"));
                 item["card"] = card;
                 break;
@@ -228,18 +276,5 @@ public sealed partial class VaultSession
                 uris.Add((JsonNode)new JsonObject { ["uri"] = url });
         }
         return uris;
-    }
-
-    private static void ReadNordPassExpiration(string expiration, JsonObject card, JsonArray fields)
-    {
-        var parts = expiration.Split('/', StringSplitOptions.TrimEntries);
-        if (parts is [var monthText, var yearText] && monthText.Length is 1 or 2 && yearText.Length is 2 or 4
-            && int.TryParse(monthText, NumberStyles.None, CultureInfo.InvariantCulture, out var month) && month is >= 1 and <= 12
-            && int.TryParse(yearText, NumberStyles.None, CultureInfo.InvariantCulture, out var year) && (yearText.Length == 2 || year >= 1900))
-        {
-            card["expMonth"] = month.ToString(CultureInfo.InvariantCulture);
-            card["expYear"] = (yearText.Length == 2 ? year + 2000 : year).ToString(CultureInfo.InvariantCulture);
-        }
-        else AddImportedField(fields, "Expiration date", expiration);
     }
 }

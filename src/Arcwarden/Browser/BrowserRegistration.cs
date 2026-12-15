@@ -32,7 +32,8 @@ internal static partial class BrowserBridge
     // stable path across MSIX upgrades. Browsers launch the host from outside the package.
     private static string? NativeHostPath => AppStorage.IsPackaged
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Microsoft", "WindowsApps", "ArcwardenBrowserHost.exe")
+            "Microsoft", "WindowsApps", AppStorage.IsGitHubPackage
+                ? "ArcwardenGitHubBrowserHost.exe" : "ArcwardenBrowserHost.exe")
         : Environment.ProcessPath;
 
     private sealed record RegistrationTarget(string ManifestPath, string[][] Routes, string AllowlistName, string[] AllowedExtensions);

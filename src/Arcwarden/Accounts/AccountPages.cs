@@ -48,8 +48,9 @@ internal sealed partial class VaultWindow
                 account is null ? CreateAccountButton(t, create, !busy) : null)))
             .MaxWidth(480));
 
-    private static Element AccountsPage(UiText t, Preferences preferences, PageScrollPosition scrollPosition, Action add,
-        Action<Guid> select, Action<Guid> remove, Action<Guid, string?, Guid?, bool> edit, Action<string, InfoBarSeverity> notify)
+    private static Element AccountsPage(UiText t, Preferences preferences, PageScrollPosition scrollPosition,
+        IReadOnlyDictionary<Guid, string> accountStatuses, Action add, Action<Guid> select, Action<Guid> remove,
+        Action<Guid, string?, Guid?, bool> edit, Action<string, InfoBarSeverity> notify)
     {
         var heading = TrailingActionRow(null, Title(t.Get("Common.ManageAccounts")).TextWrapping(),
             IconButton(t.Get("Accounts.AddAccount"), "\uE710", add).AccentButton(), stackBelow: 320);
@@ -59,7 +60,8 @@ internal sealed partial class VaultWindow
             var card = Surface(TrailingActionRow(Avatar(profile, 40),
                 VStack(4, BodyStrong(ProfileName(profile)).TextWrapping(),
                     Description(string.IsNullOrWhiteSpace(profile.DisplayName) ? ServerLabel(t, profile)
-                        : $"{profile.Email} · {ServerLabel(t, profile)}")),
+                        : $"{profile.Email} · {ServerLabel(t, profile)}"),
+                    Caption(t.Get(accountStatuses[profile.Id])).Foreground(Theme.SecondaryText)),
                 WrapActions(
                     active ? Caption(t.Get("Accounts.CurrentAccount")).VAlign(VerticalAlignment.Center)
                         : Button(t.Get("Accounts.Switch"), () => select(profile.Id)).CornerRadius(Radius)

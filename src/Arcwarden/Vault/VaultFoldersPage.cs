@@ -35,7 +35,8 @@ internal sealed partial class VaultWindow
     }
 
     private sealed record SharedFoldersProps(UiText Text, VaultItems Vault, IReadOnlyList<VaultSharedFolderTree> Trees,
-        PageScrollPosition ScrollPosition, Action<Guid> OpenFolder, IReadOnlyList<Guid> Pins, Action<Guid, bool> SetPin);
+        PageScrollPosition ScrollPosition, Action<Guid> OpenFolder, IReadOnlyList<Guid> Pins, Action<Guid, bool> SetPin, Action? Create,
+        Action<Guid[]> DeleteFolders, Action<Guid[]> ManageAccess, Material Material, bool Busy);
 
     private sealed class SharedFoldersPage : Component<SharedFoldersProps>
     {
@@ -48,6 +49,16 @@ internal sealed partial class VaultWindow
                 .OrderBy(entry => entry.Folder.Label, comparer).ThenBy(entry => entry.Owner, comparer)
                 .ThenBy(entry => entry.Folder.Folder.Id).ToArray(), p.Trees, t.Culture);
             var totals = UseMemo(() => VaultSharedFolders.CountActiveItems(p.Trees, p.Vault.Items), p.Trees, p.Vault.Items);
+            var canSelect = UseMemo(() => p.Vault.Collections.Any(CanSelectSharedFolder), p.Vault.Collections);
+            var (selecting, setSelecting) = UseState(false);
+            UseEffect(() =>
+            {
+                if (selecting && !canSelect) setSelecting(false);
+            }, selecting, canSelect);
+            if (selecting && canSelect)
+                return new ComponentElement(typeof(SharedFolderSelection), new SharedFolderSelectionProps(p, () => setSelecting(false)))
+                    .WithKey("select-shared-folders");
+
             var list = rows.Length == 0 ? Surface(Description(t.Get("Vault.NoSharedFolders"))).VAlign(VerticalAlignment.Top)
                 : VaultListViewport(LazyVStack(rows, entry => entry.Folder.Folder.Id.ToString("N"), (entry, _) =>
                 {
@@ -58,11 +69,19 @@ internal sealed partial class VaultWindow
                         PinFolderButton(t, id, p.Pins, p.SetPin).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1))
                         .Margin(0, 0, 0, 6) with { ColumnSpacing = 8 };
                 }), p.ScrollPosition);
+            var title = Title(t.Get("Vault.FilterSharedFolders"));
+            Element header = p.Create is null && !canSelect ? title : TrailingActionRow(null, title, WrapActions(
+                !canSelect ? null : IconButton(t.Get("Vault.SelectSharedFolders"), "\uE73A", () => setSelecting(true)).IsEnabled(!p.Busy),
+                p.Create is null ? null : IconButton(t.Get("Vault.NewSharedFolder"), "\uE710", p.Create).AccentButton().IsEnabled(!p.Busy)),
+                stackBelow: 340);
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
-                Title(t.Get("Vault.FilterSharedFolders")).Grid(row: 0, column: 0),
+                header.Grid(row: 0, column: 0),
                 list.Margin(0, 16, 0, 0).Grid(row: 1, column: 0)).Padding(PagePadding);
         }
     }
+
+    private static bool CanSelectSharedFolder(VaultCollection folder) =>
+        !folder.IsDefault && (folder.CanEdit || folder.CanDelete);
 
     private static ButtonElement PinFolderButton(UiText t, Guid id, IReadOnlyList<Guid> pins, Action<Guid, bool> set)
     {

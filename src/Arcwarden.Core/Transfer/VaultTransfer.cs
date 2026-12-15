@@ -7,6 +7,7 @@ namespace Arcwarden.Core;
 public sealed partial class VaultSession
 {
     public const int MaxTransferBytes = 64 * 1024 * 1024;
+    internal const int MinimumBackupPasswordLength = 12;
     private const int BackupIterations = 600_000;
 
     private static JsonObject ParseJson(byte[] bytes)

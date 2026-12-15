@@ -46,7 +46,7 @@ internal sealed partial class VaultWindow
             var pending = UseRef(false);
             var active = UseRef(true);
             var submitAction = UseRef<Action?>(null);
-            var events = UseMemo(() => new OwnershipDialogEvents(
+            var events = UseMemo(() => new DialogSubmitEvents(
                 () => pending.Current && Props.Vault.Generator.IsCurrentUnlockedView(), () => submitAction.Current?.Invoke()), []);
             UseEffect(() =>
             {
@@ -145,7 +145,7 @@ internal sealed partial class VaultWindow
         }
     }
 
-    private sealed class OwnershipDialogEvents(Func<bool> pending, Action submit) : IDisposable
+    private sealed class DialogSubmitEvents(Func<bool> pending, Action submit) : IDisposable
     {
         private Microsoft.UI.Xaml.Controls.ContentDialog? _dialog;
         public void Attach(Microsoft.UI.Xaml.Controls.ContentDialog dialog)

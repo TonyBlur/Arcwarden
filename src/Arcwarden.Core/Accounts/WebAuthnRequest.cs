@@ -43,7 +43,7 @@ internal sealed class WebAuthnRequest
     internal bool Passkey { get; }
     internal bool LocalUnlock { get; }
 
-    private static Uri? WebVaultUri(AccountProfile account) =>
+    internal static Uri? WebVaultUri(AccountProfile account) =>
         Uri.TryCreate(account.Endpoints?.WebVault ?? account.ServerUrl, UriKind.Absolute, out var uri)
         && uri.Scheme == Uri.UriSchemeHttps && uri.HostNameType == UriHostNameType.Dns
         && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0 ? uri : null;

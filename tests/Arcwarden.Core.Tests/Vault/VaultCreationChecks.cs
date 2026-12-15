@@ -112,7 +112,7 @@ internal static class VaultCreationChecks
     }
     private static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 
-    private sealed class CreationTransport(OrganizationChecks.OrganizationServer server) : HttpMessageHandler
+    internal sealed class CreationTransport(OrganizationChecks.OrganizationServer server) : HttpMessageHandler
     {
         private readonly HttpMessageInvoker _inner = new(server, disposeHandler: false);
         public string Mode { get; init; } = "normal";

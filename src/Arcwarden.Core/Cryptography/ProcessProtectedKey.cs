@@ -44,6 +44,8 @@ internal sealed partial class ProcessProtectedKey : IDisposable
         return null;
     }
 
+    internal int Length => _length;
+
     public byte[]? Open()
     {
         if (_protected is null) return null;

@@ -204,7 +204,10 @@ internal static partial class V2SignInChecks
             "The cached Send note remains encrypted on disk.");
         var before = server.Sends.Requests;
         using var offline = (await VaultSession.DecodeCacheAsync(client, session.CacheAccount, password, image, cancellation))!;
-        var entry = (await offline.ListSendsAsync(cancellation)).Single(entry => entry.Id == online.Id);
+        var offlineSends = await offline.LoadSendListAsync(cancellation);
+        var entry = offlineSends.Entries.Single(entry => entry.Id == online.Id);
+        Assert((await offlineSends.SearchAsync("fixture text", 0, cancellation)).Single().Id == entry.Id,
+            "V2 offline search decrypts the text of the authenticated Send");
         var draft = await offline.ReadSendDraftAsync(entry.Id, cancellation);
         Assert(offline.IsOffline && entry.PrivateNote == "Official SDK private note" && draft.Text == "Official SDK fixture text"
             && draft.HideText && draft.MaxViews == 3, "The encrypted Send survives offline restart with its protections and details.");

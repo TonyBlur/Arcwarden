@@ -3,7 +3,12 @@ using System.Text.Json;
 
 namespace Arcwarden.Core;
 
-internal sealed record VaultIncrementalChanges(IReadOnlyList<Guid> CipherIds, IReadOnlyList<Guid> FolderIds);
+internal sealed record VaultIncrementalChanges(IReadOnlyList<Guid> CipherIds, IReadOnlyList<Guid> FolderIds,
+    IReadOnlyDictionary<Guid, Guid>? CipherOrganizations = null)
+{
+    public Guid? OrganizationFor(Guid cipher) =>
+        CipherOrganizations is not null && CipherOrganizations.TryGetValue(cipher, out var organization) ? organization : null;
+}
 
 public sealed partial class VaultSession
 {
@@ -11,24 +16,33 @@ public sealed partial class VaultSession
     private const int IncrementalChangesLimit = 128;
     private JsonElement[]? _updatedFolders;
     private int _folderChangesSinceSync;
+    private static readonly HashSet<string> PersonalMetadataFields = new(StringComparer.OrdinalIgnoreCase)
+        { "object", "revisionDate", "favorite", "folderId", "archivedDate" };
+
+    private static readonly string[] SharedCipherAccessFields =
+        ["edit", "viewPassword", "permissions", "reprompt", "organizationUseTotp", "deletedDate"];
+
+    private readonly record struct PersonalCipherMetadata(bool Favorite, Guid? FolderId, DateTimeOffset? Archived);
 
     private IEnumerable<JsonElement> CurrentFolderRecords => _updatedFolders ?? _snapshot.Body.Array("folders");
 
     internal Task<bool> TrySyncPersonalCiphersAsync(IReadOnlyList<Guid> ids, CancellationToken cancellation) =>
-        TrySyncPersonalChangesAsync(new(ids, []), cancellation);
+        TrySyncIncrementalChangesAsync(new(ids, []), cancellation);
 
-    internal async Task<bool> TrySyncPersonalChangesAsync(VaultIncrementalChanges batch, CancellationToken cancellation)
+    internal async Task<bool> TrySyncIncrementalChangesAsync(VaultIncrementalChanges batch, CancellationToken cancellation)
     {
-        var (cipherIds, folderIds) = batch;
+        var (cipherIds, folderIds, organizations) = batch;
         var count = cipherIds.Count + folderIds.Count;
         if (count is < 1 or > IncrementalChangeBatchLimit || cipherIds.Distinct().Count() != cipherIds.Count
-            || folderIds.Distinct().Count() != folderIds.Count || folderIds.Contains(Guid.Empty)) return false;
+            || folderIds.Distinct().Count() != folderIds.Count || folderIds.Contains(Guid.Empty)
+            || organizations?.Any(entry => entry.Value == Guid.Empty || !cipherIds.Contains(entry.Key)) == true)
+            return false;
         long epoch;
         string? refreshToken;
         lock (_state)
         {
             if (_key is null || _offline || _disposed || _cipherChangesSinceSync + _folderChangesSinceSync + count > IncrementalChangesLimit
-                || cipherIds.Any(id => id == Guid.Empty || IsOrganizationCipher(FindCipher(id))
+                || cipherIds.Any(id => id == Guid.Empty || !MatchesCipherOrganization(FindCipher(id), batch.OrganizationFor(id))
                     || _unindexedCiphers.Any(cipher => Guid.TryParse(cipher.Text("id"), out var duplicate) && duplicate == id)))
                 return false;
             epoch = _itemAccessEpoch;
@@ -56,7 +70,7 @@ public sealed partial class VaultSession
                 {
                     var cipher = await _client.FetchCipherDetailsAsync(_account, token, id, cancellation).ConfigureAwait(false);
                     if (!Guid.TryParse(cipher.Text("id"), out var returnedId) || id != returnedId
-                        || IsOrganizationCipher(cipher)
+                        || !MatchesCipherOrganization(cipher, batch.OrganizationFor(id))
                         || ItemDate(cipher.Text("revisionDate")) is null || !IsSupportedItemType(cipher.Number("type")))
                         return null;
                     ciphers.Add(id, cipher);
@@ -65,7 +79,7 @@ public sealed partial class VaultSession
             }, cancellation, changes =>
             {
                 if (changes is { } result)
-                    applied = ApplyPersonalChanges(result.Ciphers, result.Folders, epoch, refreshToken, cancellation);
+                    applied = ApplyIncrementalChanges(batch, result.Ciphers, result.Folders, epoch, refreshToken, cancellation);
             }, allowOffline: true, allowV2: true).ConfigureAwait(false);
             return applied;
         }
@@ -76,7 +90,8 @@ public sealed partial class VaultSession
         }
     }
 
-    private bool ApplyPersonalChanges(Dictionary<Guid, JsonElement> ciphers, Dictionary<Guid, JsonElement> folders, long epoch,
+    private bool ApplyIncrementalChanges(VaultIncrementalChanges batch, Dictionary<Guid, JsonElement> ciphers,
+        Dictionary<Guid, JsonElement> folders, long epoch,
         string? previousRefreshToken, CancellationToken cancellation)
     {
         lock (_state)
@@ -97,12 +112,22 @@ public sealed partial class VaultSession
                     var current = FindCipher(id);
                     var currentRevision = ItemDate(current.Text("revisionDate"));
                     var revision = ItemDate(cipher.Text("revisionDate"))!.Value;
-                    if (!HasReadPermission(cipher) || IsOrganizationCipher(current)
+                    var organization = batch.OrganizationFor(id);
+                    if (!HasReadPermission(cipher) || !MatchesCipherOrganization(current, organization)
+                        || organization is not null && !HasSameSharedAccess(current, cipher)
                         || _unindexedCiphers.Any(unindexed => Guid.TryParse(unindexed.Text("id"), out var duplicate) && duplicate == id)
                         || cipher.Text("folderId") is { } folder && !folderRecords
                             .Any(entry => string.Equals(entry.Text("id"), folder, StringComparison.OrdinalIgnoreCase)))
                         return false;
-                    if (currentRevision is { } known && known >= revision) continue;
+                    if (currentRevision > revision) continue;
+                    if (currentRevision == revision)
+                    {
+                        // Some servers change per-user metadata without revising the encrypted cipher.
+                        if (!HasSameCipherFields(current, cipher) || !HasSameCipherFields(cipher, current)
+                            || !TryReadPersonalMetadata(current, out var previous) || !TryReadPersonalMetadata(cipher, out var next))
+                            return false;
+                        if (previous == next) continue;
+                    }
 
                     using var content = OpenCipherContent(cipher, vaultKey, cipher.Number("type"));
                     if (content.Read(content.Properties.Text("name")) is null) return false;
@@ -123,7 +148,7 @@ public sealed partial class VaultSession
                 if (updated.Count > 0 || mergedFolders is not null || _refreshToken != previousRefreshToken)
                 {
                     ClearAdvancedSearchIndexLocked();
-                    _displayDelta = (++_revision, updated.Select(entry => entry.Change).ToArray(), mergedFolders is not null);
+                    CaptureDisplayDelta(updated.Select(entry => entry.Change), mergedFolders is not null);
                 }
                 return true;
             }
@@ -133,6 +158,58 @@ public sealed partial class VaultSession
             }
             finally { CryptographicOperations.ZeroMemory(vaultKey); }
         }
+    }
+
+    private bool HasSameSharedAccess(JsonElement current, JsonElement updated) =>
+        HasReadPermission(current)
+        && SharedCipherAccessFields.All(field => EquivalentField(current.Field(field), updated.Field(field)))
+        && TryReadCollections(current, out var oldCollections)
+        && TryReadCollections(updated, out var newCollections)
+        && oldCollections.SetEquals(newCollections);
+
+    private static bool TryReadCollections(JsonElement cipher, out HashSet<Guid> collections)
+    {
+        collections = [];
+        if (cipher.Field("collectionIds") is not { ValueKind: JsonValueKind.Array } values) return false;
+        foreach (var value in values.EnumerateArray())
+        {
+            if (value.ValueKind != JsonValueKind.String || !Guid.TryParse(value.GetString(), out var id)
+                || id == Guid.Empty || !collections.Add(id))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool EquivalentField(JsonElement left, JsonElement right)
+    {
+        if (left.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            return right.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined;
+        return right.ValueKind != JsonValueKind.Undefined && JsonElement.DeepEquals(left, right);
+    }
+
+    private static bool HasSameCipherFields(JsonElement source, JsonElement comparison)
+    {
+        foreach (var property in source.EnumerateObject())
+        {
+            if (PersonalMetadataFields.Contains(property.Name)) continue;
+            if (!EquivalentField(property.Value, comparison.Field(property.Name))) return false;
+        }
+        return true;
+    }
+
+    private static bool TryReadPersonalMetadata(JsonElement cipher, out PersonalCipherMetadata metadata)
+    {
+        var favorite = cipher.Field("favorite");
+        var folder = cipher.Field("folderId");
+        var archive = cipher.Field("archivedDate");
+        var folderId = Guid.TryParse(cipher.Text("folderId"), out var id) && id != Guid.Empty ? id : (Guid?)null;
+        var archiveDate = ItemDate(cipher.Text("archivedDate"));
+        metadata = new(favorite.ValueKind == JsonValueKind.True, folderId, archiveDate);
+        return (favorite.ValueKind is JsonValueKind.True or JsonValueKind.False || Missing(favorite))
+            && (folderId is not null || Missing(folder))
+            && (archiveDate is not null || Missing(archive));
+
+        static bool Missing(JsonElement value) => value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined;
     }
 
     private bool TryMergeFolderRecords(Dictionary<Guid, JsonElement> changes, byte[] vaultKey, out JsonElement[]? updated)
@@ -177,6 +254,8 @@ public sealed partial class VaultSession
         return true;
     }
 
-    private static bool IsOrganizationCipher(JsonElement cipher) =>
-        cipher.Field("organizationId").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null);
+    private static bool MatchesCipherOrganization(JsonElement cipher, Guid? organization) =>
+        organization is { } expected
+            ? Guid.TryParse(cipher.Text("organizationId"), out var actual) && actual == expected
+            : cipher.Field("organizationId").ValueKind is JsonValueKind.Undefined or JsonValueKind.Null;
 }

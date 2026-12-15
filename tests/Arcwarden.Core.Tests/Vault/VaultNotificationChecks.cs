@@ -117,6 +117,7 @@ internal static class VaultNotificationChecks
         var email = "push-fixture@example.invalid";
         var account = new AccountProfile(Guid.NewGuid(), email, AccountServer.SelfHosted, address);
         var other = Guid.NewGuid();
+        var organization = Guid.NewGuid();
         var device = Guid.NewGuid();
         var connections = app.Services.GetRequiredService<Connections>().Opened.Reader;
         var hub = app.Services.GetRequiredService<IHubContext<TestHub>>();
@@ -158,7 +159,23 @@ internal static class VaultNotificationChecks
                     new { Type = 0, Payload = new { UserId = "malformed" } }, cancellation);
                 await Send(first, 1, null, user);
                 await Send(first, 0, null, user, id: cipher.ToString());
-                await Send(first, 1, null, user, id: cipher.ToString(), organization: Guid.NewGuid());
+                await Send(first, 1, null, other, id: cipher.ToString(), organization: organization);
+                await Send(first, 0, null, null, id: cipher.ToString(), organization: organization);
+                await hub.Clients.Client(first.ConnectionId).SendAsync(Receive, new
+                {
+                    Type = 0,
+                    Payload = JsonSerializer.Serialize(new { Id = cipher, OrganizationId = organization }),
+                }, cancellation);
+                await hub.Clients.Client(first.ConnectionId).SendAsync(Receive, new
+                {
+                    Type = 0,
+                    Payload = new { Id = cipher.ToString(), OrganizationId = organization.ToString(), CollectionIds = new[] { Guid.NewGuid().ToString() } },
+                }, cancellation);
+                await hub.Clients.Client(first.ConnectionId).SendAsync(Receive, new
+                {
+                    Type = 0,
+                    Payload = JsonSerializer.Serialize(new { Id = cipher, OrganizationId = "invalid" }),
+                }, cancellation);
                 await hub.Clients.Client(first.ConnectionId).SendAsync(Receive,
                     new { Type = 1, Payload = JsonSerializer.Serialize(new { UserId = user, Id = cipher }) }, cancellation);
                 await Send(first, 17, null, null);
@@ -170,7 +187,9 @@ internal static class VaultNotificationChecks
                 foreach (var expected in new VaultNotification[]
                 {
                     new(VaultServerUpdate.Vault), new(VaultServerUpdate.Vault, cipher),
-                    new(VaultServerUpdate.Vault), new(VaultServerUpdate.Vault, cipher),
+                    new(VaultServerUpdate.Vault, cipher, CipherOrganization: organization),
+                    new(VaultServerUpdate.Vault, cipher, CipherOrganization: organization),
+                    new(VaultServerUpdate.Vault), new(VaultServerUpdate.Vault), new(VaultServerUpdate.Vault, cipher),
                     new(VaultServerUpdate.Vault), new(VaultServerUpdate.Sends),
                     new(VaultServerUpdate.Vault), new(VaultServerUpdate.Vault), new(VaultServerUpdate.SignOut),
                 })
@@ -388,6 +407,16 @@ internal static class VaultNotificationChecks
         Check(updates == (VaultServerUpdate.Vault | VaultServerUpdate.Sends)
             && changes is { CipherIds: [var id], FolderIds: [var folderId] } && id == cipher && folderId == folder && !deferred,
             "The batch deduplicates item and folder IDs and preserves Send updates.");
+        var organization = Guid.NewGuid();
+        var shared = new VaultNotification(VaultServerUpdate.Vault, cipher, CipherOrganization: organization);
+        Check(pending.Add(shared) && !pending.Add(shared)
+            && pending.Take().Changes is { CipherIds: [var sharedId] } sharedBatch
+            && sharedId == cipher && sharedBatch.OrganizationFor(cipher) == organization,
+            "Batched organization notifications retain and deduplicate the owner hint.");
+        pending.Add(shared);
+        pending.Add(new(VaultServerUpdate.Vault, cipher));
+        Check(pending.Take() == (VaultServerUpdate.Vault, null, false),
+            "Conflicting organization and personal hints force a full sync.");
         pending.Add(new(VaultServerUpdate.Vault, cipher));
         pending.Add(new(VaultServerUpdate.Vault));
         Check(pending.Take() == (VaultServerUpdate.Vault, null, false), "Full sync overrides any pending item updates.");

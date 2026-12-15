@@ -319,6 +319,18 @@
   <data name="Accounts.UseSecurityKey" xml:space="preserve">
     <value>Use security key</value>
   </data>
+  <data name="Accounts.LockAllVaults" xml:space="preserve">
+    <value>Lock all vaults</value>
+  </data>
+  <data name="Accounts.StatusLocked" xml:space="preserve">
+    <value>Locked</value>
+  </data>
+  <data name="Accounts.StatusSignInRequired" xml:space="preserve">
+    <value>Sign-in required</value>
+  </data>
+  <data name="Accounts.StatusUnlocked" xml:space="preserve">
+    <value>Unlocked</value>
+  </data>
   <data name="Accounts.VaultLocked" xml:space="preserve">
     <value>Vault locked</value>
   </data>
@@ -678,6 +690,15 @@
   </data>
   <data name="Editor.Favorite" xml:space="preserve">
     <value>Favorite</value>
+  </data>
+  <data name="Editor.ReorderField" xml:space="preserve">
+    <value>Reorder {0}</value>
+  </data>
+  <data name="Editor.MoveFieldUp" xml:space="preserve">
+    <value>Move up</value>
+  </data>
+  <data name="Editor.MoveFieldDown" xml:space="preserve">
+    <value>Move down</value>
   </data>
   <data name="Editor.FieldName" xml:space="preserve">
     <value>Field name</value>
@@ -1055,6 +1076,9 @@
   <data name="Generator.GenerateAlias" xml:space="preserve">
     <value>Generate alias</value>
   </data>
+  <data name="Generator.GeneratedValueTooShort" xml:space="preserve">
+    <value>Choose a value with at least {0} characters.</value>
+  </data>
   <data name="Generator.GeneratedValue" xml:space="preserve">
     <value>Generated value</value>
   </data>
@@ -1280,6 +1304,9 @@
   </data>
   <data name="Pin.EnrollmentHint" xml:space="preserve">
     <value>Use 6–12 digits. The master password is required after restarting.</value>
+  </data>
+  <data name="Pin.SignedOutAfterFailedAttempts" xml:space="preserve">
+    <value>Too many incorrect PIN attempts. Sign in again to continue.</value>
   </data>
   <data name="Pin.IncorrectAttemptsRemaining" xml:space="preserve">
     <value>Incorrect PIN. {0} attempts remaining.</value>
@@ -1748,6 +1775,12 @@
   <data name="Settings.Theme" xml:space="preserve">
     <value>Theme</value>
   </data>
+  <data name="Settings.ShowVaultQuickCopy" xml:space="preserve">
+    <value>Show quick copy in vault</value>
+  </data>
+  <data name="Settings.ShowVaultQuickCopyHint" xml:space="preserve">
+    <value>Show username, password, and code buttons on hover or keyboard focus.</value>
+  </data>
   <data name="Settings.ThemeBackgroundAndZoom" xml:space="preserve">
     <value>Theme, material, and zoom.</value>
   </data>
@@ -1875,10 +1908,22 @@
     <value>Backup password (password-protected files only)</value>
   </data>
   <data name="Transfer.BackupPasswordRequired" xml:space="preserve">
-    <value>Enter the master password and confirm a backup password of at least 12 characters.</value>
+    <value>Enter the master password and confirm a backup password of at least {0} characters.</value>
   </data>
   <data name="Transfer.ApplePasswordsCsv" xml:space="preserve">
     <value>Apple Passwords / Safari (.csv)</value>
+  </data>
+  <data name="Transfer.KasperskyImportHint" xml:space="preserve">
+    <value>Export an English text file from Kaspersky Password Manager. Website logins, app logins and notes can be imported.</value>
+  </data>
+  <data name="Transfer.ZohoVaultImportHint" xml:space="preserve">
+    <value>Choose Zoho Vault CSV when exporting from Zoho Vault.</value>
+  </data>
+  <data name="Transfer.RememBearImportHint" xml:space="preserve">
+    <value>Choose a CSV exported from RememBear. Trashed items are skipped.</value>
+  </data>
+  <data name="Transfer.PassboltImportHint" xml:space="preserve">
+    <value>Choose LastPass CSV when exporting from Passbolt.</value>
   </data>
   <data name="Transfer.LastPassImportHint" xml:space="preserve">
     <value>Choose a LastPass vault or form-fill CSV. Recognized templates are imported as their matching item types.</value>
@@ -1888,6 +1933,9 @@
   </data>
   <data name="Transfer.BrowsersCsv" xml:space="preserve">
     <value>Browsers (.csv)</value>
+  </data>
+  <data name="Transfer.GenerateBackupPassword" xml:space="preserve">
+    <value>Generate backup password</value>
   </data>
   <data name="Transfer.ConfirmBackupPassword" xml:space="preserve">
     <value>Confirm backup password</value>
@@ -1940,6 +1988,9 @@
   <data name="Transfer.FileFormat" xml:space="preserve">
     <value>File format</value>
   </data>
+  <data name="Transfer.ImportCanceled" xml:space="preserve">
+    <value>Import canceled.</value>
+  </data>
   <data name="Transfer.ImportPersonalVault" xml:space="preserve">
     <value>Import personal vault</value>
   </data>
@@ -1966,6 +2017,22 @@
   <data name="Transfer.PasswordProtectedJSON" xml:space="preserve">
     <value>Password-protected JSON</value>
   </data>
+  <data name="Transfer.ClearPastedData" xml:space="preserve">
+    <value>Clear pasted data</value>
+  </data>
+  <data name="Transfer.PasteFromClipboard" xml:space="preserve">
+    <value>Paste</value>
+  </data>
+  <data name="Transfer.PasteNoText" xml:space="preserve">
+    <value>The clipboard has no text.</value>
+  </data>
+  <data name="Transfer.PasteStaged" xml:space="preserve">
+    <value>Pasted {0:N0} characters. The data is ready to import.</value>
+    <comment>{0:N0} = character count.</comment>
+  </data>
+  <data name="Transfer.PasteTooLarge" xml:space="preserve">
+    <value>The pasted data exceeds the 64 MB import limit.</value>
+  </data>
   <data name="Transfer.PasteData" xml:space="preserve">
     <value>Paste data</value>
   </data>
@@ -1975,17 +2042,32 @@
   <data name="Transfer.KeePassCredentialsFailed" xml:space="preserve">
     <value>Could not unlock the KeePass database. Check its password and key file.</value>
   </data>
+  <data name="Transfer.KeePassXCsvImportHint" xml:space="preserve">
+    <value>Export a CSV from KeePassX or KeePassXC. Group paths and available verification codes are imported.</value>
+  </data>
   <data name="Transfer.KeePassImportHint" xml:space="preserve">
     <value>Enter the KeePass password and choose its key file if required. Attachments are transferred separately.</value>
   </data>
   <data name="Transfer.KeePassPassword" xml:space="preserve">
     <value>KeePass password</value>
   </data>
+  <data name="Transfer.PasswordBossImportHint" xml:space="preserve">
+    <value>In Password Boss, export an unencrypted JSON file. Current and older exports are supported.</value>
+  </data>
   <data name="Transfer.KeeperImportHint" xml:space="preserve">
     <value>Use a Keeper JSON export to preserve cards, documents, and SSH keys.</value>
   </data>
   <data name="Transfer.DashlaneImportHint" xml:space="preserve">
     <value>Choose the Dashlane ZIP export to import all its CSV files at once, or choose a single CSV file.</value>
+  </data>
+  <data name="Transfer.MSecureImportHint" xml:space="preserve">
+    <value>Choose or paste the CSV exported by mSecure. Current and legacy CSV layouts are supported.</value>
+  </data>
+  <data name="Transfer.MykiImportHint" xml:space="preserve">
+    <value>Select or paste one Myki CSV at a time. Desktop and mobile export headers are recognized automatically.</value>
+  </data>
+  <data name="Transfer.OnePasswordPifImportHint" xml:space="preserve">
+    <value>Choose the .1pif file. For a Mac export folder, choose data.1pif inside it.</value>
   </data>
   <data name="Transfer.OnePasswordImportHint" xml:space="preserve">
     <value>Choose a 1Password 8 .1pux export or its export.data file. Move attachments and passkeys separately.</value>
@@ -2016,6 +2098,9 @@
   </data>
   <data name="Transfer.UnencryptedJSON" xml:space="preserve">
     <value>Unencrypted JSON</value>
+  </data>
+  <data name="Transfer.VaultExportedWithMissingAttachments" xml:space="preserve">
+    <value>Vault exported with missing attachments ({0}).</value>
   </data>
   <data name="Transfer.VaultExported" xml:space="preserve">
     <value>Vault exported.</value>
@@ -2100,6 +2185,15 @@
   </data>
   <data name="Vault.Clone" xml:space="preserve">
     <value>Clone</value>
+  </data>
+  <data name="Vault.ClonePasskeysTitle" xml:space="preserve">
+    <value>Clone login</value>
+  </data>
+  <data name="Vault.ClonePasskeysPrompt" xml:space="preserve">
+    <value>Passkeys stay with the original login. Continue with the other fields?</value>
+  </data>
+  <data name="Vault.CloneSourceChanged" xml:space="preserve">
+    <value>This item changed or is no longer available. Reopen it to clone the latest version.</value>
   </data>
   <data name="Vault.CloneName" xml:space="preserve">
     <value>{0} (copy)</value>
@@ -2269,6 +2363,36 @@
   <data name="Vault.ItemTypes" xml:space="preserve">
     <value>Item types</value>
   </data>
+  <data name="Vault.ItemRestored" xml:space="preserve">
+    <value>Item restored.</value>
+  </data>
+  <data name="Vault.SelectedItemsRestored" xml:space="preserve">
+    <value>Selected items restored.</value>
+  </data>
+  <data name="Vault.ItemArchived" xml:space="preserve">
+    <value>Item archived.</value>
+  </data>
+  <data name="Vault.SelectedItemsArchived" xml:space="preserve">
+    <value>Selected items archived.</value>
+  </data>
+  <data name="Vault.ArchiveConfirmationCount" xml:space="preserve">
+    <value>The server confirmed archiving for {0} of {1} items.</value>
+  </data>
+  <data name="Vault.SharedArchiveScope" xml:space="preserve">
+    <value>For shared items, archiving only changes your view.</value>
+  </data>
+  <data name="Vault.ItemUnarchived" xml:space="preserve">
+    <value>Item unarchived.</value>
+  </data>
+  <data name="Vault.SelectedItemsUnarchived" xml:space="preserve">
+    <value>Selected items unarchived.</value>
+  </data>
+  <data name="Vault.RestoreConfirmationCount" xml:space="preserve">
+    <value>Sync confirmed the restoration of {0} of {1} items.</value>
+  </data>
+  <data name="Vault.UnarchiveConfirmationCount" xml:space="preserve">
+    <value>Sync confirmed that {0} of {1} items were unarchived.</value>
+  </data>
   <data name="Vault.ItemUpdated" xml:space="preserve">
     <value>Item updated.</value>
   </data>
@@ -2318,6 +2442,108 @@
   <data name="Vault.NewFolder" xml:space="preserve">
     <value>New folder</value>
   </data>
+  <data name="Vault.Unassigned" xml:space="preserve">
+    <value>Unassigned</value>
+  </data>
+  <data name="Vault.NoUnassignedItems" xml:space="preserve">
+    <value>No unassigned items in this organization.</value>
+  </data>
+  <data name="CollectionAccess.BulkTitle" xml:space="preserve">
+    <value>Manage access for selected folders</value>
+  </data>
+  <data name="CollectionAccess.FolderCount" xml:space="preserve">
+    <value>{0} folders selected</value>
+  </data>
+  <data name="CollectionAccess.SelectedFolders" xml:space="preserve">
+    <value>Selected folders</value>
+  </data>
+  <data name="CollectionAccess.BulkScope" xml:space="preserve">
+    <value>Apply permissions to these members and groups across the selected folders.</value>
+  </data>
+  <data name="CollectionAccess.KeepExisting" xml:space="preserve">
+    <value>Keep existing permissions</value>
+  </data>
+  <data name="CollectionAccess.NoCandidates" xml:space="preserve">
+    <value>No eligible members or groups.</value>
+  </data>
+  <data name="CollectionAccess.BulkNeedsManager" xml:space="preserve">
+    <value>Every selected folder needs someone with permission to manage access.</value>
+  </data>
+  <data name="CollectionAccess.BulkSaved" xml:space="preserve">
+    <value>Access applied to {0} folders.</value>
+  </data>
+  <data name="CollectionAccess.BulkIncomplete" xml:space="preserve">
+    <value>Confirmed {0} of {1} folders. Reopen access settings to check the others.</value>
+  </data>
+  <data name="CollectionAccess.Title" xml:space="preserve">
+    <value>Manage access</value>
+  </data>
+  <data name="CollectionAccess.Loading" xml:space="preserve">
+    <value>Loading access…</value>
+  </data>
+  <data name="CollectionAccess.LoadFailed" xml:space="preserve">
+    <value>Couldn’t load access. Check the connection and reload.</value>
+  </data>
+  <data name="CollectionAccess.Empty" xml:space="preserve">
+    <value>No members or groups have direct access.</value>
+  </data>
+  <data name="CollectionAccess.View" xml:space="preserve">
+    <value>Can view</value>
+  </data>
+  <data name="CollectionAccess.ViewHidden" xml:space="preserve">
+    <value>Can view, hidden passwords</value>
+  </data>
+  <data name="CollectionAccess.Edit" xml:space="preserve">
+    <value>Can edit</value>
+  </data>
+  <data name="CollectionAccess.EditHidden" xml:space="preserve">
+    <value>Can edit, hidden passwords</value>
+  </data>
+  <data name="CollectionAccess.Manage" xml:space="preserve">
+    <value>Can manage</value>
+  </data>
+  <data name="CollectionAccess.Custom" xml:space="preserve">
+    <value>Custom access</value>
+  </data>
+  <data name="CollectionAccess.Group" xml:space="preserve">
+    <value>Group</value>
+  </data>
+  <data name="CollectionAccess.Member" xml:space="preserve">
+    <value>Member</value>
+  </data>
+  <data name="CollectionAccess.UnknownGroup" xml:space="preserve">
+    <value>Group {0}</value>
+  </data>
+  <data name="CollectionAccess.UnknownMember" xml:space="preserve">
+    <value>Member {0}</value>
+  </data>
+  <data name="CollectionAccess.PermissionFor" xml:space="preserve">
+    <value>Access for {0}</value>
+  </data>
+  <data name="CollectionAccess.Remove" xml:space="preserve">
+    <value>Remove access for {0}</value>
+  </data>
+  <data name="CollectionAccess.AddPrincipal" xml:space="preserve">
+    <value>Select a member or group</value>
+  </data>
+  <data name="CollectionAccess.Add" xml:space="preserve">
+    <value>Add access</value>
+  </data>
+  <data name="CollectionAccess.NeedsManager" xml:space="preserve">
+    <value>Keep at least one member or group with Can manage access.</value>
+  </data>
+  <data name="CollectionAccess.Reload" xml:space="preserve">
+    <value>Reload access</value>
+  </data>
+  <data name="CollectionAccess.Saved" xml:space="preserve">
+    <value>Shared folder access updated.</value>
+  </data>
+  <data name="CollectionAccess.Changed" xml:space="preserve">
+    <value>Access changed on the server. Reload before saving again.</value>
+  </data>
+  <data name="CollectionAccess.Unconfirmed" xml:space="preserve">
+    <value>The server did not confirm the update. Reload access to check the result.</value>
+  </data>
   <data name="Vault.NoMatchingItems" xml:space="preserve">
     <value>No matching items.</value>
   </data>
@@ -2348,9 +2574,6 @@
   <data name="Vault.Ownership" xml:space="preserve">
     <value>Ownership</value>
   </data>
-  <data name="Vault.PINAttemptsExhaustedUseYourMasterPassword" xml:space="preserve">
-    <value>PIN attempts exhausted. Use your master password.</value>
-  </data>
   <data name="Vault.PINUnlockEnabled" xml:space="preserve">
     <value>PIN unlock enabled.</value>
   </data>
@@ -2368,6 +2591,15 @@
   </data>
   <data name="Vault.PasswordCopied" xml:space="preserve">
     <value>Password copied.</value>
+  </data>
+  <data name="Vault.WeakPassword" xml:space="preserve">
+    <value>This password is weak.</value>
+  </data>
+  <data name="Vault.ReusedPassword" xml:space="preserve">
+    <value>This password is used in another login.</value>
+  </data>
+  <data name="Vault.WeakAndReusedPassword" xml:space="preserve">
+    <value>This password is weak and used in another login.</value>
   </data>
   <data name="Vault.PasswordHistory" xml:space="preserve">
     <value>Password history</value>
@@ -2447,6 +2679,12 @@
   <data name="Vault.SessionRevoked" xml:space="preserve">
     <value>The server revoked this session. Sign in again.</value>
   </data>
+  <data name="Vault.SessionRevokedCleanupFailed" xml:space="preserve">
+    <value>Sign in online to continue. Some local account files could not be removed.</value>
+  </data>
+  <data name="Vault.SessionRevokedStorageFailed" xml:space="preserve">
+    <value>Arcwarden could not save the sign-in requirement or remove all local files. Check file permissions before restarting.</value>
+  </data>
   <data name="Vault.SessionTimedOutSignedOut" xml:space="preserve">
     <value>Session timed out. Signed out.</value>
   </data>
@@ -2468,6 +2706,9 @@
   </data>
   <data name="Vault.SortDescending" xml:space="preserve">
     <value>Descending</value>
+  </data>
+  <data name="Vault.SortRelevance" xml:space="preserve">
+    <value>Relevance</value>
   </data>
   <data name="Vault.SortOption" xml:space="preserve">
     <value>{0} · {1}</value>
@@ -2832,6 +3073,63 @@
   <data name="Vault.ShowFewerFolders" xml:space="preserve">
     <value>Show less</value>
   </data>
+  <data name="Vault.NewSharedFolder" xml:space="preserve">
+    <value>New shared folder</value>
+  </data>
+  <data name="Vault.EditSharedFolder" xml:space="preserve">
+    <value>Edit shared folder</value>
+  </data>
+  <data name="Vault.SharedFolderUpdated" xml:space="preserve">
+    <value>Shared folder updated.</value>
+  </data>
+  <data name="Vault.EditSharedFolderUnconfirmed" xml:space="preserve">
+    <value>Could not confirm the update. Sync and check this folder before trying again.</value>
+  </data>
+  <data name="Vault.SharedFolderNestedPathEffect" xml:space="preserve">
+    <value>Nested folders retain their current paths.</value>
+  </data>
+  <data name="Vault.SharedFolderParent" xml:space="preserve">
+    <value>Parent folder</value>
+  </data>
+  <data name="Vault.OrganizationRoot" xml:space="preserve">
+    <value>Organization root</value>
+  </data>
+  <data name="Vault.SharedFolderCreatorAccess" xml:space="preserve">
+    <value>You are assigned management access. Organization-wide permissions still apply.</value>
+  </data>
+  <data name="Vault.SelectSharedFolders" xml:space="preserve">
+    <value>Select shared folders</value>
+  </data>
+  <data name="Vault.DeleteSharedFolders" xml:space="preserve">
+    <value>Delete shared folders</value>
+  </data>
+  <data name="Vault.ConfirmDeleteSharedFolders" xml:space="preserve">
+    <value>Permanently delete {0} shared folders from {1}? Items and unselected child folders remain in the organization. Members may lose access to items assigned only to the selected folders.</value>
+  </data>
+  <data name="Vault.SharedFoldersDeleted" xml:space="preserve">
+    <value>Deleted {0} shared folders.</value>
+  </data>
+  <data name="Vault.BulkDeleteSharedFoldersUnconfirmed" xml:space="preserve">
+    <value>The deletion result is uncertain. Sync and check the folders before trying again.</value>
+  </data>
+  <data name="Vault.BulkDeleteSharedFoldersRefreshed" xml:space="preserve">
+    <value>The deletion result is uncertain. The list shows the folders still available after sync.</value>
+  </data>
+  <data name="Vault.DeleteSharedFolder" xml:space="preserve">
+    <value>Delete shared folder</value>
+  </data>
+  <data name="Vault.ConfirmDeleteSharedFolder" xml:space="preserve">
+    <value>Permanently delete “{0}”? Items and child folders remain in the organization. Members may lose access to items assigned only to this folder.</value>
+  </data>
+  <data name="Vault.SharedFolderDeleted" xml:space="preserve">
+    <value>Shared folder deleted.</value>
+  </data>
+  <data name="Vault.DeleteSharedFolderUnconfirmed" xml:space="preserve">
+    <value>Could not confirm the shared folder was deleted. Sync and check before trying again.</value>
+  </data>
+  <data name="Vault.SharedFolderCreated" xml:space="preserve">
+    <value>Shared folder created.</value>
+  </data>
   <data name="Vault.NoSharedFolders" xml:space="preserve">
     <value>No shared folders are available.</value>
   </data>
@@ -2843,4 +3141,168 @@
     <value>Move {0} down</value>
     <comment>{0} = sidebar entry name.</comment>
   </data>
+  <data name="Settings.CheckPasswordExposure" xml:space="preserve">
+    <value>Check for exposed passwords</value>
+  </data>
+  <data name="Settings.CheckPasswordExposureHint" xml:space="preserve">
+    <value>Check when opening a login. Have I Been Pwned receives five characters of a password hash.</value>
+  </data>
+  <data name="Vault.CheckPasswordExposure" xml:space="preserve">
+    <value>Check for exposure</value>
+  </data>
+  <data name="Vault.CheckPasswordExposureHint" xml:space="preserve">
+    <value>Have I Been Pwned receives only the first five characters of the password hash.</value>
+  </data>
+  <data name="Vault.CheckingPasswordExposure" xml:space="preserve">
+    <value>Checking for known exposure…</value>
+  </data>
+  <data name="Vault.PasswordExposureFound" xml:space="preserve">
+    <value>This password has appeared in a known data breach.</value>
+  </data>
+  <data name="Vault.NoKnownPasswordExposure" xml:space="preserve">
+    <value>This password was not found in known breaches.</value>
+  </data>
+  <data name="Vault.PasswordExposureFailed" xml:space="preserve">
+    <value>The exposure check is unavailable. Try again.</value>
+  </data>
+  <data name="Vault.PasswordChangeWebsite" xml:space="preserve">
+    <value>Change password on this website</value>
+  </data>
+  <data name="Vault.ChangePassword" xml:space="preserve">
+    <value>Change password</value>
+  </data>
+  <data name="Vault.OpenPasswordChangeWebsite" xml:space="preserve">
+    <value>Open website home page</value>
+  </data>
+  <data name="MasterPassword.Change" xml:space="preserve">
+    <value>Change master password</value>
+  </data>
+  <data name="MasterPassword.SettingsHint" xml:space="preserve">
+    <value>Update the password used to sign in to this account.</value>
+  </data>
+  <data name="MasterPassword.SignInAgainHint" xml:space="preserve">
+    <value>Sign in again with your new password after saving.</value>
+  </data>
+  <data name="MasterPassword.Current" xml:space="preserve">
+    <value>Current master password</value>
+  </data>
+  <data name="MasterPassword.New" xml:space="preserve">
+    <value>New master password</value>
+  </data>
+  <data name="MasterPassword.EnterCurrent" xml:space="preserve">
+    <value>Enter your current master password.</value>
+  </data>
+  <data name="MasterPassword.RequireDifferent" xml:space="preserve">
+    <value>Choose a different master password.</value>
+  </data>
+  <data name="MasterPassword.IncorrectCurrent" xml:space="preserve">
+    <value>The current master password is incorrect.</value>
+  </data>
+  <data name="MasterPassword.InvalidReplacement" xml:space="preserve">
+    <value>Choose a different password that meets your organization's requirements.</value>
+  </data>
+  <data name="MasterPassword.ServerRejected" xml:space="preserve">
+    <value>The server rejected the change. Check the password and hint requirements.</value>
+  </data>
+  <data name="MasterPassword.Unavailable" xml:space="preserve">
+    <value>Unable to change the master password. Check the connection or server support.</value>
+  </data>
+  <data name="MasterPassword.PrepareFailed" xml:space="preserve">
+    <value>Local sign-in settings could not be saved. Try again before changing your password.</value>
+  </data>
+  <data name="MasterPassword.CacheCleanupFailed" xml:space="preserve">
+    <value>The local cached vault could not be removed. Sign in online before accessing this account again.</value>
+  </data>
+  <data name="MasterPassword.Changed" xml:space="preserve">
+    <value>Master password changed. Sign in again with your new password.</value>
+  </data>
+  <data name="MasterPassword.Unconfirmed" xml:space="preserve">
+    <value>The server may have changed your password. Try signing in with the new password first.</value>
+  </data>
+  <data name="Transfer.PasskyImportHint" xml:space="preserve">
+    <value>In Passky, export an unencrypted JSON backup.</value>
+  </data>
+  <data name="Transfer.OnePasswordWindowsSv" xml:space="preserve">
+    <value>1Password 6 and 7 for Windows (.sv)</value>
+  </data>
+  <data name="Transfer.OnePasswordWindowsSvHint" xml:space="preserve">
+    <value>Choose a .sv export from 1Password 6 or 7 for Windows.</value>
+  </data>
+  <data name="AccountPasskeys.Title" xml:space="preserve">
+    <value>Account passkeys</value>
+  </data>
+  <data name="AccountPasskeys.SettingsHint" xml:space="preserve">
+    <value>Manage passkeys used to sign in to this account.</value>
+  </data>
+  <data name="AccountPasskeys.Loading" xml:space="preserve">
+    <value>Loading passkeys…</value>
+  </data>
+  <data name="AccountPasskeys.Working" xml:space="preserve">
+    <value>Waiting for verification…</value>
+  </data>
+  <data name="AccountPasskeys.Empty" xml:space="preserve">
+    <value>No passkeys registered for this account.</value>
+  </data>
+  <data name="AccountPasskeys.New" xml:space="preserve">
+    <value>New passkey</value>
+  </data>
+  <data name="AccountPasskeys.Create" xml:space="preserve">
+    <value>Create in Windows</value>
+  </data>
+  <data name="AccountPasskeys.OpenWeb" xml:space="preserve">
+    <value>Manage or remove on the web</value>
+  </data>
+  <data name="AccountPasskeys.Reload" xml:space="preserve">
+    <value>Reload</value>
+  </data>
+  <data name="AccountPasskeys.EncryptionEnabled" xml:space="preserve">
+    <value>Unlock enabled</value>
+  </data>
+  <data name="AccountPasskeys.EncryptionAvailable" xml:space="preserve">
+    <value>Unlock supported</value>
+  </data>
+  <data name="AccountPasskeys.AuthenticationOnly" xml:space="preserve">
+    <value>Sign-in only</value>
+  </data>
+  <data name="AccountPasskeys.EncryptionUnknown" xml:space="preserve">
+    <value>Unlock status unavailable</value>
+  </data>
+  <data name="AccountPasskeys.Name" xml:space="preserve">
+    <value>Passkey name</value>
+  </data>
+  <data name="AccountPasskeys.EnableEncryption" xml:space="preserve">
+    <value>Use for vault unlock</value>
+  </data>
+  <data name="AccountPasskeys.EncryptionUnavailable" xml:space="preserve">
+    <value>This authenticator did not return an unlock key. Clear the unlock option to save it for sign-in.</value>
+  </data>
+  <data name="AccountPasskeys.Created" xml:space="preserve">
+    <value>Account passkey created.</value>
+  </data>
+  <data name="AccountPasskeys.Unconfirmed" xml:space="preserve">
+    <value>The server did not confirm the new passkey. Check the list before creating another.</value>
+  </data>
+  <data name="AccountPasskeys.Unsupported" xml:space="preserve">
+    <value>Passkey management is unavailable on this server or while offline.</value>
+  </data>
+  <data name="AccountPasskeys.WindowsFailed" xml:space="preserve">
+    <value>Windows could not create or verify the passkey.</value>
+  </data>
+  <data name="AccountPasskeys.Rejected" xml:space="preserve">
+    <value>The server declined the request. Check account policy and try again.</value>
+  </data>
+  <data name="AccountPasskeys.Failed" xml:space="preserve">
+    <value>Could not complete the passkey operation.</value>
+  </data>
+  <data name="SitePasskeys.Title" xml:space="preserve"><value>Windows passkey provider</value></data>
+  <data name="SitePasskeys.Summary" xml:space="preserve"><value>Windows suggests saved website accounts while the vault is unlocked.</value></data>
+  <data name="SitePasskeys.Manage" xml:space="preserve"><value>Manage in Windows</value></data>
+  <data name="SitePasskeys.RegistrationFailed" xml:space="preserve"><value>Windows couldn't register Arcwarden as a passkey provider.</value></data>
+  <data name="SitePasskeys.SignIn" xml:space="preserve"><value>Sign in with a passkey</value></data>
+  <data name="SitePasskeys.Save" xml:space="preserve"><value>Save a passkey</value></data>
+  <data name="SitePasskeys.Replace" xml:space="preserve"><value>Replace passkey</value></data>
+  <data name="SitePasskeys.SaveTo" xml:space="preserve"><value>Save to</value></data>
+  <data name="SitePasskeys.UseLogin" xml:space="preserve"><value>Use login</value></data>
+  <data name="SitePasskeys.NewLogin" xml:space="preserve"><value>Create a new login</value></data>
+  <data name="SitePasskeys.ReplaceItem" xml:space="preserve"><value>{0} (replace existing passkey)</value></data>
 </root>

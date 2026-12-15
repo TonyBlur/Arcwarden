@@ -26,7 +26,11 @@ public sealed class VaultCacheStore
         _freeSpace = freeSpace;
     }
 
-    public bool Exists(AccountProfile account) => File.Exists(CachePath(account));
+    public bool Exists(AccountProfile account)
+    {
+        var path = CachePath(account);
+        return File.Exists(path) && !IsRevoked(path);
+    }
 
     internal static string Binding(AccountProfile account)
     {
@@ -38,12 +42,28 @@ public sealed class VaultCacheStore
 
     private string CachePath(AccountProfile account) => Path.Combine(_directory, Binding(account) + ".vault");
 
+    private static string RevocationPath(string path) => path + ".revoked";
+
+    private static bool IsRevoked(string path)
+    {
+        try
+        {
+            _ = File.GetAttributes(RevocationPath(path));
+            return true;
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return false; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return true; }
+    }
+
     public async Task SaveAsync(VaultSession session, CancellationToken cancellation)
     {
         await _gate.WaitAsync(cancellation).ConfigureAwait(false);
         string? temporary = null;
         try
         {
+            var destination = CachePath(session.CacheAccount);
+            var revoked = IsRevoked(destination);
+            if (revoked && session.IsOffline) throw new VaultInputException();
             var captured = await Task.Run(session.EncodeCache, cancellation).ConfigureAwait(false);
             var size = captured.Size;
             if (size > MaximumBytes) throw new IOException("The encrypted vault cache exceeds the size limit.");
@@ -52,7 +72,6 @@ public sealed class VaultCacheStore
                 throw new IOException("Not enough space to save the encrypted vault cache.");
             cancellation.ThrowIfCancellationRequested();
             Directory.CreateDirectory(_directory);
-            var destination = CachePath(session.CacheAccount);
             temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
             await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 65536, FileOptions.Asynchronous | FileOptions.WriteThrough))
@@ -63,6 +82,8 @@ public sealed class VaultCacheStore
             cancellation.ThrowIfCancellationRequested();
             if (!session.MatchesCacheEpoch(captured.Epoch)) throw new OperationCanceledException("The vault locked while saving its cache.");
             File.Move(temporary, destination, overwrite: true);
+            // The old snapshot stays blocked until a newly authenticated one is on disk.
+            if (revoked) File.Delete(RevocationPath(destination));
         }
         finally
         {
@@ -77,22 +98,59 @@ public sealed class VaultCacheStore
 
     public async Task<VaultSession?> UnlockAsync(BitwardenClient client, AccountProfile account, string password, CancellationToken cancellation)
     {
+        if (account.RequireOnlineSignIn) return null;
+        var path = CachePath(account);
         byte[] data;
         await _gate.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
-            await using var input = new FileStream(CachePath(account), FileMode.Open, FileAccess.Read, FileShare.Read,
+            if (IsRevoked(path)) return null;
+            await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
                 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
             if (input.Length is <= 0 or > MaximumBytes) throw new IOException("The encrypted vault cache is invalid.");
             data = new byte[checked((int)input.Length)];
             await input.ReadExactlyAsync(data, cancellation).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
-        try { return await Task.Run(() => VaultSession.DecodeCacheAsync(client, account, password, data, cancellation), cancellation).ConfigureAwait(false); }
+        try
+        {
+            var session = await Task.Run(() => VaultSession.DecodeCacheAsync(client, account, password, data, cancellation),
+                cancellation).ConfigureAwait(false);
+            if (session is null || !IsRevoked(path) && File.Exists(path)) return session;
+            session.Dispose();
+            return null;
+        }
         catch (Exception error) when (error is CryptographicException or JsonException or FormatException or InvalidOperationException
             or BitwardenException { Problem: BitwardenProblem.UnsupportedEncryption })
         { return null; }
         finally { CryptographicOperations.ZeroMemory(data); }
+    }
+
+    internal async Task RevokeAsync(AccountProfile account, CancellationToken cancellation)
+    {
+        var path = CachePath(account);
+        await _gate.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            cancellation.ThrowIfCancellationRequested();
+            _ = File.GetAttributes(path);
+            try
+            {
+                // Record revocation before deletion, which can fail if the vault file is open.
+                using var marker = new FileStream(RevocationPath(path), FileMode.OpenOrCreate, FileAccess.Write,
+                    FileShare.Read, 1, FileOptions.WriteThrough);
+                marker.Flush(flushToDisk: true);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Removing the old cache also prevents offline unlock if the marker cannot be saved.
+                File.Delete(path);
+                return;
+            }
+            File.Delete(path);
+        }
+        catch (Exception error) when (error is DirectoryNotFoundException or FileNotFoundException) { }
+        finally { _gate.Release(); }
     }
 
     public async Task DeleteAsync(AccountProfile account, CancellationToken cancellation)
@@ -101,7 +159,9 @@ public sealed class VaultCacheStore
         try
         {
             cancellation.ThrowIfCancellationRequested();
-            File.Delete(CachePath(account));
+            var path = CachePath(account);
+            File.Delete(path);
+            File.Delete(RevocationPath(path));
         }
         catch (DirectoryNotFoundException) { }
         finally { _gate.Release(); }

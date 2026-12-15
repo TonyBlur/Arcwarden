@@ -12,7 +12,7 @@ public sealed partial class VaultSession
 
     public bool CanImportOrganizationVault
     {
-        get { lock (_state) return _key is not null && !_offline && _v2Keys is null && !WritesPersonalBlobs; }
+        get { lock (_state) return _key is not null && !_offline && (_v2Keys is null || WritesPersonalBlobs); }
     }
 
     private OrganizationImportTarget? FindOrganizationImportTarget(Guid organizationId, Guid collectionId)
@@ -22,7 +22,8 @@ public sealed partial class VaultSession
             Guid.TryParse(collection.Text("id"), out var id) && id == collectionId).Take(2).ToArray();
         if (matches.Length != 1 || !Guid.TryParse(matches[0].Text("organizationId"), out var owner)
             || owner != organizationId || !CanManageCollection(matches[0])
-            || matches[0].Text("name") is not { Length: > 0 } name) return null;
+            || matches[0].Text("name") is not { Length: > 0 } name
+            || !HasOrganizationAccess(matches[0]) || !SupportsOrganizationWrites(organizationId)) return null;
         var memberships = _snapshot.Body.Object("profile").Array("organizations").Where(entry =>
             Guid.TryParse(entry.Text("id"), out var id) && id == organizationId).Take(2).ToArray();
         if (memberships.Length != 1 || memberships[0].Field("enabled").ValueKind == JsonValueKind.False

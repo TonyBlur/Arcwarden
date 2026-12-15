@@ -19,12 +19,13 @@ internal sealed partial class VaultWindow
         int Revision, Action<bool> ChangeHello, Action<bool> ChangePin, Action ChangeShortcut,
         SessionTimeoutSettings Timeout, SessionTimeoutPolicy TimeoutPolicy,
         Action<Func<SessionTimeoutSettings, SessionTimeoutSettings>> SaveTimeout,
-        bool CapturePolicyFailed, int CaptureRevision, Action<bool> ChangeScreenCapture, Action ReviewDeviceLogins);
+        bool CapturePolicyFailed, int CaptureRevision, Action<bool> ChangeScreenCapture, Action ReviewDeviceLogins,
+        Action? ChangeMasterPassword, Action? ManagePasskeys);
 
     private static Element SettingsPage(UiText t, Preferences preferences, Action<Preferences> save,
         StartupState startup, Action<bool> changeStartup, BrowserRegistrations browsers, int browserToggleRevision, Action<bool> changeBrowser,
         bool sshAgentUnavailable, Action<bool> changeSshAgent, Action<SshAgentPrompt> changeSshPrompt,
-        SecuritySettings security, AccountProfile account, PageScrollPosition scrollPosition, HashSet<string> expandedSections,
+        SecuritySettings security, Action? manageSitePasskeys, AccountProfile account, PageScrollPosition scrollPosition, HashSet<string> expandedSections,
         Action<Func<Preferences, Preferences>> saveSidebar, Action<Func<AccountProfile, AccountProfile>> saveAccount)
     {
         var canEditSecurity = security.Unlocked && security.Idle;
@@ -93,7 +94,10 @@ internal sealed partial class VaultWindow
                 Row("\uE71E", t.Get("Settings.DisplayZoom"), null,
                     Choice(t.Get("Settings.DisplayZoom"), Preferences.ZoomOptions.Select(percent => t.Format("Settings.ZoomPercent", percent)).ToArray(),
                         Array.IndexOf(Preferences.ZoomOptions, preferences.ZoomPercent),
-                        index => save(preferences with { ZoomPercent = Preferences.ZoomOptions[index] })))), expandedSections, "appearance")),
+                        index => save(preferences with { ZoomPercent = Preferences.ZoomOptions[index] })))), expandedSections, "appearance"),
+                Row("\uE8C8", t.Get("Settings.ShowVaultQuickCopy"), t.Get("Settings.ShowVaultQuickCopyHint"),
+                    Switch(t.Get("Settings.ShowVaultQuickCopy"), preferences.ShowVaultQuickCopy,
+                        enabled => save(preferences with { ShowVaultQuickCopy = enabled })))),
             Section(t.Get("Settings.Sidebar"), RememberExpansion(SidebarSettings(t, preferences, saveSidebar), expandedSections, "sidebar")),
             Section(t.Get("Settings.Security"),
                 security.Unlocked ? null : SettingsDescription(t.Get("Settings.UnlockToChangeSecurityHint")),
@@ -136,9 +140,16 @@ internal sealed partial class VaultWindow
                         : t.Get("Settings.ScreenCaptureHint"),
                     Switch(t.Get("Settings.AllowScreenCapture"), preferences.AllowScreenCapture,
                         security.ChangeScreenCapture).IsEnabled(canEditSecurity).WithKey($"screen-capture-{security.CaptureRevision}")),
+                security.ChangeMasterPassword is null ? null : SettingsLinkRow("\uE72E", t.Get("MasterPassword.Change"),
+                    t.Get("MasterPassword.SettingsHint"), t.Get("MasterPassword.Change"), security.ChangeMasterPassword).IsEnabled(canEditSecurity),
+                security.ManagePasskeys is null ? null : SettingsLinkRow("\uE72E", t.Get("AccountPasskeys.Title"),
+                    t.Get("AccountPasskeys.SettingsHint"), t.Get("AccountPasskeys.Title"), security.ManagePasskeys).IsEnabled(canEditSecurity),
                 SettingsLinkRow("\uE7F4", t.Get("DeviceLogin.Devices"), t.Get("DeviceLogin.SettingsHint"),
                     t.Get("DeviceLogin.Devices"), security.ReviewDeviceLogins).IsEnabled(canEditSecurity)),
             Section(t.Get("Settings.AccountPreferences"),
+                Row("\uE7BA", t.Get("Settings.CheckPasswordExposure"), t.Get("Settings.CheckPasswordExposureHint"),
+                    Switch(t.Get("Settings.CheckPasswordExposure"), account.CheckPasswordExposureAutomatically,
+                        enabled => saveAccount(profile => profile with { CheckPasswordExposureAutomatically = enabled })).IsEnabled(canEditSecurity)),
                 Row("\uE77F", t.Get("Settings.ClearClipboard"), t.Get("Settings.ClearClipboardHint"),
                     Choice(t.Get("Settings.ClearClipboard"), Preferences.ClipboardClearOptions.Select(seconds => ClipboardDelay(t, seconds)).ToArray(),
                         Array.IndexOf(Preferences.ClipboardClearOptions, account.ClipboardClearSeconds),
@@ -158,6 +169,8 @@ internal sealed partial class VaultWindow
                     Switch(t.Get("Settings.AutomaticSync"), preferences.AutomaticSync,
                         enabled => save(preferences with { AutomaticSync = enabled }))),
                 BrowserRow(),
+                manageSitePasskeys is null ? null : Row("\uE8D7", t.Get("SitePasskeys.Title"), t.Get("SitePasskeys.Summary"),
+                    Button(t.Get("SitePasskeys.Manage"), manageSitePasskeys).CornerRadius(Radius).IsEnabled(canEditSecurity)),
                 Row("\uE8D7", t.Get("SshAgent.Enable"),
                     t.Get(preferences.SshAgentEnabled && sshAgentUnavailable ? "SshAgent.Unavailable" : "SshAgent.EnableHint"),
                     Switch(t.Get("SshAgent.Enable"), preferences.SshAgentEnabled, changeSshAgent).IsEnabled(canEditSecurity)),

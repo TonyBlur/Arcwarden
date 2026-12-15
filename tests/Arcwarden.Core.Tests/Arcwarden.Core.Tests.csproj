@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -16,6 +17,12 @@
     <Compile Include="../../src/Arcwarden/Vault/VaultNotificationProtocol.cs" Link="VaultNotificationProtocol.cs" />
     <Compile Include="../../src/Arcwarden/Vault/VaultNotificationSocket.cs" Link="VaultNotificationSocket.cs" />
     <Compile Include="../../src/Arcwarden/Accounts/UnlockSyncGate.cs" Link="UnlockSyncGate.cs" />
+    <Compile Include="../../src/Arcwarden/Accounts/WindowsPasskeyRequest.cs" Link="WindowsPasskeyRequest.cs" />
+    <Compile Include="../../src/Arcwarden/Accounts/WindowsPasskeyResponse.cs" Link="WindowsPasskeyResponse.cs" />
+    <Compile Include="../../src/Arcwarden/Accounts/WindowsPasskeyAuthenticator.cs" Link="WindowsPasskeyAuthenticator.cs" />
+    <Compile Include="../../src/Arcwarden/Accounts/WindowsPasskeyLocalServer.cs" Link="WindowsPasskeyLocalServer.cs" />
+    <Compile Include="../../src/Arcwarden/Accounts/WindowsPasskeyDiscovery.cs" Link="WindowsPasskeyDiscovery.cs" />
+    <Compile Include="../../src/Arcwarden/Vault/VaultReconnectGate.cs" Link="VaultReconnectGate.cs" />
     <Compile Include="../../src/Arcwarden/Vault/StagedAttachment.cs" Link="StagedAttachment.cs" />
   </ItemGroup>
 </Project>

@@ -5,6 +5,7 @@ using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hooks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using NativeFocusManager = Microsoft.UI.Xaml.Input.FocusManager;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using static Arcwarden.UiStyle;
@@ -23,17 +24,22 @@ internal sealed partial class VaultWindow
     private const double VaultRowIconGap = 10;
     private const double VaultRowActionsWidth = 3 * ActionGlyphSize + 2 * VaultRowActionGap;
 
-    private static GridElement VaultListViewport(Element list, PageScrollPosition scrollPosition) =>
+    private static GridElement VaultListViewport(Element list, PageScrollPosition scrollPosition,
+        Action<Border>? configure = null) =>
         Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
-            Border(list).Set(control => scrollPosition.Attach(control)).Grid(row: 0, column: 0),
+            Border(list).Set(control =>
+            {
+                scrollPosition.Attach(control);
+                configure?.Invoke(control);
+            }).Grid(row: 0, column: 0),
             Border(null).Set(ScrollEdgeFade.AttachList).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0));
 
     private static CheckBoxElement VaultSelectionBox(CheckBoxElement box, string label, bool enabled) =>
         box.MinWidth(30).Width(30).VAlign(VerticalAlignment.Center).Margin(0, 0, 4, 0)
             .AutomationName(label).IsEnabled(enabled);
 
-    private sealed record VaultRowProps(VaultProps Vault, VaultItem Item, bool Selected, bool Editing, bool Checked,
-        Action View, Action Edit, Action CloneItem, Action Delete, Action Attachments, Action ChangeOwnership, Action Share, Action<bool> Check,
+    private sealed record VaultRowProps(VaultProps Vault, VaultItem Item, bool Selected, bool Editing, bool Checked, bool ShowQuickCopy,
+        Action View, Action Edit, Action CloneItem, Action Delete, Action Attachments, Action ChangeOwnership, Action Share, Action<bool, bool> Check,
         Action<VaultMutation> Mutate, Action CopyPassword, Action CopyTotp, Action<string> CopyField, Action<string> CopyItemField);
 
     private sealed class VaultRow : Component<VaultRowProps>
@@ -59,7 +65,8 @@ internal sealed partial class VaultWindow
                             .TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis)).Margin(VaultRowIconGap, 0, 0, 0).Grid(row: 0, column: 1)), p.View)
                 .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(HorizontalAlignment.Stretch)
                 .AutomationName(item.Name).CornerRadius(Radius).Padding(VaultRowNamePadding)
-                .BorderThickness(VaultRowNameBorder).IsEnabled(!p.Editing));
+                .BorderThickness(VaultRowNameBorder).IsEnabled(!p.Editing)
+                .Set(button => button.Tag = VaultListKeyboard.Target.Open));
 
             var actions = new List<VaultAction>
             {
@@ -67,6 +74,10 @@ internal sealed partial class VaultWindow
             };
             if (item.CanShare && !vault.Busy)
                 actions.Add(new(t.Get("Sharing.ShareViaLink"), "\uE72D", p.Share));
+            var archive = !vault.Busy && !item.IsDeleted && item.CanArchive
+                ? new VaultAction(item.IsArchived ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
+                    () => p.Mutate(item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive))
+                : null;
             if (item.CanModify && !vault.Busy)
             {
                 if (item.IsDeleted)
@@ -85,41 +96,56 @@ internal sealed partial class VaultWindow
                     if (item.CanClone) actions.Add(new(t.Get("Vault.Clone"), "\uE8C8", p.CloneItem));
                     if (item is { Editable: true, IsArchived: false, CanReadSensitive: true, OrganizationId: not null })
                         actions.Add(new(t.Get("Ownership.EditCollections"), "\uE8B7", p.ChangeOwnership));
-                    else if (item is { Editable: true, IsArchived: false, OrganizationId: null }
+                    else if (item is { Editable: true, IsArchived: false, CanReadSensitive: true, OrganizationId: null }
                         && vault.Vault.Collections.Any(collection => collection.CanAddItems))
                         actions.Add(new(t.Get("Ownership.MoveToOrganization"), "\uE8DE", p.ChangeOwnership));
-                    if (item.CanArchive) actions.Add(new(item.IsArchived ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
-                        () => p.Mutate(item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive)));
+                    if (archive is not null) actions.Add(archive);
                     if (item.CanDelete) actions.Add(new(t.Get("Common.Delete"), "\uE74D", p.Delete, Destructive: true));
                 }
             }
-            else if (item.CanReadSensitive) actions.Add(new(t.Get("Common.Attachments"), "\uE723", p.Attachments));
+            else
+            {
+                if (item.CanReadSensitive) actions.Add(new(t.Get("Common.Attachments"), "\uE723", p.Attachments));
+                if (archive is not null) actions.Add(archive);
+            }
 
+            var username = item.UserName is { Length: > 0 } user
+                ? new VaultAction(t.Get("Vault.CopyUsername"), "\uE77B", () => p.CopyField(user)) : null;
+            var password = item.CanCopyPassword
+                ? new VaultAction(t.Get("Vault.CopyPassword"), "\uE192", p.CopyPassword) : null;
+            var code = item.HasTotp
+                ? new VaultAction(t.Get("Vault.CopyVerificationCode"), "\uE916", p.CopyTotp) : null;
             var copy = new List<VaultAction>();
-            if (item.UserName is { Length: > 0 } user)
-                copy.Add(new(t.Get("Vault.CopyUsername"), "\uE77B", () => p.CopyField(user)));
-            if (item.CanCopyPassword)
-                copy.Add(new(t.Get("Vault.CopyPassword"), "\uE192", p.CopyPassword));
+            if (username is not null) copy.Add(username);
+            if (password is not null) copy.Add(password);
             if (item.Website is { Length: > 0 } address)
                 copy.Add(new(t.Get("Vault.CopyWebsite"), "\uE774", () => p.CopyField(address)));
-            if (item.HasTotp)
-                copy.Add(new(t.Get("Vault.CopyVerificationCode"), "\uE916", p.CopyTotp));
+            if (code is not null) copy.Add(code);
             foreach (var field in item.CopyFields ?? [])
             {
                 var label = VaultEditor.FieldLabel(t, field);
                 copy.Add(new(t.Format("Vault.CopyField", label), "\uE8C8", () => p.CopyItemField(field)));
             }
 
-            var row = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                VaultSelectionBox(CheckBox(p.Checked, p.Check), t.Format("Vault.SelectItem", item.Name),
-                    !p.Editing && !vault.Busy && item.CanModify).Grid(row: 0, column: 0),
+            static ButtonElement? QuickButton(VaultAction? action) =>
+                action is null ? null : ActionGlyph(action.Text, action.Glyph, action.Invoke);
+            var quickCopy = p.ShowQuickCopy && !p.Editing && (username is not null || password is not null || code is not null)
+                ? HStack(VaultRowActionGap, QuickButton(username), QuickButton(password), QuickButton(code))
+                    .VAlign(VerticalAlignment.Center).OnMountAdd(VaultRowHighlight.AttachQuickCopy)
+                : null;
+
+            var row = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Auto], rows: [GridSize.Auto],
+                VaultSelectionBox(CheckBox(p.Checked, check => p.Check(check, VaultListKeyboard.IsDown(Windows.System.VirtualKey.Shift))),
+                    t.Format("Vault.SelectItem", item.Name), !p.Editing && !vault.Busy && CanSelectForBatch(item))
+                    .Set(box => box.Tag = VaultListKeyboard.Target.Check).Grid(row: 0, column: 0),
                 name.Grid(row: 0, column: 1),
+                quickCopy?.Grid(row: 0, column: 2),
                 HStack(VaultRowActionGap,
                     ActionGlyph(t.Get("Vault.OpenWebsite"), "\uE8A7", () => OpenWebsite(website))
                         .IsEnabled(!p.Editing && website is not null),
                     ActionMenu(ActionGlyph(t.Get("Common.Copy"), "\uE8C8").IsEnabled(!p.Editing && copy.Count > 0), copy),
                     ActionMenu(ActionGlyph(t.Get("Vault.MoreActions"), "\uE712").IsEnabled(!p.Editing), actions, more))
-                    .Margin(6, 0, 0, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2));
+                    .Margin(6, 0, 0, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 3));
             return HighlightVaultRow(Border(row).Padding(VaultRowPadding, 0).CornerRadius(Radius)
                 .Margin(0, 0, VaultRowEndMargin, 4), p.Selected)
                 .OnRightTapped((sender, args) =>
@@ -141,6 +167,7 @@ internal sealed partial class VaultWindow
         private readonly Border _row;
         private bool _selected;
         private bool _hovered;
+        private FrameworkElement? _quickCopy;
 
         private VaultRowHighlight(Border row)
         {
@@ -152,6 +179,51 @@ internal sealed partial class VaultWindow
 
         internal static VaultRowHighlight For(Border row) => Rows.GetValue(row, static control => new(control));
 
+        internal static void AttachQuickCopy(FrameworkElement panel)
+        {
+            // Keep the group's measured width while hidden so the item text doesn't move on hover.
+            panel.Opacity = 0;
+            panel.IsHitTestVisible = false;
+            VaultRowHighlight? owner = null;
+            panel.Loaded += (_, _) =>
+            {
+                if (panel.Parent is not Grid { Parent: Border row }) return;
+                owner = For(row);
+                owner._quickCopy = panel;
+                row.GotFocus += owner.RefreshQuickCopyFocus;
+                row.LostFocus += owner.RefreshQuickCopyFocus;
+                owner.ApplyQuickCopy();
+            };
+            panel.Unloaded += (_, _) =>
+            {
+                if (owner is null) return;
+                owner._row.GotFocus -= owner.RefreshQuickCopyFocus;
+                owner._row.LostFocus -= owner.RefreshQuickCopyFocus;
+                if (ReferenceEquals(owner._quickCopy, panel)) owner._quickCopy = null;
+                owner = null;
+            };
+        }
+
+        private void RefreshQuickCopyFocus(object sender, RoutedEventArgs args) => ApplyQuickCopy();
+
+        private void ApplyQuickCopy()
+        {
+            if (_quickCopy is not { } panel) return;
+            var show = _hovered || HasKeyboardFocus();
+            panel.Opacity = show ? 1 : 0;
+            panel.IsHitTestVisible = show;
+        }
+
+        private bool HasKeyboardFocus()
+        {
+            if (_row.XamlRoot is not { } root
+                || NativeFocusManager.GetFocusedElement(root) is not Control { FocusState: FocusState.Keyboard or FocusState.Programmatic } focused)
+                return false;
+            for (DependencyObject? element = focused; element is not null; element = VisualTreeHelper.GetParent(element))
+                if (ReferenceEquals(element, _row)) return true;
+            return false;
+        }
+
         internal void SetSelected(bool selected)
         {
             _selected = selected;
@@ -162,6 +234,7 @@ internal sealed partial class VaultWindow
         {
             _hovered = hovered;
             Apply();
+            ApplyQuickCopy();
         }
 
         private void Apply()

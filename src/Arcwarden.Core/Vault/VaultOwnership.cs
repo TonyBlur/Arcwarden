@@ -67,7 +67,7 @@ public sealed partial class VaultSession
             finally { ForgetOwnershipSource(id); }
             await RefreshAfterOwnershipWriteAsync(token, cancellation).ConfigureAwait(false);
             return true;
-        }, cancellation);
+        }, cancellation, allowV2: true);
     }
 
     public Task MoveItemToOrganizationAsync(Guid id, DateTimeOffset? revision, Guid organization,
@@ -89,7 +89,7 @@ public sealed partial class VaultSession
             await TransferOwnershipAsync(token, id, organization, collections, fingerprint, epoch, cancellation).ConfigureAwait(false);
             await RefreshAfterOwnershipWriteAsync(token, cancellation).ConfigureAwait(false);
             return true;
-        }, cancellation);
+        }, cancellation, allowV2: true, accessEpoch: epoch);
     }
 
     public Task MoveItemsToOrganizationAsync(IReadOnlyList<(Guid Id, DateTimeOffset? Revision)> items, Guid organization,
@@ -156,7 +156,7 @@ public sealed partial class VaultSession
                 if (epoch != _itemAccessEpoch || ItemDate(cipher.Text("revisionDate")) != target.Revision
                     || EditFingerprint(cipher) != fingerprints[target.Id]) throw new VaultInputException();
             }
-        }, cancellation, accessEpoch: epoch);
+        }, cancellation, allowV2: true, accessEpoch: epoch);
     }
 
     public Task AssignItemsToCollectionsAsync(IReadOnlyList<(Guid Id, DateTimeOffset? Revision)> items, Guid organization,
@@ -261,7 +261,7 @@ public sealed partial class VaultSession
                 sharedNeedsRefresh = wrote = true;
                 attempted = false;
             }
-        }, cancellation, accessEpoch: epoch);
+        }, cancellation, allowV2: true, accessEpoch: epoch);
 
         static bool WasRejected(Exception error) => error is BitwardenException { Problem: BitwardenProblem.SessionExpired }
             or HttpRequestException { StatusCode: >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError };
@@ -320,8 +320,12 @@ public sealed partial class VaultSession
             cancellation.ThrowIfCancellationRequested();
             string? legacy;
             lock (_state)
-                legacy = RequireOwnershipSource(id, personal: true).Array("attachments")
+            {
+                var cipher = RequireOwnershipSource(id, personal: true);
+                legacy = cipher.Array("attachments")
                     .FirstOrDefault(attachment => string.IsNullOrEmpty(attachment.Text("key"))).Text("id");
+                if (_v2Keys is not null && legacy is not null) throw new VaultInputException();
+            }
             if (legacy is null) break;
             if (!upgraded.Add(legacy)) throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
             await UpgradeLegacyAttachmentAsync(token, id, legacy, fingerprint, epoch, cancellation).ConfigureAwait(false);
@@ -341,9 +345,24 @@ public sealed partial class VaultSession
             {
                 destinationKey = OrganizationDestinationKey(organization, collections, userKey);
                 sourceKey = ItemKey(cipher, userKey);
+                var fieldKey = sourceKey ?? userKey;
                 payload = CopyProperties(cipher, EditableRequestFields);
                 payload.Remove("collectionIds");
-                ReencryptOwnershipFields(payload, sourceKey ?? userKey, itemKey);
+                if (BitwardenCipherBlob.IsPresent(cipher))
+                {
+                    var type = cipher.Number("type");
+                    using var blob = BitwardenCipherBlob.Open(cipher.Text("data")!, fieldKey, TypeNames[type - 1]);
+                    var clear = blob.CloneContent();
+                    if (clear.Any(field => field.Key is not ("name" or "notes" or "fields" or "passwordHistory" or "typeData")))
+                        throw new VaultInputException();
+                    WritePlainBlobContent(payload, clear, type);
+                    TransformItem(payload, itemKey, encrypt: true);
+                }
+                else
+                {
+                    if (_v2Keys is not null && fieldKey.Length == 32) throw new VaultInputException();
+                    ReencryptOwnershipFields(payload, fieldKey, itemKey, requireAuthenticated: _v2Keys is not null);
+                }
                 payload["key"] = BitwardenCrypto.WrapSymmetricKey(itemKey, destinationKey);
                 payload["organizationId"] = organization.ToString();
                 payload["encryptedFor"] = _snapshot.UserId;
@@ -353,13 +372,17 @@ public sealed partial class VaultSession
                 {
                     var attachmentId = attachment.Text("id");
                     if (!ValidAttachmentId(attachmentId) || attachments.ContainsKey(attachmentId!)) throw new VaultInputException();
-                    var fileKey = BitwardenCrypto.UnwrapSymmetricKey(attachment.Text("key") ?? throw new VaultInputException(), sourceKey ?? userKey);
+                    var wrappedFileKey = attachment.Text("key") ?? throw new VaultInputException();
+                    var encryptedName = attachment.Text("fileName") ?? throw new VaultInputException();
+                    if (_v2Keys is not null && (wrappedFileKey.StartsWith("0.", StringComparison.Ordinal)
+                        || encryptedName.StartsWith("0.", StringComparison.Ordinal))) throw new VaultInputException();
+                    var fileKey = BitwardenCrypto.UnwrapSymmetricKey(wrappedFileKey, fieldKey);
                     try
                     {
                         if (fileKey.Length != 64) throw new VaultInputException();
                         attachments[attachmentId!] = new JsonObject
                         {
-                            ["fileName"] = EncryptVaultText(BitwardenCrypto.DecryptText(attachment.Text("fileName"), sourceKey ?? userKey)
+                            ["fileName"] = EncryptVaultText(BitwardenCrypto.DecryptText(encryptedName, fieldKey)
                                 ?? throw new VaultInputException(), itemKey),
                             ["key"] = BitwardenCrypto.WrapSymmetricKey(fileKey, itemKey),
                         };
@@ -388,17 +411,23 @@ public sealed partial class VaultSession
     private JsonElement RequireOwnershipSource(Guid id, bool personal)
     {
         var cipher = FindCipher(id);
-        if (_key is null || !CanReadSecrets(cipher) || !CanEdit(cipher, cipher.Number("type")) || cipher.Text("deletedDate") is not null
-            || (cipher.Text("organizationId") is null) != personal) throw new VaultInputException();
+        if (_key is null || !CanReadSecrets(cipher) || !CanEditVaultItem(cipher, cipher.Number("type"))
+            || cipher.Text("deletedDate") is not null || (cipher.Text("organizationId") is null) != personal
+            || personal && cipher.Text("archivedDate") is not null) throw new VaultInputException();
         return cipher;
     }
 
     private async Task RefreshOwnershipSnapshotAsync(string token, CancellationToken cancellation)
     {
         long epoch;
-        lock (_state) epoch = _itemAccessEpoch;
-        var snapshot = await _client.FetchVaultAsync(_account, token, cancellation).ConfigureAwait(false);
-        ApplySnapshot(snapshot, keys: null, epoch, cancellation);
+        bool modern;
+        lock (_state)
+        {
+            epoch = _itemAccessEpoch;
+            modern = _v2Keys is not null;
+        }
+        var result = await _client.FetchAuthenticatedVaultAsync(_account, token, modern, cancellation).ConfigureAwait(false);
+        ApplySnapshot(result.Snapshot, result.Keys, epoch, cancellation);
     }
 
     private async Task RefreshAfterOwnershipWriteAsync(string token, CancellationToken cancellation)
@@ -459,7 +488,7 @@ public sealed partial class VaultSession
 
     private static JsonArray GuidArray(IEnumerable<Guid> ids) => new(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray());
 
-    private static void ReencryptOwnershipFields(JsonObject payload, byte[] oldKey, byte[] newKey)
+    private static void ReencryptOwnershipFields(JsonObject payload, byte[] oldKey, byte[] newKey, bool requireAuthenticated)
     {
         foreach (var property in new[] { "name", "notes" }.Concat(SecretParts))
             if (payload[property] is { } node) Transform(node, replacement => payload[property] = replacement);
@@ -467,7 +496,8 @@ public sealed partial class VaultSession
         {
             if (node is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 2 && text[1] == '.' && char.IsAsciiDigit(text[0]))
             {
-                if (text[0] is not ('0' or '2' or '7')) throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
+                if (text[0] is not ('0' or '2' or '7') || requireAuthenticated && text[0] == '0')
+                    throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
                 var clear = BitwardenCrypto.DecryptTextBytes(text, oldKey);
                 try { replace(JsonValue.Create(BitwardenCrypto.EncryptText(clear, newKey))); }
                 finally { CryptographicOperations.ZeroMemory(clear); }

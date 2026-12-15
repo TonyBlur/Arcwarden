@@ -14,12 +14,17 @@ public sealed partial class VaultSession
         get { lock (_state) return WritesPersonalBlobs && !_offline && AllowsPersonalOwnership; }
     }
 
-    private bool CanEditVaultItem(JsonElement cipher, int type) => _v2Keys is null ? CanEdit(cipher, type)
-        : WritesPersonalBlobs && IsSupportedItemType(type)
-            && cipher.Field("organizationId").ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+    private bool CanEditVaultItem(JsonElement cipher, int type)
+    {
+        if (_v2Keys is null) return CanEdit(cipher, type);
+        if (cipher.Field("organizationId").ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+            return Guid.TryParse(cipher.Text("organizationId"), out var organization)
+                && SupportsOrganizationWrites(organization) && CanEdit(cipher, type);
+        return WritesPersonalBlobs && IsSupportedItemType(type)
             && (BitwardenCipherBlob.IsPresent(cipher) ? HasEditPermission(cipher) : CanEdit(cipher, type));
+    }
 
-    private Task<Guid> CreatePersonalBlobAsync(VaultEditDraft draft, string name, CancellationToken cancellation, bool requireId)
+    private Task<Guid> CreatePersonalBlobAsync(VaultEditDraft draft, string name, CancellationToken cancellation, bool requireId, SitePasskeyWrite? sitePasskey)
     {
         var vaultKey = RequireVaultKey();
         var itemKey = RandomNumberGenerator.GetBytes(64);
@@ -30,6 +35,7 @@ public sealed partial class VaultSession
             lock (_state)
             {
                 if (_key is null || !CanCreatePersonalBlobItems || draft.OrganizationId is not null
+                    || sitePasskey is { } registration && registration.Epoch != _itemAccessEpoch
                     || draft.CollectionIds is { Count: > 0 }) throw new VaultInputException();
                 accessEpoch = _itemAccessEpoch;
                 var type = new JsonObject { ["type"] = TypeNames[draft.Type - 1] };
@@ -37,8 +43,7 @@ public sealed partial class VaultSession
                 if (draft.CloneSource is { } source)
                 {
                     var original = FindCipher(source);
-                    if (!CanReadSecrets(original) || !CanEditVaultItem(original, draft.Type) || original.Text("deletedDate") is not null
-                        || original.Number("type") != draft.Type || original.Text("revisionDate") != draft.Revision)
+                    if (!CloneSourceMatches(original, draft.Type, draft.Revision, draft.ContentFingerprint))
                         throw new VaultInputException();
                     using var content = OpenCipherContent(original, vaultKey, draft.Type);
                     if (!content.IsBlob && !content.HasAuthenticatedFieldKey) throw new VaultInputException();
@@ -48,6 +53,7 @@ public sealed partial class VaultSession
                 }
                 var blob = new JsonObject { ["name"] = name, ["typeData"] = type };
                 ApplyBlobDraft(blob, type, draft, name);
+                if (sitePasskey is not null) ApplySitePasskey(type, sitePasskey, encryptionKey: null);
                 if (draft.Type == 5)
                     foreach (var field in new[] { "privateKey", "publicKey", "fingerprint" })
                         if (type[field] is null) type[field] = "";
@@ -64,7 +70,7 @@ public sealed partial class VaultSession
         return SendCreatedItemAsync(draft, payload, cancellation, requireId, allowV2: true, accessEpoch: accessEpoch);
     }
 
-    private Task UpdatePersonalBlobAsync(VaultEditDraft draft, string name, CancellationToken cancellation)
+    private Task UpdatePersonalBlobAsync(VaultEditDraft draft, string name, CancellationToken cancellation, SitePasskeyWrite? sitePasskey)
     {
         var vaultKey = RequireVaultKey();
         byte[]? itemKey = null, replacementKey = null;
@@ -77,6 +83,8 @@ public sealed partial class VaultSession
             {
                 var cipher = FindCipher(draft.Id);
                 if (!CanReadSecrets(cipher) || !CanEditVaultItem(cipher, draft.Type) || cipher.Number("type") != draft.Type
+                    || sitePasskey is { } registration && registration.Epoch != _itemAccessEpoch
+                    || sitePasskey is SitePasskeyCounterWrite counter && !counter.Matches(cipher)
                     || (cipher.Text("revisionDate") != draft.Revision && draft.ContentFingerprint != EditFingerprint(cipher))
                     || draft.OrganizationId is not null || draft.CollectionIds is { Count: > 0 })
                     throw new VaultInputException();
@@ -90,14 +98,17 @@ public sealed partial class VaultSession
                 using var legacy = existingBlob ? null : SnapshotMigrationContent(edited, legacyBuffer = new());
                 var previous = blob?.Content ?? legacy!.RootElement;
                 var type = edited["typeData"]!.AsObject();
-                ApplyBlobDraft(edited, type, draft, name);
-                RecordPasswordChanges(previous, previous.Object("typeData"), edited, type, draft, key: null);
+                var onlyCounter = sitePasskey is SitePasskeyCounterWrite;
+                if (!onlyCounter) ApplyBlobDraft(edited, type, draft, name);
+                if (sitePasskey is not null) ApplySitePasskey(type, sitePasskey, encryptionKey: null);
+                if (!onlyCounter) RecordPasswordChanges(previous, previous.Object("typeData"), edited, type, draft, key: null);
                 // Older field-based records without an item key used the user key.
                 if (!existingBlob && itemKey is null)
                     replacementKey = RandomNumberGenerator.GetBytes(64);
                 var wrapped = replacementKey is null ? cipher.Text("key") : BitwardenCrypto.WrapSymmetricKey(replacementKey, vaultKey);
-                payload = PersonalBlobPayload(draft, cipher, vaultKey, wrapped,
-                    BitwardenCipherBlob.Seal(edited, replacementKey ?? key),
+                var sealedData = BitwardenCipherBlob.Seal(edited, replacementKey ?? key);
+                if (sitePasskey is SitePasskeyCounterWrite counted) counted.EncryptedReceipt = sealedData;
+                payload = PersonalBlobPayload(draft, cipher, vaultKey, wrapped, sealedData,
                     replacementKey is null ? null : (key, replacementKey));
             }
         }
@@ -107,6 +118,22 @@ public sealed partial class VaultSession
             if (replacementKey is not null) CryptographicOperations.ZeroMemory(replacementKey);
             legacyBuffer?.Clear();
             CryptographicOperations.ZeroMemory(vaultKey);
+        }
+
+        if (sitePasskey is SitePasskeyCounterWrite expected)
+        {
+            return WithAccessAsync(token =>
+            {
+                lock (_state)
+                {
+                    var current = FindCipher(draft.Id);
+                    if (!expected.Matches(current) || !CanUseSitePasskey(current)
+                        || !CanEditVaultItem(current, draft.Type)) throw new VaultInputException();
+                }
+                cancellation.ThrowIfCancellationRequested();
+                return _client.SendAsync(_account, token, HttpMethod.Put, $"ciphers/{draft.Id}", payload,
+                    cancellation, expectJson: false);
+            }, cancellation, allowV2: true, accessEpoch: accessEpoch);
         }
 
         return WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{draft.Id}", payload, cancellation, allowV2: true, accessEpoch: accessEpoch);

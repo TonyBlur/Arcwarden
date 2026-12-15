@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Arcwarden.Core;
 
-internal static class OwnershipChecks
+internal static partial class OwnershipChecks
 {
     public static async Task RunAsync()
     {
@@ -180,6 +180,7 @@ internal static class OwnershipChecks
         }
         await CheckBulkTransfersAsync(token);
         await CheckSharedCollectionAssignmentAsync(token);
+        await CheckV2TransfersAsync(token);
         Console.WriteLine("PASS: bulk collection assignment, preflight, partial outcomes, and local eviction.");
         Console.WriteLine("PASS: collection assignment and access loss; modern and legacy transfers with 32/64-byte user keys; history, passkeys and future fields; attachment authentication, migration ordering, rollback, stale edits, lock, upload/delete/share failures and post-commit sync failure.");
     }
@@ -293,10 +294,11 @@ internal static class OwnershipChecks
 
         Console.WriteLine("PASS: bulk same-organization and mixed assignment, delta preservation, permission and freshness checks, last-collection removal and partial-write reconciliation.");
 
-        static (Guid, DateTimeOffset?)[] Targets(VaultSession session, params Guid[] ids) =>
-            session.ReadItems().Items.Where(item => ids.Contains(item.Id)).OrderBy(item => item.OrganizationId is not null)
-                .Select(item => (item.Id, item.Modified)).ToArray();
     }
+
+    private static (Guid, DateTimeOffset?)[] Targets(VaultSession session, params Guid[] ids) =>
+        session.ReadItems().Items.Where(item => ids.Contains(item.Id)).OrderBy(item => item.OrganizationId is not null)
+            .Select(item => (item.Id, item.Modified)).ToArray();
 
     private static async Task CheckBulkTransfersAsync(CancellationToken token)
     {
@@ -444,22 +446,50 @@ internal static class OwnershipChecks
         private readonly Guid _user = Guid.NewGuid();
         private readonly AccountProfile _account = new(Guid.NewGuid(), "ownership@example.invalid", AccountServer.SelfHosted, "https://ownership.invalid");
         private readonly string _privateKey, _organizationKey;
+        private readonly JsonObject? _modernKeys;
+        private readonly string _userEnvelope = "synthetic envelope";
         private bool _ownershipWritten, _sharedVisible = true;
         private int _slots;
 
-        internal OwnershipServer(bool wrapped = true, bool legacyFile = false, int keyBytes = 64)
+        internal OwnershipServer(bool wrapped = true, bool legacyFile = false, int keyBytes = 64, bool modern = false)
         {
-            UserKey = RandomNumberGenerator.GetBytes(keyBytes);
-            SourceKey = wrapped ? RandomNumberGenerator.GetBytes(64) : null;
+            UserKey = modern ? BitwardenCoseCrypto.CreateAccountKey() : RandomNumberGenerator.GetBytes(keyBytes);
+            SourceKey = wrapped || modern ? RandomNumberGenerator.GetBytes(64) : null;
             using var rsa = RSA.Create(2048);
-            var pkcs8 = rsa.ExportPkcs8PrivateKey();
-            try { _privateKey = Message(pkcs8, UserKey); }
-            finally { CryptographicOperations.ZeroMemory(pkcs8); }
+            if (modern)
+            {
+                _modernKeys = BitwardenV2AccountState.CreateRegistrationKeys(UserKey);
+                _privateKey = _modernKeys["userKeyEncryptedAccountPrivateKey"]!.GetValue<string>();
+                rsa.ImportSubjectPublicKeyInfo(Convert.FromBase64String(_modernKeys["accountPublicKey"]!.GetValue<string>()), out _);
+                var master = Rfc2898DeriveBytes.Pbkdf2("Synthetic V2 transfer"u8,
+                    Encoding.UTF8.GetBytes(_account.Email), 6000, HashAlgorithmName.SHA256, 32);
+                try { _userEnvelope = BitwardenCrypto.WrapUserKey(UserKey, master); }
+                finally { CryptographicOperations.ZeroMemory(master); }
+            }
+            else
+            {
+                var pkcs8 = rsa.ExportPkcs8PrivateKey();
+                try { _privateKey = Message(pkcs8, UserKey); }
+                finally { CryptographicOperations.ZeroMemory(pkcs8); }
+            }
             _organizationKey = "3." + Convert.ToBase64String(rsa.Encrypt(OrganizationKey, RSAEncryptionPadding.OaepSHA256));
-            Source = Item(Personal, SourceKey ?? UserKey);
-            Source["key"] = SourceKey is null ? null : Message(SourceKey, UserKey);
-            SecondSource = Item(SecondPersonal, UserKey);
-            SecondSource["name"] = Text("Synthetic source 2", UserKey);
+            Source = modern ? BlobItem(Personal, "Synthetic source", SourceKey!) : Item(Personal, SourceKey ?? UserKey);
+            Source["key"] = SourceKey is null ? null : BitwardenCrypto.WrapSymmetricKey(SourceKey, UserKey);
+            if (modern)
+            {
+                var secondKey = RandomNumberGenerator.GetBytes(64);
+                try
+                {
+                    SecondSource = BlobItem(SecondPersonal, "Synthetic source 2", secondKey);
+                    SecondSource["key"] = BitwardenCrypto.WrapSymmetricKey(secondKey, UserKey);
+                }
+                finally { CryptographicOperations.ZeroMemory(secondKey); }
+            }
+            else
+            {
+                SecondSource = Item(SecondPersonal, UserKey);
+                SecondSource["name"] = Text("Synthetic source 2", UserKey);
+            }
             SharedSource = Item(Shared, OrganizationKey);
             SharedSource["organizationId"] = Organization.ToString();
             SharedSource["collectionIds"] = new JsonArray(CollectionA.ToString());
@@ -503,8 +533,51 @@ internal static class OwnershipChecks
             ["passwordHistory"] = new JsonArray((JsonNode)new JsonObject { ["password"] = Text("synthetic previous password", key) }),
         };
 
+        private static JsonObject BlobItem(Guid id, string name, byte[] key)
+        {
+            var content = new JsonObject
+            {
+                ["name"] = name,
+                ["notes"] = "Synthetic encrypted transfer note",
+                ["typeData"] = new JsonObject
+                {
+                    ["type"] = "login", ["username"] = "synthetic user", ["password"] = "synthetic transfer password",
+                    ["totp"] = "JBSWY3DPEHPK3PXP", ["passwordRevisionDate"] = "2026-11-07T11:50:00Z",
+                    ["uris"] = new JsonArray((JsonNode)new JsonObject { ["uri"] = "https://transfer.example.invalid/", ["match"] = 2 }),
+                    ["fido2Credentials"] = new JsonArray((JsonNode)new JsonObject
+                    {
+                        ["credentialId"] = "synthetic credential", ["keyType"] = "public-key",
+                        ["keyAlgorithm"] = "ECDSA", ["keyCurve"] = "P-256", ["keyValue"] = "synthetic passkey private material",
+                        ["rpId"] = "transfer.example.invalid", ["rpName"] = "Synthetic RP", ["userName"] = "Synthetic passkey user",
+                        ["counter"] = 1, ["discoverable"] = true, ["creationDate"] = "2026-11-07T11:00:00Z",
+                    }),
+                },
+                ["fields"] = new JsonArray((JsonNode)new JsonObject { ["name"] = "Hidden", ["value"] = "synthetic hidden value", ["type"] = 1 }),
+                ["passwordHistory"] = new JsonArray((JsonNode)new JsonObject { ["password"] = "synthetic previous password", ["lastUsedDate"] = "2026-11-07T10:00:00Z" }),
+            };
+            return new JsonObject
+            {
+                ["id"] = id.ToString(), ["type"] = 1, ["edit"] = true, ["viewPassword"] = true,
+                ["revisionDate"] = "2026-11-07T12:00:00Z", ["reprompt"] = 0,
+                ["data"] = BitwardenCipherBlob.Seal(content, key),
+            };
+        }
+
+        internal void AddUnknownBlobField()
+        {
+            using var blob = BitwardenCipherBlob.Open(Source["data"]!.GetValue<string>(), SourceKey!, "login");
+            var content = blob.CloneContent();
+            content["unknownField"] = "synthetic unknown top-level content";
+            Source["data"] = BitwardenCipherBlob.Seal(content, SourceKey!);
+        }
+
         internal VaultSession Open(HttpClient http) => new(new BitwardenClient(http), _account, "synthetic ownership token", null,
-            new VaultSnapshot(_user, Snapshot()), UserKey.ToArray(), "synthetic envelope");
+            new VaultSnapshot(_user, Snapshot()), UserKey.ToArray(), _userEnvelope,
+            unlockKdf: _modernKeys is null ? null : new KdfParameters(0, 6000, 0, 0, _account.Email),
+            v2Keys: _modernKeys is null ? null : V2AccountKeys.Parse(JsonElement.Parse(AccountKeys().ToJsonString())));
+
+        private JsonObject AccountKeys() => new() { ["accountKeys"] = _modernKeys?.DeepClone() };
+
         private JsonElement Snapshot()
         {
             var collections = new JsonArray();
@@ -519,9 +592,11 @@ internal static class OwnershipChecks
             if (_sharedVisible) ciphers.Add(SharedSource.DeepClone());
             using var document = JsonDocument.Parse(new JsonObject
             {
-                ["profile"] = new JsonObject { ["id"] = _user.ToString(), ["email"] = _account.Email, ["key"] = "synthetic envelope",
-                    ["privateKey"] = _privateKey, ["organizations"] = new JsonArray((JsonNode)new JsonObject { ["id"] = Organization.ToString(),
+                ["profile"] = new JsonObject { ["id"] = _user.ToString(), ["email"] = _account.Email, ["key"] = _userEnvelope,
+                    ["privateKey"] = _modernKeys is null ? _privateKey : null, ["accountKeys"] = _modernKeys?.DeepClone(),
+                    ["organizations"] = new JsonArray((JsonNode)new JsonObject { ["id"] = Organization.ToString(),
                         ["name"] = "Synthetic team", ["key"] = _organizationKey, ["status"] = 2, ["enabled"] = OrganizationEnabled }) },
+                ["userDecryption"] = _modernKeys is null ? null : new JsonObject { ["userKeyId"] = BitwardenCoseCrypto.KeyId(UserKey) },
                 ["ciphers"] = ciphers, ["collections"] = collections, ["folders"] = new JsonArray(),
             }.ToJsonString()); return document.RootElement.Clone();
         }
@@ -534,6 +609,7 @@ internal static class OwnershipChecks
         {
             if (request.RequestUri?.Host != "ownership.invalid") throw new Exception("Unexpected ownership test destination");
             var path = request.RequestUri.AbsolutePath;
+            if (path == "/api/accounts/keys" && _modernKeys is not null) return Json(AccountKeys());
             if (path == "/api/sync")
             {
                 SyncRequests++;
@@ -599,6 +675,8 @@ internal static class OwnershipChecks
                 var cipher = envelope["cipher"]!.AsObject();
                 Check(DateTimeOffset.Parse(cipher["lastKnownRevisionDate"]!.ToString()) == DateTimeOffset.Parse(source["revisionDate"]!.ToString()),
                     "Transfer must send the latest post-migration revision");
+                // The field-based share replaces the previous whole-item payload.
+                if (cipher["data"] is null) source.Remove("data");
                 foreach (var pair in cipher) if (pair.Key != "attachments2") source[pair.Key] = pair.Value?.DeepClone();
                 if (cipher["attachments2"] is JsonObject metadata)
                     foreach (var record in source["attachments"]!.AsArray().OfType<JsonObject>())
