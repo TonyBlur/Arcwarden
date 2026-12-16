@@ -171,15 +171,26 @@ internal static partial class BrowserBridge
                 if (!enabled && !IsOwned(value, target)) continue;
                 if (!SameValue(ReadValue(user, path), value)) throw new IOException("Browser registration changed during update.");
                 if (enabled && IsOwned(value, target)) continue;
-                using var key = user.CreateSubKey(path);
-                if (enabled) key.SetValue(null, target.ManifestPath, RegistryValueKind.String);
-                else key.DeleteValue("", throwOnMissingValue: false);
+                using (var key = user.CreateSubKey(path))
+                {
+                    if (enabled) key.SetValue(null, target.ManifestPath, RegistryValueKind.String);
+                    else key.DeleteValue("", throwOnMissingValue: false);
+                }
+                if (!enabled) DeleteIfEmptySubKey(user, path);
                 changed.Add((target, path, value));
             }
 
             var expected = enabled ? BrowserRegistration.On : BrowserRegistration.Off;
             if (targets.Any(target => Read(target, user) != expected))
                 throw new IOException("Browser registration did not take effect.");
+            if (!enabled)
+            {
+                foreach (var target in targets)
+                {
+                    try { File.Delete(target.ManifestPath); }
+                    catch (Exception cleanup) when (RegistrationError(cleanup)) { }
+                }
+            }
             return expected;
         }
         catch (Exception error) when (RegistrationError(error))
@@ -221,6 +232,19 @@ internal static partial class BrowserBridge
             File.Move(temporary, target.ManifestPath, overwrite: true);
         }
         finally { File.Delete(temporary); }
+    }
+
+    private static void DeleteIfEmptySubKey(RegistryKey root, string path)
+    {
+        try
+        {
+            using var key = root.OpenSubKey(path, writable: false);
+            if (key is null || key.ValueCount != 0 || key.SubKeyCount != 0) return;
+        }
+        catch (Exception error) when (RegistrationError(error)) { return; }
+
+        try { root.DeleteSubKey(path, throwOnMissingSubKey: false); }
+        catch (Exception error) when (RegistrationError(error)) { }
     }
 
     private static bool RegistrationError(Exception error) =>

@@ -3266,7 +3266,7 @@
   <data name="SitePasskeys.NewLogin" xml:space="preserve"><value>创建新的登录项目</value></data>
   <data name="SitePasskeys.ReplaceItem" xml:space="preserve"><value>{0}（替换现有通行密钥）</value></data>
   <data name="PasswordHealth.Title" xml:space="preserve"><value>密码健康</value></data>
-  <data name="PasswordHealth.Hint" xml:space="preserve"><value>查看密码库中的弱密码、重复密码和已泄露登录密码。</value></data>
+  <data name="PasswordHealth.Hint" xml:space="preserve"><value>查看密码库中的弱密码、重复密码、不安全网址和已泄露登录项目。</value></data>
   <data name="PasswordHealth.PremiumRequiredTitle" xml:space="preserve"><value>需要 Bitwarden Premium</value></data>
   <data name="PasswordHealth.PremiumRequired" xml:space="preserve"><value>全局密码健康报告仅适用于具备 Bitwarden Premium 功能的账户。</value></data>
   <data name="PasswordHealth.FilterAll" xml:space="preserve"><value>全部问题 ({0})</value></data>

@@ -239,6 +239,19 @@ public sealed partial class VaultSession : IDisposable
         }
     }
 
+    internal void ReleaseTrayViewCaches()
+    {
+        lock (_state)
+        {
+            if (_disposed) return;
+            _displayedItems = null;
+            _displayDelta = null;
+            ClearAdvancedSearchIndexLocked();
+            _reusedPasswords = null;
+            _passwordHealthReport = null;
+        }
+    }
+
     private void ClearViewStateLocked()
     {
         _displayedItems = null;

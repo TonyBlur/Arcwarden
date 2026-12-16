@@ -66,6 +66,7 @@ var suites = new (string Name, Func<Task> Run)[]
     ($"{nameof(V2SignInChecks)}.VerifyLegacyItemSendsAsync", V2SignInChecks.VerifyLegacyItemSendsAsync),
     (nameof(AliasGeneratorChecks), AliasGeneratorChecks.RunAsync),
     (nameof(GeneratorOptionsChecks), GeneratorOptionsChecks.RunAsync),
+    Synchronous(nameof(StorageHygieneChecks), StorageHygieneChecks.Run),
 };
 
 if (args is ["--list"])

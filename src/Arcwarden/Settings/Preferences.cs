@@ -86,12 +86,16 @@ internal sealed record Preferences
         _ => null,
     };
 
-    public static Preferences Load()
+    public static Preferences Load() => Load(out _);
+
+    public static Preferences Load(out bool loadedFromDisk)
     {
+        loadedFromDisk = false;
         try
         {
             if (File.Exists(FilePath) && JsonSerializer.Deserialize(File.ReadAllText(FilePath), PreferencesJsonContext.Default.Preferences) is { } saved)
             {
+                loadedFromDisk = true;
                 var accounts = (saved.Accounts ?? []).Where(account => account is not null && account.IsValid())
                     .DistinctBy(account => account.Id)
                     .Select(account => account with

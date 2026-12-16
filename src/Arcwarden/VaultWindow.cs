@@ -1707,7 +1707,9 @@ internal sealed partial class VaultWindow : Component
             if (!trayViewReleased) return () => { };
             invokingFolder.Current = null;
             _activity.Dispose();
+            _sidebarDrag.Clear();
             WebsiteIconCache.Clear();
+            foreach (var active in _sessions.Values) active.ReleaseTrayViewCaches();
             var reclaim = new CancellationTokenSource();
             _ = TrayMemory.ReclaimAsync(reclaim.Token);
             return () =>
