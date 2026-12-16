@@ -48,6 +48,7 @@ internal sealed partial class VaultWindow : Component
     private readonly Dictionary<(Guid Account, string Page), PageScrollPosition> _pageScrollPositions = [];
     private readonly VaultBrowseState _vaultBrowse = new();
     private readonly HashSet<string> _expandedSettingsSections = [];
+    private readonly SidebarDrag _sidebarDrag = new();
     private readonly SessionActivity _activity = new();
     private readonly GeneratorHistory _generatorHistory = new();
 
@@ -537,6 +538,7 @@ internal sealed partial class VaultWindow : Component
             setOpenItem(null);
             routedShortcut.Current = null;
             _vaultBrowse.Clear();
+            _sidebarDrag.Clear();
 
             WebsiteIconCache.Clear();
             deviceLoginNotifications.Current?.Clear();
@@ -1755,7 +1757,7 @@ internal sealed partial class VaultWindow : Component
                     {
                         if (CanChangeSecurity() && session.CanListAccountPasskeys) setPasskeySession(session);
                     } : null), _passkeyServerAvailable ? ManageSitePasskeys : null, account!, pageScroll,
-                _expandedSettingsSections, change =>
+                _expandedSettingsSections, _sidebarDrag, change =>
                 {
                     if (IsCurrentUnlockedView()) PersistPreferences(change(_preferences), preserveNotice: true);
                 }, change =>

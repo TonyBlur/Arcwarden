@@ -26,7 +26,7 @@ internal sealed partial class VaultWindow
         StartupState startup, Action<bool> changeStartup, BrowserRegistrations browsers, int browserToggleRevision, Action<bool> changeBrowser,
         bool sshAgentUnavailable, Action<bool> changeSshAgent, Action<SshAgentPrompt> changeSshPrompt,
         SecuritySettings security, Action? manageSitePasskeys, AccountProfile account, PageScrollPosition scrollPosition, HashSet<string> expandedSections,
-        Action<Func<Preferences, Preferences>> saveSidebar, Action<Func<AccountProfile, AccountProfile>> saveAccount)
+        SidebarDrag sidebarDrag, Action<Func<Preferences, Preferences>> saveSidebar, Action<Func<AccountProfile, AccountProfile>> saveAccount)
     {
         var canEditSecurity = security.Unlocked && security.Idle;
         var timeout = security.Timeout;
@@ -98,7 +98,7 @@ internal sealed partial class VaultWindow
                 Row("\uE8C8", t.Get("Settings.ShowVaultQuickCopy"), t.Get("Settings.ShowVaultQuickCopyHint"),
                     Switch(t.Get("Settings.ShowVaultQuickCopy"), preferences.ShowVaultQuickCopy,
                         enabled => save(preferences with { ShowVaultQuickCopy = enabled })))),
-            Section(t.Get("Settings.Sidebar"), RememberExpansion(SidebarSettings(t, preferences, saveSidebar), expandedSections, "sidebar")),
+            Section(t.Get("Settings.Sidebar"), RememberExpansion(SidebarSettings(t, preferences, sidebarDrag, saveSidebar), expandedSections, "sidebar")),
             Section(t.Get("Settings.Security"),
                 security.Unlocked ? null : SettingsDescription(t.Get("Settings.UnlockToChangeSecurityHint")),
                 Row("\uE917", t.Get("Settings.SessionTimeout"), timeoutHelp,
@@ -214,42 +214,62 @@ internal sealed partial class VaultWindow
             .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);
     }
 
-    private static ExpanderElement SidebarSettings(UiText t, Preferences preferences, Action<Func<Preferences, Preferences>> save)
+    private static ExpanderElement SidebarSettings(UiText t, Preferences preferences, SidebarDrag sidebarDrag,
+        Action<Func<Preferences, Preferences>> save)
     {
-        Element Group(string heading, SidebarEntry[] entries, bool separated)
+        Element Group(string groupKey, string heading, SidebarEntry[] entries, bool separated)
         {
             var order = entries.Select(entry => entry.Tag).ToArray();
             var byTag = entries.ToDictionary(entry => entry.Tag, StringComparer.Ordinal);
             var rows = ResolveSidebarOrder(order, preferences.SidebarItemOrder);
             return VStack(5, Subtitle(heading).TextWrapping().Margin(0, separated ? 12 : 0, 0, 0),
-                VStack(5, rows.Select((tag, index) =>
+                VStack(5, rows.Select(tag =>
                 {
                     var entry = byTag[tag];
                     var label = entry.Label;
-                    var actions = HStack(3,
-                        ActionGlyph(t.Format("Settings.MoveSidebarUp", label), "\uE74A", () =>
-                            save(current => MoveSidebarItem(current, order, tag, -1))).IsEnabled(index > 0),
-                        ActionGlyph(t.Format("Settings.MoveSidebarDown", label), "\uE74B", () =>
-                            save(current => MoveSidebarItem(current, order, tag, 1))).IsEnabled(index < rows.Length - 1),
-                        Switch(t.Format("Settings.ShowSidebarItem", label), ShowSidebarItem(preferences, tag), enabled =>
+                    var grip = ActionGlyph(t.Format("Settings.ReorderSidebarItem", label), "\uE76F")
+                        .ToolTip(t.Get("Settings.DragToReorderHint"))
+                        .VAlign(VerticalAlignment.Center)
+                        .Set(button => sidebarDrag.BindGrip(button, groupKey, tag, step =>
+                        {
+                            var moved = false;
                             save(current =>
                             {
-                                if (ShowSidebarItem(current, tag) == enabled) return current;
-                                return current with
-                                {
-                                    HiddenSidebarItems = enabled ? current.HiddenSidebarItems.Where(key => key != tag).ToArray()
-                                        : [.. current.HiddenSidebarItems, tag],
-                                };
-                            })).Margin(8, 0, -12, 0));
-                    return Row(entry.Glyph, label, null, actions).WithKey(tag);
+                                var next = MoveSidebarItem(current, order, tag, step);
+                                moved = !ReferenceEquals(next, current);
+                                return next;
+                            });
+                            return moved;
+                        }));
+                    var toggle = Switch(t.Format("Settings.ShowSidebarItem", label), ShowSidebarItem(preferences, tag), enabled =>
+                        save(current =>
+                        {
+                            if (ShowSidebarItem(current, tag) == enabled) return current;
+                            return current with
+                            {
+                                HiddenSidebarItems = enabled ? current.HiddenSidebarItems.Where(key => key != tag).ToArray()
+                                    : [.. current.HiddenSidebarItems, tag],
+                            };
+                        }));
+                    var content = Grid(columns: [GridSize.Auto, GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                        grip.Grid(row: 0, column: 0),
+                        Glyph(entry.Glyph, 18).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
+                        BodyStrong(label).TextWrapping().TextTrimming(TextTrimming.None).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2),
+                        toggle.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 3)) with { ColumnSpacing = 10 };
+                    return Border(content).Padding(12).CornerRadius(Radius)
+                        .Background(Theme.Ref("CardBackgroundFillColorDefaultBrush"))
+                        .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"))
+                        .MinHeight(56).WithKey(tag)
+                        .Set(border => sidebarDrag.BindRow(border, groupKey, tag, targetTag =>
+                            save(current => MoveSidebarItemTo(current, order, tag, targetTag))));
                 }).ToArray()));
         }
 
         return ExpandableSettings("\uE700", t.Get("Settings.CustomizeSidebar"), t.Get("Settings.SidebarCustomizationHint"),
-            Group(t.Get("Settings.VaultCategories"), VaultSidebarEntries(t), separated: false),
-            Group(t.Get("Vault.ItemTypes"), VaultTypes.Select(type =>
+            Group("vault", t.Get("Settings.VaultCategories"), VaultSidebarEntries(t), separated: false),
+            Group("types", t.Get("Vault.ItemTypes"), VaultTypes.Select(type =>
                 new SidebarEntry(TypePrefix + type, ItemType(t, type), ItemGlyph(type))).ToArray(), separated: true),
-            Group(t.Get("Settings.Tools"), ToolSidebarEntries(t), separated: true),
+            Group("tools", t.Get("Settings.Tools"), ToolSidebarEntries(t), separated: true),
             Button(t.Get("Settings.ResetSidebarDefaults"), () => save(current => current with
             {
                 HiddenSidebarItems = [], SidebarItemOrder = [], CollapsedSidebarGroups = new Preferences().CollapsedSidebarGroups,
@@ -263,14 +283,23 @@ internal sealed partial class VaultWindow
         var index = Array.IndexOf(order, tag);
         var target = index + step;
         if (index < 0 || target < 0 || target >= order.Length) return current;
+        return MoveSidebarItemTo(current, defaults, tag, order[target]);
+    }
 
-        (order[index], order[target]) = (order[target], order[index]);
+    private static Preferences MoveSidebarItemTo(Preferences current, string[] defaults, string sourceTag, string targetTag)
+    {
+        if (sourceTag == targetTag) return current;
+        var order = ResolveSidebarOrder(defaults, current.SidebarItemOrder).ToList();
+        var from = order.IndexOf(sourceTag);
+        var to = order.IndexOf(targetTag);
+        if (from < 0 || to < 0 || from == to) return current;
+        order.RemoveAt(from);
+        order.Insert(to, sourceTag);
         return current with
         {
             SidebarItemOrder = [.. current.SidebarItemOrder.Where(key => !defaults.Contains(key, StringComparer.Ordinal)), .. order],
         };
     }
-
     private static ExpanderElement RememberExpansion(ExpanderElement expander, HashSet<string> sections, string name) =>
         (expander with { IsExpanded = sections.Contains(name) }).IsExpandedChanged(expanded =>
         {
