@@ -3347,4 +3347,7 @@
   <data name="MasterPassword.StrengthStrong" xml:space="preserve"><value>Strong</value></data>
   <data name="Settings.ReorderSidebarItem" xml:space="preserve"><value>Reorder {0}</value></data>
   <data name="Settings.DragToReorderHint" xml:space="preserve"><value>Drag to reorder, or use Up and Down arrow keys.</value></data>
+  <data name="PasswordHealth.FilterUnsecured" xml:space="preserve"><value>Unsecured ({0})</value></data>
+  <data name="PasswordHealth.TagUnsecured" xml:space="preserve"><value>Unsecured website</value></data>
+  <data name="Vault.EmptyTrash" xml:space="preserve"><value>Empty trash</value></data>
 </root>

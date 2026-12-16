@@ -586,8 +586,14 @@ internal sealed partial class VaultWindow
                         ? t.Get("Vault.OfflineReadOnly")
                         : t.Get("Vault.V2Encryption")).Foreground(Theme.SecondaryText)),
                 WrapActions(
-                    unassigned ? null : ActionMenu(IconButton(t.Get("Vault.New"), "\uE710").AccentButton()
-                        .IsEnabled(!Props.Busy && newActions.Count != 0 && draft is null), newActions),
+                    filter == Trash
+                        ? IconButton(t.Get("Vault.EmptyTrash"), "\uE74D", () =>
+                        {
+                            var trashItems = scoped.Where(item => item.CanDelete).ToArray();
+                            if (trashItems.Length > 0) Delete(trashItems);
+                        }).Set(button => button.Style = CriticalActionStyle.Value).IsEnabled(!Props.Busy && draft is null && scoped.Any(item => item.CanDelete))
+                        : unassigned ? null : ActionMenu(IconButton(t.Get("Vault.New"), "\uE710").AccentButton()
+                            .IsEnabled(!Props.Busy && newActions.Count != 0 && draft is null), newActions),
                     Button(HStack(7, Props.Syncing ? BusyRing() : Glyph("\uE895"), Body(syncLabel)), Props.Sync)
                         .AutomationName(syncLabel).CornerRadius(Radius).IsEnabled(!Props.Busy && draft is null)
                         .ToolTip(t.Format("Vault.LastSynced", lastSync)),

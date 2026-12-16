@@ -16,10 +16,10 @@ internal sealed partial class VaultWindow
     private sealed record PasswordHealthProps(UiText Text, VaultSession Session, AccountProfile Account, VaultItems Vault,
         int Revision, PageScrollPosition ScrollPosition, Action<Guid> OpenItem);
 
-    private enum PasswordHealthFilter { All, Weak, Reused, Exposed }
+    private enum PasswordHealthFilter { All, Weak, Reused, Unsecured, Exposed }
 
     private sealed record PasswordHealthRow(VaultItem Item, int StrengthScore, int ReuseCount,
-        bool IsWeak, bool IsReused, bool IsExposed);
+        bool IsWeak, bool IsReused, bool IsUnsecured, bool IsExposed);
 
     private sealed class PasswordHealthPage : Component<PasswordHealthProps>
     {
@@ -154,11 +154,13 @@ internal sealed partial class VaultWindow
                 props.Vault, report ?? (object)"no-report", exposure ?? (object)"no-exposure", t.Culture);
             var weakCount = allRows.Count(row => row.IsWeak);
             var reusedCount = allRows.Count(row => row.IsReused);
+            var unsecuredCount = allRows.Count(row => row.IsUnsecured);
             var exposedCount = allRows.Count(row => row.IsExposed);
             var filtered = filter switch
             {
                 PasswordHealthFilter.Weak => allRows.Where(row => row.IsWeak).ToArray(),
                 PasswordHealthFilter.Reused => allRows.Where(row => row.IsReused).ToArray(),
+                PasswordHealthFilter.Unsecured => allRows.Where(row => row.IsUnsecured).ToArray(),
                 PasswordHealthFilter.Exposed => allRows.Where(row => row.IsExposed).ToArray(),
                 _ => allRows,
             };
@@ -196,6 +198,7 @@ internal sealed partial class VaultWindow
                     FilterChip(PasswordHealthFilter.All, t.Format("PasswordHealth.FilterAll", allRows.Length), "\uEA18"),
                     FilterChip(PasswordHealthFilter.Weak, t.Format("PasswordHealth.FilterWeak", weakCount), "\uE7BA"),
                     FilterChip(PasswordHealthFilter.Reused, t.Format("PasswordHealth.FilterReused", reusedCount), "\uE8C8"),
+                    FilterChip(PasswordHealthFilter.Unsecured, t.Format("PasswordHealth.FilterUnsecured", unsecuredCount), "\uE774"),
                     FilterChip(PasswordHealthFilter.Exposed, exposedLabel, "\uE730")),
                 WrapActions(
                     exposureBusy
@@ -256,6 +259,7 @@ internal sealed partial class VaultWindow
             var ids = new HashSet<Guid>();
             foreach (var weak in report.WeakItems) ids.Add(weak.Id);
             foreach (var reused in report.ReusedItems) ids.Add(reused.Id);
+            foreach (var unsecured in report.UnsecuredItems) ids.Add(unsecured.Id);
             if (exposure is not null)
             {
                 foreach (var exposedId in exposure.ExposedIds) ids.Add(exposedId);
@@ -269,17 +273,18 @@ internal sealed partial class VaultWindow
                 var info = report.ItemsById.GetValueOrDefault(id);
                 var isWeak = info?.IsWeak == true;
                 var isReused = info?.IsReused == true;
+                var isUnsecured = info?.IsUnsecured == true;
                 var isExposed = exposure?.ExposedIds.Contains(id) == true;
-                if (!isWeak && !isReused && !isExposed) continue;
-                rows.Add(new(item, info?.StrengthScore ?? 4, info?.ReuseCount ?? 1, isWeak, isReused, isExposed));
+                if (!isWeak && !isReused && !isUnsecured && !isExposed) continue;
+                rows.Add(new(item, info?.StrengthScore ?? 4, info?.ReuseCount ?? 1, isWeak, isReused, isUnsecured, isExposed));
             }
 
             rows.Sort((left, right) =>
             {
                 var exposedCmp = right.IsExposed.CompareTo(left.IsExposed);
                 if (exposedCmp != 0) return exposedCmp;
-                var severityLeft = (left.IsWeak ? 2 : 0) + (left.IsReused ? 1 : 0);
-                var severityRight = (right.IsWeak ? 2 : 0) + (right.IsReused ? 1 : 0);
+                var severityLeft = (left.IsWeak ? 4 : 0) + (left.IsReused ? 2 : 0) + (left.IsUnsecured ? 1 : 0);
+                var severityRight = (right.IsWeak ? 4 : 0) + (right.IsReused ? 2 : 0) + (right.IsUnsecured ? 1 : 0);
                 var severityCmp = severityRight.CompareTo(severityLeft);
                 if (severityCmp != 0) return severityCmp;
                 var scoreCmp = left.StrengthScore.CompareTo(right.StrengthScore);
@@ -308,7 +313,8 @@ internal sealed partial class VaultWindow
             var badges = WrapActions(
                 row.IsExposed ? HealthBadge(t.Get("PasswordHealth.TagExposed"), critical: true) : null,
                 row.IsWeak ? HealthBadge(t.Get("PasswordHealth.TagWeak"), critical: false) : null,
-                row.IsReused ? HealthBadge(t.Format("PasswordHealth.TagReused", row.ReuseCount), critical: false) : null);
+                row.IsReused ? HealthBadge(t.Format("PasswordHealth.TagReused", row.ReuseCount), critical: false) : null,
+                row.IsUnsecured ? HealthBadge(t.Get("PasswordHealth.TagUnsecured"), critical: false) : null);
 
             var grid = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Auto], rows: [GridSize.Auto],
                 icon,

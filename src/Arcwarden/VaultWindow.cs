@@ -2010,6 +2010,8 @@ internal sealed partial class VaultWindow : Component
                 DesktopAccelerators.Update(control,
                 [
                     new(VirtualKey.L, Lock, Enabled: unlocked),
+                    new(VirtualKey.F5, () => SyncVault(), Enabled: unlocked && !vaultBusy && !_vaultOperations.IsPending, Control: false),
+                    new(VirtualKey.S, () => SyncVault(), Enabled: unlocked && !vaultBusy && !_vaultOperations.IsPending, Shift: true),
                     new(DesktopAccelerators.Comma, () => Navigate(Settings), Enabled: unlocked),
                     new(VirtualKey.G, () => Navigate(Generator), Enabled: unlocked),
                     new(VirtualKey.F, () => RouteVaultShortcut(VaultShortcut.FocusSearch), Enabled: canRouteVaultShortcut),
