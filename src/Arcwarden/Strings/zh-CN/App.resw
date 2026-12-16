@@ -3307,4 +3307,7 @@
   <data name="MasterPassword.StrengthStrong" xml:space="preserve"><value>强</value></data>
   <data name="Settings.ReorderSidebarItem" xml:space="preserve"><value>拖动调整“{0}”的顺序</value></data>
   <data name="Settings.DragToReorderHint" xml:space="preserve"><value>按住拖动以调整顺序，或聚焦后按上下方向键调整。</value></data>
+  <data name="PasswordHealth.FilterUnsecured" xml:space="preserve"><value>不安全网址 ({0})</value></data>
+  <data name="PasswordHealth.TagUnsecured" xml:space="preserve"><value>不安全网址</value></data>
+  <data name="Vault.EmptyTrash" xml:space="preserve"><value>清空回收站</value></data>
 </root>

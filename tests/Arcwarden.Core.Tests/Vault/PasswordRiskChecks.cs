@@ -141,15 +141,15 @@ internal static class PasswordRiskChecks
 
         var report = await session.ScanPasswordHealthAsync(revision, cancellation);
         Check(report is not null && report.Revision == revision && report.CheckedCount == 6 && report.ExcludedCount == 1
-            && report.WeakItems.Count == 2 && report.ReusedItems.Count == 4
-            && report.ItemsById[server.Weak] is { IsWeak: true, IsReused: true, ReuseCount: 2 }
-            && report.ItemsById[server.Strong] is { IsWeak: false, IsReused: true, ReuseCount: 2 }
-            && report.ItemsById[server.Unique] is { IsWeak: false, IsReused: false, ReuseCount: 1 }
+            && report.WeakItems.Count == 2 && report.ReusedItems.Count == 4 && report.UnsecuredItems.Count == 2
+            && report.ItemsById[server.Weak] is { IsWeak: true, IsReused: true, IsUnsecured: true, ReuseCount: 2 }
+            && report.ItemsById[server.Strong] is { IsWeak: false, IsReused: true, IsUnsecured: false, ReuseCount: 2 }
+            && report.ItemsById[server.Unique] is { IsWeak: false, IsReused: false, IsUnsecured: false, ReuseCount: 1 }
+            && report.ItemsById[server.Empty] is { IsWeak: false, IsReused: false, IsUnsecured: true, ReuseCount: 1 }
             && !report.ItemsById.ContainsKey(server.Guarded)
             && !report.ItemsById.ContainsKey(server.Deleted)
-            && !report.ItemsById.ContainsKey(server.Empty)
             && server.Requests == 0,
-            "Vault password health report must classify weak and reused logins locally, report exact reuse counts, and exclude re-prompted/deleted/empty items.");
+            "Vault password health report must classify weak, reused, and unsecured-URL logins locally, report exact reuse counts, and exclude loopback HTTP and re-prompted/deleted items.");
 
         var cached = await session.ScanPasswordHealthAsync(revision, cancellation);
         Check(ReferenceEquals(report, cached), "Repeated health scans at the same revision reuse the cached report.");
@@ -299,14 +299,14 @@ internal static class PasswordRiskChecks
         {
             var rows = new JsonArray
             {
-                Login(Weak, "Weak login", "password123"),
-                Login(Strong, "Reused login", StrongPassword),
-                Login(_strongDuplicate, "Reused second login", StrongPassword),
-                Login(Unique, "Unique login", UniquePassword),
+                Login(Weak, "Weak login", "password123", uri: "http://legacy.invalid/login"),
+                Login(Strong, "Reused login", StrongPassword, uri: "https://secure.invalid/login"),
+                Login(_strongDuplicate, "Reused second login", StrongPassword, uri: "http://localhost:8080/login"),
+                Login(Unique, "Unique login", UniquePassword, uri: "https://unique.invalid/"),
                 Login(Guid.NewGuid(), "Case differs", UniquePassword.ToLowerInvariant()),
-                Login(Guarded, "Re-prompted login", UniquePassword, reprompt: 1),
-                Login(Deleted, "Deleted login", UniquePassword, deleted: DateTimeOffset.UtcNow),
-                Login(Empty, "No password", ""),
+                Login(Guarded, "Re-prompted login", UniquePassword, reprompt: 1, uri: "http://guarded.invalid/"),
+                Login(Deleted, "Deleted login", UniquePassword, deleted: DateTimeOffset.UtcNow, uri: "http://deleted.invalid/"),
+                Login(Empty, "No password", "", uri: "http://nopass.invalid/"),
             };
             if (!RemoveWeakDuplicate) rows.Add(Login(_weakDuplicate, "Weak second login", "password123"));
             var payload = new JsonObject
@@ -325,7 +325,7 @@ internal static class PasswordRiskChecks
             return document.RootElement.Clone();
         }
 
-        private JsonObject Login(Guid id, string name, string password, int reprompt = 0, DateTimeOffset? deleted = null) => new()
+        private JsonObject Login(Guid id, string name, string password, int reprompt = 0, DateTimeOffset? deleted = null, string? uri = null) => new()
         {
             ["id"] = id.ToString(),
             ["type"] = 1,
@@ -337,6 +337,10 @@ internal static class PasswordRiskChecks
             {
                 ["username"] = Encrypt("fixture"),
                 ["password"] = Encrypt(password),
+                ["uris"] = uri is null ? new JsonArray() : new JsonArray
+                {
+                    new JsonObject { ["uri"] = Encrypt(uri), ["match"] = null },
+                },
             },
         };
 

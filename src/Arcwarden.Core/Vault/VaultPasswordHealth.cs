@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Arcwarden.Core;
 
-internal sealed record VaultPasswordHealthItem(Guid Id, int StrengthScore, int ReuseCount, bool IsWeak, bool IsReused);
+internal sealed record VaultPasswordHealthItem(Guid Id, int StrengthScore, int ReuseCount, bool IsWeak, bool IsReused, bool IsUnsecured = false);
 
 internal sealed record VaultPasswordHealthReport(
     int Revision,
@@ -12,6 +12,7 @@ internal sealed record VaultPasswordHealthReport(
     int ExcludedCount,
     IReadOnlyList<VaultPasswordHealthItem> WeakItems,
     IReadOnlyList<VaultPasswordHealthItem> ReusedItems,
+    IReadOnlyList<VaultPasswordHealthItem> UnsecuredItems,
     IReadOnlyDictionary<Guid, VaultPasswordHealthItem> ItemsById);
 
 internal sealed record VaultPasswordExposureScanProgress(int Checked, int Total, int ExposedCount, int FailedCount);
@@ -77,7 +78,8 @@ public sealed partial class VaultSession
         }
 
         // Retain only keyed comparison hashes and strength scores; never keep decrypted passwords.
-        var scores = new List<(Guid Id, int Score, Guid MatchKey)>(candidates.Length);
+        var scores = new List<(Guid Id, int Score, Guid MatchKey, bool IsUnsecured)>(candidates.Length);
+        var passwordlessUnsecured = new List<Guid>();
         var groupCounts = new Dictionary<Guid, int>(candidates.Length);
         Span<byte> comparisonKey = stackalloc byte[32];
         Span<byte> digest = stackalloc byte[32];
@@ -87,7 +89,7 @@ public sealed partial class VaultSession
             for (var start = 0; start < candidates.Length; start += PasswordScanBatchSize)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var batch = new List<(Guid Id, string Password, string? UserName)>(PasswordScanBatchSize);
+                var batch = new List<(Guid Id, string? Password, string? UserName, bool IsUnsecured)>(PasswordScanBatchSize);
                 lock (_state)
                 {
                     if (_key is null || _revision != expectedRevision) return null;
@@ -103,9 +105,15 @@ public sealed partial class VaultSession
                             {
                                 using var content = OpenCipherContent(FindCipher(id), key, 1);
                                 var login = content.TypeData(1);
-                                if (content.Read(login.Text("password")) is not { Length: > 0 } secret) continue;
+                                var unsecured = HasUnsecuredWebsite(content, login);
+                                var secret = content.Read(login.Text("password"));
+                                if (secret is not { Length: > 0 })
+                                {
+                                    if (unsecured) batch.Add((id, null, null, true));
+                                    continue;
+                                }
                                 var username = content.Read(login.Text("username"));
-                                batch.Add((id, secret, username));
+                                batch.Add((id, secret, username, unsecured));
                             }
                             catch (Exception error) when (error is CryptographicException or BitwardenException or FormatException) { }
                         }
@@ -113,15 +121,20 @@ public sealed partial class VaultSession
                     finally { CryptographicOperations.ZeroMemory(key); }
                 }
 
-                foreach (var (id, secret, username) in batch)
+                foreach (var (id, secret, username, unsecured) in batch)
                 {
                     cancellation.ThrowIfCancellationRequested();
+                    if (secret is null)
+                    {
+                        passwordlessUnsecured.Add(id);
+                        continue;
+                    }
                     var strengthInput = secret.Length <= PasswordStrengthLimit ? secret : secret[..PasswordStrengthLimit];
                     string[]? inputs = string.IsNullOrWhiteSpace(username) ? null : [username];
                     var score = Zxcvbn.Core.EvaluatePassword(strengthInput, inputs).Score;
                     HMACSHA256.HashData(comparisonKey, MemoryMarshal.AsBytes(secret.AsSpan()), digest);
                     var match = new Guid(digest[..16]);
-                    scores.Add((id, score, match));
+                    scores.Add((id, score, match, unsecured));
                     groupCounts[match] = groupCounts.GetValueOrDefault(match) + 1;
                 }
             }
@@ -135,14 +148,15 @@ public sealed partial class VaultSession
         cancellation.ThrowIfCancellationRequested();
         var weak = new List<VaultPasswordHealthItem>();
         var reused = new List<VaultPasswordHealthItem>();
+        var unsecuredItems = new List<VaultPasswordHealthItem>();
         var reusedIds = new HashSet<Guid>();
-        var byId = new Dictionary<Guid, VaultPasswordHealthItem>(scores.Count);
-        foreach (var (id, score, match) in scores)
+        var byId = new Dictionary<Guid, VaultPasswordHealthItem>(scores.Count + passwordlessUnsecured.Count);
+        foreach (var (id, score, match, isUnsecured) in scores)
         {
             var count = groupCounts[match];
             var isWeak = score < 3;
             var isReused = count > 1;
-            var entry = new VaultPasswordHealthItem(id, score, count, isWeak, isReused);
+            var entry = new VaultPasswordHealthItem(id, score, count, isWeak, isReused, isUnsecured);
             byId[id] = entry;
             if (isWeak) weak.Add(entry);
             if (isReused)
@@ -150,9 +164,16 @@ public sealed partial class VaultSession
                 reused.Add(entry);
                 reusedIds.Add(id);
             }
+            if (isUnsecured) unsecuredItems.Add(entry);
+        }
+        foreach (var id in passwordlessUnsecured)
+        {
+            var entry = new VaultPasswordHealthItem(id, 4, 1, IsWeak: false, IsReused: false, IsUnsecured: true);
+            byId[id] = entry;
+            unsecuredItems.Add(entry);
         }
 
-        var report = new VaultPasswordHealthReport(expectedRevision, scores.Count, excludedCount, weak, reused, byId);
+        var report = new VaultPasswordHealthReport(expectedRevision, scores.Count, excludedCount, weak, reused, unsecuredItems, byId);
         lock (_state)
         {
             if (_key is null || _revision != expectedRevision) return null;
@@ -160,6 +181,20 @@ public sealed partial class VaultSession
             _reusedPasswords = (expectedRevision, reusedIds);
             return report;
         }
+    }
+
+    private static bool HasUnsecuredWebsite(CipherContent content, JsonElement login)
+    {
+        foreach (var entry in login.Array("uris"))
+        {
+            var match = entry.Field("match");
+            if (match.ValueKind == JsonValueKind.Number && match.TryGetInt32(out var mode) && mode is 4 or 5) continue;
+            if (content.Read(entry.Text("uri")) is not { Length: > 0 } raw) continue;
+            if (Uri.TryCreate(raw.Trim(), UriKind.Absolute, out var uri)
+                && uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback && uri.Host.Length > 0)
+                return true;
+        }
+        return false;
     }
 
     internal async Task<VaultPasswordExposureReport?> ScanPasswordExposuresAsync(
