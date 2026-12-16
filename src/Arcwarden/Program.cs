@@ -30,7 +30,9 @@ internal static class Program
             ReactorApp.WindowPersistenceStore = new JsonFileStore(Path.Combine(AppStorage.DirectoryPath, "reactor-windows.json"));
         ReactorApp.Run(_ =>
         {
-            var preferences = Preferences.Load();
+            var preferences = Preferences.Load(out var loadedFromDisk);
+            if (loadedFromDisk)
+                Task.Run(() => Arcwarden.Core.StorageHygiene.PruneOrphans(AppStorage.DirectoryPath, preferences.Accounts));
             ReactorApp.OpenWindow(new WindowSpec
             {
                 Title = "Arcwarden",

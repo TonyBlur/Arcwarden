@@ -3306,7 +3306,7 @@
   <data name="SitePasskeys.NewLogin" xml:space="preserve"><value>Create a new login</value></data>
   <data name="SitePasskeys.ReplaceItem" xml:space="preserve"><value>{0} (replace existing passkey)</value></data>
   <data name="PasswordHealth.Title" xml:space="preserve"><value>Password health</value></data>
-  <data name="PasswordHealth.Hint" xml:space="preserve"><value>Review weak, reused, and exposed login passwords across your vault.</value></data>
+  <data name="PasswordHealth.Hint" xml:space="preserve"><value>Review weak, reused, unsecured, and exposed login items across your vault.</value></data>
   <data name="PasswordHealth.PremiumRequiredTitle" xml:space="preserve"><value>Bitwarden Premium required</value></data>
   <data name="PasswordHealth.PremiumRequired" xml:space="preserve"><value>Vault-wide password health reports are available for accounts with Bitwarden Premium features.</value></data>
   <data name="PasswordHealth.FilterAll" xml:space="preserve"><value>All issues ({0})</value></data>

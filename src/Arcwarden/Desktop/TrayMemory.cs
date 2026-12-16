@@ -1,3 +1,4 @@
+using System.Runtime;
 using System.Runtime.InteropServices;
 
 namespace Arcwarden;
@@ -11,9 +12,12 @@ internal static partial class TrayMemory
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
 
         if (cancellation.IsCancellationRequested) return;
-        if (GC.GetTotalMemory(forceFullCollection: false) >= 16L * 1024 * 1024)
+        if (GC.GetTotalMemory(forceFullCollection: false) >= 6L * 1024 * 1024)
+        {
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        if (!cancellation.IsCancellationRequested && Environment.WorkingSet >= 64L * 1024 * 1024)
+        }
+        if (!cancellation.IsCancellationRequested && Environment.WorkingSet >= 24L * 1024 * 1024)
             _ = K32EmptyWorkingSet(GetCurrentProcess());
     }
 
