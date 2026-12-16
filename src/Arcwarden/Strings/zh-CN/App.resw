@@ -1731,7 +1731,7 @@
     <value>侧栏</value>
   </data>
   <data name="Settings.SidebarCustomizationHint" xml:space="preserve">
-    <value>显示、隐藏或调整侧栏项目顺序。</value>
+    <value>显示、隐藏或拖动调整侧栏项目顺序。</value>
   </data>
   <data name="Settings.SignOut" xml:space="preserve">
     <value>退出登录</value>
@@ -1764,7 +1764,7 @@
     <value>显示快速复制按钮</value>
   </data>
   <data name="Settings.ShowVaultQuickCopyHint" xml:space="preserve">
-    <value>悬停或使用键盘聚焦项目时，显示用户名、密码和验证码的复制按钮。</value>
+    <value>在宽列表视图中，于打开网站按钮右侧直接显示用户名、密码和验证码复制按钮。</value>
   </data>
   <data name="Settings.ThemeBackgroundAndZoom" xml:space="preserve">
     <value>主题、材质和缩放。</value>
@@ -3305,4 +3305,6 @@
   <data name="MasterPassword.StrengthFair" xml:space="preserve"><value>一般</value></data>
   <data name="MasterPassword.StrengthGood" xml:space="preserve"><value>良好</value></data>
   <data name="MasterPassword.StrengthStrong" xml:space="preserve"><value>强</value></data>
+  <data name="Settings.ReorderSidebarItem" xml:space="preserve"><value>拖动调整“{0}”的顺序</value></data>
+  <data name="Settings.DragToReorderHint" xml:space="preserve"><value>按住拖动以调整顺序，或聚焦后按上下方向键调整。</value></data>
 </root>

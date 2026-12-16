@@ -1746,7 +1746,7 @@
     <value>Sidebar</value>
   </data>
   <data name="Settings.SidebarCustomizationHint" xml:space="preserve">
-    <value>Show, hide, or reorder sidebar entries.</value>
+    <value>Show, hide, or drag to reorder sidebar entries.</value>
   </data>
   <data name="Settings.SignOut" xml:space="preserve">
     <value>Sign out</value>
@@ -1779,7 +1779,7 @@
     <value>Show quick copy in vault</value>
   </data>
   <data name="Settings.ShowVaultQuickCopyHint" xml:space="preserve">
-    <value>Show username, password, and code buttons on hover or keyboard focus.</value>
+    <value>Show direct username, password, and code copy buttons next to Open website in wide lists.</value>
   </data>
   <data name="Settings.ThemeBackgroundAndZoom" xml:space="preserve">
     <value>Theme, material, and zoom.</value>
@@ -3345,4 +3345,6 @@
   <data name="MasterPassword.StrengthFair" xml:space="preserve"><value>Fair</value></data>
   <data name="MasterPassword.StrengthGood" xml:space="preserve"><value>Good</value></data>
   <data name="MasterPassword.StrengthStrong" xml:space="preserve"><value>Strong</value></data>
+  <data name="Settings.ReorderSidebarItem" xml:space="preserve"><value>Reorder {0}</value></data>
+  <data name="Settings.DragToReorderHint" xml:space="preserve"><value>Drag to reorder, or use Up and Down arrow keys.</value></data>
 </root>
