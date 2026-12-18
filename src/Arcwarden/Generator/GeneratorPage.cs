@@ -4,10 +4,15 @@ using Arcwarden.Core;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hooks;
+using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Reactor.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
+using Windows.UI;
 using static Arcwarden.UiStyle;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -425,13 +430,27 @@ internal sealed partial class VaultWindow
                     Description(t.Get("Generator.ManagedOptions")).TextWrapping()
                         .Margin(10, 0, 0, 0).Grid(row: 0, column: 1)), 12)
                 : null;
-            var result = Surface(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto, GridSize.Auto],
-                TextBox(shownValue).Set(control =>
+            var strengthScore = mode < 2 && shownValue.Length > 0
+                ? VaultSession.EvaluateMasterPasswordStrength(shownValue, null)
+                : (int?)null;
+            var strengthColor = strengthScore switch
+            {
+                <= 1 => "SystemFillColorCriticalBrush",
+                2 => "SystemFillColorCautionBrush",
+                _ => "SystemFillColorSuccessBrush",
+            };
+            Element previewField = mode == 0 && shownValue.Length > 0
+                ? new XamlHostElement(static () => new ColoredPasswordView(),
+                    control => ((ColoredPasswordView)control).Update(shownValue, t.Get("Generator.GeneratedValue")))
+                    .WithKey("colored-password")
+                : TextBox(shownValue).Set(control =>
                 {
                     control.IsReadOnly = true;
                     control.TextWrapping = TextWrapping.Wrap;
                     control.FontFamily = new FontFamily("Cascadia Mono, Consolas");
-                }).CornerRadius(Radius).AutomationName(t.Get("Generator.GeneratedValue")).Grid(row: 0, column: 0),
+                }).CornerRadius(Radius).AutomationName(t.Get("Generator.GeneratedValue")).WithKey("plain-value");
+            var result = Surface(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto, GridSize.Auto],
+                previewField.Grid(row: 0, column: 0),
                 HStack(8, busy || loadingAlias ? BusyRing() : ActionGlyph(usingAlias
                         ? t.Get("Generator.GenerateAlias") : t.Get("Generator.Regenerate"), "\uE895", Generate)
                         .IsEnabled(canGenerate),
@@ -440,8 +459,11 @@ internal sealed partial class VaultWindow
                             if (ValueForUse() is { Length: > 0 } generated) Props.Copy(generated);
                         }).IsEnabled(shownValue.Length > 0))
                     .Margin(12, 0, 0, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
-                shownValue.Length == 0 ? null : Caption(t.Format("Generator.ResultLength", shownValue.Length))
-                    .Margin(0, 5, 0, 0).Grid(row: 1, column: 0)));
+                shownValue.Length == 0 ? null : HStack(10,
+                    Caption(t.Format("Generator.ResultLength", shownValue.Length)).Foreground(Theme.SecondaryText),
+                    strengthScore is { } score ? Caption(t.Format("MasterPassword.StrengthStatus", PasswordStrengthLabel(t, score)))
+                        .Foreground(Theme.Ref(strengthColor)) : null)
+                    .Margin(0, 6, 0, 0).Grid(row: 1, column: 0)));
 
             Element? AddressSource(int selected, Action<int> change) => websiteLabel is null ? null
                 : ComboBox([t.Get("Generator.Random"), t.Get("Generator.WebsiteName")], selected,
@@ -630,9 +652,94 @@ internal sealed partial class VaultWindow
                 }) : null)).Set(control => Props.ScrollPosition?.Attach(control));
         }
 
+        private static string PasswordStrengthLabel(UiText t, int score) => score switch
+        {
+            <= 0 => t.Get("MasterPassword.StrengthVeryWeak"),
+            1 => t.Get("MasterPassword.StrengthWeak"),
+            2 => t.Get("MasterPassword.StrengthFair"),
+            3 => t.Get("MasterPassword.StrengthGood"),
+            _ => t.Get("MasterPassword.StrengthStrong"),
+        };
+
         private static NumberBoxElement Number(string label, int value, int min, int max, Action<int> change) =>
             NumberBox(value, next => { if (next >= min && next <= max) change((int)next); }, label)
                 .Set(control => { control.Minimum = min; control.Maximum = max; control.SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline; })
                 .CornerRadius(Radius).AutomationName(label);
     }
+}
+
+internal sealed partial class ColoredPasswordView : Grid
+{
+    private static readonly Lazy<Style> FrameStyle = new(() => (Style)XamlReader.Load("""
+        <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource TextControlBackground}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource TextControlBorderBrush}" />
+        </Style>
+        """));
+    private static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas");
+    private static readonly SolidColorBrush DarkDigitBrush = new(Color.FromArgb(255, 96, 165, 250));
+    private static readonly SolidColorBrush DarkSymbolBrush = new(Color.FromArgb(255, 244, 114, 182));
+    private static readonly SolidColorBrush LightDigitBrush = new(Color.FromArgb(255, 29, 78, 216));
+    private static readonly SolidColorBrush LightSymbolBrush = new(Color.FromArgb(255, 190, 24, 93));
+
+    private readonly RichTextBlock _text = new()
+    {
+        IsTextSelectionEnabled = true,
+        TextWrapping = TextWrapping.Wrap,
+        FontFamily = MonoFont,
+        FontSize = 15,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+    private readonly Border _frame = new()
+    {
+        CornerRadius = new CornerRadius(Radius),
+        BorderThickness = new Thickness(1),
+        Padding = new Thickness(11, 7, 11, 7),
+        MinHeight = 36,
+        Style = FrameStyle.Value,
+    };
+    private string _value = "";
+    private ElementTheme _renderedTheme = ElementTheme.Default;
+
+    internal ColoredPasswordView()
+    {
+        _frame.Child = _text;
+        Children.Add(_frame);
+        ActualThemeChanged += (_, _) => Render(_value);
+    }
+
+    internal void Update(string value, string automationName)
+    {
+        AutomationProperties.SetName(_text, automationName);
+        if (value == _value && _renderedTheme == ActualTheme) return;
+        _value = value;
+        Render(value);
+    }
+
+    private void Render(string value)
+    {
+        _renderedTheme = ActualTheme;
+        var dark = ActualTheme == ElementTheme.Dark;
+        var digitBrush = dark ? DarkDigitBrush : LightDigitBrush;
+        var symbolBrush = dark ? DarkSymbolBrush : LightSymbolBrush;
+
+        _text.Blocks.Clear();
+        var paragraph = new Paragraph();
+        var start = 0;
+        while (start < value.Length)
+        {
+            var kind = Classify(value[start]);
+            var end = start + 1;
+            while (end < value.Length && Classify(value[end]) == kind) end++;
+            var run = new Run { Text = value[start..end] };
+            if (kind == 1) run.Foreground = digitBrush;
+            else if (kind == 2) run.Foreground = symbolBrush;
+            paragraph.Inlines.Add(run);
+            start = end;
+        }
+        _text.Blocks.Add(paragraph);
+    }
+
+    private static int Classify(char ch) =>
+        char.IsAsciiDigit(ch) ? 1 : char.IsLetter(ch) ? 0 : 2;
 }

@@ -3350,4 +3350,26 @@
   <data name="PasswordHealth.FilterUnsecured" xml:space="preserve"><value>Unsecured ({0})</value></data>
   <data name="PasswordHealth.TagUnsecured" xml:space="preserve"><value>Unsecured website</value></data>
   <data name="Vault.EmptyTrash" xml:space="preserve"><value>Empty trash</value></data>
+  <data name="Vault.UnsecuredWebsiteWarning" xml:space="preserve"><value>Unsecured website (HTTP)</value></data>
+  <data name="Vault.PasswordHistoryCount" xml:space="preserve"><value>Password history ({0})</value></data>
+  <data name="Vault.ItemUpdatedAt" xml:space="preserve"><value>Updated: {0}</value></data>
+  <data name="Vault.ItemCreatedAt" xml:space="preserve"><value>Created: {0}</value></data>
+  <data name="Vault.PasswordUpdatedAt" xml:space="preserve"><value>Password updated: {0}</value></data>
+  <data name="Editor.DefaultWithMethod" xml:space="preserve"><value>Default ({0})</value></data>
+  <data name="Settings.DefaultUriMatch" xml:space="preserve"><value>Default URI match detection</value></data>
+  <data name="Settings.DefaultUriMatchHint" xml:space="preserve"><value>Used when a login website leaves match detection set to Default.</value></data>
+  <data name="Settings.DesktopShortcuts" xml:space="preserve"><value>Built-in shortcuts</value></data>
+  <data name="Settings.DesktopShortcutsHint" xml:space="preserve"><value>View keyboard shortcuts for vault navigation, copying, and window actions.</value></data>
+  <data name="Shortcuts.SearchVault" xml:space="preserve"><value>Focus vault search</value></data>
+  <data name="Shortcuts.NewLogin" xml:space="preserve"><value>New login</value></data>
+  <data name="Shortcuts.SyncVault" xml:space="preserve"><value>Sync vault</value></data>
+  <data name="Shortcuts.LockVault" xml:space="preserve"><value>Lock vault</value></data>
+  <data name="Shortcuts.OpenGenerator" xml:space="preserve"><value>Open generator</value></data>
+  <data name="Shortcuts.OpenSettings" xml:space="preserve"><value>Open settings</value></data>
+  <data name="Shortcuts.CopyCredentials" xml:space="preserve"><value>Copy username, password, or verification code</value></data>
+  <data name="Shortcuts.DisplayZoom" xml:space="preserve"><value>Zoom in, zoom out, or reset zoom</value></data>
+  <data name="Shortcuts.AlwaysOnTop" xml:space="preserve"><value>Toggle always on top</value></data>
+  <data name="Shortcuts.FullScreen" xml:space="preserve"><value>Toggle full screen</value></data>
+  <data name="Shortcuts.MinimizeOrHide" xml:space="preserve"><value>Minimize or hide to tray</value></data>
+  <data name="Shortcuts.QuitApp" xml:space="preserve"><value>Quit Arcwarden</value></data>
 </root>

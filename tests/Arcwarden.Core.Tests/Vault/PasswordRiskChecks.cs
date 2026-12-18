@@ -194,6 +194,19 @@ internal static class PasswordRiskChecks
             "Failed prefix lookups are counted without discarding exposed matches from other prefixes.");
 
         // Locking clears cached health and exposure reports and rejects new scans.
+        Check(VaultSession.IsUnsecuredWebsite("http://example.invalid/login")
+            && !VaultSession.IsUnsecuredWebsite("https://example.invalid/login")
+            && !VaultSession.IsUnsecuredWebsite("http://localhost:8080")
+            && !VaultSession.IsUnsecuredWebsite("http://127.0.0.1/test")
+            && !VaultSession.IsUnsecuredWebsite("http://example.invalid/login", match: 4)
+            && !VaultSession.IsUnsecuredWebsite("http://example.invalid/login", match: 5),
+            "IsUnsecuredWebsite must flag only non-loopback HTTP URIs without regex/never match modes.");
+
+        var uniqueDetails = session.ReadItemDetails(server.Unique);
+        Check(uniqueDetails is { PasswordUpdated: { } pwdUpdated, PasswordHistoryCount: 2 }
+            && pwdUpdated == new DateTimeOffset(2026, 11, 15, 10, 30, 0, TimeSpan.Zero),
+            "ReadItemDetails must expose login password revision timestamp and password history count.");
+
         session.Lock();
         Check(!session.CanViewPasswordHealth && session.CachedPasswordExposureReport(revision) is null
             && await session.ScanPasswordHealthAsync(revision, cancellation) is null
@@ -302,7 +315,8 @@ internal static class PasswordRiskChecks
                 Login(Weak, "Weak login", "password123", uri: "http://legacy.invalid/login"),
                 Login(Strong, "Reused login", StrongPassword, uri: "https://secure.invalid/login"),
                 Login(_strongDuplicate, "Reused second login", StrongPassword, uri: "http://localhost:8080/login"),
-                Login(Unique, "Unique login", UniquePassword, uri: "https://unique.invalid/"),
+                Login(Unique, "Unique login", UniquePassword, uri: "https://unique.invalid/",
+                    passwordUpdated: new DateTimeOffset(2026, 11, 15, 10, 30, 0, TimeSpan.Zero), historyCount: 2),
                 Login(Guid.NewGuid(), "Case differs", UniquePassword.ToLowerInvariant()),
                 Login(Guarded, "Re-prompted login", UniquePassword, reprompt: 1, uri: "http://guarded.invalid/"),
                 Login(Deleted, "Deleted login", UniquePassword, deleted: DateTimeOffset.UtcNow, uri: "http://deleted.invalid/"),
@@ -325,15 +339,10 @@ internal static class PasswordRiskChecks
             return document.RootElement.Clone();
         }
 
-        private JsonObject Login(Guid id, string name, string password, int reprompt = 0, DateTimeOffset? deleted = null, string? uri = null) => new()
+        private JsonObject Login(Guid id, string name, string password, int reprompt = 0, DateTimeOffset? deleted = null,
+            string? uri = null, DateTimeOffset? passwordUpdated = null, int historyCount = 0)
         {
-            ["id"] = id.ToString(),
-            ["type"] = 1,
-            ["name"] = Encrypt(name),
-            ["reprompt"] = reprompt,
-            ["deletedDate"] = deleted?.ToString("O"),
-            ["revisionDate"] = DateTimeOffset.UnixEpoch.ToString("O"),
-            ["login"] = new JsonObject
+            var login = new JsonObject
             {
                 ["username"] = Encrypt("fixture"),
                 ["password"] = Encrypt(password),
@@ -341,8 +350,29 @@ internal static class PasswordRiskChecks
                 {
                     new JsonObject { ["uri"] = Encrypt(uri), ["match"] = null },
                 },
-            },
-        };
+            };
+            if (passwordUpdated is { } updated) login["passwordRevisionDate"] = updated.ToString("O");
+            var history = new JsonArray();
+            for (var index = 0; index < historyCount; index++)
+            {
+                history.Add(new JsonObject
+                {
+                    ["password"] = Encrypt($"previous-password-{index}"),
+                    ["lastUsedDate"] = DateTimeOffset.UnixEpoch.AddDays(index + 1).ToString("O"),
+                });
+            }
+            return new()
+            {
+                ["id"] = id.ToString(),
+                ["type"] = 1,
+                ["name"] = Encrypt(name),
+                ["reprompt"] = reprompt,
+                ["deletedDate"] = deleted?.ToString("O"),
+                ["revisionDate"] = DateTimeOffset.UnixEpoch.ToString("O"),
+                ["login"] = login,
+                ["passwordHistory"] = history,
+            };
+        }
 
         private string Encrypt(string value) => BitwardenCrypto.EncryptText(Encoding.UTF8.GetBytes(value), _key);
 

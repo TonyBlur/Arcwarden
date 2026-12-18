@@ -3310,4 +3310,26 @@
   <data name="PasswordHealth.FilterUnsecured" xml:space="preserve"><value>不安全网址 ({0})</value></data>
   <data name="PasswordHealth.TagUnsecured" xml:space="preserve"><value>不安全网址</value></data>
   <data name="Vault.EmptyTrash" xml:space="preserve"><value>清空回收站</value></data>
+  <data name="Vault.UnsecuredWebsiteWarning" xml:space="preserve"><value>不安全网站（HTTP）</value></data>
+  <data name="Vault.PasswordHistoryCount" xml:space="preserve"><value>密码历史记录 ({0})</value></data>
+  <data name="Vault.ItemUpdatedAt" xml:space="preserve"><value>更新于：{0}</value></data>
+  <data name="Vault.ItemCreatedAt" xml:space="preserve"><value>创建于：{0}</value></data>
+  <data name="Vault.PasswordUpdatedAt" xml:space="preserve"><value>密码更新于：{0}</value></data>
+  <data name="Editor.DefaultWithMethod" xml:space="preserve"><value>默认（{0}）</value></data>
+  <data name="Settings.DefaultUriMatch" xml:space="preserve"><value>默认网址匹配检测</value></data>
+  <data name="Settings.DefaultUriMatchHint" xml:space="preserve"><value>当登录网址的匹配检测设为“默认”时使用此规则。</value></data>
+  <data name="Settings.DesktopShortcuts" xml:space="preserve"><value>内置快捷键</value></data>
+  <data name="Settings.DesktopShortcutsHint" xml:space="preserve"><value>查看用于密码库导航、复制与窗口操作的键盘快捷键。</value></data>
+  <data name="Shortcuts.SearchVault" xml:space="preserve"><value>聚焦密码库搜索</value></data>
+  <data name="Shortcuts.NewLogin" xml:space="preserve"><value>新建登录</value></data>
+  <data name="Shortcuts.SyncVault" xml:space="preserve"><value>同步密码库</value></data>
+  <data name="Shortcuts.LockVault" xml:space="preserve"><value>锁定密码库</value></data>
+  <data name="Shortcuts.OpenGenerator" xml:space="preserve"><value>打开生成器</value></data>
+  <data name="Shortcuts.OpenSettings" xml:space="preserve"><value>打开设置</value></data>
+  <data name="Shortcuts.CopyCredentials" xml:space="preserve"><value>复制用户名、密码或验证码</value></data>
+  <data name="Shortcuts.DisplayZoom" xml:space="preserve"><value>放大、缩小或重置缩放</value></data>
+  <data name="Shortcuts.AlwaysOnTop" xml:space="preserve"><value>切换窗口置顶</value></data>
+  <data name="Shortcuts.FullScreen" xml:space="preserve"><value>切换全屏</value></data>
+  <data name="Shortcuts.MinimizeOrHide" xml:space="preserve"><value>最小化或隐藏到托盘</value></data>
+  <data name="Shortcuts.QuitApp" xml:space="preserve"><value>退出 Arcwarden</value></data>
 </root>

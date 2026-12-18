@@ -156,13 +156,18 @@ internal sealed partial class VaultWindow
                         index => saveAccount(profile => profile with { ClipboardClearSeconds = Preferences.ClipboardClearOptions[index] }))),
                 Row("\uE921", t.Get("Settings.MinimizeOnCopy"), t.Get("Settings.MinimizeOnCopyHint"),
                     Switch(t.Get("Settings.MinimizeOnCopy"), account.MinimizeOnCopy,
-                        enabled => saveAccount(profile => profile with { MinimizeOnCopy = enabled })))),
+                        enabled => saveAccount(profile => profile with { MinimizeOnCopy = enabled }))),
+                Row("\uE774", t.Get("Settings.DefaultUriMatch"), t.Get("Settings.DefaultUriMatchHint"),
+                    Choice(t.Get("Settings.DefaultUriMatch"), UriMatchLabels(t),
+                        account.DefaultUriMatch is >= 0 and < 6 ? account.DefaultUriMatch : 0,
+                        index => saveAccount(profile => profile with { DefaultUriMatch = index })))),
             Section(t.Get("Settings.KeyboardShortcuts"),
                 Row("\uE92E", t.Get("Settings.QuickLockVault"),
                     t.Get("Settings.QuickLockHint"),
                     Button(preferences.QuickLockShortcut?.Label ?? t.Get("Settings.SetShortcut"), security.ChangeShortcut)
                         .AutomationName(t.Get("Settings.SetQuickLockShortcut")).CornerRadius(Radius)
-                        .IsEnabled(canEditSecurity))),
+                        .IsEnabled(canEditSecurity)),
+                RememberExpansion(ShortcutsReference(t), expandedSections, "shortcuts")),
             Section(t.Get("Settings.Connections"),
                 Row("\uE895", t.Get("Settings.AutomaticSync"),
                     t.Get("Settings.AutoSyncHint"),
@@ -353,6 +358,46 @@ internal sealed partial class VaultWindow
     private static ToggleSwitchElement Switch(string label, bool isOn, Action<bool> change) =>
         // The WinUI template reserves 12 pixels after the track for the status label.
         ToggleSwitch(isOn, change, onContent: "", offContent: "").AutomationName(label).MinWidth(0).Margin(0, 0, -12, 0);
+
+    private static string[] UriMatchLabels(UiText t) =>
+    [
+        t.Get("Editor.BaseDomain"),
+        t.Get("Editor.Host"),
+        t.Get("Editor.StartsWith"),
+        t.Get("Editor.Exact"),
+        t.Get("Editor.RegularExpression"),
+        t.Get("Send.Never"),
+    ];
+
+    private static ExpanderElement ShortcutsReference(UiText t)
+    {
+        (string Label, string Keys)[] items =
+        [
+            (t.Get("Shortcuts.SearchVault"), "Ctrl+F"),
+            (t.Get("Shortcuts.NewLogin"), "Ctrl+N"),
+            (t.Get("Shortcuts.SyncVault"), "F5 / Ctrl+Shift+S"),
+            (t.Get("Shortcuts.LockVault"), "Ctrl+L"),
+            (t.Get("Shortcuts.OpenGenerator"), "Ctrl+G"),
+            (t.Get("Shortcuts.OpenSettings"), "Ctrl+,"),
+            (t.Get("Shortcuts.CopyCredentials"), "Ctrl+U / P / T"),
+            (t.Get("Shortcuts.DisplayZoom"), "Ctrl++ / - / 0"),
+            (t.Get("Shortcuts.AlwaysOnTop"), "Ctrl+Shift+T"),
+            (t.Get("Shortcuts.FullScreen"), "F11"),
+            (t.Get("Shortcuts.MinimizeOrHide"), "Ctrl+M / Ctrl+Shift+M"),
+            (t.Get("Shortcuts.QuitApp"), "Ctrl+Q"),
+        ];
+        Element ShortcutRow(string label, string keys) =>
+            Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                Body(label).TextWrapping().VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                Border(Caption(keys).Foreground(Theme.SecondaryText))
+                    .Padding(8, 3).CornerRadius(4)
+                    .Background(Theme.Ref("SubtleFillColorSecondaryBrush"))
+                    .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"))
+                    .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1))
+                .Padding(12, 8) with { ColumnSpacing = 12 };
+        return ExpandableSettings("\uE765", t.Get("Settings.DesktopShortcuts"), t.Get("Settings.DesktopShortcutsHint"),
+            items.Select(item => ShortcutRow(item.Label, item.Keys)).ToArray());
+    }
 
     private static string ClipboardDelay(UiText t, int seconds) => seconds switch
     {

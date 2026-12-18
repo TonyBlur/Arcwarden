@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Arcwarden.Core;
 
-public readonly record struct StorageHygieneReport(int RemovedTempFiles, int RemovedOrphanFiles);
+public readonly record struct StorageHygieneReport(int RemovedTempFiles, int RemovedOrphanFiles, int RemovedCacheDirectories = 0);
 
 public static class StorageHygiene
 {
@@ -42,8 +42,9 @@ public static class StorageHygiene
             ref removedTemp, ref removedOrphans, removeWhenEmpty: true);
         PruneDirectory(Path.Combine(root, "avatars"), cutoff, fileName => IsOrphanAvatarFile(fileName, activeAvatars),
             ref removedTemp, ref removedOrphans, removeWhenEmpty: true);
+        var removedCaches = TryDeleteTreeWithoutReparsePoints(Path.Combine(root, "DuoWebView")) ? 1 : 0;
 
-        return new(removedTemp, removedOrphans);
+        return new(removedTemp, removedOrphans, removedCaches);
     }
 
     private static int PruneStaleTempFiles(string directory, DateTimeOffset cutoff, bool knownPrefixOnly)
@@ -163,5 +164,27 @@ public static class StorageHygiene
             if (!Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+
+    public static bool TryDeleteTreeWithoutReparsePoints(string path)
+    {
+        if (!Directory.Exists(path)) return false;
+        try
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return false;
+            var allRemoved = true;
+            foreach (var directory in Directory.GetDirectories(path))
+            {
+                if (!TryDeleteTreeWithoutReparsePoints(directory)) allRemoved = false;
+            }
+            foreach (var file in Directory.GetFiles(path))
+            {
+                if (!TryDeleteFile(file)) allRemoved = false;
+            }
+            if (!allRemoved) return false;
+            Directory.Delete(path, recursive: false);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
     }
 }

@@ -35,6 +35,7 @@ public sealed record AccountProfile(Guid Id, string Email, AccountServer Server,
     public int ClipboardClearSeconds { get; init; } = DefaultClipboardClearSeconds;
     public bool MinimizeOnCopy { get; init; }
     public bool CheckPasswordExposureAutomatically { get; init; }
+    public int DefaultUriMatch { get; init; }
     public string? ProtectedPinVerifier { get; init; }
     public bool RequireOnlineSignIn { get; init; }
     public ServerOverrides? Endpoints { get; init; }

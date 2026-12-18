@@ -13,6 +13,19 @@ namespace Arcwarden;
 
 internal static class DuoVerification
 {
+    private static int _activePrompts;
+    private static string CacheDirectory => Path.Combine(AppStorage.DirectoryPath, "DuoWebView");
+
+    private static void ScheduleCacheCleanup()
+    {
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(1500).ConfigureAwait(false);
+            if (Volatile.Read(ref _activePrompts) == 0)
+                StorageHygiene.TryDeleteTreeWithoutReparsePoints(CacheDirectory);
+        });
+    }
+
     internal sealed class Failed(bool unavailable) : Exception
     {
         public bool Unavailable { get; } = unavailable;
@@ -51,12 +64,19 @@ internal static class DuoVerification
             browser.Children.Add(loading);
             var started = false;
             var closed = false;
+            var counted = false;
             browser.Unloaded += (_, _) =>
             {
                 if (closed) return;
                 closed = true;
                 web.Close();
                 _result.TrySetResult(null);
+                if (counted)
+                {
+                    counted = false;
+                    if (Interlocked.Decrement(ref _activePrompts) == 0)
+                        ScheduleCacheCleanup();
+                }
             };
 
             void Finish(VerificationCode? response, Failed? error = null)
@@ -70,10 +90,12 @@ internal static class DuoVerification
             {
                 if (started || closed || cancellation.IsCancellationRequested) return;
                 started = true;
+                counted = true;
+                Interlocked.Increment(ref _activePrompts);
                 try
                 {
                     var environment = await CoreWebView2Environment.CreateWithOptionsAsync(
-                        null, Path.Combine(AppStorage.DirectoryPath, "DuoWebView"), null);
+                        null, CacheDirectory, null);
                     if (closed || cancellation.IsCancellationRequested) return;
                     var options = environment.CreateCoreWebView2ControllerOptions();
                     options.IsInPrivateModeEnabled = true;
