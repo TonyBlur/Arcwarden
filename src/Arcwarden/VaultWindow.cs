@@ -58,6 +58,27 @@ internal sealed partial class VaultWindow : Component
     private int _vaultRevision;
     private long _notificationId;
     private readonly VaultOperations _vaultOperations = new();
+    private CancellationTokenSource? _trayReclaim;
+
+    private void CancelTrayReclaim()
+    {
+        var pending = Interlocked.Exchange(ref _trayReclaim, null);
+        if (pending is null) return;
+        pending.Cancel();
+        pending.Dispose();
+    }
+
+    private void ScheduleTrayReclaim()
+    {
+        var next = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref _trayReclaim, next);
+        if (previous is not null)
+        {
+            previous.Cancel();
+            previous.Dispose();
+        }
+        _ = TrayMemory.ReclaimAsync(next.Token);
+    }
 
     internal VaultWindow(Preferences preferences) => _preferences = preferences;
 
@@ -157,7 +178,13 @@ internal sealed partial class VaultWindow : Component
             session ?? (object)"no-session", unlocked, session?.Revision ?? 0);
         var canUnlockWithPassword = !unlocked && (canUnlockLive
             || account is { RequireOnlineSignIn: false } && !accountTimeout.SignsOut && _cache.Exists(account));
-        var vault = UseMemo(() => unlocked && !trayViewReleased ? session!.ReadItemsForDisplay() : null,
+        var vault = UseMemo(() =>
+            {
+                if (!unlocked || trayViewReleased) return null;
+                var items = session!.ReadItemsForDisplay();
+                if (items.Items.Count >= 500) TrayMemory.ScheduleIdleReclaim();
+                return items;
+            },
             session ?? (object)"no-session", unlocked, trayViewReleased, session?.Revision ?? 0, CultureInfo.CurrentCulture);
         var sharedFolderTrees = UseMemo(() => vault is null ? [] : VaultSharedFolders.Build(vault,
             StringComparer.Create(t.Culture, ignoreCase: true)), vault?.Collections ?? (object)"no-collections",
@@ -1181,6 +1208,7 @@ internal sealed partial class VaultWindow : Component
             if (canReleaseView.Current && retainVaultView.Current?.Invoke() != true && !busyNow.Current &&
                 !_vaultOperations.IsPending && !_browserPromptOpen && !_sshApprovalOpen && !dialogsOpen)
                 setTrayViewReleased(true);
+            else ScheduleTrayReclaim();
             window.SavePlacement();
             window.Hide();
         }
@@ -1396,6 +1424,7 @@ internal sealed partial class VaultWindow : Component
         void ShowWorkspace()
         {
             if (window is null || _exitRequested) return;
+            CancelTrayReclaim();
             _windowEfficiency?.PrepareForInteraction();
             window.Show();
             if (window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
@@ -1424,6 +1453,7 @@ internal sealed partial class VaultWindow : Component
             void OpenWindow()
             {
                 if (_exitRequested) return;
+                CancelTrayReclaim();
                 if (workspaceReleased.Current)
                 {
                     showWorkspaceRequested.Current = true;
@@ -1710,13 +1740,8 @@ internal sealed partial class VaultWindow : Component
             _sidebarDrag.Clear();
             WebsiteIconCache.Clear();
             foreach (var active in _sessions.Values) active.ReleaseTrayViewCaches();
-            var reclaim = new CancellationTokenSource();
-            _ = TrayMemory.ReclaimAsync(reclaim.Token);
-            return () =>
-            {
-                reclaim.Cancel();
-                reclaim.Dispose();
-            };
+            ScheduleTrayReclaim();
+            return CancelTrayReclaim;
         }, trayViewReleased);
 
         if (trayViewReleased)

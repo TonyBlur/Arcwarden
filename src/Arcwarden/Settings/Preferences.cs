@@ -102,6 +102,7 @@ internal sealed record Preferences
                     {
                         ClipboardClearSeconds = ClipboardClearOptions.Contains(account.ClipboardClearSeconds)
                             ? account.ClipboardClearSeconds : AccountProfile.DefaultClipboardClearSeconds,
+                        DefaultUriMatch = account.DefaultUriMatch is >= 0 and <= 5 ? account.DefaultUriMatch : 0,
                         SessionTimeout = saved.TimeoutFor(account),
                     }).ToArray();
                 var now = DateTimeOffset.UtcNow;

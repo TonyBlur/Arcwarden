@@ -15,14 +15,16 @@ public sealed record VaultCustomField(string Name, VaultFieldType Type = VaultFi
 public sealed record VaultPasskey(int SourceIndex, string RelyingParty, string UserName);
 public sealed record VaultPasswordHistoryEntry(string Password, DateTimeOffset? LastUsed);
 public sealed record VaultItemDetails(IReadOnlyDictionary<string, string> Fields, IReadOnlyList<VaultWebsite> Websites,
-    IReadOnlyList<VaultCustomField> CustomFields, IReadOnlyList<VaultPasskey> Passkeys);
+    IReadOnlyList<VaultCustomField> CustomFields, IReadOnlyList<VaultPasskey> Passkeys,
+    DateTimeOffset? PasswordUpdated = null, int PasswordHistoryCount = 0);
 
 public sealed record VaultEditDraft(Guid Id, int Type, string? Revision, IReadOnlyDictionary<string, string> Fields,
     Guid? CloneSource = null, Guid? FolderId = null, bool? Favorite = null,
     IReadOnlyList<VaultWebsite>? Websites = null, IReadOnlyList<VaultCustomField>? CustomFields = null,
     IReadOnlyList<VaultPasskey>? Passkeys = null, IReadOnlySet<int>? RemovedPasskeys = null,
     string? ContentFingerprint = null, bool? RequireMasterPassword = null,
-    Guid? OrganizationId = null, IReadOnlyList<Guid>? CollectionIds = null, bool SecretsHidden = false);
+    Guid? OrganizationId = null, IReadOnlyList<Guid>? CollectionIds = null, bool SecretsHidden = false,
+    DateTimeOffset? PasswordUpdated = null, int PasswordHistoryCount = 0);
 
 internal sealed record VaultClonePreview(Guid Id, int Type, string? Revision, string Fingerprint, long AccessEpoch, bool HasPasskeys);
 
@@ -475,7 +477,8 @@ public sealed partial class VaultSession
 
     public VaultItemDetails? ReadItemDetails(Guid id) =>
         ReadDraft(id, editing: false) is { } view
-            ? new(view.Fields, view.Websites ?? [], view.CustomFields ?? [], view.Passkeys ?? [])
+            ? new(view.Fields, view.Websites ?? [], view.CustomFields ?? [], view.Passkeys ?? [],
+                view.PasswordUpdated, view.PasswordHistoryCount)
             : null;
 
     public static bool IsSensitiveField(string field) =>
@@ -526,6 +529,10 @@ public sealed partial class VaultSession
                 var passkeys = editing && secretsHidden ? [] : data.Array("fido2Credentials").Select((entry, index) => new VaultPasskey(index,
                     content.Read(entry.Text("rpName") ?? entry.Text("rpId")) ?? "",
                     content.Read(entry.Text("userName")) ?? "")).ToArray();
+                var passwordUpdated = !secretsHidden && type == 1 ? ItemDate(data.Text("passwordRevisionDate")) : null;
+                var passwordHistoryCount = !secretsHidden
+                    ? content.Properties.Array("passwordHistory").Take(5).Count(entry => entry.Text("password") is { Length: > 0 })
+                    : 0;
                 return new(id, type, cipher.Text("revisionDate"), fields,
                     FolderId: Guid.TryParse(cipher.Text("folderId"), out var folder) ? folder : null,
                     Favorite: cipher.Field("favorite").ValueKind == JsonValueKind.True,
@@ -533,7 +540,8 @@ public sealed partial class VaultSession
                     ContentFingerprint: editing ? EditFingerprint(cipher) : null,
                     RequireMasterPassword: ItemReprompt(cipher) == 1,
                     OrganizationId: Guid.TryParse(cipher.Text("organizationId"), out var organization) ? organization : null,
-                    CollectionIds: CollectionIds(cipher), SecretsHidden: secretsHidden);
+                    CollectionIds: CollectionIds(cipher), SecretsHidden: secretsHidden,
+                    PasswordUpdated: passwordUpdated, PasswordHistoryCount: passwordHistoryCount);
             }
             finally
             {

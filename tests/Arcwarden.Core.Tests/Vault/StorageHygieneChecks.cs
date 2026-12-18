@@ -23,10 +23,12 @@ internal static class StorageHygieneChecks
             var generator = Path.Combine(root, "generator");
             var aliases = Path.Combine(root, "aliases");
             var avatars = Path.Combine(root, "avatars");
+            var duoCache = Path.Combine(root, "DuoWebView", "EBWebView", "Default");
             Directory.CreateDirectory(vaults);
             Directory.CreateDirectory(generator);
             Directory.CreateDirectory(aliases);
             Directory.CreateDirectory(avatars);
+            Directory.CreateDirectory(duoCache);
 
             var now = DateTimeOffset.UtcNow;
             var staleTime = (now - TimeSpan.FromMinutes(10)).UtcDateTime;
@@ -57,10 +59,12 @@ internal static class StorageHygieneChecks
             var orphanGen = Write(Path.Combine(generator, removedHash + ".generator"));
             var orphanAlias = Write(Path.Combine(aliases, removedHash + "-2.alias"));
             var orphanAvatarFile = Write(Path.Combine(avatars, $"{orphanAvatar:N}.png"));
+            Write(Path.Combine(duoCache, "Local State"), staleTime);
 
             var report = StorageHygiene.PruneOrphans(root, [active], now: now);
-            Check(report.RemovedTempFiles == 3 && report.RemovedOrphanFiles == 5,
-                $"Expected 3 stale temp files and 5 orphan files removed, got temp={report.RemovedTempFiles}, orphans={report.RemovedOrphanFiles}.");
+            Check(report.RemovedTempFiles == 3 && report.RemovedOrphanFiles == 5 && report.RemovedCacheDirectories == 1,
+                $"Expected 3 stale temp files, 5 orphan files, and 1 cache directory removed, got temp={report.RemovedTempFiles}, orphans={report.RemovedOrphanFiles}, caches={report.RemovedCacheDirectories}.");
+            Check(!Directory.Exists(Path.Combine(root, "DuoWebView")), "Transient DuoWebView cache directory must be removed on startup.");
 
             foreach (var kept in new[] { activeVault, activeGen, activeAlias, activeAvatarFile, userNote, freshRootTemp, freshVaultTemp })
                 Check(File.Exists(kept), $"Active or unrecognized file must be preserved: {Path.GetFileName(kept)}");

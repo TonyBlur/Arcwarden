@@ -68,6 +68,7 @@ internal sealed partial class VaultWindow
                     {
                         var report = await props.Session.ScanPasswordHealthAsync(props.Revision, cancellation).ConfigureAwait(false);
                         if (report is null || cancellation.IsCancellationRequested) return;
+                        TrayMemory.ScheduleIdleReclaim();
                         dispatcher.TryEnqueue(() =>
                         {
                             if (!cancellation.IsCancellationRequested && props.Session.Revision == props.Revision)

@@ -97,7 +97,7 @@ internal sealed partial class VaultWindow
             var (destinationFolder, setDestinationFolder) = UseState<Guid?>(null);
             var (newDestinationName, setNewDestinationName) = UseState("");
             var (history, showHistory) = UseState<IReadOnlyList<VaultPasswordHistoryEntry>?>(null);
-            var keepInBackground = draft is not null || selectedId is not null || marked.Count != 0 ||
+            var keepInBackground = draft is not null || marked.Count != 0 ||
                 attachments is not null || ownership is not null || share is not null || authorization is not null ||
                 confirmDelete is not null || confirmArchive is not null || folderSelection is not null || history is not null
                 || cloneConfirmation is not null;
@@ -503,12 +503,12 @@ internal sealed partial class VaultWindow
                     attachmentTarget is null ? null : () => Attachments(attachmentTarget), Props.Session.HasMasterPassword,
                     Props.Session.AccountSecurityVersion == 0 ? vault : vault with { Organizations = [], Collections = [] },
                     Props.Session.AllowsPersonalOwnership, Props.Session.IsOffline, Props.Sync, Props.Session, Props.Notify,
-                    () => committedDraft.Current = draft))
+                    () => committedDraft.Current = draft, Props.Account.DefaultUriMatch))
                     .WithKey(paneKey!)
                 : selected is null ? null : new ComponentElement(typeof(VaultItemDetailsPane),
                     new VaultItemDetailsProps(t, selected, vault, Props.Session, Props.Account, Props.Busy, Props.Copy, Props.Notify,
                         () => ClosePane(() => { select(null); ReleasePane(); }),
-                        () => OpenEditor(selected), () => Delete([selected]), () => OpenHistory(selected.Id),
+                        () => OpenEditor(selected), () => OpenEditor(selected, clone: true), () => Delete([selected]), () => OpenHistory(selected.Id),
                         () => View(selected), () => Share(selected), change => RequestMutation([selected], change)));
 
             var syncLabel = Props.Syncing ? t.Get("Vault.Syncing") : t.Get("Common.Sync");

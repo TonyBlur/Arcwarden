@@ -183,15 +183,20 @@ public sealed partial class VaultSession
         }
     }
 
+    internal static bool IsUnsecuredWebsite(string? raw, int? match = null)
+    {
+        if (match is 4 or 5 || string.IsNullOrWhiteSpace(raw)) return false;
+        return Uri.TryCreate(raw.Trim(), UriKind.Absolute, out var uri)
+            && uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback && uri.Host.Length > 0;
+    }
+
     private static bool HasUnsecuredWebsite(CipherContent content, JsonElement login)
     {
         foreach (var entry in login.Array("uris"))
         {
             var match = entry.Field("match");
-            if (match.ValueKind == JsonValueKind.Number && match.TryGetInt32(out var mode) && mode is 4 or 5) continue;
-            if (content.Read(entry.Text("uri")) is not { Length: > 0 } raw) continue;
-            if (Uri.TryCreate(raw.Trim(), UriKind.Absolute, out var uri)
-                && uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback && uri.Host.Length > 0)
+            int? mode = match.ValueKind == JsonValueKind.Number && match.TryGetInt32(out var value) ? value : null;
+            if (IsUnsecuredWebsite(content.Read(entry.Text("uri")), mode))
                 return true;
         }
         return false;

@@ -25,7 +25,7 @@ internal sealed partial class VaultWindow
     private sealed record EditorProps(UiText Text, VaultEditDraft Draft, IReadOnlyList<VaultFolder> Folders,
         bool Busy, Func<Func<Task>, CancellationToken, Task> RunSave, Action Cancel, GeneratorProps Generator, Action? AddAttachment,
         bool HasMasterPassword, VaultItems Vault, bool AllowPersonalOwnership, bool ReadOnly, Action Reconnect,
-        VaultSession Session, Action<string, InfoBarSeverity> Notify, Action Committed);
+        VaultSession Session, Action<string, InfoBarSeverity> Notify, Action Committed, int DefaultUriMatch = 0);
 
     private sealed class VaultEditor : Component<EditorProps>
     {
@@ -365,11 +365,12 @@ internal sealed partial class VaultWindow
             var remove = t.Get("Common.Remove");
             var websiteLabel = t.Get("Editor.WebsiteURI");
             var matchLabel = t.Get("Editor.MatchDetection");
+            var matchMethods = UriMatchLabels(t);
+            var defaultMatch = Props.DefaultUriMatch is >= 0 and < 6 ? Props.DefaultUriMatch : 0;
             var matchTypes = new[]
             {
-                t.Get("Editor.Default"), t.Get("Editor.BaseDomain"), t.Get("Editor.Host"),
-                t.Get("Editor.StartsWith"), t.Get("Editor.Exact"), t.Get("Editor.RegularExpression"),
-                t.Get("Send.Never"),
+                t.Format("Editor.DefaultWithMethod", matchMethods[defaultMatch]),
+                matchMethods[0], matchMethods[1], matchMethods[2], matchMethods[3], matchMethods[4], matchMethods[5],
             };
             Element WebsiteRow(EditRow<VaultWebsite> row)
             {

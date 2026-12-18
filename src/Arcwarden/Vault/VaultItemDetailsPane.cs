@@ -14,7 +14,7 @@ namespace Arcwarden;
 internal sealed partial class VaultWindow
 {
     private sealed record VaultItemDetailsProps(UiText Text, VaultItem Item, VaultItems Vault, VaultSession Session, AccountProfile Account,
-        bool Busy, Action<string> Copy, Action<string, InfoBarSeverity> Notify, Action Close, Action Edit,
+        bool Busy, Action<string> Copy, Action<string, InfoBarSeverity> Notify, Action Close, Action Edit, Action CloneItem,
         Action Delete, Action History, Action Authorize, Action Share, Action<VaultMutation> Mutate);
 
     private sealed class VaultItemDetailsPane : Component<VaultItemDetailsProps>
@@ -57,9 +57,17 @@ internal sealed partial class VaultWindow
             var websites = data?.Websites.Where(website => website.Address.Length > 0).Select(website =>
             {
                 var uri = WebsiteUri(website.Address);
-                return DetailField(t.Get("Vault.Website"), website.Address,
+                var row = DetailField(t.Get("Vault.Website"), website.Address,
                     HStack(2, uri is null ? null : ActionGlyph(t.Get("Vault.OpenWebsite"), "\uE8A7", () => OpenWebsite(uri)),
                         CopyValue(website.Address)));
+                if (item.Type != 1 || !VaultSession.IsUnsecuredWebsite(website.Address, website.Match)) return row;
+                return VStack(4, row,
+                    HStack(6, Caption("\uE7BA").Set(tb =>
+                        {
+                            tb.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily(WindowsIcons.Family);
+                            tb.FontSize = 12;
+                        }).Foreground(Theme.Ref("SystemFillColorCautionBrush")).VAlign(VerticalAlignment.Center),
+                        Caption(t.Get("Vault.UnsecuredWebsiteWarning")).Foreground(Theme.Ref("SystemFillColorCautionBrush")).TextWrapping()));
             }).ToArray() ?? [];
             var customFields = data?.CustomFields.Select(field =>
             {
@@ -78,6 +86,16 @@ internal sealed partial class VaultWindow
                 };
             }).ToArray() ?? [];
             var notes = data?.Fields.GetValueOrDefault("notes");
+            var metadataLines = new List<Element>(3);
+            if (item.Modified is { } updatedAt)
+                metadataLines.Add(Caption(t.Format("Vault.ItemUpdatedAt", updatedAt.ToLocalTime().ToString("g"))).Foreground(Theme.SecondaryText));
+            if (item.Created is { } createdAt)
+                metadataLines.Add(Caption(t.Format("Vault.ItemCreatedAt", createdAt.ToLocalTime().ToString("g"))).Foreground(Theme.SecondaryText));
+            if (item.Type == 1 && data?.PasswordUpdated is { } passwordUpdatedAt)
+                metadataLines.Add(Caption(t.Format("Vault.PasswordUpdatedAt", passwordUpdatedAt.ToLocalTime().ToString("g"))).Foreground(Theme.SecondaryText));
+            var historyLabel = data?.PasswordHistoryCount is > 0 and var historyCount
+                ? t.Format("Vault.PasswordHistoryCount", historyCount)
+                : t.Get("Vault.PasswordHistory");
             var details = VStack(12,
                 Surface(HStack(12, IconFor(Props.Account, item, 44), VStack(5, BodyStrong(item.Name).TextWrapping(),
                     Description(item.OrganizationName ?? folder ?? ItemType(t, item.Type))))),
@@ -99,14 +117,24 @@ internal sealed partial class VaultWindow
                 string.IsNullOrEmpty(notes) ? null : Surface(DetailField(t.Get("Common.Notes"), notes, CopyValue(notes))),
                 customFields.Length == 0 ? null : Surface(VStack(12,
                     Caption(t.Get("Vault.CustomFields")).Foreground(Theme.SecondaryText), VStack(12, customFields))),
-                item.HasPasswordHistory ? IconButton(t.Get("Vault.PasswordHistory"), "\uE81C", Props.History) : null);
+                item.HasPasswordHistory ? IconButton(historyLabel, "\uE81C", Props.History) : null,
+                metadataLines.Count == 0 ? null : VStack(3, metadataLines.ToArray()).Margin(2, 4, 2, 0));
             return ItemPane(t.Format("Vault.ViewItem", t.InSentence(ItemKind(t, item.Type))), details,
-                HStack(4, item.CanShare ? ActionGlyph(t.Get("Sharing.ShareViaLink"), "\uE72D", Props.Share)
-                    .IsEnabled(!Props.Busy) : null, ActionGlyph(t.Get("Vault.CloseDetails"), "\uE711", Props.Close)),
+                HStack(4,
+                    !item.IsDeleted && item.CanFavorite
+                        ? ActionGlyph(item.Favorite ? t.Get("Vault.RemoveFromFavorites") : t.Get("Editor.Favorite"),
+                            item.Favorite ? "\uE735" : "\uE734", () => Props.Mutate(VaultMutation.Favorite))
+                            .Foreground(item.Favorite ? Theme.Ref("AccentTextFillColorPrimaryBrush") : Theme.Ref("TextFillColorPrimaryBrush"))
+                            .IsEnabled(!Props.Busy)
+                        : null,
+                    item.CanShare ? ActionGlyph(t.Get("Sharing.ShareViaLink"), "\uE72D", Props.Share)
+                        .IsEnabled(!Props.Busy) : null,
+                    ActionGlyph(t.Get("Vault.CloseDetails"), "\uE711", Props.Close)),
                 !item.CanModify && !item.CanRead ? null : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                     item.Editable ? IconButton(t.Get("Common.Edit"), "\uE70F", Props.Edit)
                         .AccentButton().IsEnabled(!Props.Busy).HAlign(HorizontalAlignment.Left).Grid(row: 0, column: 0) : null,
                     HStack(8,
+                        !item.IsDeleted && item.CanClone ? ActionGlyph(t.Get("Vault.Clone"), "\uE8C8", Props.CloneItem).IsEnabled(!Props.Busy) : null,
                         item.IsDeleted
                             ? item.CanRestore ? ActionGlyph(t.Get("Vault.Restore"), "\uE777", () => Props.Mutate(VaultMutation.Restore)).IsEnabled(!Props.Busy) : null
                             : item.CanArchive ? ActionGlyph(item.IsArchived ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
