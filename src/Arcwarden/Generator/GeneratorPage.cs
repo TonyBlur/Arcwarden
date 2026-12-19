@@ -51,6 +51,10 @@ internal sealed partial class VaultWindow
             var options = policy.Apply(preferredOptions);
             options = options with { PasswordLength = Math.Max(options.PasswordLength, Props.MinimumValueLength) };
             var (optionsReady, setOptionsReady) = UseState(optionsStore is null);
+            var previousTabMode = UseRef<int?>(null);
+            var tabSlideDirection = UseRef(0);
+            var tabSlideVersion = UseRef(0);
+            var lastAnimatedVersion = UseRef(0);
             var alive = UseRef(true);
             UseEffect(() => () => { alive.Current = false; }, []);
             var isCurrentUnlockedView = Props.IsCurrentUnlockedView;
@@ -412,18 +416,33 @@ internal sealed partial class VaultWindow
 
             if (!optionsReady) return picker ? Border(null) : CenteredPage(BusyRing());
 
-            var types = new[] { t.Get("Common.Password"), t.Get("Generator.Passphrase"), t.Get("Generator.Username") };
-            var modes = Enumerable.Range(0, picker ? 2 : types.Length).Where(index => policy.ModeFor(index) == index).ToArray();
-            var tabs = modes.Length > 1 ? Grid(columns: modes.Select(_ => GridSize.Star()).ToArray(), rows: [GridSize.Auto],
-                modes.Select((index, column) =>
+            if (previousTabMode.Current is { } priorMode && priorMode != mode)
+            {
+                tabSlideDirection.Current = mode > priorMode ? 1 : -1;
+                tabSlideVersion.Current++;
+            }
+            previousTabMode.Current = mode;
+
+            void ApplyTabSlide(FrameworkElement panel)
+            {
+                if (lastAnimatedVersion.Current != tabSlideVersion.Current)
                 {
-                    var name = types[index];
-                    var active = mode == index;
-                    return Button(name, () => SelectTab(index)).AutomationName(name).CornerRadius(Radius).SubtleButton()
-                        .Background(Theme.Ref(active ? "SubtleFillColorSecondaryBrush" : "SubtleFillColorTransparentBrush"))
-                        .WithBorder(Theme.Ref(active ? "AccentFillColorDefaultBrush" : "CardStrokeColorDefaultBrush"))
-                        .HAlign(HorizontalAlignment.Stretch).IsEnabled(!busy).Grid(row: 0, column: column).WithKey(index.ToString());
-                }).ToArray()) with { ColumnSpacing = 4 } : null;
+                    lastAnimatedVersion.Current = tabSlideVersion.Current;
+                    PanelMotion.PlayTabSlide(panel, tabSlideDirection.Current);
+                }
+            }
+
+            var types = new[] { t.Get("Common.Password"), t.Get("Generator.Passphrase"), t.Get("Generator.Username") };
+            var tabGlyphs = new[] { "\uE192", "\uE8F2", "\uE77B" };
+            var modes = Enumerable.Range(0, picker ? 2 : types.Length).Where(index => policy.ModeFor(index) == index).ToArray();
+            var selectedTab = Math.Max(0, Array.IndexOf(modes, mode));
+            Element? tabs = modes.Length > 1
+                ? TabStrip(
+                    modes.Select(index => (types[index], tabGlyphs[index])).ToArray(),
+                    selectedIndex: selectedTab,
+                    onSelected: index => SelectTab(modes[index]),
+                    enabled: !busy)
+                : null;
             var managed = policy.AffectsMode(mode)
                 ? Surface(Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
                     Glyph("\uE72E", 16).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
@@ -609,7 +628,7 @@ internal sealed partial class VaultWindow
 
             var historyContent = VStack(12,
                 Description(t.Get("Generator.HistoryLifetimeHint")),
-                historyRows.Length == 0 ? Body(t.Get("Generator.NoHistoryYet")) :
+                historyRows.Length == 0 ? EmptyState("\uE81C", null, t.Get("Generator.NoHistoryYet")) :
                     ScrollView(VStack(6, historyRows.Select(HistoryRow).ToArray())).MaxHeight(320),
                 Button(clearHistoryLabel, ClearHistory).CornerRadius(Radius).IsEnabled(historyRows.Length > 0)
                     .AutomationName(clearHistoryLabel).HAlign(HorizontalAlignment.Left).Margin(0, 8, 0, 0));
@@ -618,8 +637,9 @@ internal sealed partial class VaultWindow
                 var longEnough = shownValue.Length >= Props.MinimumValueLength;
                 var lengthHint = shownValue.Length > 0 && !longEnough
                     ? Description(t.Format("Generator.GeneratedValueTooShort", Props.MinimumValueLength)).TextWrapping() : null;
-                var content = ScrollView(VStack(14, usernamePicker ? null : tabs, managed, result, lengthHint,
-                    Subtitle(t.Get("Common.Options")), optionsCard)).MaxHeight(420);
+                var content = ScrollView(VStack(14, usernamePicker ? null : tabs,
+                    VStack(14, managed, result, lengthHint, Subtitle(t.Get("Common.Options")), optionsCard)
+                        .Set(ApplyTabSlide))).MaxHeight(420);
                 var useLabel = !usernamePicker ? t.Get("Generator.UseThisPassword")
                     : usernameMode == 0 ? t.Get("Generator.UseThisUsername") : t.Get("Generator.UseThisEmail");
                 var title = t.Get(usernamePicker ? "Generator.UsernameGenerator" : "Generator.PasswordGenerator");
@@ -637,8 +657,8 @@ internal sealed partial class VaultWindow
                     }).IsPrimaryButtonEnabled(longEnough && !busy);
             }
 
-            return ToolPage(VStack(16, Title(t.Get("Generator.Generator")), tabs, managed, result,
-                Subtitle(t.Get("Common.Options")), optionsCard,
+            return ToolPage(VStack(16, Title(t.Get("Generator.Generator")), tabs,
+                VStack(16, managed, result, Subtitle(t.Get("Common.Options")), optionsCard).Set(ApplyTabSlide),
                 Button(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         HStack(7, Glyph("\uE81C"), ActionLabel(historyTitle)).Grid(row: 0, column: 0),
                         Glyph("\uE76C", 12).Grid(row: 0, column: 1)), () => { if (CanUseGenerator()) showHistory(true); })

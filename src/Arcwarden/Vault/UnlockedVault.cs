@@ -616,10 +616,16 @@ internal sealed partial class VaultWindow
             var listOrderKey = advancedSearch && effectiveSort is null
                 ? $"vault-list:rel:{term}"
                 : $"vault-list:{effectiveSort?.Field}:{effectiveSort?.Descending}";
+            var emptyGlyph = term.Length > 0 || !scopeFilters.IsEmpty ? "\uE721"
+                : filter == Trash ? "\uE74D"
+                : filter == Archive ? "\uE7B8"
+                : filter == Favorites ? FavoriteGlyph
+                : filter.StartsWith(FolderPrefix, StringComparison.Ordinal) || filter.StartsWith(CollectionPrefix, StringComparison.Ordinal) ? "\uE8B7"
+                : "\uE8FD";
             var itemList = searching
                 ? Surface(HStack(8, BusyRing(), Description(t.Get("Vault.Searching")))).VAlign(VerticalAlignment.Top)
                 : filtered.Length == 0
-                    ? Surface(Description(t.Get(unassigned && scoped.Length == 0 ? "Vault.NoUnassignedItems" : "Vault.NoMatchingItems")))
+                    ? EmptyState(emptyGlyph, null, t.Get(unassigned && scoped.Length == 0 ? "Vault.NoUnassignedItems" : "Vault.NoMatchingItems"))
                         .VAlign(VerticalAlignment.Top)
                 : VaultListViewport(LazyVStack(listRows, item => item?.Id.ToString() ?? "batch-clearance",
                     (item, _) => item is null ? Border(null).Height(BatchBarHeight + 2 * BatchBarBottomInset).IsHitTestVisible(false).AccessibilityHidden()

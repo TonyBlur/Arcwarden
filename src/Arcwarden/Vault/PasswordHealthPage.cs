@@ -29,6 +29,16 @@ internal sealed partial class VaultWindow
             var t = props.Text;
             var (localState, setLocalState) = UseState<(int Revision, VaultPasswordHealthReport Report)?>(null);
             var (filter, setFilter) = UseState(PasswordHealthFilter.All);
+            var previousFilter = UseRef(filter);
+            var tabSlideDirection = UseRef(0);
+            var tabSlideVersion = UseRef(0);
+            var lastAnimatedVersion = UseRef(0);
+            if (filter != previousFilter.Current)
+            {
+                tabSlideDirection.Current = (int)filter > (int)previousFilter.Current ? 1 : -1;
+                previousFilter.Current = filter;
+                tabSlideVersion.Current++;
+            }
             var (exposureState, setExposureState) = UseState<(int Revision, VaultPasswordExposureReport Report)?>(null);
             var (exposureProgress, setExposureProgress) = UseState<VaultPasswordExposureScanProgress?>(null);
             var (exposureBusy, setExposureBusy) = UseState(false);
@@ -144,11 +154,8 @@ internal sealed partial class VaultWindow
                     VStack(6,
                         Title(t.Get("PasswordHealth.Title")),
                         Description(t.Get("PasswordHealth.Hint"))),
-                    Surface(HStack(14,
-                        Tile("\uEA18", 40).VAlign(VerticalAlignment.Top),
-                        VStack(4,
-                            BodyStrong(t.Get("PasswordHealth.PremiumRequiredTitle")).TextWrapping(),
-                            Description(t.Get("PasswordHealth.PremiumRequired")).TextWrapping())))).Padding(PagePadding);
+                    EmptyState("\uEA18", t.Get("PasswordHealth.PremiumRequiredTitle"),
+                        t.Get("PasswordHealth.PremiumRequired"))).Padding(PagePadding);
             }
 
             var allRows = UseMemo(() => BuildRows(props.Vault, report, exposure, t.Culture),
@@ -166,15 +173,6 @@ internal sealed partial class VaultWindow
                 _ => allRows,
             };
 
-            Element FilterChip(PasswordHealthFilter mode, string label, string glyph)
-            {
-                var selected = filter == mode;
-                return Button(HStack(6, Glyph(glyph, 14), Body(label)), () => setFilter(mode))
-                    .CornerRadius(Radius).AutomationName(label)
-                    .BorderBrush(Theme.Ref(selected ? "AccentFillColorDefaultBrush" : "ControlStrokeColorDefaultBrush"))
-                    .ItemStatus(t.Get(selected ? "Vault.FilterOn" : "Vault.FilterOff"));
-            }
-
             var summaryParts = new List<string>();
             if (report is not null)
             {
@@ -191,31 +189,47 @@ internal sealed partial class VaultWindow
                 ? t.Get("PasswordHealth.FilterExposedUnchecked")
                 : t.Format("PasswordHealth.FilterExposed", exposedCount);
 
-            var header = VStack(12,
-                VStack(6,
+            Element breachCommand;
+            if (exposureBusy)
+            {
+                breachCommand = HStack(8,
+                    BusyRing().VAlign(VerticalAlignment.Center),
+                    Caption(t.Format("PasswordHealth.ExposureProgress",
+                        exposureProgress?.Checked ?? 0, exposureProgress?.Total ?? report?.CheckedCount ?? 0))
+                        .Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center),
+                    Button(t.Get("Common.Cancel"), CancelExposureScan).CornerRadius(Radius));
+            }
+            else
+            {
+                var checkButton = IconButton(
+                    t.Get(exposure is null ? "PasswordHealth.CheckBreaches" : "PasswordHealth.RecheckBreaches"),
+                    exposure is null ? "\uE730" : "\uE895",
+                    StartExposureScan)
+                    .IsEnabled(!offline && report is { CheckedCount: > 0 })
+                    .ToolTip(t.Get(offline ? "Vault.OfflineMode" : "Vault.CheckPasswordExposureHint"));
+                breachCommand = exposure is null ? checkButton.AccentButton() : checkButton;
+            }
+
+            var titleRow = TrailingActionRow(null,
+                VStack(4,
                     Title(t.Get("PasswordHealth.Title")),
-                    Description(t.Get("PasswordHealth.Hint"))),
-                WrapActions(
-                    FilterChip(PasswordHealthFilter.All, t.Format("PasswordHealth.FilterAll", allRows.Length), "\uEA18"),
-                    FilterChip(PasswordHealthFilter.Weak, t.Format("PasswordHealth.FilterWeak", weakCount), "\uE7BA"),
-                    FilterChip(PasswordHealthFilter.Reused, t.Format("PasswordHealth.FilterReused", reusedCount), "\uE8C8"),
-                    FilterChip(PasswordHealthFilter.Unsecured, t.Format("PasswordHealth.FilterUnsecured", unsecuredCount), "\uE774"),
-                    FilterChip(PasswordHealthFilter.Exposed, exposedLabel, "\uE730")),
-                WrapActions(
-                    exposureBusy
-                        ? HStack(8,
-                            BusyRing().VAlign(VerticalAlignment.Center),
-                            Description(t.Format("PasswordHealth.ExposureProgress",
-                                exposureProgress?.Checked ?? 0, exposureProgress?.Total ?? report?.CheckedCount ?? 0))
-                                .VAlign(VerticalAlignment.Center),
-                            Button(t.Get("Common.Cancel"), CancelExposureScan).CornerRadius(Radius))
-                        : IconButton(t.Get(exposure is null ? "PasswordHealth.CheckBreaches" : "PasswordHealth.RecheckBreaches"),
-                            "\uE730", StartExposureScan)
-                            .IsEnabled(!offline && report is { CheckedCount: > 0 })
-                            .ToolTip(t.Get(offline ? "Vault.OfflineMode" : "Vault.CheckPasswordExposureHint")),
+                    Description(t.Get("PasswordHealth.Hint")),
                     summaryParts.Count == 0 ? null
-                        : Caption(string.Join(" · ", summaryParts)).Foreground(Theme.SecondaryText)
-                            .TextWrapping().VAlign(VerticalAlignment.Center)));
+                        : Caption(string.Join(" · ", summaryParts)).Foreground(Theme.SecondaryText).TextWrapping()),
+                breachCommand, stackBelow: 480);
+
+            var filterTabs = TabStrip(
+                [
+                    (t.Format("PasswordHealth.FilterAll", allRows.Length), "\uEA18"),
+                    (t.Format("PasswordHealth.FilterWeak", weakCount), "\uE7BA"),
+                    (t.Format("PasswordHealth.FilterReused", reusedCount), "\uE8C8"),
+                    (t.Format("PasswordHealth.FilterUnsecured", unsecuredCount), "\uE774"),
+                    (exposedLabel, "\uE730"),
+                ],
+                selectedIndex: (int)filter,
+                onSelected: index => setFilter((PasswordHealthFilter)index));
+
+            var header = VStack(14, titleRow, filterTabs);
 
             Element body;
             if (report is null)
@@ -234,11 +248,7 @@ internal sealed partial class VaultWindow
                     : allRows.Length == 0 ? t.Get("PasswordHealth.AllClear")
                     : t.Get("PasswordHealth.NoMatchingIssues");
                 var emptyGlyph = filter == PasswordHealthFilter.Exposed && exposure is null ? "\uE730" : "\uE73E";
-                body = Surface(HStack(14,
-                    Tile(emptyGlyph, 40).VAlign(VerticalAlignment.Top),
-                    VStack(4,
-                        BodyStrong(emptyTitle).TextWrapping(),
-                        Description(emptyHint).TextWrapping())))
+                body = EmptyState(emptyGlyph, emptyTitle, emptyHint)
                     .VAlign(VerticalAlignment.Top).Margin(0, 16, 0, 0);
             }
             else
@@ -247,9 +257,18 @@ internal sealed partial class VaultWindow
                     (row, _) => IssueCard(t, props, row)), props.ScrollPosition).Margin(0, 16, 0, 0);
             }
 
+            var animatedBody = Border(body).Set(host =>
+            {
+                if (lastAnimatedVersion.Current != tabSlideVersion.Current)
+                {
+                    lastAnimatedVersion.Current = tabSlideVersion.Current;
+                    PanelMotion.PlayTabSlide(host, tabSlideDirection.Current);
+                }
+            });
+
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                 header.Grid(row: 0, column: 0),
-                body.Grid(row: 1, column: 0)).Padding(PagePadding);
+                animatedBody.Grid(row: 1, column: 0)).Padding(PagePadding);
         }
 
         private static PasswordHealthRow[] BuildRows(VaultItems vault, VaultPasswordHealthReport? report,

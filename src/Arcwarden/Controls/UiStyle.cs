@@ -24,7 +24,11 @@ internal static class UiStyle
     private const double ToolPageWidth = 960;
 
     internal static ScrollViewerElement ToolPage(StackElement content) =>
-        (ScrollViewer(content.Padding(PagePadding).MaxWidth(ToolPageWidth).HAlign(HorizontalAlignment.Stretch)) with
+        (ScrollViewer(
+            Grid(columns: [GridSize.Star()], rows: [GridSize.Auto],
+                content.Padding(PagePadding).MaxWidth(ToolPageWidth).HAlign(HorizontalAlignment.Stretch)
+                    .Grid(row: 0, column: 0))
+                .HAlign(HorizontalAlignment.Stretch)) with
         {
             HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -33,6 +37,39 @@ internal static class UiStyle
 
     internal static FlexElement WrapActions(params Element?[] actions) =>
         FlexRow(actions) with { Wrap = FlexWrap.Wrap, AlignItems = FlexAlign.Center, RowGap = 8, ColumnGap = 8 };
+
+    internal static Element TabStrip((string Label, string Glyph)[] items, int selectedIndex, Action<int> onSelected, bool enabled = true)
+    {
+        var bar = SelectorBar(
+            items.Select(item => SelectorBarItem(item.Label)).ToArray(),
+            selectedIndex: selectedIndex,
+            onSelectedIndexChanged: index =>
+            {
+                if (index >= 0 && index < items.Length) onSelected(index);
+            })
+            .IsEnabled(enabled)
+            .Set(native =>
+            {
+                for (var i = 0; i < native.Items.Count && i < items.Length; i++)
+                {
+                    if (native.Items[i].Icon is not FontIcon icon || icon.Glyph != items[i].Glyph)
+                        native.Items[i].Icon = WindowsIcons.Create(items[i].Glyph, 14);
+                }
+            });
+
+        var scroller = (ScrollViewer(bar) with
+        {
+            HorizontalScrollMode = ScrollMode.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollMode = ScrollMode.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        }).Margin(-12, 0, 0, 0);
+
+        return Border(scroller)
+            .BorderBrush(Theme.Ref("CardStrokeColorDefaultBrush"))
+            .BorderThickness(0, 0, 0, 1)
+            .Padding(0, 0, 0, 2);
+    }
 
     internal static GridElement TrailingActionRow(Element? leading, Element content, Element action, double stackBelow)
     {

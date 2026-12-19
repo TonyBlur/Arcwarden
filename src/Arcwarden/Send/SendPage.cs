@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using Arcwarden.Core;
 using Microsoft.UI.Dispatching;
@@ -24,6 +25,17 @@ internal sealed partial class VaultWindow
             TimeSpan.FromDays(3), TimeSpan.FromDays(7), TimeSpan.FromDays(30)];
 
         private static readonly TimeSpan SearchDebounce = TimeSpan.FromMilliseconds(100);
+        private static readonly ConditionalWeakTable<ComboBox, object> LockedCombos = new();
+
+        private static void LockComboBoxWidth(ComboBox combo)
+        {
+            if (LockedCombos.TryGetValue(combo, out _)) return;
+            LockedCombos.Add(combo, new object());
+            combo.DropDownOpened += (_, _) =>
+            {
+                if (combo.ActualWidth > combo.MinWidth) combo.MinWidth = combo.ActualWidth;
+            };
+        }
         private sealed record SearchResult(VaultSession.SendList List, string Query, int? Type, SendEntry[] Entries);
 
         public override Element Render()
@@ -468,10 +480,13 @@ internal sealed partial class VaultWindow
                     ComboBox([t.Get("Send.AllTypes"), t.Get("Send.Text"), t.Get("Send.File"),
                             t.Get("Send.VaultItem")], filter,
                         next => { if (next is >= 0 and <= 3) setFilter(next); }).AutomationName(t.Get("Send.SendType"))
-                        .CornerRadius(Radius).Margin(8, 0, 0, 0).Grid(row: 0, column: 1)),
+                        .MinWidth(148).CornerRadius(Radius).Margin(8, 0, 0, 0)
+                        .Set(combo => LockComboBoxWidth(combo))
+                        .Grid(row: 0, column: 1)),
                 form,
                 list is not null && rows.Length == 0 && !busy && !creating && !searching
-                    ? Surface(Description(t.Get(list.Entries.Length == 0 ? "Send.NoSendsYet" : "Send.NoMatchingSends")))
+                    ? EmptyState(list.Entries.Length == 0 ? "\uE724" : "\uE721", null,
+                        t.Get(list.Entries.Length == 0 ? "Send.NoSendsYet" : "Send.NoMatchingSends"))
                     : null,
                 VStack(10, rows)))
                 .Set(control => props.ScrollPosition.Attach(control, ready: list is not null && !creating

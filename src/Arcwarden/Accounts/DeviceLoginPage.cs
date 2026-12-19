@@ -143,10 +143,12 @@ internal sealed partial class VaultWindow
                 Title(title).TextWrapping(), IconButton(t.Get("Common.Refresh"), "\uE895", () => _ = RefreshAsync())
                     .IsEnabled(!busy && !loadingDevices && !offline), stackBelow: 320);
             Element list = offline
-                ? Surface(Description(t.Get("Vault.OperationNeedsConnection")))
-                : loadFailed ? Surface(Description(t.Get("DeviceLogin.LoadFailed")))
+                ? EmptyState("\uE871", null, t.Get("Vault.OperationNeedsConnection"))
+                : loadFailed ? EmptyState("\uE7BA", null, t.Get("DeviceLogin.LoadFailed"))
                 : requests is not { Length: > 0 }
-                    ? Surface(busy ? HStack(8, BusyRing(), Description(t.Get("DeviceLogin.Checking"))) : Description(t.Get("DeviceLogin.None")))
+                    ? busy
+                        ? Surface(HStack(8, BusyRing(), Description(t.Get("DeviceLogin.Checking"))))
+                        : EmptyState("\uE7F4", null, t.Get("DeviceLogin.None"))
                     : VStack(6, requests.Select(request =>
                         SettingsLinkRow("\uE8A7", Device(request), RequestMetadata(request),
                             t.Format("DeviceLogin.ReviewDevice", Device(request)), () => SelectRequest(request))
@@ -174,9 +176,10 @@ internal sealed partial class VaultWindow
 
             var devicesList = offline ? null
                 : devices is { Length: > 0 } ? VStack(6, devices.Select(DeviceRow).ToArray())
-                : Surface(loadingDevices || !devicesFailed && devices is null
-                    ? HStack(8, BusyRing(), Description(t.Get("DeviceLogin.LoadingDevices")))
-                    : Description(t.Get(devicesFailed ? "DeviceLogin.DevicesLoadFailed" : "DeviceLogin.NoDevices")));
+                : loadingDevices || !devicesFailed && devices is null
+                    ? Surface(HStack(8, BusyRing(), Description(t.Get("DeviceLogin.LoadingDevices"))))
+                    : EmptyState(devicesFailed ? "\uE7BA" : "\uE7F4", null,
+                        t.Get(devicesFailed ? "DeviceLogin.DevicesLoadFailed" : "DeviceLogin.NoDevices"));
 
             return ToolPage(VStack(16, header, Subtitle(t.Get("DeviceLogin.Title")), list, details,
                     offline ? null : Subtitle(t.Get("DeviceLogin.SignedInDevices")), devicesList))
@@ -204,7 +207,9 @@ internal sealed partial class VaultWindow
 
                 var icon = Glyph(glyph, 20).VAlign(VerticalAlignment.Center);
                 var summary = VStack(3, BodyStrong(label).TextWrapping(), Description(description));
-                return Surface(currentSession is null ? HStack(16, icon, summary)
+                return Surface(currentSession is null
+                    ? Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
+                        icon.Grid(row: 0, column: 0), summary.Grid(row: 0, column: 1)) with { ColumnSpacing = 16 }
                     : TrailingActionRow(icon, summary, currentSession, stackBelow: 0) with { ColumnSpacing = 16 }, 16).WithKey(device.Id);
             }
 

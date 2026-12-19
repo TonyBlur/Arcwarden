@@ -62,12 +62,14 @@ internal sealed partial class VaultWindow
                         CopyValue(website.Address)));
                 if (item.Type != 1 || !VaultSession.IsUnsecuredWebsite(website.Address, website.Match)) return row;
                 return VStack(4, row,
-                    HStack(6, Caption("\uE7BA").Set(tb =>
+                    Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
+                        Caption("\uE7BA").Set(tb =>
                         {
                             tb.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily(WindowsIcons.Family);
                             tb.FontSize = 12;
-                        }).Foreground(Theme.Ref("SystemFillColorCautionBrush")).VAlign(VerticalAlignment.Center),
-                        Caption(t.Get("Vault.UnsecuredWebsiteWarning")).Foreground(Theme.Ref("SystemFillColorCautionBrush")).TextWrapping()));
+                        }).Foreground(Theme.Ref("SystemFillColorCautionBrush")).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                        Caption(t.Get("Vault.UnsecuredWebsiteWarning")).Foreground(Theme.Ref("SystemFillColorCautionBrush"))
+                            .TextWrapping().Grid(row: 0, column: 1)) with { ColumnSpacing = 6 });
             }).ToArray() ?? [];
             var customFields = data?.CustomFields.Select(field =>
             {
@@ -97,8 +99,11 @@ internal sealed partial class VaultWindow
                 ? t.Format("Vault.PasswordHistoryCount", historyCount)
                 : t.Get("Vault.PasswordHistory");
             var details = VStack(12,
-                Surface(HStack(12, IconFor(Props.Account, item, 44), VStack(5, BodyStrong(item.Name).TextWrapping(),
-                    Description(item.OrganizationName ?? folder ?? ItemType(t, item.Type))))),
+                Surface(Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
+                    IconFor(Props.Account, item, 44).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                    VStack(5, BodyStrong(item.Name).TextWrapping(),
+                        Description(item.OrganizationName ?? folder ?? ItemType(t, item.Type)))
+                        .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)) with { ColumnSpacing = 12 }),
                 item.OrganizationId is null ? null : Description(t.Get("Vault.OrganizationVault") + " · "
                     + (item.Editable ? t.Get("Vault.CanEdit") : t.Get("Vault.ReadOnly"))),
                 item.CanReadSensitive ? null : Description(t.Get("Vault.SensitiveFieldsHidden")),

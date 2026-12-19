@@ -26,7 +26,7 @@ internal sealed partial class VaultWindow
             var totals = UseMemo(() => VaultFolderHierarchy.CountActiveItems(roots, p.Vault.Items), roots, p.Vault.Items);
             var title = TrailingActionRow(null, Title(t.Get("Vault.FilterMyFolders")),
                 IconButton(t.Get("Vault.NewFolder"), "\uE710", p.Create).AccentButton().IsEnabled(p.CanCreate), stackBelow: 340);
-            var list = roots.Count == 0 ? Surface(Description(t.Get("Vault.NoPersonalFolders"))).VAlign(VerticalAlignment.Top)
+            var list = roots.Count == 0 ? EmptyState("\uE8B7", null, t.Get("Vault.NoPersonalFolders")).VAlign(VerticalAlignment.Top)
                 : VaultListViewport(LazyVStack(roots, node => node.Folder.Id.ToString("N"), (node, _) =>
                     FolderButton(t, node, id => p.Navigate(FolderRoute(id)), enabled: true, total: totals[node.Folder.Id]).Margin(0, 0, 0, 6)), p.ScrollPosition);
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
@@ -59,7 +59,7 @@ internal sealed partial class VaultWindow
                 return new ComponentElement(typeof(SharedFolderSelection), new SharedFolderSelectionProps(p, () => setSelecting(false)))
                     .WithKey("select-shared-folders");
 
-            var list = rows.Length == 0 ? Surface(Description(t.Get("Vault.NoSharedFolders"))).VAlign(VerticalAlignment.Top)
+            var list = rows.Length == 0 ? EmptyState("\uE8F1", null, t.Get("Vault.NoSharedFolders")).VAlign(VerticalAlignment.Top)
                 : VaultListViewport(LazyVStack(rows, entry => entry.Folder.Folder.Id.ToString("N"), (entry, _) =>
                 {
                     var id = entry.Folder.Folder.Id;

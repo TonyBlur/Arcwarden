@@ -75,7 +75,7 @@ internal sealed partial class VaultWindow
         return ToolPage(VStack(16, heading,
             Description(t.Get("Accounts.AccountStorageHint")),
             accounts.Length == 0
-                ? Surface(Description(t.Get("Accounts.NoAccountsAdded")))
+                ? EmptyState("\uE77B", null, t.Get("Accounts.NoAccountsAdded"))
                 : VStack(10, accounts))).Set(control => scrollPosition.Attach(control));
     }
 
