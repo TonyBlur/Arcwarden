@@ -46,13 +46,16 @@ internal sealed partial class VaultWindow
                 {
                     var label = VaultEditor.FieldLabel(t, field.Key);
                     var display = VaultEditor.DisplayField(t, field.Key, field.Value);
-                    var value = VaultSession.IsSensitiveField(field.Key) ? SecretField(label, field.Key)
+                    if (field.Key == "password" && item.Type == 1 && item.CanReadSensitive && Props.Session.CanCheckLoginPassword(item.Id))
+                    {
+                        return (Element)new ComponentElement(typeof(LoginPasswordDetailField), new LoginPasswordDetailProps(
+                            t, label, Props.Session, item.Id, Props.Session.Revision,
+                            Props.Account.CheckPasswordExposureAutomatically,
+                            () => Props.Session.ReadItemSecret(item.Id, item.Modified, field.Key, -1),
+                            Props.Copy, Props.Notify)).WithKey($"{item.Id:N}:{item.Modified:O}:password");
+                    }
+                    return VaultSession.IsSensitiveField(field.Key) ? SecretField(label, field.Key)
                         : DetailField(label, display, CopyValue(display));
-                    if (field.Key != "password" || item.Type != 1 || !Props.Session.CanCheckLoginPassword(item.Id)) return value;
-                    var risk = new ComponentElement(typeof(PasswordRiskIndicator), new PasswordRiskProps(t, Props.Session,
-                        item.Id, Props.Session.Revision, item.Editable && !Props.Busy ? Props.Edit : null,
-                        Props.Account.CheckPasswordExposureAutomatically, data?.Websites ?? [])).WithKey(item.Id.ToString("N"));
-                    return VStack(6, value, risk);
                 }).ToArray() ?? [];
             var websites = data?.Websites.Where(website => website.Address.Length > 0).Select(website =>
             {

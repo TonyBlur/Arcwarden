@@ -326,9 +326,7 @@ internal sealed partial class VaultWindow
                 .CornerRadius(Radius).Padding(4, 3).AutomationName(item.Name).HAlign(HorizontalAlignment.Stretch)
                 .HorizontalContentAlignment(HorizontalAlignment.Left));
 
-            var target = item.Website is { Length: > 0 } website
-                ? PasswordChangeTarget.FromWebsites((VaultWebsite[])[new VaultWebsite(website)]).FirstOrDefault()
-                : null;
+            var website = WebsiteUri(item.Website);
 
             var badges = WrapActions(
                 row.IsExposed ? HealthBadge(t.Get("PasswordHealth.TagExposed"), critical: true) : null,
@@ -346,11 +344,8 @@ internal sealed partial class VaultWindow
                         : null,
                     badges.Margin(4, 2, 0, 0))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
-                target is null ? null : ActionGlyph(t.Get("Vault.ChangePassword"), "\uE8A7", () =>
-                {
-                    if (props.Session.Revision == props.Revision && props.Session.CanCheckLoginPassword(item.Id))
-                        OpenWebsite(target.Change);
-                }).ToolTip($"{t.Get("Vault.ChangePassword")} ({target.Home.Authority})").VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2),
+                website is null ? null : ActionGlyph(t.Get("Vault.OpenWebsite"), "\uE8A7", () => OpenWebsite(website))
+                    .ToolTip($"{t.Get("Vault.OpenWebsite")} ({website.Authority})").VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2),
                 ActionGlyph(t.Get("PasswordHealth.OpenItem"), "\uE8AD", () => props.OpenItem(item.Id))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 3)) with { ColumnSpacing = 8 };
 

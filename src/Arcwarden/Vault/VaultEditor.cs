@@ -343,17 +343,22 @@ internal sealed partial class VaultWindow
                 {
                     var secret = SecretBox(t, value, label, Change, Save, inputBusy,
                         maxLength: Props.Draft.Type >= 6 ? 1000 : 0);
-                    return name == "password" ? VStack(6, secret.WithKey(generatorField == name ? "picker-open" : "picker-closed"),
-                        IconButton(t.Get("Editor.GeneratePassword"), "\uE72C",
-                            () => setGeneratorField(name))
-                            .IsEnabled(!inputBusy)) : secret;
+                    return name == "password"
+                        ? Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                            secret.WithKey(generatorField == name ? "picker-open" : "picker-closed").Grid(row: 0, column: 0),
+                            ActionGlyph(t.Get("Editor.GeneratePassword"), "\uE72C", () => setGeneratorField(name))
+                                .IsEnabled(!inputBusy).VAlign(VerticalAlignment.Bottom).Grid(row: 0, column: 1)) with { ColumnSpacing = 6 }
+                        : secret;
                 }
                 var field = EditBox(value, label, Change, Save, inputBusy,
                     multiline: name == "notes", maxLength: name == "name" ? 200
                         : Props.Draft.Type >= 6 && name != "notes" ? 1000 : 10000);
-                return Props.Draft.Type == 1 && name == "username" ? VStack(6, field,
-                    IconButton(t.Get("Editor.GenerateUsername"), "\uE72C",
-                        () => setGeneratorField(name)).IsEnabled(!inputBusy)) : field;
+                return Props.Draft.Type == 1 && name == "username"
+                    ? Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                        field.Grid(row: 0, column: 0),
+                        ActionGlyph(t.Get("Editor.GenerateUsername"), "\uE72C", () => setGeneratorField(name))
+                            .IsEnabled(!inputBusy).VAlign(VerticalAlignment.Bottom).Grid(row: 0, column: 1)) with { ColumnSpacing = 6 }
+                    : field;
             }
 
             var links = LinkedFields(Props.Draft.Type);
@@ -384,14 +389,14 @@ internal sealed partial class VaultWindow
                 return Surface(VStack(8,
                     EditBox(row.Value.Address, primary ? t.Get("Editor.PrimaryWebsite") : websiteLabel,
                         value => Change(row.Value with { Address = value }), Save, inputBusy),
-                    HStack(8,
+                    Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         EditorChoice(matchLabel, matchTypes, (row.Value.Match ?? -1) + 1,
-                            next => Change(row.Value with { Match = next == 0 ? null : next - 1 }), inputBusy),
-                        !primary ? ActionGlyph(t.Get("Editor.MakePrimaryWebsite"), "\uE74A",
-                            () => setWebsites([row, .. RemoveRow(websites, row.Id)]))
-                            .IsEnabled(!inputBusy).VAlign(VerticalAlignment.Bottom) : null,
-                        IconButton(remove, "\uE74D", () => setWebsites(RemoveRow(websites, row.Id)))
-                            .IsEnabled(!inputBusy).VAlign(VerticalAlignment.Bottom))), 12)
+                            next => Change(row.Value with { Match = next == 0 ? null : next - 1 }), inputBusy).Grid(row: 0, column: 0),
+                        HStack(4,
+                            !primary ? ActionGlyph(t.Get("Editor.MakePrimaryWebsite"), "\uE74A",
+                                () => setWebsites([row, .. RemoveRow(websites, row.Id)])).IsEnabled(!inputBusy) : null,
+                            ActionGlyph(remove, "\uE74D", () => setWebsites(RemoveRow(websites, row.Id)))
+                                .IsEnabled(!inputBusy)).VAlign(VerticalAlignment.Bottom).Grid(row: 0, column: 1)) with { ColumnSpacing = 8 }), 12)
                     .WithKey(row.Id.ToString("N"));
             }
 
@@ -475,18 +480,20 @@ internal sealed partial class VaultWindow
                     grip is null ? nameInput : (Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         nameInput.Grid(row: 0, column: 0),
                         grip.VAlign(VerticalAlignment.Bottom).Grid(row: 0, column: 1)) with { ColumnSpacing = 6 }),
-                    HStack(8, EditorChoice(t.Get("Editor.FieldType"), fieldTypeLabels, Array.IndexOf(fieldTypes, field.Type), index =>
-                    {
-                        var type = fieldTypes[index];
-                        if (type != field.Type)
-                            Change(field with
-                            {
-                                Type = type,
-                                Value = type == VaultFieldType.Boolean ? "false" : "",
-                                LinkedId = type == VaultFieldType.Linked ? links[0].Id : null,
-                            });
-                    }, inputBusy), IconButton(remove, "\uE74D", () => SetFields(RemoveRow(latestFields.Current, row.Id)))
-                        .IsEnabled(!inputBusy).VAlign(VerticalAlignment.Bottom)),
+                    Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                        EditorChoice(t.Get("Editor.FieldType"), fieldTypeLabels, Array.IndexOf(fieldTypes, field.Type), index =>
+                        {
+                            var type = fieldTypes[index];
+                            if (type != field.Type)
+                                Change(field with
+                                {
+                                    Type = type,
+                                    Value = type == VaultFieldType.Boolean ? "false" : "",
+                                    LinkedId = type == VaultFieldType.Linked ? links[0].Id : null,
+                                });
+                        }, inputBusy).Grid(row: 0, column: 0),
+                        ActionGlyph(remove, "\uE74D", () => SetFields(RemoveRow(latestFields.Current, row.Id)))
+                            .IsEnabled(!inputBusy).VAlign(VerticalAlignment.Bottom).Grid(row: 0, column: 1)) with { ColumnSpacing = 8 },
                     editor), 12)).CornerRadius(Radius).BorderThickness(1)
                     .Set(control => fieldDrag.BindTarget(control, row.Id, grip is not null && !inputBusy && !Props.ReadOnly,
                         source => MoveField(source, 0, row.Id, keepFocus: false))).WithKey(row.Id.ToString("N"));

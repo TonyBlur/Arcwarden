@@ -567,38 +567,28 @@ internal sealed partial class VaultWindow
                         setImportFile(null);
                         setKeyFile(null);
                     }).Header(t.Get("Transfer.FileFormat")).Width(270).IsEnabled(!busy),
-                    Description(t.Get("Transfer.ApplePasswordsImportHint")).IsVisible(importFormat == VaultImportFormat.ApplePasswordsCsv)
-                        .WithKey("apple-passwords-import-hint"),
-                    Description(t.Get("Transfer.LastPassImportHint")).IsVisible(importFormat == VaultImportFormat.LastPassCsv)
-                        .WithKey("lastpass-import-hint"),
-                    Description(t.Get("Transfer.ZohoVaultImportHint")).IsVisible(importFormat == VaultImportFormat.ZohoVaultCsv)
-                        .TextWrapping().WithKey("zoho-vault-import-hint"),
-                    Description(t.Get("Transfer.RememBearImportHint")).IsVisible(importFormat == VaultImportFormat.RememBearCsv)
-                        .TextWrapping().WithKey("remembear-import-hint"),
-                    Description(t.Get("Transfer.PasskyImportHint")).IsVisible(importFormat == VaultImportFormat.PasskyJson)
-                        .TextWrapping().WithKey("passky-import-hint"),
-                    Description(t.Get("Transfer.PassboltImportHint")).IsVisible(importFormat == VaultImportFormat.PassboltCsv)
-                        .TextWrapping().WithKey("passbolt-import-hint"),
-                    Description(t.Get("Transfer.KasperskyImportHint")).IsVisible(importFormat == VaultImportFormat.KasperskyTxt)
-                        .TextWrapping().WithKey("kaspersky-import-hint"),
-                    Description(t.Get("Transfer.KeeperImportHint")).IsVisible(importFormat is VaultImportFormat.KeeperJson or VaultImportFormat.KeeperCsv)
-                        .WithKey("import-keeper-hint"),
-                    Description(t.Get("Transfer.PasswordBossImportHint")).IsVisible(importFormat == VaultImportFormat.PasswordBossJson)
-                        .TextWrapping().WithKey("import-password-boss-hint"),
-                    Description(t.Get("Transfer.DashlaneImportHint")).IsVisible(importFormat == VaultImportFormat.DashlaneCsv)
-                        .WithKey("dashlane-import-hint"),
-                    Description(t.Get("Transfer.ProtonPassImportHint")).IsVisible(importFormat == VaultImportFormat.ProtonPassJson)
-                        .WithKey("proton-pass-import-hint"),
-                    Description(t.Get("Transfer.MSecureImportHint")).IsVisible(importFormat == VaultImportFormat.MSecureCsv)
-                        .TextWrapping().WithKey("msecure-import-hint"),
-                    Description(t.Get("Transfer.MykiImportHint")).IsVisible(importFormat == VaultImportFormat.MykiCsv)
-                        .TextWrapping(),
-                    Description(t.Get("Transfer.OnePasswordWindowsSvHint")).IsVisible(importFormat == VaultImportFormat.OnePasswordWindowsSv)
-                        .TextWrapping().WithKey("onepassword-windows-sv-hint"),
-                    Description(t.Get("Transfer.OnePasswordPifImportHint")).IsVisible(importFormat == VaultImportFormat.OnePassword1Pif)
-                        .WithKey("onepassword-pif-hint"),
-                    Description(t.Get("Transfer.OnePasswordImportHint")).IsVisible(importFormat == VaultImportFormat.OnePassword1Pux)
-                        .WithKey("one-password-import-hint"),
+                    (importFormat switch
+                    {
+                        VaultImportFormat.ApplePasswordsCsv => t.Get("Transfer.ApplePasswordsImportHint"),
+                        VaultImportFormat.LastPassCsv => t.Get("Transfer.LastPassImportHint"),
+                        VaultImportFormat.ZohoVaultCsv => t.Get("Transfer.ZohoVaultImportHint"),
+                        VaultImportFormat.RememBearCsv => t.Get("Transfer.RememBearImportHint"),
+                        VaultImportFormat.PasskyJson => t.Get("Transfer.PasskyImportHint"),
+                        VaultImportFormat.PassboltCsv => t.Get("Transfer.PassboltImportHint"),
+                        VaultImportFormat.KasperskyTxt => t.Get("Transfer.KasperskyImportHint"),
+                        VaultImportFormat.KeeperJson or VaultImportFormat.KeeperCsv => t.Get("Transfer.KeeperImportHint"),
+                        VaultImportFormat.PasswordBossJson => t.Get("Transfer.PasswordBossImportHint"),
+                        VaultImportFormat.DashlaneCsv => t.Get("Transfer.DashlaneImportHint"),
+                        VaultImportFormat.ProtonPassJson => t.Get("Transfer.ProtonPassImportHint"),
+                        VaultImportFormat.MSecureCsv => t.Get("Transfer.MSecureImportHint"),
+                        VaultImportFormat.MykiCsv => t.Get("Transfer.MykiImportHint"),
+                        VaultImportFormat.OnePasswordWindowsSv => t.Get("Transfer.OnePasswordWindowsSvHint"),
+                        VaultImportFormat.OnePassword1Pif => t.Get("Transfer.OnePasswordPifImportHint"),
+                        VaultImportFormat.OnePassword1Pux => t.Get("Transfer.OnePasswordImportHint"),
+                        VaultImportFormat.KeePassXCsv => t.Get("Transfer.KeePassXCsvImportHint"),
+                        VaultImportFormat.KeePassKdbx => t.Get("Transfer.KeePassImportHint"),
+                        _ => null,
+                    }) is { } formatHint ? Description(formatHint).WithKey($"import-hint:{importFormat}") : null,
                     Choice(t.Get("Transfer.DataSource"), [t.Get("Transfer.LocalFile"), t.Get("Transfer.PasteData")],
                         usePaste ? 1 : 0, i =>
                         {
@@ -635,9 +625,6 @@ internal sealed partial class VaultWindow
                         .WithKey("import-paste")
                         : HStack(8, IconButton(t.Get("Send.ChooseFile"), "\uE8B7", () => _ = Run(PickImport)).IsEnabled(!busy),
                             importFile is null ? null : Caption(Path.GetFileName(importFile)).VAlign(VerticalAlignment.Center)),
-                    Description(t.Get("Transfer.KeePassXCsvImportHint")).IsVisible(importFormat == VaultImportFormat.KeePassXCsv)
-                        .WithKey("keepassx-csv-import-hint"),
-                    Description(t.Get("Transfer.KeePassImportHint")).IsVisible(importingKeePass).WithKey("keepass-import-hint"),
                     HStack(8, IconButton(t.Get("Transfer.ChooseKeePassKeyFile"), "\uE192", () => _ = Run(PickKeePassKey)).IsEnabled(!busy),
                         Caption(keyFile is null ? "" : Path.GetFileName(keyFile)).VAlign(VerticalAlignment.Center),
                         ActionGlyph(t.Get("Common.Remove"), "\uE711", () => setKeyFile(null)).IsEnabled(!busy)
