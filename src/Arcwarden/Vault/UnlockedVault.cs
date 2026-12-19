@@ -140,8 +140,21 @@ internal sealed partial class VaultWindow
                 paneAccess.Current = null;
             }
 
+            void CancelPaneClose()
+            {
+                motion.Current?.Stop();
+                motion.Current = null;
+                isClosing.Current = false;
+                if (paneRef.Current is { } panel)
+                {
+                    panel.Opacity = 1;
+                    panel.RenderTransform = null;
+                }
+            }
+
             void View(VaultItem item) => WithAccess([item.Id], item.Name, access =>
             {
+                CancelPaneClose();
                 ReleasePane();
                 paneAccess.Current = access;
                 select(item.Id);
@@ -521,6 +534,7 @@ internal sealed partial class VaultWindow
             void CreateItem(int type)
             {
                 if (!canCreateItem || Props.Busy || draft is not null || !Props.Session.IsUnlocked) return;
+                CancelPaneClose();
                 ReleasePane(); select(null);
                 var collection = currentCollection;
                 var owner = organizationId;
@@ -1037,6 +1051,7 @@ internal sealed partial class VaultWindow
 
             void ShowEditor(Guid id, VaultEditDraft editable, VaultItemAccess access)
             {
+                CancelPaneClose();
                 ReleasePane();
                 paneAccess.Current = access;
                 select(id);
