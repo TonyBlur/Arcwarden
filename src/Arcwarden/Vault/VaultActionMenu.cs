@@ -36,9 +36,15 @@ internal sealed partial class VaultWindow
     private static void ApplyAccountMenuMaterial(Flyout flyout, Preferences preferences)
     {
         // WinUI fixes the popup's window mode the first time it opens.
-        if (flyout.ShouldConstrainToRootBounds) flyout.ShouldConstrainToRootBounds = false;
-        flyout.SystemBackdrop = preferences.CreateBackdrop();
-        var background = preferences.Material == Material.Solid
+        if (flyout.ShouldConstrainToRootBounds)
+        {
+            try { flyout.ShouldConstrainToRootBounds = false; }
+            catch (System.Runtime.InteropServices.COMException) { }
+        }
+        var useBackdrop = !flyout.ShouldConstrainToRootBounds && preferences.Material != Material.Solid;
+        try { flyout.SystemBackdrop = useBackdrop ? preferences.CreateBackdrop() : null; }
+        catch (System.Runtime.InteropServices.COMException) { }
+        var background = !useBackdrop
             ? "SolidBackgroundFillColorBaseBrush" : "DesktopAcrylicTransparentBrush";
         flyout.FlyoutPresenterStyle = (Style)XamlReader.Load($$"""
             <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="FlyoutPresenter">
