@@ -599,6 +599,9 @@ internal sealed partial class VaultWindow
                         .AutomationName(syncLabel).CornerRadius(Radius).IsEnabled(!Props.Busy && draft is null)
                         .ToolTip(t.Format("Vault.LastSynced", lastSync)),
                     IconButton(t.Get("Vault.Lock"), "\uE72E", Props.Lock)), stackBelow: 440);
+            var listOrderKey = advancedSearch && effectiveSort is null
+                ? $"vault-list:rel:{term}"
+                : $"vault-list:{effectiveSort?.Field}:{effectiveSort?.Descending}";
             var itemList = searching
                 ? Surface(HStack(8, BusyRing(), Description(t.Get("Vault.Searching")))).VAlign(VerticalAlignment.Top)
                 : filtered.Length == 0
@@ -612,7 +615,8 @@ internal sealed partial class VaultWindow
                         () => Attachments(item), () => ChangeOwnership([item]), () => Share(item),
                         (check, extend) => ToggleCheck(item.Id, check, extend), change => RequestMutation([item], change),
                         () => CopySecret(item, false), () => CopySecret(item, true), value => CopyField(item, value), field => CopyItemField(item, field)))),
-                    listScroll, control => VaultListKeyboard.Attach(control, filtered.Length, SelectAll, ClearBatchSelection));
+                    listScroll, control => VaultListKeyboard.Attach(control, filtered.Length, SelectAll, ClearBatchSelection))
+                    .WithKey(listOrderKey);
             var archiveAction = filter == Archive ? VaultMutation.Unarchive : VaultMutation.Archive;
             var actions = new List<VaultBatchCommand>
             {
@@ -672,7 +676,7 @@ internal sealed partial class VaultWindow
             var content = Grid(columns: splitPane ? [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()] : [GridSize.Star()],
                 rows: [GridSize.Star()],
                 Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
-                    Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Px(VaultRowActionsWidth)], rows: [GridSize.Auto],
+                    Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Px(VaultRowActionsWidth)], rows: [GridSize.Auto],
                         VaultSelectionBox(ThreeStateCheckBox(allSelected, next =>
                         {
                             if (next == allSelected) return;
@@ -689,8 +693,18 @@ internal sealed partial class VaultWindow
                             .HAlign(HorizontalAlignment.Left).VAlign(VerticalAlignment.Center)
                             .Margin(VaultRowNameBorder + VaultRowNamePadding + VaultRowIconSize + VaultRowIconGap - headerPadding, 0, 0, 0)
                             .Grid(row: 0, column: 1),
+                        !scopeFilters.IsEmpty
+                            ? Button(HStack(5, Glyph("\uE711", 10), Caption(t.Get("Vault.ClearFilters"))), () => ChangeFilters(VaultListFilters.None with
+                            {
+                                Folders = currentFolder is null && !unassigned ? [] : Props.Browse.Filters.Folders,
+                                SharedFolders = currentCollection is null && !unassigned ? [] : Props.Browse.Filters.SharedFolders,
+                            }))
+                                .AutomationName(t.Get("Vault.ClearFilters")).SubtleButton().CornerRadius(Radius)
+                                .Padding(6, 3).Margin(4, 0, 6, 0).VAlign(VerticalAlignment.Center)
+                                .IsEnabled(!Props.Busy && draft is null).Grid(row: 0, column: 2)
+                            : null,
                         Caption(t.Get("Vault.Actions")).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center)
-                            .Margin((ActionGlyphSize - ActionGlyphIconSize) / 2, 0, 0, 0).Grid(row: 0, column: 2))
+                            .Margin((ActionGlyphSize - ActionGlyphIconSize) / 2, 0, 0, 0).Grid(row: 0, column: 3))
                         .Padding(VaultRowPadding, 0, VaultRowPadding + VaultRowEndMargin, 4).Grid(row: 0, column: 0),
                     itemList.Grid(row: 1, column: 0),
                     batchBar.Grid(row: 1, column: 0)).Grid(row: 0, column: 0)
@@ -727,7 +741,7 @@ internal sealed partial class VaultWindow
             var filterBarProbe = FilterBar(t, unassigned ? filterOptions with { Vaults = [] } : filterOptions, Props.Browse, scopeFilters, defaultCollection,
                 !Props.Busy && draft is null, showPersonalFolders: currentFolder is null && !unassigned,
                 showSharedFolders: currentCollection is null && !unassigned, inline: true, ChangeFilters);
-            var inlineFilters = toolbarWidth == 0 || toolbarWidth >= 220 + filterBarProbe.ChipCount * 110 + 48;
+            var inlineFilters = toolbarWidth == 0 || toolbarWidth >= 160 + filterBarProbe.ChipCount * 96 + 48;
             var filterBar = inlineFilters ? filterBarProbe.Bar
                 : FilterBar(t, unassigned ? filterOptions with { Vaults = [] } : filterOptions, Props.Browse, scopeFilters, defaultCollection,
                     !Props.Busy && draft is null, showPersonalFolders: currentFolder is null && !unassigned,
@@ -739,7 +753,7 @@ internal sealed partial class VaultWindow
                 .PlaceholderText(filter == Vault ? t.Get("Common.SearchVault")
                     : t.Format("Vault.SearchIn", filterTitle))
                 .AutomationName(t.Get("Common.SearchVault")).CornerRadius(Radius)
-                .MinWidth(180)
+                .MinWidth(140)
                 .VAlign(VerticalAlignment.Center)
                 .WithKey("vault-search");
             var filterHost = Border(filterBar)
@@ -1035,11 +1049,25 @@ internal sealed partial class VaultWindow
     private static VaultAction[] SortActions(UiText t, VaultItemSort? sort, bool advanced, Action<VaultItemSort?> change)
     {
         var options = Enum.GetValues<VaultSortField>()
-            .SelectMany(field => new[] { new VaultItemSort(field, false), new VaultItemSort(field, true) })
-            .Select(option => new VaultAction(SortLabel(t, option), option == sort ? "\uE73E" : SortDirectionGlyph(option.Descending),
-                () => change(option))).ToArray();
+            .Select(field =>
+            {
+                var (label, glyph, defaultDescending) = field switch
+                {
+                    VaultSortField.Modified => (t.Get("Vault.DateModified"), "\uE823", true),
+                    VaultSortField.Created => (t.Get("Vault.DateAdded"), "\uE787", true),
+                    _ => (t.Get("Common.Name"), "\uE8D2", false),
+                };
+                var selected = sort?.Field == field;
+                var descending = selected ? sort!.Value.Descending : defaultDescending;
+                return new VaultAction(label, glyph,
+                    () => change(new VaultItemSort(field, selected ? !descending : defaultDescending)),
+                    Selected: selected,
+                    TrailingGlyph: selected ? SortDirectionGlyph(descending) : null,
+                    AccessibleName: selected ? SortLabel(t, sort!.Value) : label,
+                    KeepOpen: true);
+            }).ToArray();
         return advanced
-            ? [new VaultAction(t.Get("Vault.SortRelevance"), sort is null ? "\uE73E" : "\uE721", () => change(null)), .. options]
+            ? [new VaultAction(t.Get("Vault.SortRelevance"), "\uE721", () => change(null), Selected: sort is null, KeepOpen: true), .. options]
             : options;
     }
 
