@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -7,6 +8,62 @@ namespace Arcwarden;
 
 internal static class PanelMotion
 {
+    private static readonly ConditionalWeakTable<FrameworkElement, Storyboard> ActiveTabTransitions = new();
+
+    public static void PlayTabSlide(FrameworkElement element, int direction)
+    {
+        if (ActiveTabTransitions.TryGetValue(element, out var previous))
+        {
+            previous.Stop();
+            ActiveTabTransitions.Remove(element);
+        }
+
+        if (!new UISettings().AnimationsEnabled)
+        {
+            element.RenderTransform = null;
+            element.Opacity = 1;
+            return;
+        }
+
+        var offset = direction >= 0 ? 28d : -28d;
+        var transform = new TranslateTransform { X = offset };
+        element.RenderTransform = transform;
+        element.Opacity = 0;
+
+        var duration = new Duration(TimeSpan.FromMilliseconds(210));
+        var motion = new Storyboard();
+        var fade = new DoubleAnimation
+        {
+            From = 0,
+            To = 1,
+            Duration = duration,
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        Storyboard.SetTarget(fade, element);
+        Storyboard.SetTargetProperty(fade, "Opacity");
+        motion.Children.Add(fade);
+
+        var slide = new DoubleAnimation
+        {
+            From = offset,
+            To = 0,
+            Duration = duration,
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        Storyboard.SetTarget(slide, transform);
+        Storyboard.SetTargetProperty(slide, nameof(TranslateTransform.X));
+        motion.Children.Add(slide);
+
+        ActiveTabTransitions.Add(element, motion);
+        motion.Completed += (_, _) =>
+        {
+            if (ActiveTabTransitions.TryGetValue(element, out var current) && ReferenceEquals(current, motion))
+                ActiveTabTransitions.Remove(element);
+            element.Opacity = 1;
+            element.RenderTransform = null;
+        };
+        motion.Begin();
+    }
     public static void EnterWhenLoaded(FrameworkElement element)
     {
         if (element.IsLoaded)

@@ -3332,4 +3332,6 @@
   <data name="Shortcuts.FullScreen" xml:space="preserve"><value>切换全屏</value></data>
   <data name="Shortcuts.MinimizeOrHide" xml:space="preserve"><value>最小化或隐藏到托盘</value></data>
   <data name="Shortcuts.QuitApp" xml:space="preserve"><value>退出 Arcwarden</value></data>
+  <data name="VerificationCodes.EmptyTitle" xml:space="preserve"><value>暂无动态验证码</value></data>
+  <data name="VerificationCodes.Empty" xml:space="preserve"><value>在登录项目中添加身份验证器密钥后，即可在此查看和复制动态验证码。</value></data>
 </root>

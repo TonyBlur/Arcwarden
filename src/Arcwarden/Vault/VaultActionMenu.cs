@@ -86,15 +86,25 @@ internal sealed partial class VaultWindow
             </Style>
             """));
         private static readonly Lazy<Style> SelectedItemStyle = new(() => (Style)XamlReader.Load("""
-            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                   TargetType="Button"
-                   BasedOn="{StaticResource AccentButtonStyle}">
+            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button">
+                <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="CornerRadius" Value="4" />
                 <Setter Property="Padding" Value="10,4" />
                 <Setter Property="MinHeight" Value="30" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            </Style>
+            """));
+        private static readonly Lazy<Style> SelectionIndicatorStyle = new(() => (Style)XamlReader.Load("""
+            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Border">
+                <Setter Property="Width" Value="3" />
+                <Setter Property="Height" Value="16" />
+                <Setter Property="CornerRadius" Value="1.5" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="-4,0,8,0" />
+                <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
             </Style>
             """));
         private readonly Flyout _menu;
@@ -153,6 +163,7 @@ internal sealed partial class VaultWindow
         {
             content.Children.Clear();
             var highContrast = new AccessibilitySettings().HighContrast;
+            var anySelectable = _actions.Any(action => action.Selected);
             for (var i = 0; i < _actions.Count; i++)
             {
                 var action = _actions[i];
@@ -172,11 +183,23 @@ internal sealed partial class VaultWindow
                     label.Foreground = icon.Foreground = brush;
                 }
                 var row = new Microsoft.UI.Xaml.Controls.Grid { VerticalAlignment = VerticalAlignment.Center };
+                var col = 0;
+                if (anySelectable)
+                {
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    var indicator = new Border
+                    {
+                        Style = SelectionIndicatorStyle.Value,
+                        Opacity = action.Selected ? 1 : 0,
+                    };
+                    Microsoft.UI.Xaml.Controls.Grid.SetColumn(indicator, col++);
+                    row.Children.Add(indicator);
+                }
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                Microsoft.UI.Xaml.Controls.Grid.SetColumn(icon, 0);
-                Microsoft.UI.Xaml.Controls.Grid.SetColumn(label, 1);
+                Microsoft.UI.Xaml.Controls.Grid.SetColumn(icon, col++);
+                Microsoft.UI.Xaml.Controls.Grid.SetColumn(label, col++);
                 row.Children.Add(icon);
                 row.Children.Add(label);
                 if (action.TrailingGlyph is { } trailing)
@@ -184,7 +207,7 @@ internal sealed partial class VaultWindow
                     var trailingIcon = WindowsIcons.Create(trailing);
                     trailingIcon.FontSize = 12;
                     trailingIcon.Margin = new Thickness(12, 0, 0, 0);
-                    Microsoft.UI.Xaml.Controls.Grid.SetColumn(trailingIcon, 2);
+                    Microsoft.UI.Xaml.Controls.Grid.SetColumn(trailingIcon, col);
                     row.Children.Add(trailingIcon);
                 }
                 var item = new Button { Content = row, Style = action.Selected ? SelectedItemStyle.Value : ItemStyle.Value };

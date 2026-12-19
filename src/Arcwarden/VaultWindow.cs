@@ -2111,18 +2111,24 @@ internal sealed partial class VaultWindow : Component
                 var name = profile.DisplayName ?? profile.Email.Split('@', 2)[0];
                 var status = t.Get(accountStatuses[profile.Id]);
                 var server = ServerLabel(t, profile);
-                return Button(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                        Avatar(profile, 32).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                Element indicator = Border(null)
+                    .Width(3).Height(20).CornerRadius(1.5)
+                    .Opacity(selected ? 1 : 0)
+                    .VAlign(VerticalAlignment.Center).Margin(-4, 0, 8, 0).Grid(row: 0, column: 0);
+                if (selected) indicator = ((BorderElement)indicator).Background(Theme.Ref("AccentFillColorDefaultBrush"));
+                var accountButtonItem = Button(Grid(columns: [GridSize.Auto, GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                        indicator,
+                        Avatar(profile, 32).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
                         VStack(3, BodyStrong(name).TextTrimming(TextTrimming.CharacterEllipsis),
                                 Caption(server).Foreground(Theme.SecondaryText).TextTrimming(TextTrimming.CharacterEllipsis))
-                            .Margin(10, 0).Grid(row: 0, column: 1),
-                        VStack(3, selected ? Glyph("\uE73E", 14).HAlign(HorizontalAlignment.Right) : null,
-                                Caption(status).Foreground(Theme.SecondaryText))
-                            .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2)),
+                            .Margin(10, 0).Grid(row: 0, column: 2),
+                        Caption(status).Foreground(Theme.SecondaryText)
+                            .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 3)),
                         () => CloseThen(() => { if (!selected) select(profile.Id); }))
                     .SubtleButton().CornerRadius(Radius).HAlign(HorizontalAlignment.Stretch)
                     .HorizontalContentAlignment(HorizontalAlignment.Stretch)
                     .AutomationName($"{ProfileName(profile)} · {server} · {status}");
+                return selected ? accountButtonItem.Background(Theme.Ref("SubtleFillColorSecondaryBrush")) : accountButtonItem;
             }).ToArray();
             accountButton = Flyout(
                 Button(Avatar(active, 28)).Padding(4).CornerRadius(Radius).SubtleButton().Ref(accountTrigger)
@@ -2193,4 +2199,14 @@ internal sealed partial class VaultWindow : Component
     private static Element Surface(Element content, double padding = 20) => Border(content)
         .Padding(padding).CornerRadius(Radius).Background(Theme.Ref("CardBackgroundFillColorDefaultBrush"))
         .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"));
+
+    private static Element EmptyState(string glyph, string? title, string message) =>
+        Surface(Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
+            Tile(glyph, 40).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+            (title is null
+                ? (Element)Description(message).VAlign(VerticalAlignment.Center)
+                : VStack(4,
+                    BodyStrong(title).TextWrapping(),
+                    Description(message)).VAlign(VerticalAlignment.Center))
+                .Grid(row: 0, column: 1)) with { ColumnSpacing = 14 });
 }

@@ -167,14 +167,16 @@ internal sealed partial class VaultWindow
             });
 
             Element CredentialRow(AccountPasskey credential) =>
-                Surface(HStack(10, Glyph("\uE72E"), VStack(2, BodyStrong(credential.Name).TextWrapping(),
-                    Caption(t.Get(credential.Encryption switch
-                    {
-                        AccountPasskeyEncryption.Enabled => "AccountPasskeys.EncryptionEnabled",
-                        AccountPasskeyEncryption.Available => "AccountPasskeys.EncryptionAvailable",
-                        AccountPasskeyEncryption.Unsupported => "AccountPasskeys.AuthenticationOnly",
-                        _ => "AccountPasskeys.EncryptionUnknown",
-                    })).Foreground(Theme.SecondaryText))));
+                Surface(Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
+                    Glyph("\uE72E").VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                    VStack(2, BodyStrong(credential.Name).TextWrapping(),
+                        Caption(t.Get(credential.Encryption switch
+                        {
+                            AccountPasskeyEncryption.Enabled => "AccountPasskeys.EncryptionEnabled",
+                            AccountPasskeyEncryption.Available => "AccountPasskeys.EncryptionAvailable",
+                            AccountPasskeyEncryption.Unsupported => "AccountPasskeys.AuthenticationOnly",
+                            _ => "AccountPasskeys.EncryptionUnknown",
+                        })).Foreground(Theme.SecondaryText)).Grid(row: 0, column: 1)) with { ColumnSpacing = 10 });
 
             var title = t.Get("AccountPasskeys.Title");
             var portal = WebAuthnRequest.WebVaultUri(p.Account) is { } web

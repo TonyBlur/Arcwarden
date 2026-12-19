@@ -18,14 +18,17 @@ internal sealed partial class VaultWindow
         Action<Guid> open)
     {
         var items = vault.Items.Where(item => item.HasTotp && !item.IsDeleted).ToArray();
+        Element content = items.Length == 0
+            ? EmptyState("\uE916", t.Get("VerificationCodes.EmptyTitle"), t.Get("VerificationCodes.Empty"))
+                .VAlign(VerticalAlignment.Top)
+            : VaultListViewport(LazyVStack(items, item => item.Id.ToString("N"),
+                (item, _) => VerificationCodeCard(t, session, item, copy, account, () => open(item.Id))), scrollPosition);
         return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
             VStack(6,
                 Title(t.Get("Settings.VerificationCodes")),
                 Description(t.Get("VerificationCodes.VerificationCodesHint")))
                 .Grid(row: 0, column: 0),
-            VaultListViewport(LazyVStack(items, item => item.Id.ToString("N"),
-                (item, _) => VerificationCodeCard(t, session, item, copy, account, () => open(item.Id))), scrollPosition)
-                .Margin(0, 16, 0, 0).Grid(row: 1, column: 0)).Padding(PagePadding);
+            content.Margin(0, 16, 0, 0).Grid(row: 1, column: 0)).Padding(PagePadding);
     }
 
     private static Element VerificationCodeCard(UiText t, VaultSession session, VaultItem item, Action<string> copy,
