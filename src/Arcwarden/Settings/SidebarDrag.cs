@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
 using VirtualKey = Windows.System.VirtualKey;
 using Windows.UI.ViewManagement;
@@ -12,22 +13,52 @@ namespace Arcwarden;
 
 internal sealed class SidebarDrag
 {
+    private const double BoundaryHysteresis = 4;
+    private static readonly Duration ShiftDuration = new(TimeSpan.FromMilliseconds(140));
     private static readonly ConditionalWeakTable<Border, RowBinding> Rows = new();
     private static readonly ConditionalWeakTable<Button, GripBinding> Grips = new();
     private readonly HashSet<RowBinding> _boundRows = [];
     private readonly HashSet<GripBinding> _boundGrips = [];
-    private Border? _highlighted;
-    private Brush? _previousBrush;
-    private Thickness _previousThickness;
-    private Border? _sourceVisual;
-    private double _previousOpacity = 1;
-    private int _previousZIndex;
-    private Transform? _previousTransform;
-    private (Border Source, string Group, string Tag, double OriginY, Point Position)? _drag;
+    private ActiveDrag? _drag;
     private ScrollView? _viewport;
     private DispatcherQueueTimer? _scrollTimer;
     private ScrollingScrollOptions? _scrollOptions;
     private string? _pendingFocusTag;
+
+    private sealed class DragSlot(Border row, string tag, double baseTop, double height, Transform? previousTransform)
+    {
+        public Border Row { get; } = row;
+        public string Tag { get; } = tag;
+        public double BaseTop { get; } = baseTop;
+        public double Height { get; } = height;
+        public Transform? PreviousTransform { get; } = previousTransform;
+        public TranslateTransform? Transform { get; set; }
+        public Storyboard? Motion { get; set; }
+        public double TargetY { get; set; }
+    }
+
+    private sealed class ActiveDrag
+    {
+        public required Border Source { get; init; }
+        public required FrameworkElement Container { get; init; }
+        public required string Group { get; init; }
+        public required string Tag { get; init; }
+        public required List<DragSlot> Slots { get; init; }
+        public required int OriginIndex { get; init; }
+        public required double DragStep { get; init; }
+        public required double OriginContainerY { get; init; }
+        public required double MinDeltaY { get; init; }
+        public required double MaxDeltaY { get; init; }
+        public required TranslateTransform SourceTransform { get; init; }
+        public required double PreviousOpacity { get; init; }
+        public required int PreviousZIndex { get; init; }
+        public required Brush? PreviousBackground { get; init; }
+        public required Brush? PreviousBrush { get; init; }
+        public required Thickness PreviousThickness { get; init; }
+        public required bool AnimationsEnabled { get; init; }
+        public int TargetIndex { get; set; }
+        public Point Position { get; set; }
+    }
 
     public void BindRow(Border row, string group, string tag, Action<string> moveToTarget)
     {
@@ -87,30 +118,94 @@ internal sealed class SidebarDrag
         return null;
     }
 
+    private ActiveDrag? BeginDrag(Border source, string group, string tag, Point origin)
+    {
+        if (VisualTreeHelper.GetParent(source) is not FrameworkElement container) return null;
+        if (!TryToContainerY(container, origin, out var originContainerY)) return null;
+
+        var slots = new List<DragSlot>();
+        foreach (var candidate in _boundRows)
+        {
+            if (candidate.Group != group || candidate.Tag is null) continue;
+            var row = candidate.Row;
+            if (!row.IsLoaded || row.ActualHeight <= 0) continue;
+            Point topLeft;
+            try { topLeft = row.TransformToVisual(container).TransformPoint(new Point(0, 0)); }
+            catch (ArgumentException) { continue; }
+            slots.Add(new(row, candidate.Tag, topLeft.Y, row.ActualHeight, row.RenderTransform));
+        }
+
+        if (slots.Count < 2) return null;
+        slots.Sort((a, b) => a.BaseTop.CompareTo(b.BaseTop));
+        var originIndex = slots.FindIndex(slot => ReferenceEquals(slot.Row, source) || slot.Tag == tag);
+        if (originIndex < 0) return null;
+
+        var gap = slots.Count >= 2 ? Math.Max(0, slots[1].BaseTop - (slots[0].BaseTop + slots[0].Height)) : 5.0;
+        var sourceSlot = slots[originIndex];
+        var dragStep = sourceSlot.Height + gap;
+        var first = slots[0];
+        var last = slots[^1];
+        var minDeltaY = first.BaseTop - sourceSlot.BaseTop - 6;
+        var maxDeltaY = (last.BaseTop + last.Height) - (sourceSlot.BaseTop + sourceSlot.Height) + 6;
+
+        var ui = new UISettings();
+        var transform = new TranslateTransform();
+        var drag = new ActiveDrag
+        {
+            Source = source,
+            Container = container,
+            Group = group,
+            Tag = tag,
+            Slots = slots,
+            OriginIndex = originIndex,
+            DragStep = dragStep,
+            OriginContainerY = originContainerY,
+            MinDeltaY = minDeltaY,
+            MaxDeltaY = maxDeltaY,
+            SourceTransform = transform,
+            PreviousOpacity = source.Opacity,
+            PreviousZIndex = Canvas.GetZIndex(source),
+            PreviousBackground = source.Background,
+            PreviousBrush = source.BorderBrush,
+            PreviousThickness = source.BorderThickness,
+            AnimationsEnabled = ui.AnimationsEnabled,
+            TargetIndex = originIndex,
+            Position = origin,
+        };
+
+        source.RenderTransform = transform;
+        source.Opacity = 0.96;
+        source.Background = new SolidColorBrush(source.ActualTheme == ElementTheme.Light
+            ? Windows.UI.Color.FromArgb(255, 249, 249, 249)
+            : Windows.UI.Color.FromArgb(255, 44, 44, 44));
+        source.BorderBrush = new SolidColorBrush(ui.GetColorValue(UIColorType.Accent));
+        source.BorderThickness = new Thickness(1.5);
+        Canvas.SetZIndex(source, 100);
+
+        for (var parent = VisualTreeHelper.GetParent(source); parent is not null; parent = VisualTreeHelper.GetParent(parent))
+        {
+            if (parent is not ScrollView viewport) continue;
+            _viewport = viewport;
+            viewport.ViewChanged += ViewChanged;
+            break;
+        }
+
+        _drag = drag;
+        return drag;
+    }
+
     private void TrackDrag(Border source, string group, string tag, Point origin, Point position)
     {
-        if (_drag is not { } current || !ReferenceEquals(current.Source, source))
+        var drag = _drag;
+        if (drag is null || !ReferenceEquals(drag.Source, source))
         {
             EndDrag();
-            _sourceVisual = source;
-            _previousOpacity = source.Opacity;
-            _previousZIndex = Canvas.GetZIndex(source);
-            _previousTransform = source.RenderTransform;
-            source.Opacity = 0.72;
-            Canvas.SetZIndex(source, 100);
-            for (var parent = VisualTreeHelper.GetParent(source); parent is not null; parent = VisualTreeHelper.GetParent(parent))
-            {
-                if (parent is not ScrollView viewport) continue;
-                _viewport = viewport;
-                viewport.ViewChanged += ViewChanged;
-                break;
-            }
+            drag = BeginDrag(source, group, tag, origin);
+            if (drag is null) return;
         }
-        var originY = _drag?.OriginY ?? origin.Y;
-        _drag = (source, group, tag, originY, position);
-        if (_sourceVisual is not null)
-            _sourceVisual.RenderTransform = new TranslateTransform { Y = position.Y - originY };
-        UpdateTarget();
+        drag.Position = position;
+        UpdateDragLayout(drag);
+
         if (_viewport is { } scroll && ScrollDelta(scroll, position) != 0)
         {
             if (_scrollTimer is null)
@@ -127,17 +222,22 @@ internal sealed class SidebarDrag
     private bool Drop(Border source, string group, string tag, Point position)
     {
         if (_drag is not { } drag || !ReferenceEquals(drag.Source, source) || drag.Tag != tag) return false;
-        var target = TargetAt(position, group, tag);
+        drag.Position = position;
+        UpdateDragLayout(drag);
+        var originIndex = drag.OriginIndex;
+        var targetIndex = drag.TargetIndex;
+        var targetTag = targetIndex != originIndex && (uint)targetIndex < (uint)drag.Slots.Count
+            ? drag.Slots[targetIndex].Tag
+            : null;
         EndDrag();
-        if (target is null || !Rows.TryGetValue(target, out var targetBinding) || targetBinding.Tag is not { } targetTag)
-            return false;
-        if (!Rows.TryGetValue(source, out var sourceBinding)) return false;
+        if (targetTag is null || !Rows.TryGetValue(source, out var sourceBinding)) return false;
         sourceBinding.MoveToTarget?.Invoke(targetTag);
         return true;
     }
 
     private void EndDrag()
     {
+        var drag = _drag;
         _drag = null;
         if (_scrollTimer is { } timer)
         {
@@ -150,22 +250,128 @@ internal sealed class SidebarDrag
             viewport.ViewChanged -= ViewChanged;
             _viewport = null;
         }
-        if (_sourceVisual is not null)
+        if (drag is null) return;
+
+        foreach (var slot in drag.Slots)
         {
-            _sourceVisual.Opacity = _previousOpacity;
-            Canvas.SetZIndex(_sourceVisual, _previousZIndex);
-            _sourceVisual.RenderTransform = _previousTransform;
-            _sourceVisual = null;
+            if (slot.Motion is { } motion)
+            {
+                motion.Stop();
+                slot.Motion = null;
+            }
+            slot.Row.RenderTransform = slot.PreviousTransform;
         }
-        Highlight(null);
+        drag.Source.Opacity = drag.PreviousOpacity;
+        drag.Source.Background = drag.PreviousBackground;
+        drag.Source.BorderBrush = drag.PreviousBrush;
+        drag.Source.BorderThickness = drag.PreviousThickness;
+        Canvas.SetZIndex(drag.Source, drag.PreviousZIndex);
     }
 
-    private void ViewChanged(ScrollView sender, object args) => UpdateTarget();
-
-    private void UpdateTarget()
+    private void ViewChanged(ScrollView sender, object args)
     {
-        if (_drag is { } drag)
-            Highlight(TargetAt(drag.Position, drag.Group, drag.Tag));
+        if (_drag is { } drag) UpdateDragLayout(drag);
+    }
+
+    private static bool TryToContainerY(FrameworkElement container, Point windowPoint, out double containerY)
+    {
+        containerY = 0;
+        if (!container.IsLoaded) return false;
+        try
+        {
+            if (container.TransformToVisual(null).Inverse is not { } inverse) return false;
+            containerY = inverse.TransformPoint(windowPoint).Y;
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static void UpdateDragLayout(ActiveDrag drag)
+    {
+        if (!TryToContainerY(drag.Container, drag.Position, out var currentContainerY)) return;
+        var deltaY = Math.Clamp(currentContainerY - drag.OriginContainerY, drag.MinDeltaY, drag.MaxDeltaY);
+        drag.SourceTransform.Y = deltaY;
+
+        var slots = drag.Slots;
+        var sourceSlot = slots[drag.OriginIndex];
+        var draggedCenterY = sourceSlot.BaseTop + sourceSlot.Height / 2 + deltaY;
+        var targetIndex = ResolveTargetIndex(slots, drag.TargetIndex, draggedCenterY);
+        if (targetIndex == drag.TargetIndex) return;
+
+        drag.TargetIndex = targetIndex;
+        for (var index = 0; index < slots.Count; index++)
+        {
+            if (index == drag.OriginIndex) continue;
+            var desiredY = targetIndex > drag.OriginIndex && index > drag.OriginIndex && index <= targetIndex
+                ? -drag.DragStep
+                : targetIndex < drag.OriginIndex && index >= targetIndex && index < drag.OriginIndex
+                    ? drag.DragStep
+                    : 0;
+            AnimateSlot(slots[index], desiredY, drag.AnimationsEnabled);
+        }
+    }
+
+    private static int ResolveTargetIndex(List<DragSlot> slots, int currentTarget, double draggedCenterY)
+    {
+        var target = currentTarget;
+        while (target < slots.Count - 1)
+        {
+            var boundary = (slots[target].BaseTop + slots[target].Height + slots[target + 1].BaseTop) / 2;
+            if (draggedCenterY > boundary + BoundaryHysteresis) target++;
+            else break;
+        }
+        while (target > 0)
+        {
+            var boundary = (slots[target - 1].BaseTop + slots[target - 1].Height + slots[target].BaseTop) / 2;
+            if (draggedCenterY < boundary - BoundaryHysteresis) target--;
+            else break;
+        }
+        return target;
+    }
+
+    private static void AnimateSlot(DragSlot slot, double targetY, bool animate)
+    {
+        if (Math.Abs(slot.TargetY - targetY) < 0.01) return;
+        slot.TargetY = targetY;
+
+        var transform = slot.Transform;
+        if (transform is null)
+        {
+            transform = new TranslateTransform();
+            slot.Transform = transform;
+            slot.Row.RenderTransform = transform;
+        }
+
+        var currentY = transform.Y;
+        if (slot.Motion is { } previous)
+        {
+            previous.Stop();
+            slot.Motion = null;
+        }
+
+        if (!animate)
+        {
+            transform.Y = targetY;
+            return;
+        }
+
+        transform.Y = currentY;
+        var animation = new DoubleAnimation
+        {
+            From = currentY,
+            To = targetY,
+            Duration = ShiftDuration,
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        Storyboard.SetTarget(animation, transform);
+        Storyboard.SetTargetProperty(animation, nameof(TranslateTransform.Y));
+        var storyboard = new Storyboard();
+        storyboard.Children.Add(animation);
+        slot.Motion = storyboard;
+        storyboard.Begin();
     }
 
     private void ScrollAtEdge(DispatcherQueueTimer sender, object args)
@@ -203,57 +409,6 @@ internal sealed class SidebarDrag
         if (bottom < band && viewport.VerticalOffset < viewport.ScrollableHeight)
             return 3 + 15 * (1 - bottom / band);
         return 0;
-    }
-
-    private void Highlight(Border? element)
-    {
-        if (ReferenceEquals(_highlighted, element)) return;
-        if (_highlighted is not null)
-        {
-            _highlighted.BorderBrush = _previousBrush;
-            _highlighted.BorderThickness = _previousThickness;
-        }
-        _highlighted = element;
-        if (element is not null)
-        {
-            _previousBrush = element.BorderBrush;
-            _previousThickness = element.BorderThickness;
-            element.BorderBrush = new SolidColorBrush(new UISettings().GetColorValue(UIColorType.Accent));
-            element.BorderThickness = new Thickness(2);
-        }
-    }
-
-    private Border? TargetAt(Point position, string group, string sourceTag)
-    {
-        Border? best = null;
-        var bestDistance = double.PositiveInfinity;
-        foreach (var candidate in _boundRows)
-        {
-            if (candidate.Group != group || candidate.Tag is null || candidate.Tag == sourceTag) continue;
-            var row = candidate.Row;
-            if (!row.IsLoaded || row.ActualWidth <= 0 || row.ActualHeight <= 0) continue;
-            Rect bounds;
-            try
-            {
-                bounds = row.TransformToVisual(null).TransformBounds(new Rect(0, 0, row.ActualWidth, row.ActualHeight));
-            }
-            catch (ArgumentException)
-            {
-                continue;
-            }
-            if (position.X < bounds.Left - 80 || position.X > bounds.Right + 80) continue;
-            if (position.Y >= bounds.Top - 4 && position.Y <= bounds.Bottom + 4)
-            {
-                var center = bounds.Top + bounds.Height / 2;
-                var distance = Math.Abs(position.Y - center);
-                if (distance < bestDistance)
-                {
-                    bestDistance = distance;
-                    best = row;
-                }
-            }
-        }
-        return best;
     }
 
     private static bool IsInteractiveChild(DependencyObject? source, Border boundary)
@@ -436,3 +591,4 @@ internal sealed class SidebarDrag
         }
     }
 }
+
