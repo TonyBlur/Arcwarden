@@ -51,6 +51,7 @@ internal sealed partial class VaultWindow
             var waitingSearch = UseRef<(VaultItem[] Scope, string Term, TaskCompletionSource Submit)?>(null);
             var (compactWorkspace, setCompactWorkspace) = UseState(false);
             var (roomForQuickCopy, setRoomForQuickCopy) = UseState(false);
+            var (toolbarWidth, setToolbarWidth) = UseState(0.0);
             var (folderPreviewRows, setFolderPreviewRows) = UseState(1);
             var searchBox = this.UseElementRef<AutoSuggestBox>();
             var (selectedId, select) = UseState<Guid?>(null);
@@ -723,22 +724,47 @@ internal sealed partial class VaultWindow
                         openFolder, folderNavigationEnabled, organizationTree is { Organization: var owner }
                             ? (owner.Name, () => Props.Navigate(OrganizationPrefix + owner.Id.ToString("N"))) : null);
             }
+            var filterBarProbe = FilterBar(t, unassigned ? filterOptions with { Vaults = [] } : filterOptions, Props.Browse, scopeFilters, defaultCollection,
+                !Props.Busy && draft is null, showPersonalFolders: currentFolder is null && !unassigned,
+                showSharedFolders: currentCollection is null && !unassigned, inline: true, ChangeFilters);
+            var inlineFilters = toolbarWidth == 0 || toolbarWidth >= 220 + filterBarProbe.ChipCount * 110 + 48;
+            var filterBar = inlineFilters ? filterBarProbe.Bar
+                : FilterBar(t, unassigned ? filterOptions with { Vaults = [] } : filterOptions, Props.Browse, scopeFilters, defaultCollection,
+                    !Props.Busy && draft is null, showPersonalFolders: currentFolder is null && !unassigned,
+                    showSharedFolders: currentCollection is null && !unassigned, inline: false, ChangeFilters).Bar;
+            var searchInput = AutoSuggestBox(onTextChanged: ChangeSearch, onQuerySubmitted: SubmitSearch)
+                .OnMountAdd(element => ((AutoSuggestBox)element).Text = Props.Browse.Search)
+                .Ref(searchBox).QueryIcon(SymbolIcon("Find"))
+                .IsEnabled(draft is null)
+                .PlaceholderText(filter == Vault ? t.Get("Common.SearchVault")
+                    : t.Format("Vault.SearchIn", filterTitle))
+                .AutomationName(t.Get("Common.SearchVault")).CornerRadius(Radius)
+                .MinWidth(180)
+                .VAlign(VerticalAlignment.Center)
+                .WithKey("vault-search");
+            var filterHost = Border(filterBar)
+                .VAlign(VerticalAlignment.Center)
+                .WithKey("vault-filters");
+            var sortButton = Border(ActionMenu(ActionGlyph(t.Get("Vault.Sort"), "\uE8CB").ToolTip(sortStatus)
+                .ItemStatus(sortStatus).IsEnabled(canSelect), SortActions(t, effectiveSort, advancedSearch, ChangeSort)))
+                .VAlign(VerticalAlignment.Center)
+                .WithKey("vault-sort");
+            var searchToolbar = inlineFilters
+                ? Grid(columns: [GridSize.Star(), GridSize.Auto, GridSize.Auto], rows: [GridSize.Auto],
+                    searchInput.Grid(row: 0, column: 0),
+                    filterHost.Grid(row: 0, column: 1),
+                    sortButton.Grid(row: 0, column: 2)) with { ColumnSpacing = 8 }
+                : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto, GridSize.Auto],
+                    searchInput.Grid(row: 0, column: 0),
+                    filterHost.Grid(row: 1, column: 0, columnSpan: 2),
+                    sortButton.Grid(row: 0, column: 1)) with { ColumnSpacing = 8, RowSpacing = 8 };
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                 VStack(12, breadcrumbs, title,
-                    Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                        AutoSuggestBox(onTextChanged: ChangeSearch, onQuerySubmitted: SubmitSearch)
-                        .OnMountAdd(element => ((AutoSuggestBox)element).Text = Props.Browse.Search)
-                        .Ref(searchBox).QueryIcon(SymbolIcon("Find"))
-                        .IsEnabled(draft is null)
-                        .PlaceholderText(filter == Vault ? t.Get("Common.SearchVault")
-                            : t.Format("Vault.SearchIn", filterTitle))
-                        .AutomationName(t.Get("Common.SearchVault")).CornerRadius(Radius).Grid(row: 0, column: 0),
-                        Border(ActionMenu(ActionGlyph(t.Get("Vault.Sort"), "\uE8CB").ToolTip(sortStatus)
-                            .ItemStatus(sortStatus).IsEnabled(canSelect), SortActions(t, effectiveSort, advancedSearch, ChangeSort)))
-                            .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)) with { ColumnSpacing = 8 },
-                    FilterBar(t, unassigned ? filterOptions with { Vaults = [] } : filterOptions, Props.Browse, scopeFilters, defaultCollection,
-                        !Props.Busy && draft is null, showPersonalFolders: currentFolder is null && !unassigned,
-                        showSharedFolders: currentCollection is null && !unassigned, ChangeFilters),
+                    searchToolbar.OnSizeChanged((_, args) =>
+                    {
+                        if (Math.Abs(args.NewSize.Width - toolbarWidth) >= 8)
+                            setToolbarWidth(args.NewSize.Width);
+                    }),
                     vault.Unavailable > 0
                         ? Description(t.Format("Vault.UnavailableCount", vault.Unavailable))
                         : null,

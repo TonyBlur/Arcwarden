@@ -18,9 +18,8 @@ internal sealed class CustomFieldDrag
     private Border? _highlighted;
     private Brush? _previousBrush;
     private (Button Source, Guid Id, Point Position)? _drag;
-    private ScrollView? _viewport;
+    private ScrollViewer? _viewport;
     private DispatcherQueueTimer? _scrollTimer;
-    private ScrollingScrollOptions? _scrollOptions;
 
     public void BindHandle(Button button, Guid id, bool enabled, Func<int, bool> move)
     {
@@ -61,7 +60,7 @@ internal sealed class CustomFieldDrag
             EndDrag();
             for (var parent = VisualTreeHelper.GetParent(source); parent is not null; parent = VisualTreeHelper.GetParent(parent))
             {
-                if (parent is not ScrollView viewport) continue;
+                if (parent is not ScrollViewer viewport) continue;
                 _viewport = viewport;
                 viewport.ViewChanged += ViewChanged;
                 break;
@@ -109,7 +108,7 @@ internal sealed class CustomFieldDrag
         Highlight(null);
     }
 
-    private void ViewChanged(ScrollView sender, object args) => UpdateTarget();
+    private void ViewChanged(object? sender, ScrollViewerViewChangedEventArgs args) => UpdateTarget();
 
     private void UpdateTarget()
     {
@@ -131,12 +130,11 @@ internal sealed class CustomFieldDrag
             return;
         }
 
-        _scrollOptions ??= new(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore);
-        viewport.ScrollTo(viewport.HorizontalOffset,
-            Math.Clamp(viewport.VerticalOffset + delta, 0, viewport.ScrollableHeight), _scrollOptions);
+        viewport.ChangeView(null,
+            Math.Clamp(viewport.VerticalOffset + delta, 0, viewport.ScrollableHeight), null, disableAnimation: true);
     }
 
-    private static double ScrollDelta(ScrollView viewport, Point position)
+    private static double ScrollDelta(ScrollViewer viewport, Point position)
     {
         const double edgeBand = 40;
         if (!viewport.IsLoaded || viewport.ScrollableHeight <= 0 ||

@@ -19,7 +19,12 @@ internal sealed partial class VaultWindow
                 Subtitle(title).TextWrapping().VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 headerAction?.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1))
                 .Set(grid => grid.ColumnSpacing = 8).MinHeight(36).Grid(row: 0, column: 0),
-            ScrollView(content).Margin(0, 10, 0, 0).Grid(row: 1, column: 0),
+            (ScrollViewer(content) with
+            {
+                HorizontalScrollMode = ScrollMode.Disabled,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            }).HorizontalContentAlignment(HorizontalAlignment.Stretch).Margin(0, 10, 0, 0).Grid(row: 1, column: 0),
             footer?.Margin(0, 12, 0, 0).Grid(row: 2, column: 0)), 14);
 
     private sealed record EditorProps(UiText Text, VaultEditDraft Draft, IReadOnlyList<VaultFolder> Folders,

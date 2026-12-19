@@ -55,7 +55,7 @@ internal sealed class PageScrollPosition
             if (!_host.IsLoaded || _host.ActualHeight <= 0 || _position is not { } position) return;
 
             var modern = _host as ScrollView;
-            var legacy = (_host as Border)?.Child as ScrollViewer;
+            var legacy = _host as ScrollViewer ?? (_host as Border)?.Child as ScrollViewer;
             if (modern is null && legacy is null) return;
             if ((modern?.ViewportHeight ?? legacy!.ViewportHeight) <= 0) return;
 

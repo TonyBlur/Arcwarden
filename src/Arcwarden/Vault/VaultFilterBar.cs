@@ -55,8 +55,8 @@ internal sealed partial class VaultWindow
                 .Select(folder => new FilterChoice(folder.Id, folder.Name))]);
     }
 
-    private static Element FilterBar(UiText t, VaultFilterOptions choices, VaultBrowseState browse, VaultListFilters filters,
-        Guid? defaultCollection, bool enabled, bool showPersonalFolders, bool showSharedFolders, Action<VaultListFilters> change)
+    private static (Element Bar, int ChipCount) FilterBar(UiText t, VaultFilterOptions choices, VaultBrowseState browse, VaultListFilters filters,
+        Guid? defaultCollection, bool enabled, bool showPersonalFolders, bool showSharedFolders, bool inline, Action<VaultListFilters> change)
     {
         const string dropdownGlyph = "\uE70D";
         ButtonElement Chip(string label, string glyph, bool selected, Action? invoke = null)
@@ -66,9 +66,16 @@ internal sealed partial class VaultWindow
             return chip.BorderBrush(Theme.Ref(selected ? "AccentFillColorDefaultBrush" : "ControlStrokeColorDefaultBrush"));
         }
         Element ToggleChip(string label, string glyph, bool selected, Action<bool> set) =>
-            Button(HStack(6, Glyph(glyph, 14), Body(label), selected ? Glyph("\uE73E", 12) : null), () => set(!selected))
+            Button(HStack(6, Glyph(glyph, 14), Body(label)), () => set(!selected))
                 .CornerRadius(Radius).AutomationName(label).IsEnabled(enabled)
-                .ItemStatus(t.Get(selected ? "Vault.FilterOn" : "Vault.FilterOff"));
+                .ItemStatus(t.Get(selected ? "Vault.FilterOn" : "Vault.FilterOff"))
+                .Set(button =>
+                {
+                    if (selected && Application.Current.Resources.TryGetValue("AccentButtonStyle", out var style) && style is Style accent)
+                        button.Style = accent;
+                    else
+                        button.ClearValue(FrameworkElement.StyleProperty);
+                });
 
         Element Picker(string label, Guid[] selected, IReadOnlyList<FilterChoice> options, Action<Guid, bool> set)
         {
@@ -77,14 +84,15 @@ internal sealed partial class VaultWindow
                 .Set(button => FilterChoicesFlyout.Bind(button, label, options, selected, set));
         }
         var typeLabel = filters.Type is { } type ? ItemType(t, type) : t.Get("Common.Type");
-        return WrapActions(
-            ActionMenu(Chip(typeLabel, dropdownGlyph, selected: false)
+        Element?[] items =
+        [
+            ActionMenu(Chip(typeLabel, dropdownGlyph, selected: filters.Type is not null)
                 .AutomationName(t.Format("Vault.TypeFilterLabel", typeLabel)),
                 (VaultAction[])[new VaultAction(t.Get("Vault.AllTypes"), filters.Type is null ? "\uE73E" : "\uE8FD",
                     () => change(browse.Filters with { Type = null })),
                  .. VaultTypes.Select(type => new VaultAction(ItemType(t, type), filters.Type == type ? "\uE73E" : ItemGlyph(type),
                     () => change(browse.Filters with { Type = browse.Filters.Type == type ? null : type })))]),
-            ToggleChip(t.Get("Settings.Favorites"), FavoriteGlyph, filters.Favorites,
+            ToggleChip(t.Get("Settings.Favorites"), filters.Favorites ? "\uE735" : FavoriteGlyph, filters.Favorites,
                 selected => change(browse.Filters with { Favorites = selected })),
             choices.Vaults.Length <= 1 && filters.Vaults.Length == 0 ? null
                 : Picker(t.Get("Common.Vault"), filters.Vaults, choices.Vaults,
@@ -105,7 +113,11 @@ internal sealed partial class VaultWindow
                 Folders = showPersonalFolders ? [] : browse.Filters.Folders,
                 SharedFolders = showSharedFolders ? [] : browse.Filters.SharedFolders,
             }))
-                .SubtleButton().CornerRadius(Radius).IsEnabled(enabled));
+                .SubtleButton().CornerRadius(Radius).IsEnabled(enabled),
+        ];
+        var count = items.Count(item => item is not null);
+        Element bar = inline ? HStack(8, items).VAlign(VerticalAlignment.Center) : WrapActions(items);
+        return (bar, count);
     }
 
     private sealed record FilterChoice(Guid Id, string Label, string? Group = null);
