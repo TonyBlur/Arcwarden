@@ -15,28 +15,44 @@ internal static class PanelMotion
             return;
         }
 
+        if (new UISettings().AnimationsEnabled) element.Opacity = 0;
         element.Loaded += Enter;
+        element.Unloaded += Cleanup;
         void Enter(object sender, RoutedEventArgs args)
         {
             element.Loaded -= Enter;
+            element.Unloaded -= Cleanup;
             Play(element, showing: true, horizontal: true);
+        }
+        void Cleanup(object sender, RoutedEventArgs args)
+        {
+            element.Loaded -= Enter;
+            element.Unloaded -= Cleanup;
+            element.Opacity = 1;
         }
     }
 
     public static Storyboard? Play(FrameworkElement element, bool showing, bool horizontal, Action? completed = null)
     {
-        var transform = new TranslateTransform();
-        element.RenderTransform = transform;
-        element.Opacity = 1;
         if (!new UISettings().AnimationsEnabled)
         {
+            element.RenderTransform = null;
+            element.Opacity = showing ? 1 : 0;
             completed?.Invoke();
             return null;
         }
 
-        var distance = horizontal ? 48 : 18;
+        var distance = horizontal ? 32 : 16;
         var property = horizontal ? nameof(TranslateTransform.X) : nameof(TranslateTransform.Y);
-        var duration = new Duration(TimeSpan.FromMilliseconds(showing ? (horizontal ? 260 : 185) : 145));
+        var transform = new TranslateTransform
+        {
+            X = horizontal && showing ? distance : 0,
+            Y = !horizontal && showing ? distance : 0,
+        };
+        element.RenderTransform = transform;
+        element.Opacity = showing ? 0 : 1;
+
+        var duration = new Duration(TimeSpan.FromMilliseconds(showing ? (horizontal ? 220 : 180) : 135));
         var motion = new Storyboard();
         Add(element, "Opacity", showing ? 0 : 1, showing ? 1 : 0);
         Add(transform, property, showing ? distance : 0, showing ? 0 : distance);

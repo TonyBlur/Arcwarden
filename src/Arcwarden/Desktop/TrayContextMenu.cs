@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -23,18 +25,33 @@ internal sealed partial class TrayContextMenu : IDisposable
     private const int NonClientRenderingPolicy = 2;
     private const int DisableNonClientRendering = 1;
     private const int WindowStyleIndex = -16;
+    private const int ExtendedStyleIndex = -20;
+    private const int LayeredStyle = 0x00080000;
+    private const uint LayeredAlpha = 0x02;
     private const int FrameStyles = 0x00C40000; // WS_BORDER | WS_DLGFRAME | WS_THICKFRAME
     private const uint RefreshFrame = 0x0037; // FRAMECHANGED, NOACTIVATE, NOMOVE, NOSIZE, NOZORDER
+    private const uint MoveNoActivate = 0x0015; // NOSIZE, NOZORDER, NOACTIVATE
+    private const double OpenDurationMs = 165;
+    private const double CloseDurationMs = 115;
+    private const double OpenTravelDips = 10;
+    private const double CloseTravelDips = 6;
     private const int LowLevelMouse = 14;
     private const nuint LeftButtonDown = 0x0201;
     private const nuint RightButtonDown = 0x0204;
     private const nuint MiddleButtonDown = 0x0207;
     private const nuint ExtraButtonDown = 0x020B;
+    private enum MenuState { Hidden, Showing, Closing }
     private Window? _window;
     private nint _handle;
     private nint _outsideClickHook;
     private MouseHook? _mouseHook;
-    private bool _showing;
+    private MenuState _state;
+    private DispatcherQueueTimer? _motionTimer;
+    private RectInt32 _targetBounds;
+    private double _scale = 1;
+    private bool _opensUpward = true;
+    private byte _currentAlpha = 255;
+    private int _currentY;
     private Material? _material;
 
     public void Show(Preferences preferences, Action open, bool unlocked, Action vaultAction, Action exit)
@@ -45,9 +62,9 @@ internal sealed partial class TrayContextMenu : IDisposable
 
     internal void ShowAt(PointInt32 cursor, Preferences preferences, Action open, bool unlocked, Action vaultAction, Action exit)
     {
-        if (_showing) return;
+        if (_state == MenuState.Showing) return;
+        if (_state == MenuState.Closing) StopMotion();
         var window = _window ??= CreateWindow();
-        var appWindow = window.AppWindow;
         var t = new UiText(preferences.Language);
         var menu = new StackPanel
         {
@@ -65,7 +82,7 @@ internal sealed partial class TrayContextMenu : IDisposable
             Item(t.Get("Tray.OpenArcwarden"), "\uE8A7", open),
             Item(unlocked ? t.Get("Settings.LockVault") : t.Get("Unlock.UnlockVault"),
                 unlocked ? "\uE72E" : "\uE785", vaultAction),
-            Item(t.Get("Tray.ExitArcwarden"), "\uF3B1", exit),
+            Item(t.Get("Tray.ExitArcwarden"), "\uF3B1", exit, dismissImmediately: true),
         ];
         menu.Children.Add(commands[0]);
         menu.Children.Add(commands[1]);
@@ -99,7 +116,10 @@ internal sealed partial class TrayContextMenu : IDisposable
         {
             // The menu separator and theme resources can change the desired size on first layout.
             menu.InvalidateMeasure();
-            PositionAtCursor(window, menu, cursor, moveToDisplay: false);
+            var layout = MeasurePlacement(window, menu, cursor, moveToDisplay: false, applyPosition: _motionTimer is null);
+            _targetBounds = layout.Bounds;
+            _scale = layout.Scale;
+            _opensUpward = layout.OpensUpward;
             ClipWindowEdge();
             commands[0].Focus(FocusState.Pointer);
         };
@@ -117,39 +137,156 @@ internal sealed partial class TrayContextMenu : IDisposable
             SetSolidBackground(menu);
         }
 
+        var animate = new UISettings().AnimationsEnabled;
         window.Title = t.Get("Tray.ArcwardenTrayMenu");
         window.Content = menu;
-        PositionAtCursor(window, menu, cursor, moveToDisplay: true);
+        var placement = MeasurePlacement(window, menu, cursor, moveToDisplay: true, applyPosition: !animate);
+        _targetBounds = placement.Bounds;
+        _scale = placement.Scale;
+        _opensUpward = placement.OpensUpward;
         RemoveNativeFrame();
         ClipWindowEdge();
-        _showing = true;
+        EnsureLayeredStyle();
+        if (animate)
+        {
+            var travel = (int)Math.Round(OpenTravelDips * _scale);
+            var startY = _targetBounds.Y + (_opensUpward ? travel : -travel);
+            SetWindowAlpha(0);
+            MoveWindowY(startY);
+        }
+        else
+        {
+            SetWindowAlpha(255);
+            _currentY = _targetBounds.Y;
+        }
+
+        _state = MenuState.Showing;
+        UnhookOutsideClicks();
         // Keep light dismissal working when the shell cannot give this window foreground focus.
         _mouseHook ??= OnMouseInput;
         _outsideClickHook = SetWindowsHookEx(LowLevelMouse, Marshal.GetFunctionPointerForDelegate(_mouseHook),
             GetModuleHandle(0), 0);
         window.Activate();
         _ = SetForegroundWindow(_handle);
+        if (animate) StartMotion(opening: true);
     }
 
-    public void Dismiss()
+    public void Dismiss(bool immediate = false)
     {
-        if (!_showing || _window is null) return;
-        _showing = false;
-        if (_outsideClickHook != 0)
+        if (_state == MenuState.Hidden || _window is null) return;
+        UnhookOutsideClicks();
+        if (_window.Content is UIElement content) content.IsHitTestVisible = false;
+        if (immediate || !new UISettings().AnimationsEnabled)
         {
-            _ = UnhookWindowsHookEx(_outsideClickHook);
-            _outsideClickHook = 0;
+            StopMotion();
+            _state = MenuState.Hidden;
+            _window.AppWindow.Hide();
+            SetWindowAlpha(255);
+            return;
         }
-        _window.AppWindow.Hide();
+        if (_state == MenuState.Closing) return;
+        _state = MenuState.Closing;
+        StartMotion(opening: false);
     }
 
     public void Dispose()
     {
-        Dismiss();
+        Dismiss(immediate: true);
         var window = _window;
         _window = null;
         _handle = 0;
         window?.Close();
+    }
+
+    private void EnsureLayeredStyle()
+    {
+        if (_handle == 0) return;
+        var exStyle = GetWindowLong(_handle, ExtendedStyleIndex);
+        if ((exStyle & LayeredStyle) == 0)
+            _ = SetWindowLong(_handle, ExtendedStyleIndex, exStyle | LayeredStyle);
+    }
+
+    private void SetWindowAlpha(byte alpha)
+    {
+        _currentAlpha = alpha;
+        if (_handle != 0)
+            _ = SetLayeredWindowAttributes(_handle, 0, alpha, LayeredAlpha);
+    }
+
+    private void MoveWindowY(int y)
+    {
+        _currentY = y;
+        if (_handle != 0)
+            _ = SetWindowPos(_handle, 0, _targetBounds.X, y, 0, 0, MoveNoActivate);
+    }
+
+    private void UnhookOutsideClicks()
+    {
+        if (_outsideClickHook == 0) return;
+        _ = UnhookWindowsHookEx(_outsideClickHook);
+        _outsideClickHook = 0;
+    }
+
+    private void StopMotion()
+    {
+        if (_motionTimer is not { } timer) return;
+        _motionTimer = null;
+        timer.Stop();
+    }
+
+    private void StartMotion(bool opening)
+    {
+        StopMotion();
+        if (_window is not { } window || _handle == 0) return;
+        EnsureLayeredStyle();
+        var startTick = Stopwatch.GetTimestamp();
+        var durationMs = opening ? OpenDurationMs : CloseDurationMs;
+        var travel = (int)Math.Round((opening ? OpenTravelDips : CloseTravelDips) * _scale);
+        var signedTravel = _opensUpward ? travel : -travel;
+        var fromAlpha = opening ? (byte)0 : _currentAlpha;
+        var fromY = opening ? _targetBounds.Y + signedTravel : _currentY;
+
+        var timer = window.DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(10);
+        timer.IsRepeating = true;
+        timer.Tick += (sender, _) =>
+        {
+            if (!ReferenceEquals(_motionTimer, sender) || _window is null || _handle == 0)
+            {
+                sender.Stop();
+                return;
+            }
+            var t = Math.Clamp(Stopwatch.GetElapsedTime(startTick).TotalMilliseconds / durationMs, 0, 1);
+            if (opening)
+            {
+                var eased = 1 - Math.Pow(1 - t, 3);
+                var startY = _targetBounds.Y + signedTravel;
+                SetWindowAlpha((byte)Math.Clamp(Math.Round(eased * 255), 0, 255));
+                MoveWindowY((int)Math.Round(startY + (_targetBounds.Y - startY) * eased));
+                if (t >= 1)
+                {
+                    StopMotion();
+                    SetWindowAlpha(255);
+                    MoveWindowY(_targetBounds.Y);
+                }
+            }
+            else
+            {
+                var eased = t * t;
+                var toY = _targetBounds.Y + signedTravel;
+                SetWindowAlpha((byte)Math.Clamp(Math.Round(fromAlpha * (1 - eased)), 0, 255));
+                MoveWindowY((int)Math.Round(fromY + (toY - fromY) * eased));
+                if (t >= 1)
+                {
+                    StopMotion();
+                    _state = MenuState.Hidden;
+                    _window.AppWindow.Hide();
+                    SetWindowAlpha(255);
+                }
+            }
+        };
+        _motionTimer = timer;
+        timer.Start();
     }
 
     private nint OnMouseInput(int code, nuint message, nint data)
@@ -230,7 +367,8 @@ internal sealed partial class TrayContextMenu : IDisposable
             _ = DeleteObject(region);
     }
 
-    private static void PositionAtCursor(Window window, FrameworkElement menu, PointInt32 cursor, bool moveToDisplay)
+    private static (RectInt32 Bounds, double Scale, bool OpensUpward) MeasurePlacement(
+        Window window, FrameworkElement menu, PointInt32 cursor, bool moveToDisplay, bool applyPosition)
     {
         var area = DisplayArea.GetFromPoint(cursor, DisplayAreaFallback.Nearest).WorkArea;
         var appWindow = window.AppWindow;
@@ -249,10 +387,18 @@ internal sealed partial class TrayContextMenu : IDisposable
             appWindow.ResizeClient(clientSize);
         var size = appWindow.Size;
         var placement = MenuBounds(area, cursor, size.Width, size.Height, gap);
-        if (placement.Width != size.Width || placement.Height != size.Height)
-            appWindow.MoveAndResize(placement);
-        else
-            appWindow.Move(new PointInt32(placement.X, placement.Y));
+        if (applyPosition)
+        {
+            if (placement.Width != size.Width || placement.Height != size.Height)
+                appWindow.MoveAndResize(placement);
+            else
+                appWindow.Move(new PointInt32(placement.X, placement.Y));
+        }
+        else if (placement.Width != size.Width || placement.Height != size.Height)
+        {
+            appWindow.Resize(new SizeInt32(placement.Width, placement.Height));
+        }
+        return (placement, scale, placement.Y < cursor.Y);
     }
 
     internal static RectInt32 MenuBounds(RectInt32 area, PointInt32 cursor, int width, int height, int gap)
@@ -267,7 +413,7 @@ internal sealed partial class TrayContextMenu : IDisposable
         return new RectInt32(Math.Clamp(x, area.X, right - width), Math.Clamp(y, area.Y, bottom - height), width, height);
     }
 
-    private Button Item(string title, string glyph, Action action)
+    private Button Item(string title, string glyph, Action action, bool dismissImmediately = false)
     {
         var content = new Grid { ColumnSpacing = 10 };
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -293,7 +439,7 @@ internal sealed partial class TrayContextMenu : IDisposable
         AutomationProperties.SetName(item, title);
         item.Click += (_, _) =>
         {
-            Dismiss();
+            Dismiss(immediate: dismissImmediately);
             action();
         };
         return item;
@@ -382,6 +528,10 @@ internal sealed partial class TrayContextMenu : IDisposable
 
     [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW")]
     private static partial nint GetModuleHandle(nint moduleName);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetLayeredWindowAttributes(nint window, uint key, byte alpha, uint flags);
 
     [LibraryImport("dwmapi.dll")]
     private static partial int DwmSetWindowAttribute(nint window, int attribute, in int value, int size);

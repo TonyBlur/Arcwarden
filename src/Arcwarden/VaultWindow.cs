@@ -1890,7 +1890,7 @@ internal sealed partial class VaultWindow : Component
         var animated = Border(content).WithKey($"{pageKey.Item1:N}:{contentPage}:{unlocked}").Set(control =>
         {
             if (control.Transitions is null or { Count: 0 })
-                control.Transitions = new TransitionCollection { new EntranceThemeTransition { FromVerticalOffset = 10 } };
+                control.Transitions = new TransitionCollection { new EntranceThemeTransition { FromVerticalOffset = 18 } };
         });
         var navigation = NavigationView(sidebarItems, animated)
             .PaneDisplayMode(NavigationViewPaneDisplayMode.Left)
@@ -1930,7 +1930,8 @@ internal sealed partial class VaultWindow : Component
                 { IsOpen = true, IsClosable = true, Severity = notice.Severity })
                 .Ref(noticeRef).CornerRadius(Radius)
                 .Set(control => control.IsIconVisible = notice.Severity != InfoBarSeverity.Informational))
-                .Ref(noticeSurface).CornerRadius(Radius).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"))
+                .Ref(noticeSurface).OnMountAdd(surface => { if (new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) surface.Opacity = 0; })
+                .CornerRadius(Radius).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"))
                 .WithKey(notice.Id.ToString()).MaxWidth(460).HAlign(HorizontalAlignment.Right)
                 .VAlign(VerticalAlignment.Bottom).Margin(20).Grid(row: 0, column: 0));
         var zoom = preferences.ZoomPercent / 100d;
