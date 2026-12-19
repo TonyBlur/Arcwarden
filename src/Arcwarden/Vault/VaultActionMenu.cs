@@ -18,7 +18,8 @@ namespace Arcwarden;
 
 internal sealed partial class VaultWindow
 {
-    private sealed record VaultAction(string Text, string Glyph, Action Invoke, bool Destructive = false);
+    private sealed record VaultAction(string Text, string Glyph, Action Invoke, bool Destructive = false,
+        bool Selected = false, string? TrailingGlyph = null, string? AccessibleName = null, bool KeepOpen = false);
     private static readonly FontFamily ActionFont = new("Segoe UI Variable");
     private const double ActionSpacing = 7;
 
@@ -81,18 +82,33 @@ internal sealed partial class VaultWindow
                 <Setter Property="Padding" Value="10,4" />
                 <Setter Property="MinHeight" Value="30" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
-                <Setter Property="HorizontalContentAlignment" Value="Left" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            </Style>
+            """));
+        private static readonly Lazy<Style> SelectedItemStyle = new(() => (Style)XamlReader.Load("""
+            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                   TargetType="Button"
+                   BasedOn="{StaticResource AccentButtonStyle}">
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="CornerRadius" Value="4" />
+                <Setter Property="Padding" Value="10,4" />
+                <Setter Property="MinHeight" Value="30" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             </Style>
             """));
         private readonly Flyout _menu;
+        private readonly StackPanel _content = new() { Spacing = 2, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
         private IReadOnlyList<VaultAction> _actions = [];
         private Flyout? _contextMenu;
+        private int _lastInvokedIndex = -1;
 
         public static void Bind(Button button, IReadOnlyList<VaultAction> actions)
         {
             var menu = Menus.GetValue(button, static target => new VaultActionMenu(target));
             menu._actions = actions;
             if (!ReferenceEquals(button.Flyout, menu._menu)) button.Flyout = menu._menu;
+            if (menu._menu.IsOpen) menu.Populate(menu._menu, menu._content, button, menu._lastInvokedIndex);
         }
 
         public static bool ShowContext(Button button, UIElement target, Windows.Foundation.Point position)
@@ -107,11 +123,11 @@ internal sealed partial class VaultWindow
             return true;
         }
 
-        private VaultActionMenu(Button button) => _menu = CreateMenu(button);
+        private VaultActionMenu(Button button) => _menu = CreateMenu(button, _content);
 
-        private Flyout CreateMenu(Button button)
+        private Flyout CreateMenu(Button button, StackPanel? existingContent = null)
         {
-            var content = new StackPanel { Spacing = 2, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
+            var content = existingContent ?? new StackPanel { Spacing = 2, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
             var menu = new Flyout
             {
                 Placement = FlyoutPlacementMode.BottomEdgeAlignedRight,
@@ -120,7 +136,12 @@ internal sealed partial class VaultWindow
                 FlyoutPresenterStyle = PresenterStyle.Value,
                 Content = content,
             };
-            menu.Opening += (_, _) => Populate(menu, content, button);
+            menu.Opening += (_, _) =>
+            {
+                _lastInvokedIndex = -1;
+                Populate(menu, content, button, focusIndex: -1);
+            };
+            menu.Closed += (_, _) => _lastInvokedIndex = -1;
             menu.Opened += (_, _) =>
             {
                 if (content.Children.FirstOrDefault() is Button first) first.Focus(FocusState.Programmatic);
@@ -128,34 +149,57 @@ internal sealed partial class VaultWindow
             return menu;
         }
 
-        private void Populate(Flyout menu, StackPanel content, Button button)
+        private void Populate(Flyout menu, StackPanel content, Button button, int focusIndex = -1)
         {
             content.Children.Clear();
             var highContrast = new AccessibilitySettings().HighContrast;
-            foreach (var action in _actions)
+            for (var i = 0; i < _actions.Count; i++)
             {
-                var label = new TextBlock { Text = action.Text, VerticalAlignment = VerticalAlignment.Center };
+                var action = _actions[i];
+                var label = new TextBlock
+                {
+                    Text = action.Text,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(ActionSpacing, 0, 0, 0),
+                };
                 ApplyActionTypography(label);
                 var icon = WindowsIcons.Create(action.Glyph);
-                if (action.Destructive && !highContrast)
+                if (action.Destructive && !action.Selected && !highContrast)
                 {
                     var red = button.ActualTheme == ElementTheme.Dark
                         ? Color.FromArgb(255, 255, 153, 164) : Color.FromArgb(255, 196, 43, 28);
                     var brush = new SolidColorBrush(red);
                     label.Foreground = icon.Foreground = brush;
                 }
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = ActionSpacing };
+                var row = new Microsoft.UI.Xaml.Controls.Grid { VerticalAlignment = VerticalAlignment.Center };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                Microsoft.UI.Xaml.Controls.Grid.SetColumn(icon, 0);
+                Microsoft.UI.Xaml.Controls.Grid.SetColumn(label, 1);
                 row.Children.Add(icon);
                 row.Children.Add(label);
-                var item = new Button { Content = row, Style = ItemStyle.Value };
-                AutomationProperties.SetName(item, action.Text);
+                if (action.TrailingGlyph is { } trailing)
+                {
+                    var trailingIcon = WindowsIcons.Create(trailing);
+                    trailingIcon.FontSize = 12;
+                    trailingIcon.Margin = new Thickness(12, 0, 0, 0);
+                    Microsoft.UI.Xaml.Controls.Grid.SetColumn(trailingIcon, 2);
+                    row.Children.Add(trailingIcon);
+                }
+                var item = new Button { Content = row, Style = action.Selected ? SelectedItemStyle.Value : ItemStyle.Value };
+                AutomationProperties.SetName(item, action.AccessibleName ?? action.Text);
+                var index = i;
                 item.Click += (_, _) =>
                 {
-                    menu.Hide();
+                    if (action.KeepOpen) _lastInvokedIndex = index;
+                    else menu.Hide();
                     action.Invoke();
                 };
                 content.Children.Add(item);
             }
+            if (focusIndex >= 0 && focusIndex < content.Children.Count && content.Children[focusIndex] is Button focused)
+                focused.Focus(FocusState.Programmatic);
         }
     }
 }

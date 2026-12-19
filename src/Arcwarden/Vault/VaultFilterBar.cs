@@ -55,48 +55,61 @@ internal sealed partial class VaultWindow
                 .Select(folder => new FilterChoice(folder.Id, folder.Name))]);
     }
 
+    private static void ApplyFilterChipStyle(Button button, bool selected)
+    {
+        if (selected && Application.Current.Resources.TryGetValue("AccentButtonStyle", out var style) && style is Style accent)
+            button.Style = accent;
+        else
+            button.ClearValue(FrameworkElement.StyleProperty);
+    }
+
     private static (Element Bar, int ChipCount) FilterBar(UiText t, VaultFilterOptions choices, VaultBrowseState browse, VaultListFilters filters,
         Guid? defaultCollection, bool enabled, bool showPersonalFolders, bool showSharedFolders, bool inline, Action<VaultListFilters> change)
     {
         const string dropdownGlyph = "\uE70D";
-        ButtonElement Chip(string label, string glyph, bool selected, Action? invoke = null)
-        {
-            var chip = Button(HStack(6, Glyph(glyph, 14), Body(label)), invoke)
+        ButtonElement Chip(string label, string glyph, Action? invoke = null) =>
+            Button(HStack(6, Glyph(glyph, 14), Body(label)), invoke)
                 .CornerRadius(Radius).AutomationName(label).IsEnabled(enabled);
-            return chip.BorderBrush(Theme.Ref(selected ? "AccentFillColorDefaultBrush" : "ControlStrokeColorDefaultBrush"));
-        }
         Element ToggleChip(string label, string glyph, bool selected, Action<bool> set) =>
             Button(HStack(6, Glyph(glyph, 14), Body(label)), () => set(!selected))
                 .CornerRadius(Radius).AutomationName(label).IsEnabled(enabled)
                 .ItemStatus(t.Get(selected ? "Vault.FilterOn" : "Vault.FilterOff"))
-                .Set(button =>
-                {
-                    if (selected && Application.Current.Resources.TryGetValue("AccentButtonStyle", out var style) && style is Style accent)
-                        button.Style = accent;
-                    else
-                        button.ClearValue(FrameworkElement.StyleProperty);
-                });
+                .Set(button => ApplyFilterChipStyle(button, selected));
 
-        Element Picker(string label, Guid[] selected, IReadOnlyList<FilterChoice> options, Action<Guid, bool> set)
+        Element Picker(string label, Guid[] selected, IReadOnlyList<FilterChoice> options, Action<Guid, bool> set, Action clear)
         {
             var caption = selected.Length == 0 ? label : t.Format("Vault.FilterCount", label, selected.Length);
-            return Chip(caption, dropdownGlyph, selected.Length > 0)
-                .Set(button => FilterChoicesFlyout.Bind(button, label, options, selected, set));
+            return Chip(caption, dropdownGlyph)
+                .Set(button =>
+                {
+                    ApplyFilterChipStyle(button, selected.Length > 0);
+                    FilterChoicesFlyout.Bind(button, label, t.Get("Vault.ClearFilters"), options, selected, set, clear);
+                });
         }
         var typeLabel = filters.Type is { } type ? ItemType(t, type) : t.Get("Common.Type");
+        VaultAction[] typeActions =
+        [
+            new VaultAction(t.Get("Vault.AllTypes"), "\uE8FD",
+                () => change(browse.Filters with { Type = null }), Selected: filters.Type is null),
+            .. VaultTypes.Select(type => new VaultAction(ItemType(t, type), ItemGlyph(type),
+                () => change(browse.Filters with { Type = browse.Filters.Type == type ? null : type }),
+                Selected: filters.Type == type)),
+        ];
         Element?[] items =
         [
-            ActionMenu(Chip(typeLabel, dropdownGlyph, selected: filters.Type is not null)
-                .AutomationName(t.Format("Vault.TypeFilterLabel", typeLabel)),
-                (VaultAction[])[new VaultAction(t.Get("Vault.AllTypes"), filters.Type is null ? "\uE73E" : "\uE8FD",
-                    () => change(browse.Filters with { Type = null })),
-                 .. VaultTypes.Select(type => new VaultAction(ItemType(t, type), filters.Type == type ? "\uE73E" : ItemGlyph(type),
-                    () => change(browse.Filters with { Type = browse.Filters.Type == type ? null : type })))]),
+            Chip(typeLabel, dropdownGlyph)
+                .AutomationName(t.Format("Vault.TypeFilterLabel", typeLabel))
+                .Set(button =>
+                {
+                    ApplyFilterChipStyle(button, filters.Type is not null);
+                    VaultActionMenu.Bind(button, typeActions);
+                }),
             ToggleChip(t.Get("Settings.Favorites"), filters.Favorites ? "\uE735" : FavoriteGlyph, filters.Favorites,
                 selected => change(browse.Filters with { Favorites = selected })),
             choices.Vaults.Length <= 1 && filters.Vaults.Length == 0 ? null
                 : Picker(t.Get("Common.Vault"), filters.Vaults, choices.Vaults,
-                    (id, selected) => change(browse.Filters with { Vaults = VaultListFilters.SetSelection(browse.Filters.Vaults, id, selected) })),
+                    (id, selected) => change(browse.Filters with { Vaults = VaultListFilters.SetSelection(browse.Filters.Vaults, id, selected) }),
+                    () => change(browse.Filters with { Vaults = [] })),
             defaultCollection is null ? null
                 : ToggleChip(t.Get("Vault.FilterMyItems"), "\uE77B", filters.MyItems,
                     selected => change(browse.Filters with { MyItems = selected })),
@@ -105,15 +118,11 @@ internal sealed partial class VaultWindow
                     (id, selected) => change(browse.Filters with
                     {
                         SharedFolders = VaultListFilters.SetSelection(browse.Filters.SharedFolders, id, selected),
-                    })),
+                    }),
+                    () => change(browse.Filters with { SharedFolders = [] })),
             !showPersonalFolders ? null : Picker(t.Get("Vault.FilterMyFolders"), filters.Folders, choices.Folders,
-                (id, selected) => change(browse.Filters with { Folders = VaultListFilters.SetSelection(browse.Filters.Folders, id, selected) })),
-            filters.IsEmpty ? null : Button(t.Get("Vault.ClearFilters"), () => change(VaultListFilters.None with
-            {
-                Folders = showPersonalFolders ? [] : browse.Filters.Folders,
-                SharedFolders = showSharedFolders ? [] : browse.Filters.SharedFolders,
-            }))
-                .SubtleButton().CornerRadius(Radius).IsEnabled(enabled),
+                (id, selected) => change(browse.Filters with { Folders = VaultListFilters.SetSelection(browse.Filters.Folders, id, selected) }),
+                () => change(browse.Filters with { Folders = [] })),
         ];
         var count = items.Count(item => item is not null);
         Element bar = inline ? HStack(8, items).VAlign(VerticalAlignment.Center) : WrapActions(items);
@@ -126,37 +135,74 @@ internal sealed partial class VaultWindow
     {
         private static readonly ConditionalWeakTable<Button, FilterChoicesFlyout> Bindings = new();
         private readonly StackPanel _content = new() { Spacing = 3 };
+        private readonly Button _clearButton;
+        private readonly TextBlock _clearText = new() { VerticalAlignment = VerticalAlignment.Center };
         private readonly Flyout _flyout;
         private IReadOnlyList<FilterChoice> _options = [];
         private Guid[] _selected = [];
         private Action<Guid, bool>? _change;
+        private Action? _clear;
 
-        public static void Bind(Button button, string label, IReadOnlyList<FilterChoice> options, Guid[] selected, Action<Guid, bool> change)
+        public static void Bind(Button button, string label, string clearLabel, IReadOnlyList<FilterChoice> options,
+            Guid[] selected, Action<Guid, bool> change, Action clear)
         {
             var binding = Bindings.GetValue(button, static target => new(target));
             binding._options = options;
             binding._selected = selected;
             binding._change = change;
+            binding._clear = clear;
+            binding._clearText.Text = clearLabel;
+            AutomationProperties.SetName(binding._clearButton, clearLabel);
+            binding._clearButton.Visibility = selected.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             AutomationProperties.SetName(binding._content, label);
             if (!ReferenceEquals(button.Flyout, binding._flyout)) button.Flyout = binding._flyout;
         }
 
         private FilterChoicesFlyout(Button button)
         {
+            var clearIcon = WindowsIcons.Create("\uE711");
+            clearIcon.FontSize = 12;
+            var clearRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+            clearRow.Children.Add(clearIcon);
+            clearRow.Children.Add(_clearText);
+            _clearButton = new Button
+            {
+                Content = clearRow,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(0, 8, 0, 0),
+                CornerRadius = new CornerRadius(Radius),
+                Visibility = Visibility.Collapsed,
+            };
+            if (Application.Current.Resources.TryGetValue("SubtleButtonStyle", out var subtle) && subtle is Style subtleStyle)
+                _clearButton.Style = subtleStyle;
+            var scroller = new ScrollViewer
+            {
+                Content = _content,
+                MaxHeight = 360,
+                MinWidth = 180,
+                MaxWidth = 320,
+                HorizontalScrollMode = ScrollMode.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            };
+            var layout = new Microsoft.UI.Xaml.Controls.Grid();
+            layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Microsoft.UI.Xaml.Controls.Grid.SetRow(scroller, 0);
+            Microsoft.UI.Xaml.Controls.Grid.SetRow(_clearButton, 1);
+            layout.Children.Add(scroller);
+            layout.Children.Add(_clearButton);
+
             _flyout = new Flyout
             {
                 Placement = FlyoutPlacementMode.Bottom,
                 ShowMode = FlyoutShowMode.Standard,
                 ShouldConstrainToRootBounds = true,
-                Content = new ScrollViewer
-                {
-                    Content = _content,
-                    MaxHeight = 360,
-                    MinWidth = 180,
-                    MaxWidth = 320,
-                    HorizontalScrollMode = ScrollMode.Disabled,
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                },
+                Content = layout,
+            };
+            _clearButton.Click += (_, _) =>
+            {
+                _clear?.Invoke();
+                _flyout.Hide();
             };
             _flyout.Opening += (_, _) => Populate();
             _flyout.Closed += (_, _) => _content.Children.Clear();
@@ -167,12 +213,14 @@ internal sealed partial class VaultWindow
                 _options = [];
                 _selected = [];
                 _change = null;
+                _clear = null;
             };
         }
 
         private void Populate()
         {
             _content.Children.Clear();
+            _clearButton.Visibility = _selected.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             string? previousGroup = null;
             foreach (var option in _options)
             {
