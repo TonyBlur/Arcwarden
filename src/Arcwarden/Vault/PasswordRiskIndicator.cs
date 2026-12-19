@@ -118,7 +118,7 @@ internal sealed partial class VaultWindow
             Element exposureAction = exposure == ExposureStatus.Checking
                 ? Border(BusyRing()).Width(ActionGlyphSize).Height(ActionGlyphSize)
                     .ToolTip(t.Get("Vault.CheckingPasswordExposure"))
-                : ActionGlyph(t.Get("Vault.CheckPasswordExposure"), "\uE730", () =>
+                : ActionGlyph(t.Get("PasswordHealth.CheckBreaches"), "\uE730", () =>
                 {
                     if (!props.Session.IsOffline && props.Session.Revision == props.Revision)
                         setRequest((props.Revision, attempt + 1));
@@ -126,8 +126,7 @@ internal sealed partial class VaultWindow
                 .IsEnabled(!offline)
                 .Foreground(exposure == ExposureStatus.Exposed
                     ? Theme.Ref("SystemFillColorCriticalBrush")
-                    : Theme.Ref("TextFillColorPrimaryBrush"))
-                .ToolTip(t.Get(offline ? "Vault.OfflineMode" : "Vault.CheckPasswordExposureHint"));
+                    : Theme.Ref("TextFillColorPrimaryBrush"));
 
             var field = DetailField(props.Label, revealed ?? SecretMask, HStack(2,
                 SecretVisibility(t, revealed is not null, () => setRevealed(revealed is null ? Read() : null)),
