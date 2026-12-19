@@ -23,8 +23,13 @@ internal static class UiStyle
     internal const double PagePadding = 24;
     private const double ToolPageWidth = 960;
 
-    internal static ScrollViewElement ToolPage(StackElement content) =>
-        ScrollView(content.Padding(PagePadding).MaxWidth(ToolPageWidth).HAlign(HorizontalAlignment.Stretch));
+    internal static ScrollViewerElement ToolPage(StackElement content) =>
+        (ScrollViewer(content.Padding(PagePadding).MaxWidth(ToolPageWidth).HAlign(HorizontalAlignment.Stretch)) with
+        {
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        }).HorizontalContentAlignment(HorizontalAlignment.Stretch);
 
     internal static FlexElement WrapActions(params Element?[] actions) =>
         FlexRow(actions) with { Wrap = FlexWrap.Wrap, AlignItems = FlexAlign.Center, RowGap = 8, ColumnGap = 8 };

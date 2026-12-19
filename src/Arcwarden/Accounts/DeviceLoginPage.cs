@@ -29,7 +29,7 @@ internal sealed partial class VaultWindow
             var (devicesFailed, setDevicesFailed) = UseState(false);
             var (loadingDevices, setLoadingDevices) = UseState(false);
             var fetchingDevices = UseRef(false);
-            var scroll = this.UseElementRef<ScrollView>();
+            var scroll = this.UseElementRef<ScrollViewer>();
             var (reviewed, review) = UseState<DeviceLoginRequest?>(null);
             var (fingerprintMatched, setFingerprintMatched) = UseState(false);
             var (busy, setBusy) = UseState(false);
@@ -75,7 +75,7 @@ internal sealed partial class VaultWindow
                 if (!Current() || running.Current) return;
                 review(request);
                 setFingerprintMatched(false);
-                scroll.Current?.ScrollTo(0, 0);
+                scroll.Current?.ChangeView(0, 0, null);
             }
 
             async Task RunAsync(DeviceLoginRequest? request = null, bool approve = false)

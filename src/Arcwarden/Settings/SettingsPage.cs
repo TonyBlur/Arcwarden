@@ -185,12 +185,7 @@ internal sealed partial class VaultWindow
                         (int)preferences.SshAgentPromptMode, index => changeSshPrompt((SshAgentPrompt)index))
                         .Width(225).IsEnabled(canEditSecurity && preferences.SshAgentEnabled))),
             Section(t.Get("Settings.About"), RememberExpansion(AboutCard(t), expandedSections, "about"))))
-            .Set(control =>
-            {
-                control.ContentOrientation = ScrollingContentOrientation.Vertical;
-                control.HorizontalScrollMode = ScrollingScrollMode.Disabled;
-                scrollPosition.Attach(control);
-            });
+            .Set(control => scrollPosition.Attach(control));
     }
 
     private static Element LanguageChoice(UiText t, Preferences preferences, Action<Preferences> save)

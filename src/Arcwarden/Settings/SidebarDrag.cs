@@ -20,9 +20,8 @@ internal sealed class SidebarDrag
     private readonly HashSet<RowBinding> _boundRows = [];
     private readonly HashSet<GripBinding> _boundGrips = [];
     private ActiveDrag? _drag;
-    private ScrollView? _viewport;
+    private ScrollViewer? _viewport;
     private DispatcherQueueTimer? _scrollTimer;
-    private ScrollingScrollOptions? _scrollOptions;
     private string? _pendingFocusTag;
 
     private sealed class DragSlot(Border row, string tag, double baseTop, double height, Transform? previousTransform)
@@ -184,7 +183,7 @@ internal sealed class SidebarDrag
 
         for (var parent = VisualTreeHelper.GetParent(source); parent is not null; parent = VisualTreeHelper.GetParent(parent))
         {
-            if (parent is not ScrollView viewport) continue;
+            if (parent is not ScrollViewer viewport) continue;
             _viewport = viewport;
             viewport.ViewChanged += ViewChanged;
             break;
@@ -268,7 +267,7 @@ internal sealed class SidebarDrag
         Canvas.SetZIndex(drag.Source, drag.PreviousZIndex);
     }
 
-    private void ViewChanged(ScrollView sender, object args)
+    private void ViewChanged(object? sender, ScrollViewerViewChangedEventArgs args)
     {
         if (_drag is { } drag) UpdateDragLayout(drag);
     }
@@ -387,12 +386,11 @@ internal sealed class SidebarDrag
             sender.Stop();
             return;
         }
-        _scrollOptions ??= new(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore);
-        viewport.ScrollTo(viewport.HorizontalOffset,
-            Math.Clamp(viewport.VerticalOffset + delta, 0, viewport.ScrollableHeight), _scrollOptions);
+        viewport.ChangeView(null,
+            Math.Clamp(viewport.VerticalOffset + delta, 0, viewport.ScrollableHeight), null, disableAnimation: true);
     }
 
-    private static double ScrollDelta(ScrollView viewport, Point position)
+    private static double ScrollDelta(ScrollViewer viewport, Point position)
     {
         const double edgeBand = 40;
         if (!viewport.IsLoaded || viewport.ScrollableHeight <= 0
