@@ -1369,7 +1369,7 @@ internal sealed partial class VaultWindow : Component
             if (accountTrigger.Current is { } anchor
                 && (anchor.Flyout ?? FlyoutBase.GetAttachedFlyout(anchor)) is Flyout flyout)
                 ApplyAccountMenuMaterial(flyout, preferences);
-        }, account?.Id, preferences.Material);
+        }, account?.Id, preferences.Material, trayViewReleased);
 
         UseEffect(() =>
         {
