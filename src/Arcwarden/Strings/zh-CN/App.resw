@@ -3108,7 +3108,7 @@
     <value>打开登录项目时检查。Have I Been Pwned 仅接收密码哈希的前五个字符。</value>
   </data>
   <data name="Vault.CheckPasswordExposure" xml:space="preserve">
-    <value>检查泄露</value>
+    <value>检查密码泄露</value>
   </data>
   <data name="Vault.CheckPasswordExposureHint" xml:space="preserve">
     <value>Have I Been Pwned 仅接收密码哈希的前五个字符。</value>
