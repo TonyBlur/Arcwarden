@@ -2130,16 +2130,21 @@ internal sealed partial class VaultWindow : Component
                     .AutomationName($"{ProfileName(profile)} · {server} · {status}");
                 return selected ? accountButtonItem.Background(Theme.Ref("SubtleFillColorSecondaryBrush")) : accountButtonItem;
             }).ToArray();
+            static ButtonElement AccountMenuAction(string label, string glyph, Action onClick) =>
+                IconButton(label, glyph, onClick).SubtleButton()
+                    .HAlign(HorizontalAlignment.Stretch)
+                    .HorizontalContentAlignment(HorizontalAlignment.Left);
             accountButton = Flyout(
                 Button(Avatar(active, 28)).Padding(4).CornerRadius(Radius).SubtleButton().Ref(accountTrigger)
                     .AutomationName($"{switchLabel}, {ProfileName(active)}").ToolTip(switchLabel),
-                VStack(6, Caption(switchLabel).Foreground(Theme.SecondaryText).Margin(6, 0),
+                VStack(4, Caption(switchLabel).Foreground(Theme.SecondaryText).Margin(6, 0),
                     ScrollView(VStack(2, accounts)).MaxHeight(300),
-                    IconButton(t.Get("Accounts.AddAccount"), "\uE710", () => CloseThen(login)).SubtleButton(),
-                    lockAll is null ? null : IconButton(t.Get("Accounts.LockAllVaults"), "\uE72E", () => CloseThen(lockAll)).SubtleButton(),
-                    devices is null ? null : IconButton(t.Get("DeviceLogin.Devices"), "\uE7F4", () => CloseThen(devices)).SubtleButton(),
-                    showFingerprint is null ? null : IconButton(t.Get("Accounts.FingerprintPhrase"), "\uE928", () => CloseThen(showFingerprint)).SubtleButton(),
-                    manage is null ? null : IconButton(t.Get("Accounts.ManageAction"), "\uE713", () => CloseThen(manage)).SubtleButton()).Width(265))
+                    Border(null).Height(1).Background(Theme.Ref("DividerStrokeColorDefaultBrush")).Margin(4, 2),
+                    AccountMenuAction(t.Get("Accounts.AddAccount"), "\uE710", () => CloseThen(login)),
+                    lockAll is null ? null : AccountMenuAction(t.Get("Accounts.LockAllVaults"), "\uE72E", () => CloseThen(lockAll)),
+                    devices is null ? null : AccountMenuAction(t.Get("DeviceLogin.Devices"), "\uE7F4", () => CloseThen(devices)),
+                    showFingerprint is null ? null : AccountMenuAction(t.Get("Accounts.FingerprintPhrase"), "\uE928", () => CloseThen(showFingerprint)),
+                    manage is null ? null : AccountMenuAction(t.Get("Accounts.ManageAction"), "\uE713", () => CloseThen(manage))).Width(265))
                 with { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         }
 
