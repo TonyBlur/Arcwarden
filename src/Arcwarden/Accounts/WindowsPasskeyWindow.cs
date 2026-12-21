@@ -30,6 +30,7 @@ internal sealed partial class VaultWindow
                 (request, cancellation) => RunAsync(request, false, cancellation));
             var server = WindowsPasskeyLocalServer.Start(registration.ClassId, authenticator);
             _passkeyServerAvailable = true;
+            _ = Task.Run(registration.SyncMetadata);
             if (registration.CredentialCache is { } cache)
             {
                 _sitePasskeyDiscovery = new(cache);
