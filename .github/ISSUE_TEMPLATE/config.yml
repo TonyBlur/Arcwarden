@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/TonyBlur/Arcwarden/security/advisories/new
+    about: Privately disclose security vulnerabilities instead of opening a public issue.
+  - name: Contribute translations on Crowdin
+    url: https://crowdin.com/project/arcwarden
+    about: Suggest or review interface translations for Arcwarden.

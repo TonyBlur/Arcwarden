@@ -18,12 +18,12 @@
   <a href="#界面截图">界面截图</a> · <a href="#从源码构建">从源码构建</a> · <a href="#兼容范围">兼容范围</a> · <a href="#参与贡献与本地化">参与贡献与本地化</a> · <a href="LICENSE">MIT 许可证</a>
 </p>
 
-Arcwarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客户端。Windows 应用直接连接配置的服务器。Bitwarden 和 Vaultwarden 是独立项目。
+Arcwarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客户端。Windows 应用直接连接配置的服务器。Bitwarden 和 Vaultwarden 是独立项目；Arcwarden 与 Bitwarden Inc. 无任何隶属、背书或赞助关系。
 
 ## 功能
 
 - **密码库** — 登录 bitwarden.com、bitwarden.eu 或可自定义服务地址的自托管 HTTPS 服务器。企业单点登录在默认浏览器中完成身份验证，随后使用主密码解锁受支持的密码库。兼容服务器上的已注册通行密钥可以通过 Windows WebAuthn 登录，为密码库加密配置的通行密钥，在同步加密密钥后也能在本机解锁已登录的会话。两步验证可在账户已启用的 WebAuthn 安全密钥、身份验证器、邮件验证码、YubiKey 一次性密码或 Duo Universal Prompt 中选择。支持新增、克隆和编辑登录、支付卡、身份、安全笔记、SSH 密钥、银行账户、驾照和护照；管理附件，从项目菜单复制字段，按名称或日期排序，以及批量归档和删除。解锁时可自动同步。较新的项目类型需要服务器版本支持。
-- **密码健康** — 符合条件的 Bitwarden Premium 账户不仅会在登录详情中看到弱密码和重复密码提示，还可在侧栏「工具 → 密码健康」中查看覆盖弱密码、重复密码、不安全网址（`http://`）和已泄露密码的全局报告，支持按类别筛选并一键跳转到对应项目。支持对单个项目或整个密码库手动检查泄露，也可在设置中按账户开启单个项目的自动检查。发送给 Have I Been Pwned 的查询只包含密码 SHA-1 哈希的前五个十六进制字符。可从提示打开网站改密页，在网站不支持时打开首页，或编辑密码库项目。
+- **密码健康** — 符合条件的 Bitwarden Premium 账户不仅会在登录详情中看到弱密码和重复密码提示及内联泄露检查按钮，还可在侧栏「工具 → 密码健康」中查看覆盖弱密码、重复密码、不安全网址（`http://`）和已泄露密码的全局报告，支持按类别筛选并一键跳转到对应项目。支持对单个项目或整个密码库手动检查泄露，也可在设置中按账户开启单个项目的自动检查。发送给 Have I Been Pwned 的查询只包含密码 SHA-1 哈希的前五个十六进制字符。可在密码健康报告中直接打开项目保存的网站或跳转到对应项目。
 - **主密码** — 在「设置 → 安全」中更改受支持的 Bitwarden 或 Vaultwarden 账户主密码，提供本地实时密码强度提示、当前组织策略要求展示以及新主密码的可选泄露检查。现有项目继续使用原加密密钥。保存后，使用新密码联网重新登录。
 - **SSH 代理** — 在「设置 → 连接」中为 Windows OpenSSH 启用 SSH 代理。当前密码库解锁后，可运行 `ssh-add -L` 列出可用密钥。客户端请求 Ed25519 或 RSA SHA-2 签名时，Arcwarden 默认弹窗确认。可在「SSH 授权」中记住指定密钥和范围的授权直到锁定，也可自动允许已验证的请求。启用主密码复验的项目始终要求验证。
 - **密码库搜索** — 在当前分类内按名称、ID、用户名、主机名或备注搜索。以 `>` 开头可使用高级语法，例如 `>login.uris:9443` 或 `>+name:work -name:old`，支持通配符和模糊匹配。
@@ -111,14 +111,14 @@ Windows CI 会在拉取请求和推送到 main 时构建 x64 解决方案、运�
 
 欢迎参与代码、Windows 原生界面、无障碍、文档和翻译改进。
 
-- **反馈问题或建议功能：** 在 [Issues](https://github.com/TonyBlur/Arcwarden/issues) 中提供复现步骤、应用与 Windows 版本、服务器类型和预期行为。截图与日志应先脱敏，不要提交密码、验证码、会话令牌或真实密码库导出文件。发现疑似安全漏洞时，请先私下联系维护者，再决定如何披露技术细节。
-- **提交改进：** 先查看[功能覆盖清单](docs/feature-coverage.md)，较大改动先通过 Issue 讨论，每个 PR 聚焦一个问题。使用系统 .NET SDK 构建，运行相关[回归验证](#回归验证)，并说明行为变化及验证方式。自动化测试使用合成账户和数据。
+- **反馈问题或建议功能：** 在 [Issues](https://github.com/TonyBlur/Arcwarden/issues) 中提供复现步骤、应用与 Windows 版本、服务器类型和预期行为。截图与日志应先脱敏，不要提交密码、验证码、会话令牌或真实密码库导出文件。发现疑似安全漏洞时，请遵循 [SECURITY.md](SECURITY.md) 私密上报，不要提交公开 Issue。
+- **提交改进：** 请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [行为准则](CODE_OF_CONDUCT.md)，先查看[功能覆盖清单](docs/feature-coverage.md)，较大改动先通过 Issue 讨论，每个 PR 聚焦一个问题。使用系统 .NET SDK 构建，运行相关[回归验证](#回归验证)，并说明行为变化及验证方式。自动化测试使用合成账户和数据。
 - **更新应用版本。** 交付应用改动时更新统一版本号。修复、新功能及不兼容变更的递增方式见[版本规则](docs/msix-packaging.md#increment-the-version)。
 - **参与本地化。** 前往 [Arcwarden 的 Crowdin 项目](https://crowdin.com/project/arcwarden)，选择目标语言并提交翻译建议。也可以通过 GitHub 修改或新增语言资源，步骤见[本地化指南](docs/localization.zh-CN.md)。
 - **同步维护文档：** 修改共用说明或功能描述时，请同步更新[英文 README](README.md) 与本文件，默认 README 保持英文。贡献适用项目的 [MIT 许可证](LICENSE)，并须保留第三方许可证和署名。
 
 ## 许可证与致谢
 
-Arcwarden 采用 [MIT 许可证](LICENSE)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md)、[LunrCore](licenses/LunrCore.txt)、[zxcvbn-core](licenses/zxcvbn-core.txt)、[SSH.NET](licenses/SSH.NET.txt)、[System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor) 和 [ASP.NET Core SignalR](https://github.com/dotnet/aspnetcore)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+Arcwarden 采用 [MIT 许可证](LICENSE)，完整第三方许可署名见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md)、[LunrCore](licenses/LunrCore.txt)、[zxcvbn-core](licenses/zxcvbn-core.txt)、[SSH.NET](licenses/SSH.NET.txt)、[System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor) 和 [ASP.NET Core SignalR](https://github.com/dotnet/aspnetcore)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 
 协议和设计参考了 [Bitwarden 桌面客户端](https://github.com/bitwarden/clients)和 [Bitwarden Android](https://github.com/bitwarden/android)。
