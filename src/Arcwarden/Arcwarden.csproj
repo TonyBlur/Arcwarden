@@ -31,6 +31,7 @@
     <None Include="../../licenses/LunrCore.txt" Link="licenses/LunrCore.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../licenses/zxcvbn-core.txt" Link="licenses/zxcvbn-core.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../licenses/SSH.NET.txt" Link="licenses/SSH.NET.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- Windows App SDK #6774: notification activation in an unpackaged self-contained

@@ -1,0 +1,87 @@
+name: Bug report
+description: Report a bug or unexpected behavior in Arcwarden
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy & Security Reminder:**
+        - **Never** paste real passwords, TOTP secrets, recovery codes, session tokens, private keys, or real vault exports.
+        - Redact personal emails, server URLs, and sensitive vault entries in screenshots and logs.
+        - If you found a **security vulnerability**, do **not** open a public issue—report it privately via [Security Advisories](https://github.com/TonyBlur/Arcwarden/security/advisories/new).
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear and concise description of the bug.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps to reproduce the issue.
+      placeholder: |
+        1. Open Arcwarden and unlock vault
+        2. Go to ...
+        3. Click ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Arcwarden version
+      placeholder: e.g. 0.39.11
+    validations:
+      required: true
+
+  - type: dropdown
+    id: channel
+    attributes:
+      label: Installation channel
+      options:
+        - GitHub MSIX (NativeAot)
+        - GitHub MSIX (Managed)
+        - Microsoft Store
+        - Built from source
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 11 version / build
+      placeholder: e.g. Windows 11 24H2 (26100.xxxx)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: server
+    attributes:
+      label: Server type
+      options:
+        - Bitwarden US (bitwarden.com)
+        - Bitwarden EU (bitwarden.eu)
+        - Vaultwarden (self-hosted)
+        - Bitwarden Self-Hosted
+        - Offline / Not signed in
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Redacted screenshots or additional context
+      description: Optional. Make sure all sensitive information is redacted.

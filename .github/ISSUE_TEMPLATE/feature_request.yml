@@ -1,0 +1,31 @@
+name: Feature request
+description: Suggest a feature, UX improvement, or Bitwarden parity item
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check [docs/feature-coverage.md](https://github.com/TonyBlur/Arcwarden/blob/main/docs/feature-coverage.md) and existing issues before submitting a new request.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What workflow or pain point does this address?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the solution or native Windows 11 experience you would like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Optional references to official Bitwarden client behavior, screenshots, or mockups.
