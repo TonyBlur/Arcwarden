@@ -10,28 +10,44 @@ internal sealed unsafe class WindowsPasskeyRegistration
     internal const string ActivationArgument = "--passkey-activated";
     internal const string ClassIdFileName = "passkey-provider.clsid";
 
+    private const string OuterShieldPath =
+        "M128 6C138 6 151 19 170 29C186 37 203 40 215 46C225 51 230 63 230 82" +
+        "C230 144 205 198 140 238C133 242.5 123 242.5 116 238" +
+        "C51 198 26 144 26 82C26 63 31 51 41 46C53 40 70 37 86 29C105 19 118 6 128 6Z";
+
     private const string LogoSvg =
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\" width=\"96\" height=\"96\" viewBox=\"0 0 96 96\">" +
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\" viewBox=\"0 0 256 256\">" +
         "<defs>" +
-        "<linearGradient id=\"outer\" x1=\"12%\" y1=\"8%\" x2=\"88%\" y2=\"92%\">" +
-        "<stop offset=\"0%\" stop-color=\"#5CE1FF\"/>" +
-        "<stop offset=\"48%\" stop-color=\"#0B72FF\"/>" +
-        "<stop offset=\"100%\" stop-color=\"#5B2EFF\"/>" +
+        "<linearGradient id=\"a\" x1=\"16%\" y1=\"4%\" x2=\"86%\" y2=\"86%\">" +
+        "<stop offset=\"0%\" style=\"stop-color:#7CE4FC;stop-opacity:1\"/>" +
+        "<stop offset=\"28%\" style=\"stop-color:#159BFA;stop-opacity:1\"/>" +
+        "<stop offset=\"56%\" style=\"stop-color:#0562F7;stop-opacity:1\"/>" +
+        "<stop offset=\"82%\" style=\"stop-color:#4A41F7;stop-opacity:1\"/>" +
+        "<stop offset=\"100%\" style=\"stop-color:#713CFA;stop-opacity:1\"/>" +
         "</linearGradient>" +
-        "<linearGradient id=\"inner\" x1=\"18%\" y1=\"10%\" x2=\"84%\" y2=\"90%\">" +
-        "<stop offset=\"0%\" stop-color=\"#FFFFFF\"/>" +
-        "<stop offset=\"58%\" stop-color=\"#DCEAFF\"/>" +
-        "<stop offset=\"100%\" stop-color=\"#B0C9FF\"/>" +
+        "<linearGradient id=\"b\" x1=\"46%\" y1=\"44%\" x2=\"94%\" y2=\"86%\">" +
+        "<stop offset=\"0%\" style=\"stop-color:#2048EE;stop-opacity:0\"/>" +
+        "<stop offset=\"55%\" style=\"stop-color:#5C3FF8;stop-opacity:0.35\"/>" +
+        "<stop offset=\"100%\" style=\"stop-color:#763BFA;stop-opacity:0.82\"/>" +
         "</linearGradient>" +
-        "<linearGradient id=\"keyhole\" x1=\"25%\" y1=\"0%\" x2=\"75%\" y2=\"100%\">" +
-        "<stop offset=\"0%\" stop-color=\"#0A54E6\"/>" +
-        "<stop offset=\"100%\" stop-color=\"#1D3ED6\"/>" +
+        "<linearGradient id=\"c\" x1=\"18%\" y1=\"14%\" x2=\"84%\" y2=\"88%\">" +
+        "<stop offset=\"0%\" style=\"stop-color:#F8FBFE;stop-opacity:1\"/>" +
+        "<stop offset=\"44%\" style=\"stop-color:#D2E2FA;stop-opacity:1\"/>" +
+        "<stop offset=\"100%\" style=\"stop-color:#9DB7FA;stop-opacity:1\"/>" +
+        "</linearGradient>" +
+        "<linearGradient id=\"d\" x1=\"50%\" y1=\"0%\" x2=\"50%\" y2=\"100%\">" +
+        "<stop offset=\"0%\" style=\"stop-color:#003EB8;stop-opacity:1\"/>" +
+        "<stop offset=\"42%\" style=\"stop-color:#0057DB;stop-opacity:1\"/>" +
+        "<stop offset=\"100%\" style=\"stop-color:#0156DC;stop-opacity:1\"/>" +
         "</linearGradient>" +
         "</defs>" +
-        "<path d=\"M48 4 C53 4 62 12 77 16.5 C83 18.5 86 24.5 86 35.5 C86 58 72 78 51.8 90.5 C49.5 92 46.5 92 44.2 90.5 C24 78 10 58 10 35.5 C10 24.5 13 18.5 19 16.5 C34 12 43 4 48 4 Z\" fill=\"url(#outer)\"/>" +
-        "<path d=\"M48 21.5 C51 21.5 57 26.2 66.5 29 C70.5 30.2 72 33.2 72 38 C72 52.5 63 65.5 50.5 74.2 C49 75.2 47 75.2 45.5 74.2 C33 65.5 24 52.5 24 38 C24 33.2 25.5 30.2 29.5 29 C39 26.2 45 21.5 48 21.5 Z\" fill=\"url(#inner)\"/>" +
-        "<circle cx=\"48\" cy=\"42.5\" r=\"7.2\" fill=\"url(#keyhole)\"/>" +
-        "<path d=\"M44.6 46.8 L41.9 57.6 C41.5 59 42.5 60.2 43.9 60.2 L52.1 60.2 C53.5 60.2 54.5 59 54.1 57.6 L51.4 46.8 Z\" fill=\"url(#keyhole)\"/>" +
+        "<g>" +
+        "<path d=\"" + OuterShieldPath + "\" fill=\"url(#a)\"/>" +
+        "<path d=\"" + OuterShieldPath + "\" fill=\"url(#b)\"/>" +
+        "<path d=\"M128 58C136 58 146 65 160 71C171 75.5 180 78 186 82.5C190.5 86 192 92 192 102V117C192 151 173.5 179.5 136 202C131 205 125 205 120 202C82.5 179.5 64 151 64 117V102C64 92 65.5 86 70 82.5C76 78 85 75.5 96 71C110 65 120 58 128 58Z\" fill=\"#0B239E\" fill-opacity=\"0.28\"/>" +
+        "<path d=\"M128 54C136 54 146 61 160 67C171 71.5 179.5 74 185 78.5C189.5 82.5 191 88 191 98V114C191 148 172.5 176 135.5 198C130.8 200.8 125.2 200.8 120.5 198C83.5 176 65 148 65 114V98C65 88 66.5 82.5 71 78.5C76.5 74 85 71.5 96 67C110 61 120 54 128 54Z\" fill=\"url(#c)\"/>" +
+        "<path d=\"M119.5 124.37A18 18 0 1 1 136.5 124.37L142.8 149.8C143.6 153.2 141 156 137.5 156H118.5C115 156 112.4 153.2 113.2 149.8Z\" fill=\"url(#d)\"/>" +
+        "</g>" +
         "</svg>";
 
     private static readonly string LogoBase64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(LogoSvg));
