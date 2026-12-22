@@ -1,6 +1,4 @@
-using Arcwarden.Core;
-
-namespace Arcwarden;
+namespace Arcwarden.Core;
 
 // Keep only the selected path and metadata. File content is not copied to disk
 // or uploaded until the user saves the project.

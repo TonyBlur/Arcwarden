@@ -1,4 +1,4 @@
-using Arcwarden;
+using Arcwarden.Core;
 
 internal static class UnlockSyncChecks
 {

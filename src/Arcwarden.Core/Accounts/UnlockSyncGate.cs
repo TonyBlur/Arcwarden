@@ -1,4 +1,4 @@
-namespace Arcwarden;
+namespace Arcwarden.Core;
 
 // A login has already downloaded its snapshot. Other unlocks request one sync;
 // an in-flight operation defers that request, and a lock/account switch cancels it.
