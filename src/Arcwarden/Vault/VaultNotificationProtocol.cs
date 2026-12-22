@@ -1,8 +1,9 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using System.Text.Json;
 using Arcwarden.Core;
-using MessagePack;
 using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Protocol;
@@ -36,7 +37,7 @@ internal sealed class VaultNotificationProtocol : IHubProtocol
                     return true;
                 }
             }
-            catch (Exception error) when (error is InvalidDataException or MessagePackSerializationException
+            catch (Exception error) when (error is InvalidDataException
                 or EndOfStreamException or OverflowException or JsonException)
             {
                 // A complete frame with a malformed payload cannot invalidate later frames.
@@ -78,7 +79,8 @@ internal sealed class VaultNotificationProtocol : IHubProtocol
 
     private static HubMessage? ReadMessage(ReadOnlySequence<byte> frame, IInvocationBinder binder)
     {
-        var reader = new MessagePackReader(frame);
+        var span = frame.IsSingleSegment ? frame.FirstSpan : frame.ToArray();
+        var reader = new FrameReader(span);
         var count = reader.ReadArrayHeader();
         var type = reader.ReadInt32();
         HubMessage? message = type switch
@@ -91,7 +93,7 @@ internal sealed class VaultNotificationProtocol : IHubProtocol
         return reader.End ? message : null;
     }
 
-    private static InvocationMessage? ReadInvocation(ref MessagePackReader reader, int count, IInvocationBinder binder)
+    private static InvocationMessage? ReadInvocation(ref FrameReader reader, int count, IInvocationBinder binder)
     {
         var headers = reader.ReadMapHeader();
         if (headers > 64) return null;
@@ -114,18 +116,18 @@ internal sealed class VaultNotificationProtocol : IHubProtocol
         return new InvocationMessage(name, [notice]);
     }
 
-    private static void SkipValue(ref MessagePackReader reader, int depth = 0)
+    private static void SkipValue(ref FrameReader reader, int depth = 0)
     {
         if (depth >= 16) throw new InvalidDataException("Notification data is nested too deeply.");
-        var entries = reader.NextMessagePackType switch
+        var entries = reader.NextKind switch
         {
-            MessagePackType.Array => (long)reader.ReadArrayHeader(),
-            MessagePackType.Map => 2L * reader.ReadMapHeader(),
+            ValueKind.Array => (long)reader.ReadArrayHeader(),
+            ValueKind.Map => 2L * reader.ReadMapHeader(),
             _ => -1,
         };
         if (entries < 0)
         {
-            reader.Skip();
+            reader.SkipScalar();
             return;
         }
         if (entries > MaxFrameSize) throw new InvalidDataException("Too many nested notification items.");
@@ -162,7 +164,7 @@ internal sealed class VaultNotificationProtocol : IHubProtocol
         }
     }
 
-    private static PushMessage ReadNotification(ref MessagePackReader reader)
+    private static PushMessage ReadNotification(ref FrameReader reader)
     {
         var fields = ReadFieldCount(ref reader);
         var type = -1;
@@ -181,10 +183,10 @@ internal sealed class VaultNotificationProtocol : IHubProtocol
         return new(type, context, payload);
     }
 
-    private static PushPayload ReadPayload(ref MessagePackReader reader)
+    private static PushPayload ReadPayload(ref FrameReader reader)
     {
         if (reader.TryReadNil()) return default;
-        if (reader.NextMessagePackType == MessagePackType.String)
+        if (reader.NextKind == ValueKind.String)
         {
             using var json = JsonDocument.Parse(reader.ReadString() ?? "{}");
             var value = json.RootElement;
@@ -207,14 +209,14 @@ internal sealed class VaultNotificationProtocol : IHubProtocol
             {
                 case "userid": user = ReadUser(reader.ReadString()); break;
                 case "reason": reason = reader.TryReadNil() ? null : reader.ReadInt32(); break;
-                case "id" when reader.NextMessagePackType == MessagePackType.String:
+                case "id" when reader.NextKind == ValueKind.String:
                     item = ReadItemId(reader.ReadString());
                     break;
                 case "organizationid":
                     organizationScoped = !reader.TryReadNil();
                     if (organizationScoped)
                     {
-                        if (reader.NextMessagePackType == MessagePackType.String) organization = ReadItemId(reader.ReadString());
+                        if (reader.NextKind == ValueKind.String) organization = ReadItemId(reader.ReadString());
                         else SkipValue(ref reader);
                     }
                     break;
@@ -236,15 +238,148 @@ internal sealed class VaultNotificationProtocol : IHubProtocol
         _ => -1,
     };
 
-    private static int ReadFieldCount(ref MessagePackReader reader)
+    private static int ReadFieldCount(ref FrameReader reader)
     {
         var fields = reader.ReadMapHeader();
-        return fields <= 64 ? fields : throw new MessagePackSerializationException("Too many notification fields.");
+        return fields <= 64 ? fields : throw new InvalidDataException("Too many notification fields.");
     }
 
     private static Guid? ReadItemId(string? value) =>
         Guid.TryParse(value, out var id) && id != Guid.Empty ? id : null;
 
     private static Guid? ReadUser(string? id) => id is null ? null :
-        Guid.TryParse(id, out var user) && user != Guid.Empty ? user : throw new MessagePackSerializationException("Invalid notification account.");
+        Guid.TryParse(id, out var user) && user != Guid.Empty ? user : throw new InvalidDataException("Invalid notification account.");
+
+    private enum ValueKind { Scalar, String, Array, Map }
+
+    private ref struct FrameReader(ReadOnlySpan<byte> buffer)
+    {
+        private readonly ReadOnlySpan<byte> _buffer = buffer;
+        private int _offset;
+
+        internal readonly bool End => _offset == _buffer.Length;
+
+        internal readonly ValueKind NextKind => Peek() switch
+        {
+            >= 0xa0 and <= 0xbf or 0xd9 or 0xda or 0xdb => ValueKind.String,
+            >= 0x90 and <= 0x9f or 0xdc or 0xdd => ValueKind.Array,
+            >= 0x80 and <= 0x8f or 0xde or 0xdf => ValueKind.Map,
+            _ => ValueKind.Scalar,
+        };
+
+        internal bool TryReadNil()
+        {
+            if (Peek() != 0xc0) return false;
+            _offset++;
+            return true;
+        }
+
+        internal bool ReadBoolean() => ReadByte() switch
+        {
+            0xc2 => false,
+            0xc3 => true,
+            _ => throw new InvalidDataException("Expected MessagePack boolean."),
+        };
+
+        internal int ReadInt32()
+        {
+            var code = ReadByte();
+            return code switch
+            {
+                <= 0x7f => code,
+                >= 0xe0 => (sbyte)code,
+                0xcc => ReadByte(),
+                0xcd => ReadUInt16(),
+                0xce => checked((int)ReadUInt32()),
+                0xcf => checked((int)ReadUInt64()),
+                0xd0 => (sbyte)ReadByte(),
+                0xd1 => BinaryPrimitives.ReadInt16BigEndian(ReadBytes(2)),
+                0xd2 => BinaryPrimitives.ReadInt32BigEndian(ReadBytes(4)),
+                0xd3 => checked((int)BinaryPrimitives.ReadInt64BigEndian(ReadBytes(8))),
+                _ => throw new InvalidDataException("Expected MessagePack integer."),
+            };
+        }
+
+        internal string? ReadString()
+        {
+            var code = ReadByte();
+            if (code == 0xc0) return null;
+            var length = code switch
+            {
+                >= 0xa0 and <= 0xbf => code & 0x1f,
+                0xd9 => ReadByte(),
+                0xda => ReadUInt16(),
+                0xdb => ReadLength32(),
+                _ => throw new InvalidDataException("Expected MessagePack string."),
+            };
+            return Encoding.UTF8.GetString(ReadBytes(length));
+        }
+
+        internal int ReadArrayHeader() => ReadByte() switch
+        {
+            >= 0x90 and <= 0x9f and var code => code & 0x0f,
+            0xdc => ReadUInt16(),
+            0xdd => ReadLength32(),
+            _ => throw new InvalidDataException("Expected MessagePack array."),
+        };
+
+        internal int ReadMapHeader() => ReadByte() switch
+        {
+            >= 0x80 and <= 0x8f and var code => code & 0x0f,
+            0xde => ReadUInt16(),
+            0xdf => ReadLength32(),
+            _ => throw new InvalidDataException("Expected MessagePack map."),
+        };
+
+        internal void SkipScalar()
+        {
+            var code = ReadByte();
+            var skip = code switch
+            {
+                <= 0x7f or >= 0xe0 or 0xc0 or 0xc2 or 0xc3 => 0,
+                >= 0xa0 and <= 0xbf => code & 0x1f,
+                0xcc or 0xd0 => 1,
+                0xcd or 0xd1 or 0xd4 => 2,
+                0xd5 => 3,
+                0xca or 0xce or 0xd2 => 4,
+                0xd6 => 5,
+                0xcb or 0xcf or 0xd3 => 8,
+                0xd7 => 9,
+                0xd8 => 17,
+                0xc4 or 0xd9 => ReadByte(),
+                0xc5 or 0xda => ReadUInt16(),
+                0xc6 or 0xdb => ReadLength32(),
+                0xc7 => checked(ReadByte() + 1),
+                0xc8 => checked(ReadUInt16() + 1),
+                0xc9 => checked(ReadLength32() + 1),
+                _ => throw new InvalidDataException("Unsupported MessagePack token."),
+            };
+            _ = ReadBytes(skip);
+        }
+
+        private readonly byte Peek() => _offset < _buffer.Length
+            ? _buffer[_offset] : throw new EndOfStreamException("Unexpected end of MessagePack frame.");
+
+        private byte ReadByte() => _offset < _buffer.Length
+            ? _buffer[_offset++] : throw new EndOfStreamException("Unexpected end of MessagePack frame.");
+
+        private ushort ReadUInt16() => BinaryPrimitives.ReadUInt16BigEndian(ReadBytes(2));
+        private uint ReadUInt32() => BinaryPrimitives.ReadUInt32BigEndian(ReadBytes(4));
+        private ulong ReadUInt64() => BinaryPrimitives.ReadUInt64BigEndian(ReadBytes(8));
+
+        private int ReadLength32()
+        {
+            var length = ReadUInt32();
+            return length <= MaxFrameSize ? (int)length : throw new InvalidDataException("MessagePack payload exceeds frame size.");
+        }
+
+        private ReadOnlySpan<byte> ReadBytes(int count)
+        {
+            if ((uint)count > (uint)(_buffer.Length - _offset))
+                throw new EndOfStreamException("Unexpected end of MessagePack frame.");
+            var slice = _buffer.Slice(_offset, count);
+            _offset += count;
+            return slice;
+        }
+    }
 }
