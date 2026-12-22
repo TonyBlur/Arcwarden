@@ -11,8 +11,8 @@
     <EmbeddedResource Include="../../src/Arcwarden/Assets/EffWords.txt" LogicalName="EffWords.txt" />
     <ProjectReference Include="../../src/Arcwarden.Core/Arcwarden.Core.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.0" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.MessagePack" Version="11.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.MessagePack" />
     <Compile Include="../../src/Arcwarden/Vault/VaultNotificationClient.cs" Link="VaultNotificationClient.cs" />
     <Compile Include="../../src/Arcwarden/Vault/VaultNotificationProtocol.cs" Link="VaultNotificationProtocol.cs" />
     <Compile Include="../../src/Arcwarden/Vault/VaultNotificationSocket.cs" Link="VaultNotificationSocket.cs" />

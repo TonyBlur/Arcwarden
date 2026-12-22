@@ -119,6 +119,6 @@ Windows CI 会在拉取请求和推送到 main 时构建 x64 解决方案、运�
 
 ## 许可证与致谢
 
-Arcwarden 采用 [MIT 许可证](LICENSE)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[Konscious.Security.Cryptography](https://github.com/kmaragon/Konscious.Security.Cryptography)、[BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md)、[LunrCore](licenses/LunrCore.txt)、[zxcvbn-core](licenses/zxcvbn-core.txt)、[SSH.NET](licenses/SSH.NET.txt)、[System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor)、[ASP.NET Core SignalR](https://github.com/dotnet/aspnetcore) 和 [MessagePack for C#](https://github.com/MessagePack-CSharp/MessagePack-CSharp)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+Arcwarden 采用 [MIT 许可证](LICENSE)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md)、[LunrCore](licenses/LunrCore.txt)、[zxcvbn-core](licenses/zxcvbn-core.txt)、[SSH.NET](licenses/SSH.NET.txt)、[System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor) 和 [ASP.NET Core SignalR](https://github.com/dotnet/aspnetcore)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 
 协议和设计参考了 [Bitwarden 桌面客户端](https://github.com/bitwarden/clients)和 [Bitwarden Android](https://github.com/bitwarden/android)。

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
-using Konscious.Security.Cryptography;
+using Org.BouncyCastle.Crypto.Generators;
+using Org.BouncyCastle.Crypto.Parameters;
 
 namespace Arcwarden.Core;
 
@@ -19,14 +20,22 @@ internal static class BitwardenCrypto
         if (kdf.Type == 1 && kdf.Iterations is >= 2 and <= 20 && kdf.Memory is >= 16 and <= 1024
             && kdf.Parallelism is >= 1 and <= 16)
         {
-            using var argon = new Argon2id(password)
+            var saltHash = SHA256.HashData(salt);
+            return await Task.Run(() =>
             {
-                Salt = SHA256.HashData(salt),
-                Iterations = kdf.Iterations,
-                MemorySize = kdf.Memory * 1024,
-                DegreeOfParallelism = kdf.Parallelism,
-            };
-            return await argon.GetBytesAsync(32).ConfigureAwait(false);
+                var parameters = new Argon2Parameters.Builder(Argon2Parameters.Argon2id)
+                    .WithVersion(Argon2Parameters.Version13)
+                    .WithSalt(saltHash)
+                    .WithIterations(kdf.Iterations)
+                    .WithMemoryAsKB(kdf.Memory * 1024)
+                    .WithParallelism(kdf.Parallelism)
+                    .Build();
+                var generator = new Argon2BytesGenerator();
+                generator.Init(parameters);
+                var result = new byte[32];
+                generator.GenerateBytes(password, result);
+                return result;
+            }).ConfigureAwait(false);
         }
 
         throw new BitwardenException(BitwardenProblem.UnsupportedKdf);
