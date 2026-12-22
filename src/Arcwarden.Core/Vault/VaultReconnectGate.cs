@@ -1,4 +1,4 @@
-namespace Arcwarden;
+namespace Arcwarden.Core;
 
 internal enum ReconnectSyncAction { None, Wait, Synchronize }
 
