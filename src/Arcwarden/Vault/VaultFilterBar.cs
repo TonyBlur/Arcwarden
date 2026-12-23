@@ -199,6 +199,7 @@ internal sealed partial class VaultWindow
                 ShouldConstrainToRootBounds = true,
                 Content = layout,
             };
+            FlyoutMotion.Attach(_flyout);
             _clearButton.Click += (_, _) =>
             {
                 _clear?.Invoke();
@@ -208,7 +209,7 @@ internal sealed partial class VaultWindow
             _flyout.Closed += (_, _) => _content.Children.Clear();
             button.Unloaded += (_, _) =>
             {
-                _flyout.Hide();
+                FlyoutMotion.HideImmediate(_flyout);
                 _content.Children.Clear();
                 _options = [];
                 _selected = [];

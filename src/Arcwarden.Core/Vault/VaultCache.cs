@@ -100,18 +100,8 @@ public sealed class VaultCacheStore
     {
         if (account.RequireOnlineSignIn) return null;
         var path = CachePath(account);
-        byte[] data;
-        await _gate.WaitAsync(cancellation).ConfigureAwait(false);
-        try
-        {
-            if (IsRevoked(path)) return null;
-            await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-                65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            if (input.Length is <= 0 or > MaximumBytes) throw new IOException("The encrypted vault cache is invalid.");
-            data = new byte[checked((int)input.Length)];
-            await input.ReadExactlyAsync(data, cancellation).ConfigureAwait(false);
-        }
-        finally { _gate.Release(); }
+        var data = await ReadCacheFileAsync(path, cancellation).ConfigureAwait(false);
+        if (data is null) return null;
         try
         {
             var session = await Task.Run(() => VaultSession.DecodeCacheAsync(client, account, password, data, cancellation),
@@ -124,6 +114,49 @@ public sealed class VaultCacheStore
             or BitwardenException { Problem: BitwardenProblem.UnsupportedEncryption })
         { return null; }
         finally { CryptographicOperations.ZeroMemory(data); }
+    }
+
+    public async Task<VaultSession?> UnlockWithKeyAsync(BitwardenClient client, AccountProfile account, byte[] userKey,
+        CancellationToken cancellation)
+    {
+        if (account.RequireOnlineSignIn || !BrowserUnlockProtocol.IsSupportedUserKey(userKey)) return null;
+        var path = CachePath(account);
+        var keyCopy = userKey.ToArray();
+        byte[]? data = null;
+        try
+        {
+            data = await ReadCacheFileAsync(path, cancellation).ConfigureAwait(false);
+            if (data is null) return null;
+            var session = await Task.Run(() => VaultSession.DecodeCacheWithKey(client, account, keyCopy, data, cancellation),
+                cancellation).ConfigureAwait(false);
+            if (session is null || !IsRevoked(path) && File.Exists(path)) return session;
+            session.Dispose();
+            return null;
+        }
+        catch (Exception error) when (error is CryptographicException or JsonException or FormatException or InvalidOperationException
+            or BitwardenException { Problem: BitwardenProblem.UnsupportedEncryption })
+        { return null; }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(keyCopy);
+            if (data is not null) CryptographicOperations.ZeroMemory(data);
+        }
+    }
+
+    private async Task<byte[]?> ReadCacheFileAsync(string path, CancellationToken cancellation)
+    {
+        await _gate.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            if (IsRevoked(path) || !File.Exists(path)) return null;
+            await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (input.Length is <= 0 or > MaximumBytes) throw new IOException("The encrypted vault cache is invalid.");
+            var data = new byte[checked((int)input.Length)];
+            await input.ReadExactlyAsync(data, cancellation).ConfigureAwait(false);
+            return data;
+        }
+        finally { _gate.Release(); }
     }
 
     internal async Task RevokeAsync(AccountProfile account, CancellationToken cancellation)
@@ -317,30 +350,80 @@ public sealed partial class VaultSession
     internal static async Task<VaultSession?> DecodeCacheAsync(BitwardenClient client, AccountProfile account, string password,
         byte[] bytes, CancellationToken cancellation)
     {
-        using var container = JsonDocument.Parse(bytes);
-        if (container.RootElement.Number("version") != 1
-            || container.RootElement.Text("protectedHeader") is not { Length: > 0 and <= 65536 } protectedHeader) return null;
-        var headerBytes = WindowsCacheProtection.Unprotect(Convert.FromBase64String(protectedHeader), Convert.FromHexString(VaultCacheStore.Binding(account)));
-        // Parsing a byte memory can retain that memory. Parse the stream into an
-        // owned document before clearing the temporary DPAPI output.
-        using var headerInput = new MemoryStream(headerBytes, writable: false);
-        using var headerDocument = JsonDocument.Parse(headerInput);
-        CryptographicOperations.ZeroMemory(headerBytes);
-        var header = headerDocument.RootElement;
-        var settings = header.Object("kdf");
-        var wrapped = header.Text("wrappedKey");
-        if (header.Number("version") != 1 || header.Text("account") != VaultCacheStore.Binding(account)
-            || wrapped is not { Length: > 0 and <= 4096 } || settings.Text("salt") is not { Length: > 0 and <= 4096 } salt
-            || container.RootElement.Text("data") is not { } ciphertext || !ciphertext.StartsWith("2.", StringComparison.Ordinal)) return null;
-        var kdf = new KdfParameters(settings.Number("type"), settings.Number("iterations"), settings.Number("memory"), settings.Number("parallelism"), salt);
+        if (!TryReadCacheEnvelope(account, bytes, out var kdf, out var wrapped, out var headerAccount, out var ciphertext))
+            return null;
         var secret = Encoding.UTF8.GetBytes(password);
-        byte[]? master = null, userKey = null, cacheKey = null, clear = null;
+        byte[]? master = null, userKey = null;
         try
         {
             master = await BitwardenCrypto.DeriveMasterKeyAsync(secret, kdf).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
             userKey = BitwardenCrypto.UnwrapUserKey(wrapped, master, allowV2: true);
-            cacheKey = CacheKey(userKey, header.Text("account")!);
+            var session = DecodeCacheBody(client, account, kdf, wrapped, headerAccount, ciphertext, userKey, cancellation);
+            if (session is not null) userKey = null;
+            return session;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(secret);
+            if (master is not null) CryptographicOperations.ZeroMemory(master);
+            if (userKey is not null) CryptographicOperations.ZeroMemory(userKey);
+        }
+    }
+
+    internal static VaultSession? DecodeCacheWithKey(BitwardenClient client, AccountProfile account, byte[] keyBytes,
+        byte[] bytes, CancellationToken cancellation)
+    {
+        if (!TryReadCacheEnvelope(account, bytes, out var kdf, out var wrapped, out var headerAccount, out var ciphertext))
+            return null;
+        byte[]? userKey = keyBytes.ToArray();
+        try
+        {
+            var session = DecodeCacheBody(client, account, kdf, wrapped, headerAccount, ciphertext, userKey, cancellation);
+            if (session is not null) userKey = null;
+            return session;
+        }
+        finally
+        {
+            if (userKey is not null) CryptographicOperations.ZeroMemory(userKey);
+        }
+    }
+
+    private static bool TryReadCacheEnvelope(AccountProfile account, byte[] bytes, out KdfParameters kdf,
+        out string wrapped, out string headerAccount, out string ciphertext)
+    {
+        kdf = default!;
+        wrapped = "";
+        headerAccount = "";
+        ciphertext = "";
+        using var container = JsonDocument.Parse(bytes);
+        if (container.RootElement.Number("version") != 1
+            || container.RootElement.Text("protectedHeader") is not { Length: > 0 and <= 65536 } protectedHeader) return false;
+        var binding = VaultCacheStore.Binding(account);
+        var headerBytes = WindowsCacheProtection.Unprotect(Convert.FromBase64String(protectedHeader), Convert.FromHexString(binding));
+        using var headerInput = new MemoryStream(headerBytes, writable: false);
+        using var headerDocument = JsonDocument.Parse(headerInput);
+        CryptographicOperations.ZeroMemory(headerBytes);
+        var header = headerDocument.RootElement;
+        var settings = header.Object("kdf");
+        var headerWrapped = header.Text("wrappedKey");
+        if (header.Number("version") != 1 || header.Text("account") != binding
+            || headerWrapped is not { Length: > 0 and <= 4096 } || settings.Text("salt") is not { Length: > 0 and <= 4096 } salt
+            || container.RootElement.Text("data") is not { } data || !data.StartsWith("2.", StringComparison.Ordinal)) return false;
+        kdf = new KdfParameters(settings.Number("type"), settings.Number("iterations"), settings.Number("memory"), settings.Number("parallelism"), salt);
+        wrapped = headerWrapped;
+        headerAccount = binding;
+        ciphertext = data;
+        return true;
+    }
+
+    private static VaultSession? DecodeCacheBody(BitwardenClient client, AccountProfile account, KdfParameters kdf,
+        string wrapped, string headerAccount, string ciphertext, byte[] userKey, CancellationToken cancellation)
+    {
+        byte[]? cacheKey = null, clear = null;
+        try
+        {
+            cacheKey = CacheKey(userKey, headerAccount);
             clear = BitwardenCrypto.Decrypt(ciphertext, cacheKey);
             using var document = JsonDocument.Parse(clear);
             var body = document.RootElement;
@@ -361,18 +444,13 @@ public sealed partial class VaultSession
                 v2Keys = V2AccountKeys.Parse(body.Object("v2Keys"));
             }
             cancellation.ThrowIfCancellationRequested();
-            var session = new VaultSession(client, account, token, body.Text("refreshToken"),
+            return new VaultSession(client, account, token, body.Text("refreshToken"),
                 new VaultSnapshot(user, snapshot.Clone()), userKey, wrapped, kdf, v2Keys,
                 preserveConfiguredPin: body.Field("preserveConfiguredPin").ValueKind == JsonValueKind.True)
                 { _offline = true, _lastSynced = synced };
-            userKey = null;
-            return session;
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(secret);
-            if (master is not null) CryptographicOperations.ZeroMemory(master);
-            if (userKey is not null) CryptographicOperations.ZeroMemory(userKey);
             if (cacheKey is not null) CryptographicOperations.ZeroMemory(cacheKey);
             if (clear is not null) CryptographicOperations.ZeroMemory(clear);
         }

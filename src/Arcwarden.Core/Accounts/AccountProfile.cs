@@ -27,6 +27,7 @@ public sealed record ServerOverrides(string? WebVault = null, string? Api = null
 
 public sealed record AccountProfile(Guid Id, string Email, AccountServer Server, string ServerUrl)
 {
+    public Guid? UserId { get; init; }
     public string? DisplayName { get; init; }
     public Guid? AvatarId { get; init; }
     public bool WindowsHelloEnabled { get; init; }

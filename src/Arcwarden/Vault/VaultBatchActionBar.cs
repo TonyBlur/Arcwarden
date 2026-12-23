@@ -37,7 +37,11 @@ internal sealed partial class VaultWindow
                 {
                     if (!visible) bar.Visibility = Visibility.Collapsed;
                 });
-                return () => animation?.Stop();
+                return () =>
+                {
+                    animation?.Stop();
+                    if (visible) PanelMotion.Reset(bar);
+                };
             }, visible);
             UseEffect(() =>
             {

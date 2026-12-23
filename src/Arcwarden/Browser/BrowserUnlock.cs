@@ -6,8 +6,18 @@ namespace Arcwarden;
 
 internal sealed partial class VaultWindow
 {
+    private sealed record BrowserSyncCallbacks(
+        Action<Guid> LockAccount,
+        Func<Guid, byte[], CancellationToken, Task<bool>> UnlockAccount);
+
     private BrowserRegistrations _browserRegistrations = BrowserBridge.Read();
     private bool _browserPromptOpen;
+    private BrowserSyncCallbacks? _browserSyncCallbacks;
+    private DispatcherQueue? _browserDispatcher;
+    private BrowserSharedUnlockHub? _sharedUnlock;
+
+    private BrowserSharedUnlockHub EnsureSharedUnlockHub() =>
+        _sharedUnlock ??= new BrowserSharedUnlockHub(new VaultWindowSharedUnlockHost(this));
 
     private void ReadBrowserRegistrations(Action<BrowserRegistrations> refresh)
     {
@@ -24,14 +34,52 @@ internal sealed partial class VaultWindow
         return result;
     }
 
+    private void NotifyBrowserLock(Guid userId)
+    {
+        if (userId == Guid.Empty) return;
+        var hub = EnsureSharedUnlockHub();
+        _ = Task.Run(() => hub.NotifyLocalLockAsync(userId));
+    }
+
+    private void NotifyBrowserUnlock(Guid userId)
+    {
+        if (userId == Guid.Empty) return;
+        var hub = EnsureSharedUnlockHub();
+        _ = Task.Run(() => hub.NotifyLocalUnlockAsync(userId));
+    }
+
+    private void ForgetBrowserUser(Guid userId)
+    {
+        if (userId == Guid.Empty) return;
+        _sharedUnlock?.ForgetUser(userId);
+    }
+
+    private Action StartBrowserSharedUnlockSync(DispatcherQueue? dispatcher)
+    {
+        _browserDispatcher = dispatcher;
+        if (dispatcher is null || (_browserRegistrations.Chromium != BrowserRegistration.On
+            && _browserRegistrations.Firefox != BrowserRegistration.On))
+            return () => { };
+        var hub = EnsureSharedUnlockHub();
+        var lifetime = new CancellationTokenSource();
+        var loop = hub.RunPeriodicSyncAsync(lifetime.Token);
+        return () =>
+        {
+            lifetime.Cancel();
+            _ = loop.ContinueWith(_ => lifetime.Dispose(), TaskScheduler.Default);
+        };
+    }
+
     private Action ListenBrowser(DispatcherQueue? dispatcher, BrowserFamily family)
     {
+        _browserDispatcher = dispatcher;
         if (dispatcher is null || _browserRegistrations[family] != BrowserRegistration.On) return () => { };
         var lifetime = new CancellationTokenSource();
+        var hub = EnsureSharedUnlockHub();
         var version = typeof(VaultWindow).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
         Task<int> Status(Guid user, CancellationToken cancellation) => DispatchAsync(dispatcher,
             () => Task.FromResult(BrowserStatus(family, user)), cancellation);
-        BrowserUnlockConnection Connect(nint parent)
+        BrowserUnlockConnection Connect(nint parent, Func<Func<byte[]?>, CancellationToken, Task> pushFrame)
         {
             Task<bool> Authenticate(Guid user, CancellationToken cancellation) => DispatchAsync(dispatcher,
                 () => AuthenticateBrowserAsync(family, user, parent, cancellation), cancellation);
@@ -41,7 +89,7 @@ internal sealed partial class VaultWindow
             Task<byte[]?> Unlock(Guid user, CancellationToken cancellation) => DispatchAsync(dispatcher,
                 () => UnlockBrowserAsync(family, user, parent, cancellation), cancellation);
             return new BrowserUnlockConnection(new BrowserUnlockProtocol(Status, Authenticate, Unlock),
-                new BrowserSdkProtocol(Status, AuthenticateActive, Unlock, version));
+                new BrowserSdkProtocol(Status, AuthenticateActive, Unlock, version, hub, pushFrame));
         }
         var listener = BrowserBridge.ListenAsync(family, Connect, lifetime.Token);
         return () =>
@@ -49,6 +97,90 @@ internal sealed partial class VaultWindow
             lifetime.Cancel();
             _ = listener.ContinueWith(_ => lifetime.Dispose(), TaskScheduler.Default);
         };
+    }
+
+    private Guid? ResolveUniqueUserId(AccountProfile profile) =>
+        _sessions.TryGetValue(profile.Id, out var session) ? session.UserId : profile.UserId;
+
+    private AccountProfile? FindUniqueAccountByUserId(Guid userId)
+    {
+        if (userId == Guid.Empty) return null;
+        AccountProfile? match = null;
+        foreach (var profile in _preferences.Accounts)
+        {
+            if (ResolveUniqueUserId(profile) != userId) continue;
+            if (match is not null) return null;
+            match = profile;
+        }
+        return match;
+    }
+
+    private List<Guid> ListUniqueBrowserUsers()
+    {
+        var counts = new Dictionary<Guid, int>();
+        foreach (var profile in _preferences.Accounts)
+        {
+            if (ResolveUniqueUserId(profile) is { } userId && userId != Guid.Empty)
+                counts[userId] = counts.GetValueOrDefault(userId) + 1;
+        }
+        return counts.Where(pair => pair.Value == 1).Select(pair => pair.Key).ToList();
+    }
+
+    private sealed class VaultWindowSharedUnlockHost(VaultWindow owner) : IBrowserSharedUnlockHost
+    {
+        public bool IsEnabled => !owner._exitRequested && owner._preferences.BrowserLockSync;
+
+        private Task<T> RunOnUiAsync<T>(Func<Task<T>> action, CancellationToken cancellation)
+        {
+            var dispatcher = owner._browserDispatcher;
+            if (dispatcher is null) return Task.FromCanceled<T>(cancellation);
+            return DispatchAsync(dispatcher, action, cancellation);
+        }
+
+        public Task<IReadOnlyList<Guid>> ListUsersAsync(CancellationToken cancellation) =>
+            RunOnUiAsync<IReadOnlyList<Guid>>(() => Task.FromResult<IReadOnlyList<Guid>>(owner.ListUniqueBrowserUsers()), cancellation);
+
+        public Task<byte[]?> ExportUserKeyAsync(Guid userId, CancellationToken cancellation) =>
+            RunOnUiAsync(() =>
+            {
+                if (owner.FindUniqueAccountByUserId(userId) is not { } profile
+                    || !owner._sessions.TryGetValue(profile.Id, out var session) || !session.IsUnlocked)
+                    return Task.FromResult<byte[]?>(null);
+                return Task.FromResult(session.ExportUnlockKey());
+            }, cancellation);
+
+        public Task<long?> GetLastActivityAsync(Guid userId, CancellationToken cancellation) =>
+            RunOnUiAsync(() =>
+            {
+                if (owner.FindUniqueAccountByUserId(userId) is not { } profile)
+                    return Task.FromResult<long?>(null);
+                return Task.FromResult<long?>(owner._activity.LastActivityUnixMs(profile.Id));
+            }, cancellation);
+
+        public Task MergeLastActivityAsync(Guid userId, long remoteUnixMs, CancellationToken cancellation) =>
+            RunOnUiAsync(() =>
+            {
+                if (owner.FindUniqueAccountByUserId(userId) is { } profile)
+                    owner._activity.MergeRemoteActivity(profile.Id, remoteUnixMs);
+                return Task.FromResult(true);
+            }, cancellation);
+
+        public Task LockUserAsync(Guid userId, CancellationToken cancellation) =>
+            RunOnUiAsync(() =>
+            {
+                if (owner.FindUniqueAccountByUserId(userId) is { } profile)
+                    owner._browserSyncCallbacks?.LockAccount(profile.Id);
+                return Task.FromResult(true);
+            }, cancellation);
+
+        public Task<bool> UnlockUserAsync(Guid userId, byte[] userKey, CancellationToken cancellation) =>
+            RunOnUiAsync(() =>
+            {
+                if (owner.FindUniqueAccountByUserId(userId) is not { } profile
+                    || owner._browserSyncCallbacks is not { } callbacks)
+                    return Task.FromResult(false);
+                return callbacks.UnlockAccount(profile.Id, userKey, cancellation);
+            }, cancellation);
     }
 
     private int BrowserStatus(BrowserFamily family, Guid user)

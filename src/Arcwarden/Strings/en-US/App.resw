@@ -2873,6 +2873,12 @@
   <data name="Settings.BrowserExtensionConnection" xml:space="preserve">
     <value>Browser extension connection</value>
   </data>
+  <data name="Settings.BrowserLockSync" xml:space="preserve">
+    <value>Sync lock status with browser extension</value>
+  </data>
+  <data name="Settings.BrowserLockSyncHint" xml:space="preserve">
+    <value>Keep vault lock and unlock states synchronized with connected Bitwarden browser extensions.</value>
+  </data>
   <data name="FileTransfer.AwaitingServer" xml:space="preserve">
     <value>Waiting for the server</value>
   </data>

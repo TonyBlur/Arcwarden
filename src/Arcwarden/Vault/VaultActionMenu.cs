@@ -35,25 +35,31 @@ internal sealed partial class VaultWindow
 
     private static void ApplyAccountMenuMaterial(Flyout flyout, Preferences preferences)
     {
-        // WinUI fixes the popup's window mode the first time it opens.
-        if (flyout.ShouldConstrainToRootBounds)
+        // Keep the account switcher inside the window visual tree so FlyoutPresenter
+        // backdrop, shadow, and close animations stay synchronized with zero snap-off.
+        if (!flyout.ShouldConstrainToRootBounds)
         {
-            try { flyout.ShouldConstrainToRootBounds = false; }
+            try { flyout.ShouldConstrainToRootBounds = true; }
             catch (System.Runtime.InteropServices.COMException) { }
         }
-        var useBackdrop = !flyout.ShouldConstrainToRootBounds && preferences.Material != Material.Solid;
-        try { flyout.SystemBackdrop = useBackdrop ? preferences.CreateBackdrop() : null; }
-        catch (System.Runtime.InteropServices.COMException) { }
-        var background = !useBackdrop
-            ? "SolidBackgroundFillColorBaseBrush" : "DesktopAcrylicTransparentBrush";
+        if (flyout.SystemBackdrop is not null)
+        {
+            try { flyout.SystemBackdrop = null; }
+            catch (System.Runtime.InteropServices.COMException) { }
+        }
+        var background = preferences.Material == Material.Solid
+            ? "SolidBackgroundFillColorBaseBrush" : "AcrylicInAppFillColorDefaultBrush";
         flyout.FlyoutPresenterStyle = (Style)XamlReader.Load($$"""
-            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="FlyoutPresenter">
+            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                   TargetType="FlyoutPresenter"
+                   BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
                 <Setter Property="Background" Value="{ThemeResource {{background}}}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="8" />
             </Style>
             """);
+        FlyoutMotion.Attach(flyout);
     }
 
     private static ButtonElement ActionMenu(ButtonElement trigger, IReadOnlyList<VaultAction> actions,
@@ -69,7 +75,8 @@ internal sealed partial class VaultWindow
 
         private static readonly Lazy<Style> PresenterStyle = new(() => (Style)XamlReader.Load("""
             <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                   TargetType="FlyoutPresenter">
+                   TargetType="FlyoutPresenter"
+                   BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
                 <Setter Property="Background" Value="{ThemeResource AcrylicInAppFillColorDefaultBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
@@ -152,6 +159,7 @@ internal sealed partial class VaultWindow
                 FlyoutPresenterStyle = PresenterStyle.Value,
                 Content = content,
             };
+            FlyoutMotion.Attach(menu);
             menu.Opening += (_, _) =>
             {
                 _lastInvokedIndex = -1;

@@ -185,6 +185,11 @@ internal sealed partial class VaultWindow
                     Switch(t.Get("Settings.AutomaticSync"), preferences.AutomaticSync,
                         enabled => save(preferences with { AutomaticSync = enabled }))),
                 BrowserRow(),
+                Row("\uE72E", t.Get("Settings.BrowserLockSync"),
+                    t.Get("Settings.BrowserLockSyncHint"),
+                    Switch(t.Get("Settings.BrowserLockSync"), preferences.BrowserLockSync,
+                        enabled => save(preferences with { BrowserLockSync = enabled }))
+                        .IsEnabled(canEditSecurity && browsers.Combined is BrowserRegistration.On or BrowserRegistration.Repair)),
                 manageSitePasskeys is null ? null : Row("\uE8D7", t.Get("SitePasskeys.Title"), t.Get("SitePasskeys.Summary"),
                     Button(t.Get("SitePasskeys.Manage"), manageSitePasskeys).CornerRadius(Radius).IsEnabled(canEditSecurity)),
                 Row("\uE8D7", t.Get("SshAgent.Enable"),

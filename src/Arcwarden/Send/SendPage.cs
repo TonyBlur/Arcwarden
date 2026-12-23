@@ -7,6 +7,7 @@ using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hooks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.Windows.Storage.Pickers;
 using static Arcwarden.UiStyle;
 using static Microsoft.UI.Reactor.Factories;
@@ -77,6 +78,9 @@ internal sealed partial class VaultWindow
             var viewsInput = this.UseElementRef<TextBox>();
             var noteInput = this.UseElementRef<TextBox>();
             var password = this.UseElementRef<PasswordBox>();
+            var formRef = this.UseElementRef<Border>();
+            var formMotion = UseRef<Storyboard?>(null);
+            var formClosing = UseRef(false);
             var lifetime = UseRef<CancellationTokenSource?>(null);
             var pending = UseRef(false);
             var offline = props.Session.IsOffline;
@@ -151,6 +155,23 @@ internal sealed partial class VaultWindow
                     _ = Run(Load);
                 }
             }, loadedFrom, busy, editing is null, creating);
+
+            UseEffect(() =>
+            {
+                if (!creating)
+                {
+                    formMotion.Current?.Stop();
+                    formMotion.Current = null;
+                    formClosing.Current = false;
+                }
+                return () =>
+                {
+                    formMotion.Current?.Stop();
+                    formMotion.Current = null;
+                    formClosing.Current = false;
+                    PanelMotion.Reset(formRef.Current);
+                };
+            }, creating, editing?.Id);
 
             UseEffect(() =>
             {
@@ -237,9 +258,25 @@ internal sealed partial class VaultWindow
 
             void CloseEditor()
             {
+                formMotion.Current?.Stop();
+                formMotion.Current = null;
+                formClosing.Current = false;
                 setCreating(false); setEditing(null); setViewingCached(false);
                 setText(""); setFile(null); setPrivateNote(""); setRecipients("");
                 if (password.Current is { } box) box.Password = "";
+            }
+
+            void RequestCloseEditor()
+            {
+                if (formClosing.Current) return;
+                if (formRef.Current is not { IsLoaded: true } panel)
+                {
+                    CloseEditor();
+                    return;
+                }
+                formClosing.Current = true;
+                formMotion.Current?.Stop();
+                formMotion.Current = PanelMotion.Play(panel, showing: false, horizontal: false, CloseEditor);
             }
 
             string TypeLabel(int kind) => t.Get(kind switch { 0 => "Send.Text", 1 => "Send.File", _ => "Send.VaultItem" });
@@ -357,7 +394,7 @@ internal sealed partial class VaultWindow
                 Description(t.Format("Send.PolicyAudience", AudienceLabel(draft.Audience))).TextWrapping(),
                 string.IsNullOrWhiteSpace(draft.Recipients) ? null : Description(draft.Recipients).TextWrapping(),
                 string.IsNullOrWhiteSpace(draft.PrivateNote) ? null : Expander(t.Get("Send.PrivateNote"), Description(draft.PrivateNote).TextWrapping()),
-                Button(t.Get("Common.Close"), CloseEditor).AutomationName(t.Get("Common.Close")).CornerRadius(Radius)));
+                Button(t.Get("Common.Close"), RequestCloseEditor).AutomationName(t.Get("Common.Close")).CornerRadius(Radius)));
 
             var form = !creating || offline && editing is null ? null : readOnly && editing is { } viewed ? ViewSend(viewed) : Surface(VStack(12,
                 Subtitle(t.Get(editing is null ? "Send.CreateSend" : "Send.EditSend")),
@@ -427,8 +464,13 @@ internal sealed partial class VaultWindow
                 transfer is { } current && file is not null ? FileTransferStatus.View(t, current, Path.GetFileName(file)) : null,
                 WrapActions(IconButton(editing is null ? t.Get("Send.Create") : t.Get("Common.Save"), "\uE74E", () => _ = Run(Save))
                         .AccentButton().IsEnabled(!busy && !readOnly && !string.IsNullOrWhiteSpace(name)),
-                    Button(t.Get("Common.Cancel"), CloseEditor).AutomationName(t.Get("Common.Cancel"))
+                    Button(t.Get("Common.Cancel"), RequestCloseEditor).AutomationName(t.Get("Common.Cancel"))
                         .CornerRadius(Radius).IsEnabled(!busy))));
+            Element? animatedForm = form is null ? null
+                : Border(form)
+                    .Ref(formRef)
+                    .WithKey(editing is { } activeDraft ? $"send-edit:{activeDraft.Id:N}" : "send-new")
+                    .OnMountAdd(element => PanelMotion.EnterWhenLoaded(element, horizontal: false));
 
             var visibleEntries = query.Length == 0
                 ? (list?.Entries ?? []).Where(entry => selectedType is null || entry.Type == selectedType)
@@ -483,7 +525,7 @@ internal sealed partial class VaultWindow
                         .MinWidth(148).CornerRadius(Radius).Margin(8, 0, 0, 0)
                         .Set(combo => LockComboBoxWidth(combo))
                         .Grid(row: 0, column: 1)),
-                form,
+                animatedForm,
                 list is not null && rows.Length == 0 && !busy && !creating && !searching
                     ? EmptyState(list.Entries.Length == 0 ? "\uE724" : "\uE721", null,
                         t.Get(list.Entries.Length == 0 ? "Send.NoSendsYet" : "Send.NoMatchingSends"))

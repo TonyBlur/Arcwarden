@@ -64,11 +64,18 @@ internal static class PanelMotion
         };
         motion.Begin();
     }
-    public static void EnterWhenLoaded(FrameworkElement element)
+    public static void Reset(FrameworkElement? element)
+    {
+        if (element is null) return;
+        element.RenderTransform = null;
+        element.Opacity = 1;
+    }
+
+    public static void EnterWhenLoaded(FrameworkElement element, bool horizontal = true)
     {
         if (element.IsLoaded)
         {
-            Play(element, showing: true, horizontal: true);
+            Play(element, showing: true, horizontal: horizontal);
             return;
         }
 
@@ -79,13 +86,13 @@ internal static class PanelMotion
         {
             element.Loaded -= Enter;
             element.Unloaded -= Cleanup;
-            Play(element, showing: true, horizontal: true);
+            Play(element, showing: true, horizontal: horizontal);
         }
         void Cleanup(object sender, RoutedEventArgs args)
         {
             element.Loaded -= Enter;
             element.Unloaded -= Cleanup;
-            element.Opacity = 1;
+            Reset(element);
         }
     }
 
@@ -113,7 +120,11 @@ internal static class PanelMotion
         var motion = new Storyboard();
         Add(element, "Opacity", showing ? 0 : 1, showing ? 1 : 0);
         Add(transform, property, showing ? distance : 0, showing ? 0 : distance);
-        if (completed is not null) motion.Completed += (_, _) => completed();
+        motion.Completed += (_, _) =>
+        {
+            if (showing) Reset(element);
+            completed?.Invoke();
+        };
         motion.Begin();
         return motion;
 

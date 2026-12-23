@@ -455,8 +455,15 @@ internal sealed partial class VaultWindow : Component
             finally { setVaultBusy(false); }
         }
 
-        void CompleteLocalUnlock(AccountProfile profile, VaultSession current)
+        void RememberAccountUserId(AccountProfile profile, VaultSession current)
         {
+            if (profile.UserId == current.UserId || current.UserId == Guid.Empty) return;
+            SaveUnlockOptions(profile.Id, item => item with { UserId = current.UserId });
+        }
+
+        void CompleteLocalUnlock(AccountProfile profile, VaultSession current, bool notifyBrowser = true)
+        {
+            RememberAccountUserId(profile, current);
             DropUnlockKey(profile.Id);
             _failedPins.Remove(profile.Id);
             if (profile.WindowsHelloEnabled
@@ -464,9 +471,69 @@ internal sealed partial class VaultWindow : Component
                 ProtectUnlockKey(current);
             _activity.MarkAccount(profile.Id);
             _activity.Mark();
-            setPage(Vault);
+            if (_preferences.ActiveAccountId == profile.Id) setPage(Vault);
+            RefreshVault();
+            if (notifyBrowser) NotifyBrowserUnlock(current.UserId);
+        }
+
+        void LockAccountFromBrowser(Guid accountId)
+        {
+            if (_exitRequested || !_sessions.TryGetValue(accountId, out var target) || !target.IsUnlocked) return;
+            target.Lock();
+            _activity.Forget(accountId);
+            if (_preferences.ActiveAccountId == accountId)
+            {
+                _ = ResetActiveVaultViewAsync();
+                setPage(Vault);
+            }
             RefreshVault();
         }
+
+        async Task<bool> UnlockAccountFromBrowserAsync(Guid accountId, byte[] userKey, CancellationToken cancellation)
+        {
+            if (_exitRequested || _accountCleanups.Contains(accountId)) return false;
+            var profile = _preferences.Accounts.FirstOrDefault(item => item.Id == accountId);
+            if (profile is null || profile.RequireOnlineSignIn) return false;
+            if (_preferences.TimeoutFor(profile).SignsOut) return false;
+
+            if (_sessions.TryGetValue(accountId, out var existing))
+            {
+                if (existing.IsUnlocked) return true;
+                if (!existing.Unlock(userKey)) return false;
+                CompleteLocalUnlock(profile, existing, notifyBrowser: false);
+                return true;
+            }
+
+            if (!_cache.Exists(profile)) return false;
+            var epoch = _securityEpoch;
+            VaultSession? restored = null;
+            try
+            {
+                restored = await _cache.UnlockWithKeyAsync(_client, profile, userKey, cancellation);
+                if (restored is null || _exitRequested || cancellation.IsCancellationRequested) return false;
+                var effective = TimeoutPolicyFor(restored).Apply(_preferences.TimeoutFor(profile));
+                if (effective.SignsOut) return false;
+                if (_sessions.TryGetValue(accountId, out var raced))
+                {
+                    if (raced.IsUnlocked) return true;
+                    raced.Dispose();
+                    _sessions.Remove(accountId);
+                }
+                if (_preferences.ActiveAccountId == accountId && epoch == _securityEpoch)
+                    _ = ResetActiveVaultViewAsync();
+                else if (_preferences.ActiveAccountId != accountId)
+                    restored.DeactivateView();
+                _sessions.Add(accountId, restored);
+                CompleteLocalUnlock(profile, restored, notifyBrowser: false);
+                restored = null;
+                return true;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or BitwardenException or CryptographicException or FormatException)
+            { return false; }
+            finally { restored?.Dispose(); }
+        }
+
+        _browserSyncCallbacks = new BrowserSyncCallbacks(LockAccountFromBrowser, UnlockAccountFromBrowserAsync);
 
         async Task<bool> ClearCache(AccountProfile profile, bool revoked = false)
         {
@@ -567,15 +634,18 @@ internal sealed partial class VaultWindow : Component
         void Lock()
         {
             if (_preferences.ActiveAccountId is not { } id || !_sessions.TryGetValue(id, out var active)) return;
+            var userId = active.UserId;
             active.Lock();
             _activity.Forget(id);
             _ = ResetActiveVaultViewAsync();
             setPage(Vault);
             RefreshVault();
+            NotifyBrowserLock(userId);
         }
 
         void LockAll()
         {
+            var lockedUsers = _sessions.Values.Select(active => active.UserId).Distinct().ToArray();
             foreach (var active in _sessions.Values)
             {
                 active.Lock();
@@ -584,6 +654,7 @@ internal sealed partial class VaultWindow : Component
             _ = ResetActiveVaultViewAsync();
             setPage(Vault);
             RefreshVault();
+            foreach (var userId in lockedUsers) NotifyBrowserLock(userId);
         }
 
         void SelectAccount(Guid id)
@@ -673,6 +744,7 @@ internal sealed partial class VaultWindow : Component
             var policy = signedIn.SecurityPolicy;
             var updated = currentProfile with
             {
+                UserId = signedIn.UserId,
                 MinimumSecurityVersion = Math.Max(currentProfile.MinimumSecurityVersion, signedIn.AccountSecurityVersion),
                 SessionTimeout = TimeoutPolicyFor(signedIn).Apply(current.TimeoutFor(currentProfile)),
                 ProtectedPinVerifier = policy.BlocksNewPin ? null : currentProfile.ProtectedPinVerifier,
@@ -692,6 +764,7 @@ internal sealed partial class VaultWindow : Component
             _activity.Mark();
             setPage(Vault);
             RefreshVault();
+            NotifyBrowserUnlock(signedIn.UserId);
             if (saved) Notify(t.Get(rememberFailed ? "Accounts.CouldNotRememberDevice" : "Vault.VaultUnlocked"),
                 rememberFailed ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
         }
@@ -711,7 +784,12 @@ internal sealed partial class VaultWindow : Component
             var current = _preferences;
             if (current.Accounts.FirstOrDefault(profile => profile.Id == id) is not { } removed) return;
             if (current.ActiveAccountId == id) _ = ResetActiveVaultViewAsync();
-            if (_sessions.Remove(id, out var sessionToRemove)) sessionToRemove.Dispose();
+            if (_sessions.Remove(id, out var sessionToRemove))
+            {
+                ForgetBrowserUser(sessionToRemove.UserId);
+                sessionToRemove.Dispose();
+            }
+            else if (removed.UserId is { } removedUserId) ForgetBrowserUser(removedUserId);
             _activity.Forget(id);
             foreach (var key in _pageScrollPositions.Keys.Where(key => key.Account == id).ToArray())
                 _pageScrollPositions.Remove(key);
@@ -957,7 +1035,12 @@ internal sealed partial class VaultWindow : Component
                     if (epoch != _securityEpoch) return;
                     if (key is null || !session.Unlock(key))
                         Notify(t.Get("Vault.WindowsHelloCouldNotUnlockTheVault"), InfoBarSeverity.Error);
-                    else _activity.Mark();
+                    else
+                    {
+                        RememberAccountUserId(account, session);
+                        _activity.Mark();
+                        NotifyBrowserUnlock(session.UserId);
+                    }
                 }
             }
             catch (Exception error) when (error is CryptographicException or System.Runtime.InteropServices.COMException
@@ -1031,8 +1114,10 @@ internal sealed partial class VaultWindow : Component
                     if (key is not null)
                     {
                         if (!session.Unlock(key)) throw new CryptographicException();
+                        RememberAccountUserId(account, session);
                         _failedPins.Remove(account.Id);
                         _activity.Mark();
+                        NotifyBrowserUnlock(session.UserId);
                         return;
                     }
                     var attempts = _failedPins.GetValueOrDefault(account.Id) + 1;
@@ -1265,6 +1350,7 @@ internal sealed partial class VaultWindow : Component
             }
             foreach (var (profile, owner, timeout) in expired)
             {
+                var userId = owner.UserId;
                 _activity.Forget(profile.Id);
                 if (timeout.SignsOut)
                 {
@@ -1272,11 +1358,13 @@ internal sealed partial class VaultWindow : Component
                     owner.Dispose();
                     DropUnlockKey(profile.Id);
                     _failedPins.Remove(profile.Id);
+                    ForgetBrowserUser(userId);
                     _ = FinishTimeoutSignOut(profile, _securityEpoch);
                 }
                 else
                 {
                     owner.Lock();
+                    NotifyBrowserLock(userId);
                     if (profile.Id == activeId) Notify(t.Get("Vault.SessionTimedOutVaultLocked"));
                 }
             }
@@ -1353,6 +1441,7 @@ internal sealed partial class VaultWindow : Component
 
         UseEffect(() => ListenBrowser(window?.NativeWindow.DispatcherQueue, BrowserFamily.Chromium), window ?? (object)"no-window", _browserRegistrations.Chromium);
         UseEffect(() => ListenBrowser(window?.NativeWindow.DispatcherQueue, BrowserFamily.Firefox), window ?? (object)"no-window", _browserRegistrations.Firefox);
+        UseEffect(() => StartBrowserSharedUnlockSync(window?.NativeWindow.DispatcherQueue), window ?? (object)"no-window", _browserRegistrations.Chromium, _browserRegistrations.Firefox);
 
 
         UseEffect(() =>

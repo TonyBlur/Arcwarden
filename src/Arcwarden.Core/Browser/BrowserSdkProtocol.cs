@@ -8,7 +8,9 @@ internal sealed class BrowserSdkProtocol(
     Func<Guid, CancellationToken, Task<int>> status,
     Func<CancellationToken, Task<bool>> authenticate,
     Func<Guid, CancellationToken, Task<byte[]?>> unlock,
-    string version) : IDisposable
+    string version,
+    BrowserSharedUnlockHub? sharedUnlock = null,
+    Func<Func<byte[]?>, CancellationToken, Task>? pushFrame = null) : IDisposable
 {
     private const int MaxPayload = 8 * 1024;
     internal const string MessageType = "bitwarden-ipc-message";
@@ -16,6 +18,8 @@ internal sealed class BrowserSdkProtocol(
     private const string RequestTopic = "RpcRequestMessage";
     private const string ResponsePrefix = "RpcResponseMessage:";
     private readonly BrowserNoiseChannel _noise = new();
+    private readonly Guid _peerId = Guid.NewGuid();
+    private bool _peerRegistered;
 
     private enum FrameKind { Start, Transport, Invalidate }
     private sealed record Frame(FrameKind Kind, byte[]? Payload = null, ulong Counter = 0);
@@ -29,6 +33,7 @@ internal sealed class BrowserSdkProtocol(
         switch (frame.Kind)
         {
             case FrameKind.Invalidate:
+                UnregisterSharedUnlockPeer();
                 _noise.Dispose();
                 return null;
             case FrameKind.Start:
@@ -36,7 +41,15 @@ internal sealed class BrowserSdkProtocol(
                 try
                 {
                     var handshake = _noise.AcceptHandshake(frame.Payload!);
-                    return Reply(null, "HandshakeFinish", writer => WriteByteArray(writer, handshake));
+                    var finish = Reply(null, "HandshakeFinish", writer => WriteByteArray(writer, handshake));
+                    if (pushFrame is not null)
+                    {
+                        await pushFrame(() => finish, cancellation).ConfigureAwait(false);
+                        RegisterSharedUnlockPeer();
+                        return null;
+                    }
+                    RegisterSharedUnlockPeer();
+                    return finish;
                 }
                 catch (CryptographicException) { return null; }
             case FrameKind.Transport:
@@ -55,7 +68,14 @@ internal sealed class BrowserSdkProtocol(
         {
             // The transport topic is unauthenticated routing metadata. RPC
             // identifiers, types, arguments, and response topics are encrypted.
-            return topic == RequestTopic ? await HandleRequestAsync(clear, cancellation).ConfigureAwait(false) : null;
+            if (topic == RequestTopic)
+                return await HandleRequestAsync(clear, cancellation).ConfigureAwait(false);
+            if (topic == BrowserSharedUnlockHub.Topic && sharedUnlock is not null)
+            {
+                RegisterSharedUnlockPeer();
+                await sharedUnlock.HandleIncomingAsync(_peerId, clear, cancellation).ConfigureAwait(false);
+            }
+            return null;
         }
         finally { CryptographicOperations.ZeroMemory(clear); }
     }
@@ -138,16 +158,12 @@ internal sealed class BrowserSdkProtocol(
             });
             try
             {
-                var (counter, ciphertext) = _noise.Encrypt(response);
-                return Reply(responseTopic, "TransportFrame", writer =>
+                if (pushFrame is not null)
                 {
-                    writer.WriteStartMap(2);
-                    writer.WriteTextString("payload");
-                    writer.WriteByteString(ciphertext);
-                    writer.WriteTextString("nonce");
-                    writer.WriteUInt64(counter);
-                    writer.WriteEndMap();
-                });
+                    await pushFrame(() => EncryptTopicMessage(responseTopic, response), cancellation).ConfigureAwait(false);
+                    return null;
+                }
+                return EncryptTopicMessage(responseTopic, response);
             }
             finally { CryptographicOperations.ZeroMemory(response); }
         }
@@ -245,5 +261,46 @@ internal sealed class BrowserSdkProtocol(
         writer.WriteEndObject();
     });
 
-    public void Dispose() => _noise.Dispose();
+    public byte[]? EncryptTopicMessage(string topic, ReadOnlySpan<byte> clear)
+    {
+        if (!_noise.IsEstablished) return null;
+        var (counter, ciphertext) = _noise.Encrypt(clear);
+        return Reply(topic, "TransportFrame", writer =>
+        {
+            writer.WriteStartMap(2);
+            writer.WriteTextString("payload");
+            writer.WriteByteString(ciphertext);
+            writer.WriteTextString("nonce");
+            writer.WriteUInt64(counter);
+            writer.WriteEndMap();
+        });
+    }
+
+    private void RegisterSharedUnlockPeer()
+    {
+        if (_peerRegistered || sharedUnlock is null || pushFrame is null) return;
+        _peerRegistered = true;
+        sharedUnlock.RegisterPeer(_peerId, (clearPayload, token) =>
+        {
+            var copy = clearPayload.ToArray();
+            return pushFrame(() =>
+            {
+                try { return EncryptTopicMessage(BrowserSharedUnlockHub.Topic, copy); }
+                finally { CryptographicOperations.ZeroMemory(copy); }
+            }, token);
+        });
+    }
+
+    private void UnregisterSharedUnlockPeer()
+    {
+        if (!_peerRegistered) return;
+        _peerRegistered = false;
+        sharedUnlock?.UnregisterPeer(_peerId);
+    }
+
+    public void Dispose()
+    {
+        UnregisterSharedUnlockPeer();
+        _noise.Dispose();
+    }
 }

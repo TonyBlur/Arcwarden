@@ -450,7 +450,13 @@ internal sealed partial class VaultWindow
             UseEffect(() =>
             {
                 if (paneKey is null) ReleasePane();
-                return () => { motion.Current?.Stop(); isClosing.Current = false; };
+                else PanelMotion.Reset(paneRef.Current);
+                return () =>
+                {
+                    motion.Current?.Stop();
+                    isClosing.Current = false;
+                    PanelMotion.Reset(paneRef.Current);
+                };
             }, paneKey);
 
             UseEffect(() =>
@@ -734,7 +740,7 @@ internal sealed partial class VaultWindow
                     static () => new VaultPaneSplitter(), control => ((VaultPaneSplitter)control).Configure(
                         Props.PaneWidth, Props.SavePaneWidth, t.Get("Vault.ResizePane")))
                     .WithKey("vault-splitter").Grid(row: 0, column: 1),
-                pane is null ? null : Border(Border(pane).WithKey(paneKey!).OnMountAdd(PanelMotion.EnterWhenLoaded))
+                pane is null ? null : Border(Border(pane).WithKey(paneKey!).OnMountAdd(element => PanelMotion.EnterWhenLoaded(element)))
                     .Ref(paneRef).WithKey("vault-pane").Grid(row: 0, column: splitPane ? 2 : 0))
                 .OnSizeChanged((_, args) =>
                 {

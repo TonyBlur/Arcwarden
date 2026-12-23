@@ -18,12 +18,13 @@ internal static class BrowserSdkChecks
         {
             foreach (var key in keys) await CheckAsync(key, acceptsKey: true);
             await CheckAsync(new byte[keys[^1].Length], acceptsKey: false);
+            await CheckSharedUnlockAsync(keys[1], keys[2]);
         }
         finally
         {
             foreach (var key in keys) CryptographicOperations.ZeroMemory(key);
         }
-        Console.WriteLine("PASS: SDK browser Noise handshake, legacy and V2 keys, malformed keys, account isolation, cancellation, invalid tags, replay and re-handshake.");
+        Console.WriteLine("PASS: SDK browser Noise handshake, shared unlock lock/unlock sync, legacy and V2 keys, malformed keys, account isolation, cancellation, invalid tags, replay and re-handshake.");
     }
 
     private static async Task CheckAsync(byte[] key, bool acceptsKey)
@@ -186,6 +187,23 @@ internal static class BrowserSdkChecks
             _inbound = new(HMACSHA256.HashData(keys.AsSpan(), [.. first, 2]), 16);
         }
 
+        public byte[] TopicMessage(string topic, byte[] clear)
+        {
+            var encrypted = new byte[clear.Length + 16];
+            _outbound!.Encrypt(Nonce(++_nonce), clear, encrypted.AsSpan(0, clear.Length), encrypted.AsSpan(clear.Length));
+            var writer = new CborWriter();
+            writer.WriteStartMap(1);
+            writer.WriteTextString("TransportFrame");
+            writer.WriteStartMap(2);
+            writer.WriteTextString("nonce");
+            writer.WriteUInt64(_nonce);
+            writer.WriteTextString("payload");
+            writer.WriteByteString(encrypted);
+            writer.WriteEndMap();
+            writer.WriteEndMap();
+            return Envelope(writer.Encode(), topic);
+        }
+
         public byte[] Request(string kind, string id, object? argument)
         {
             var clear = JsonSerializer.SerializeToUtf8Bytes(new
@@ -248,6 +266,179 @@ internal static class BrowserSdkChecks
             _outbound?.Dispose();
             _inbound?.Dispose();
         }
+    }
+
+    private sealed class FakeSharedUnlockHost(Guid userId) : IBrowserSharedUnlockHost
+    {
+        public bool IsEnabled { get; set; } = true;
+        public byte[]? LiveKey { get; set; }
+        public long? LastActivity { get; set; } = 1000;
+        public int LockCalls { get; private set; }
+        public int UnlockCalls { get; private set; }
+
+        public Task<IReadOnlyList<Guid>> ListUsersAsync(CancellationToken _) =>
+            Task.FromResult<IReadOnlyList<Guid>>([userId]);
+
+        public Task<byte[]?> ExportUserKeyAsync(Guid id, CancellationToken _) =>
+            Task.FromResult(id == userId ? LiveKey?.ToArray() : null);
+
+        public Task<long?> GetLastActivityAsync(Guid id, CancellationToken _) =>
+            Task.FromResult(id == userId ? LastActivity : null);
+
+        public Task MergeLastActivityAsync(Guid id, long remoteUnixMs, CancellationToken _)
+        {
+            if (id == userId && (LastActivity is null || remoteUnixMs > LastActivity.Value))
+                LastActivity = remoteUnixMs;
+            return Task.CompletedTask;
+        }
+
+        public Task LockUserAsync(Guid id, CancellationToken _)
+        {
+            if (id == userId)
+            {
+                LockCalls++;
+                LiveKey = null;
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> UnlockUserAsync(Guid id, byte[] userKey, CancellationToken _)
+        {
+            if (id != userId) return Task.FromResult(false);
+            UnlockCalls++;
+            LiveKey = userKey.ToArray();
+            return Task.FromResult(true);
+        }
+    }
+
+    private static async Task CheckSharedUnlockAsync(byte[] v1Key, byte[] v2Key)
+    {
+        Assert(BrowserSharedUnlockHub.Supersedes(true, 10, false, 5), "Newer unlock supersedes older lock");
+        Assert(!BrowserSharedUnlockHub.Supersedes(true, 5, false, 10), "Older unlock does not supersede newer lock");
+        Assert(BrowserSharedUnlockHub.Supersedes(false, 10, true, 10), "Equal-timestamp tie fails closed toward Locked");
+        Assert(!BrowserSharedUnlockHub.Supersedes(true, 10, false, 10), "Equal-timestamp unlock cannot beat Locked");
+        Assert(!BrowserSharedUnlockHub.Supersedes(false, 0, null, 0), "Default changed_at=0 does not supersede unknown");
+
+        var user = Guid.NewGuid();
+        var clock = 5000L;
+        var host = new FakeSharedUnlockHost(user);
+        var hub = new BrowserSharedUnlockHub(host, () => clock);
+
+        var outA = new List<byte[]>();
+        var outB = new List<byte[]>();
+
+        Task<int> Status(Guid _, CancellationToken __) => Task.FromResult(0);
+        Task<bool> Auth(CancellationToken _) => Task.FromResult(true);
+        Task<byte[]?> Unlock(Guid _, CancellationToken __) => Task.FromResult<byte[]?>(null);
+
+        using var connA = new BrowserUnlockConnection(
+            new(Status, (_, t) => Auth(t), Unlock),
+            new(Status, Auth, Unlock, "0.43.0", hub, (build, _) =>
+            {
+                if (build() is { } frame) outA.Add(frame);
+                return Task.CompletedTask;
+            }));
+        using var connB = new BrowserUnlockConnection(
+            new(Status, (_, t) => Auth(t), Unlock),
+            new(Status, Auth, Unlock, "0.43.0", hub, (build, _) =>
+            {
+                if (build() is { } frame) outB.Add(frame);
+                return Task.CompletedTask;
+            }));
+
+        using var peerA = new Initiator();
+        using var peerB = new Initiator();
+        await connA.ReplyAsync(Envelope(peerA.Start()), default);
+        Assert(outA.Count == 1, "HandshakeFinish delivered via push pipe");
+        peerA.Finish(ReadReply(outA[0], null));
+        outA.Clear();
+
+        await connB.ReplyAsync(Envelope(peerB.Start()), default);
+        peerB.Finish(ReadReply(outB[0], null));
+        outB.Clear();
+
+        // Peer B introduces itself as unobserved locked (changed_at=0) -> gets desktop's introductory reply.
+        var introB = BrowserSharedUnlockHub.SerializeSync(user, unlocked: false, changedAt: 0, userKey: null, lastActivity: 1500);
+        await connB.ReplyAsync(peerB.TopicMessage(BrowserSharedUnlockHub.Topic, introB), default);
+        Assert(host.LastActivity == 1500, "Activity merges from browser peer");
+        Assert(outB.Count == 1, "First contact earns introductory reply");
+        using (var introReply = JsonDocument.Parse(peerB.Open(ReadReply(outB[0], BrowserSharedUnlockHub.Topic))))
+        {
+            Assert(introReply.RootElement.GetProperty("state").GetProperty("lock_state").GetString() == "Locked"
+                && introReply.RootElement.GetProperty("state").GetProperty("changed_at").GetInt64() == 0,
+                "Unobserved locked desktop advertises changed_at=0");
+        }
+        outB.Clear();
+
+        // Peer A unlocks with V1 64-byte key (and future last_activity capped to clock).
+        var unlockFromA = BrowserSharedUnlockHub.SerializeSync(user, unlocked: true, changedAt: 4000, userKey: v1Key, lastActivity: 999999);
+        await connA.ReplyAsync(peerA.TopicMessage(BrowserSharedUnlockHub.Topic, unlockFromA), default);
+        Assert(host.UnlockCalls == 1 && host.LiveKey is not null && host.LiveKey.SequenceEqual(v1Key),
+            "Browser unlock unlocks desktop session");
+        Assert(host.LastActivity == clock, "Remote activity is capped at local desktop clock");
+        Assert(outB.Count == 1, "Desktop relays Peer A unlock to Peer B");
+        using (var relayedToB = JsonDocument.Parse(peerB.Open(ReadReply(outB[0], BrowserSharedUnlockHub.Topic))))
+        {
+            var relayedKey = relayedToB.RootElement.GetProperty("state").GetProperty("lock_state")
+                .GetProperty("Unlocked").GetProperty("user_key").GetBytesFromBase64();
+            Assert(relayedKey.SequenceEqual(v1Key), "Relayed key matches unlocked V1 user key");
+        }
+        Assert(outA.Count == 1, "Peer A receives its introductory sync");
+        _ = peerA.Open(ReadReply(outA[0], BrowserSharedUnlockHub.Topic));
+        outA.Clear();
+        outB.Clear();
+
+        // Desktop manual lock -> broadcasts Locked to BOTH active browser peers immediately.
+        clock = 6000;
+        host.LiveKey = null;
+        await hub.NotifyLocalLockAsync(user);
+        Assert(outA.Count == 1 && outB.Count == 1, "Desktop lock pushes immediately to every active browser peer");
+        using (var lockA = JsonDocument.Parse(peerA.Open(ReadReply(outA[0], BrowserSharedUnlockHub.Topic))))
+        using (var lockB = JsonDocument.Parse(peerB.Open(ReadReply(outB[0], BrowserSharedUnlockHub.Topic))))
+        {
+            Assert(lockA.RootElement.GetProperty("state").GetProperty("lock_state").GetString() == "Locked"
+                && lockA.RootElement.GetProperty("state").GetProperty("changed_at").GetInt64() == 6000, "Peer A received desktop lock");
+            Assert(lockB.RootElement.GetProperty("state").GetProperty("lock_state").GetString() == "Locked", "Peer B received desktop lock");
+        }
+        outA.Clear();
+        outB.Clear();
+
+        // Stale unlock from Peer A (changed_at < 6000) is rejected.
+        var staleUnlock = BrowserSharedUnlockHub.SerializeSync(user, unlocked: true, changedAt: 5500, userKey: v2Key, lastActivity: null);
+        await connA.ReplyAsync(peerA.TopicMessage(BrowserSharedUnlockHub.Topic, staleUnlock), default);
+        Assert(host.UnlockCalls == 1 && host.LiveKey is null, "Stale browser unlock cannot resurrect a locked desktop");
+
+        // Desktop manual unlock with V2 COSE key -> broadcasts Unlocked{user_key} to both peers.
+        clock = 7000;
+        host.LiveKey = v2Key.ToArray();
+        await hub.NotifyLocalUnlockAsync(user);
+        Assert(outA.Count == 1 && outB.Count == 1, "Desktop unlock pushes immediately to both browser peers");
+        using (var unlockA = JsonDocument.Parse(peerA.Open(ReadReply(outA[0], BrowserSharedUnlockHub.Topic))))
+        {
+            var pushedKey = unlockA.RootElement.GetProperty("state").GetProperty("lock_state")
+                .GetProperty("Unlocked").GetProperty("user_key").GetBytesFromBase64();
+            Assert(pushedKey.SequenceEqual(v2Key), "Desktop pushes V2 COSE key to browser");
+        }
+        _ = peerB.Open(ReadReply(outB[0], BrowserSharedUnlockHub.Topic));
+        outA.Clear();
+        outB.Clear();
+
+        // Peer B locks -> Desktop locks AND relays to Peer A.
+        var lockFromB = BrowserSharedUnlockHub.SerializeSync(user, unlocked: false, changedAt: 8000, userKey: null, lastActivity: null);
+        await connB.ReplyAsync(peerB.TopicMessage(BrowserSharedUnlockHub.Topic, lockFromB), default);
+        Assert(host.LockCalls == 1 && host.LiveKey is null, "Browser lock locks desktop");
+        Assert(outA.Count == 1 && outB.Count == 0, "Browser lock relays to other peer without echoing back");
+        _ = peerA.Open(ReadReply(outA[0], BrowserSharedUnlockHub.Topic));
+        outA.Clear();
+
+        // When BrowserLockSync is disabled, incoming syncs are ignored and local events do not broadcast.
+        host.IsEnabled = false;
+        var ignoredUnlock = BrowserSharedUnlockHub.SerializeSync(user, unlocked: true, changedAt: 9000, userKey: v1Key, lastActivity: null);
+        await connA.ReplyAsync(peerA.TopicMessage(BrowserSharedUnlockHub.Topic, ignoredUnlock), default);
+        Assert(host.UnlockCalls == 1 && host.LiveKey is null && outB.Count == 0, "Disabled lock sync ignores browser unlock");
+        clock = 10000;
+        await hub.NotifyLocalLockAsync(user);
+        Assert(outA.Count == 0 && outB.Count == 0, "Disabled lock sync does not broadcast local transitions");
     }
 
     private static void Assert(bool condition, string message)
