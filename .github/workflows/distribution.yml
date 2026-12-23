@@ -1,6 +1,9 @@
 name: Build Windows distribution
 
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       channel:
@@ -27,30 +30,55 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-2025
     timeout-minutes: 45
     outputs:
       version: ${{ steps.version.outputs.version }}
+      thumbprint: ${{ steps.sign.outputs.thumbprint }}
+      skipped: ${{ steps.existing.outputs.skip }}
     defaults:
       run:
         shell: powershell
     env:
-      CHANNEL: ${{ inputs.channel }}
-      STORE_MODE: ${{ inputs.store_mode }}
+      CHANNEL: ${{ inputs.channel || 'GitHub' }}
+      STORE_MODE: ${{ inputs.store_mode || 'NativeAot' }}
 
     steps:
+      - name: Check whether tag release already has assets
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $skip = 'false'
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -like 'refs/tags/v*') {
+            $tag = $env:GITHUB_REF_NAME
+            $json = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $json) {
+              $rel = $json | ConvertFrom-Json
+              if (-not $rel.draft -and @($rel.assets | Where-Object { $_.name -like '*.zip' }).Count -gt 0) {
+                $skip = 'true'
+                Write-Host "Release $tag is already published with ZIP assets; skipping duplicate tag build."
+                Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "Skipped duplicate tag build: release ``$tag`` is already published with ZIP assets."
+              }
+            }
+          }
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "skip=$skip" + [Environment]::NewLine)
+
       - name: Check out source
+        if: steps.existing.outputs.skip != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up .NET
+        if: steps.existing.outputs.skip != 'true'
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
       - name: Read the project version
+        if: steps.existing.outputs.skip != 'true'
         id: version
         run: |
           $version = dotnet msbuild src/Arcwarden/Arcwarden.csproj -getProperty:Version
@@ -58,12 +86,16 @@ jobs:
               ($version.Split('.') | Where-Object { [int]$_ -gt 65535 })) {
             throw 'Set the project version to major.minor.patch with components in the MSIX range.'
           }
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -like 'refs/tags/v*' -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match project version v$version."
+          }
           if ($env:CHANNEL -ne 'GitHub' -and ([version]$version).Major -eq 0) {
             throw 'Microsoft Store submission packages start at version 1.0.0. Select GitHub for preview builds.'
           }
           [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "version=$version" + [Environment]::NewLine)
 
       - name: Publish self-contained application
+        if: steps.existing.outputs.skip != 'true'
         run: |
           $buildRoot = Join-Path $env:RUNNER_TEMP 'arcwarden-distribution'
           $project = 'src/Arcwarden/Arcwarden.csproj'
@@ -78,7 +110,7 @@ jobs:
           }
 
       - name: Build Store submission package
-        if: inputs.channel != 'GitHub'
+        if: steps.existing.outputs.skip != 'true' && env.CHANNEL != 'GitHub'
         run: |
           $buildRoot = Join-Path $env:RUNNER_TEMP 'arcwarden-distribution'
           $options = @{
@@ -90,7 +122,8 @@ jobs:
           ./scripts/Build-Distribution.ps1 @options
 
       - name: Sign and assemble GitHub packages
-        if: inputs.channel != 'Store'
+        id: sign
+        if: steps.existing.outputs.skip != 'true' && env.CHANNEL != 'Store'
         env:
           MSIX_CERTIFICATE_BASE64: ${{ secrets.MSIX_CERTIFICATE_BASE64 }}
           MSIX_CERTIFICATE_PASSWORD: ${{ secrets.MSIX_CERTIFICATE_PASSWORD }}
@@ -113,6 +146,7 @@ jobs:
               throw 'The PFX must contain one certificate for the Arcwarden GitHub publisher.'
             }
             $thumbprint = $signer.EndEntityCertificates[0].Thumbprint
+            [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "thumbprint=$thumbprint" + [Environment]::NewLine)
             $entry = "Cert:\CurrentUser\My\$thumbprint"
             if (Test-Path -LiteralPath $entry) { throw 'The runner already has this signing certificate.' }
             $certificate = $entry
@@ -137,6 +171,7 @@ jobs:
           }
 
       - name: Write artifact checksums
+        if: steps.existing.outputs.skip != 'true'
         run: |
           foreach ($directory in Get-ChildItem -LiteralPath 'distribution' -Directory) {
             Get-ChildItem -LiteralPath $directory.FullName -File | Sort-Object Name | ForEach-Object {
@@ -146,7 +181,7 @@ jobs:
           }
 
       - name: Upload Store submission artifacts
-        if: inputs.channel != 'GitHub'
+        if: steps.existing.outputs.skip != 'true' && env.CHANNEL != 'GitHub'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arcwarden-store
@@ -155,7 +190,7 @@ jobs:
           compression-level: 0
 
       - name: Upload GitHub sideload artifacts
-        if: inputs.channel != 'Store'
+        if: steps.existing.outputs.skip != 'true' && env.CHANNEL != 'Store'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arcwarden-github
@@ -164,7 +199,10 @@ jobs:
           compression-level: 0
 
   draft:
-    if: inputs.github_draft && inputs.channel != 'Store'
+    if: >-
+      needs.build.outputs.skipped != 'true' &&
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+       (inputs.github_draft && inputs.channel != 'Store'))
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -180,6 +218,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           APP_VERSION: ${{ needs.build.outputs.version }}
+          CERT_THUMBPRINT: ${{ needs.build.outputs.thumbprint }}
         run: |
           cd distribution
           sha256sum --check SHA256SUMS.txt
@@ -192,6 +231,62 @@ jobs:
               exit 1
             fi
           fi
-          args=(--draft --target "$GITHUB_SHA" --title "Arcwarden $APP_VERSION" --generate-notes)
+
+          aot_zip="Arcwarden-${APP_VERSION}-x64-NativeAot-GitHub.zip"
+          managed_zip="Arcwarden-${APP_VERSION}-x64-Managed-GitHub.zip"
+          aot_mb=$(awk -v b="$(stat -c%s "$aot_zip")" 'BEGIN { printf "%.1f MB", b / 1048576 }')
+          managed_mb=$(awk -v b="$(stat -c%s "$managed_zip")" 'BEGIN { printf "%.1f MB", b / 1048576 }')
+          base_dl="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}"
+          base_blob="https://github.com/${GITHUB_REPOSITORY}/blob/main"
+
+          generated_notes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f tag_name="$tag" \
+            -f target_commitish="$GITHUB_SHA" \
+            --jq '.body' 2>/dev/null || true)
+
+          notes_file="$RUNNER_TEMP/release-notes.md"
+          cat > "$notes_file" <<EOF
+          ## Choose a download / 下载选择
+
+          > [!IMPORTANT]
+          > **Choose [Native AOT MSIX](${base_dl}/${aot_zip}) for most Windows 11 x64 PCs.** Packaged MSIX builds enable full Windows 11 integration, including the native Windows Passkey Provider, browser extension bridge, and clean uninstall.
+          >
+          > **大多数 Windows 11 x64 电脑推荐选择 [Native AOT MSIX](${base_dl}/${aot_zip})。** MSIX 打包版完整支持 Windows 原生通行密钥提供程序、浏览器扩展解锁桥与无残留卸载。
+
+          Native AOT builds start faster, have a much smaller footprint (~${aot_mb}), and use less memory. If you encounter any unexpected behavior on your device, switch to the [Managed MSIX](${base_dl}/${managed_zip}) build, which uses the standard self-contained .NET 11 runtime with identical features.
+
+          Native AOT 版本启动更快、体积更小（约 ${aot_mb}）且内存占用更低。如果在个别设备上遇到异常，可改用功能完全一致的 [标准托管版 MSIX](${base_dl}/${managed_zip})。
+          EOF
+
+          if [[ "$APP_VERSION" == 0.* ]]; then
+            cat >> "$notes_file" <<'EOF'
+
+          > [!NOTE]
+          > **`0.x` builds are public pre-releases.** Arcwarden is an independent native Windows 11 client for Bitwarden and Vaultwarden and is not affiliated with, endorsed by, or sponsored by Bitwarden Inc.
+          >
+          > **`0.x` 属于公开预览测试版。** Arcwarden 是面向 Bitwarden 与 Vaultwarden 的独立 Windows 11 原生客户端，与 Bitwarden Inc. 无隶属、背书或赞助关系。
+          EOF
+          fi
+
+          cat >> "$notes_file" <<EOF
+
+          | Asset / 产物 | Architecture / 架构 | Size / 体积 | Recommended for / 适合场景 |
+          | --- | --- | --- | --- |
+          | [Native AOT MSIX · AOT 安装版](${base_dl}/${aot_zip}) | x64 | ${aot_mb} | **Recommended.** Faster startup, smaller package, and lower memory usage. / **推荐**，启动更快、体积更小、内存占用更低。 |
+          | [Managed MSIX · 标准托管版](${base_dl}/${managed_zip}) | x64 | ${managed_mb} | Standard .NET 11 fallback with identical features. / 标准 .NET 11 运行时回退选择，功能一致。 |
+          | [SHA256SUMS.txt · 校验和](${base_dl}/SHA256SUMS.txt) | — | — | Verify archive integrity before installing. / 安装前核对压缩包 SHA-256 校验和。 |
+
+          Extract the ZIP and run \`Install.ps1\` in Windows PowerShell (\`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1\`). The first install prompts for administrator approval to trust the embedded signing certificate (\`CN=TonyBlu\`, thumbprint \`${CERT_THUMBPRINT}\`, DigiCert timestamped). Close Arcwarden before upgrading; run \`Uninstall.ps1\` for complete removal.
+
+          解压 ZIP 后在 Windows PowerShell 中运行 \`Install.ps1\`（\`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1\`）。首次安装会请求管理员确认以信任随附签名证书（\`CN=TonyBlu\`，指纹 \`${CERT_THUMBPRINT}\`，DigiCert 时间戳）。升级前请先退出 Arcwarden；完整卸载请运行 \`Uninstall.ps1\`。
+
+          [Feature coverage](${base_blob}/docs/feature-coverage.md) · [MSIX packaging & install](${base_blob}/docs/msix-packaging.md) · [Security](${base_blob}/SECURITY.md) · [Third-party notices](${base_blob}/THIRD-PARTY-NOTICES.md)
+          EOF
+
+          if [[ -n "$generated_notes" ]]; then
+            printf '\n%s\n' "$generated_notes" >> "$notes_file"
+          fi
+
+          args=(--draft --target "$GITHUB_SHA" --title "Arcwarden $APP_VERSION" --notes-file "$notes_file")
           if [[ "$APP_VERSION" == 0.* ]]; then args+=(--prerelease); fi
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${args[@]}" ./*.zip SHA256SUMS.txt
