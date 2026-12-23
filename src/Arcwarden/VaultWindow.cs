@@ -1952,6 +1952,7 @@ internal sealed partial class VaultWindow : Component
                 .WithKey(notice.Id.ToString()).MaxWidth(460).HAlign(HorizontalAlignment.Right)
                 .VAlign(VerticalAlignment.Bottom).Margin(20).Grid(row: 0, column: 0));
         var zoom = preferences.ZoomPercent / 100d;
+        DialogChrome.WorkspaceZoom = zoom;
         void LayoutWorkspace(Canvas viewport, double width, double height)
         {
             if (viewport.Children.FirstOrDefault() is not Grid work || width <= 0 || height <= 0) return;

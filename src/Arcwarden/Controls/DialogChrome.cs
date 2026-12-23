@@ -4,6 +4,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
 using Windows.System;
 using static Arcwarden.UiStyle;
 using static Microsoft.UI.Reactor.Factories;
@@ -14,6 +16,7 @@ internal static class DialogChrome
 {
     private const string CloseGlyph = "\uE711";
     private const double HeaderSpacing = 12;
+    internal static double WorkspaceZoom { get; set; } = 1.0;
 
     internal static ContentDialogElement Create(UiText text, string title, Element content, ElementTheme theme,
         string primaryButton = "", Action<ContentDialog>? configure = null, Func<bool>? canShow = null)
@@ -29,10 +32,15 @@ internal static class DialogChrome
                 dialog.Title = null;
                 dialog.RequestedTheme = theme;
                 AutomationProperties.SetName(dialog, title);
+                ApplyZoom(dialog);
                 configure?.Invoke(dialog);
             }).Opened(() =>
             {
-                if (canShow?.Invoke() != false || native is null) return;
+                if (canShow?.Invoke() != false || native is null)
+                {
+                    if (native is not null) ApplyZoom(native);
+                    return;
+                }
                 native.Content = null;
                 native.Hide();
             }).OnKeyDown(CloseDialogWithEscape);
@@ -66,6 +74,33 @@ internal static class DialogChrome
         body.Children.Add(content);
         dialog.Content = body;
         dialog.KeyDown += CloseDialogWithEscape;
+        ApplyZoom(dialog);
+        dialog.Opened += (_, _) => ApplyZoom(dialog);
+    }
+
+    internal static void ApplyZoom(ContentDialog dialog)
+    {
+        var requested = WorkspaceZoom;
+        if (Math.Abs(requested - 1.0) <= 0.001)
+        {
+            if (dialog.RenderTransform is ScaleTransform existing)
+                existing.ScaleX = existing.ScaleY = 1.0;
+            return;
+        }
+
+        var effective = requested;
+        if (dialog.XamlRoot is { Size: { Width: > 0, Height: > 0 } root }
+            && dialog.ActualWidth > 0 && dialog.ActualHeight > 0)
+        {
+            var maxScaleX = Math.Max(0.8, (root.Width - 24) / dialog.ActualWidth);
+            var maxScaleY = Math.Max(0.8, (root.Height - 24) / dialog.ActualHeight);
+            effective = Math.Min(requested, Math.Min(maxScaleX, maxScaleY));
+        }
+
+        dialog.RenderTransformOrigin = new Point(0.5, 0.5);
+        if (dialog.RenderTransform is not ScaleTransform scale)
+            dialog.RenderTransform = scale = new ScaleTransform();
+        scale.ScaleX = scale.ScaleY = effective;
     }
 
     private static void CloseDialogWithEscape(object sender, KeyRoutedEventArgs args)

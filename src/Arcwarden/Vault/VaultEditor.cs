@@ -51,6 +51,10 @@ internal sealed partial class VaultWindow
             UseEffect(() => () => pending.Current?.Cancel(), []);
             var busy = Props.Busy || localBusy;
             var inputBusy = busy || savedId is not null || uncertain;
+            var creating = Props.Draft.Id == Guid.Empty;
+            var secretsHidden = Props.Draft.SecretsHidden;
+            var (itemType, setItemType) = UseState(Props.Draft.Type);
+            var typeChanged = itemType != Props.Draft.Type;
             var initialValues = UseMemo(() => Props.Draft is { Type: 5, Id: var id } && id == Guid.Empty
                 && string.IsNullOrEmpty(Props.Draft.Fields.GetValueOrDefault("privateKey"))
                 ? WithSshKey(Props.Draft.Fields, VaultSshKey.Generate()) : Props.Draft.Fields, []);
@@ -62,8 +66,6 @@ internal sealed partial class VaultWindow
             var (folder, setFolder) = UseState(Props.Draft.FolderId);
             var (favorite, setFavorite) = UseState(Props.Draft.Favorite ?? false);
             var (reprompt, setReprompt) = UseState(Props.Draft.RequireMasterPassword ?? false);
-            var creating = Props.Draft.Id == Guid.Empty;
-            var secretsHidden = Props.Draft.SecretsHidden;
             var destinations = Props.Vault.Organizations.Where(owner => Props.Vault.Collections
                 .Any(collection => collection.OrganizationId == owner.Id && collection.CanAddItems)).ToArray();
             var (organization, setOrganization) = UseState(Props.Draft.OrganizationId
@@ -104,17 +106,18 @@ internal sealed partial class VaultWindow
 
             VaultEditDraft CurrentDraft() => Props.Draft with
                 {
+                    Type = itemType,
                     Fields = latestValues.Current,
                     FolderId = folder,
                     Favorite = favorite,
                     RequireMasterPassword = reprompt,
                     OrganizationId = organization,
                     CollectionIds = creating ? collections.ToArray() : Props.Draft.CollectionIds,
-                    Websites = Props.Draft.Type == 1 && (creating || !ReferenceEquals(websites, initialWebsites))
+                    Websites = itemType == 1 && (creating || typeChanged || !ReferenceEquals(websites, initialWebsites))
                         ? websites.Select(row => row.Value).ToArray() : null,
-                    CustomFields = creating || !ReferenceEquals(latestFields.Current, initialFields)
+                    CustomFields = creating || typeChanged || !ReferenceEquals(latestFields.Current, initialFields)
                         ? latestFields.Current.Select(row => row.Value).ToArray() : null,
-                    RemovedPasskeys = removedPasskeys,
+                    RemovedPasskeys = typeChanged ? new HashSet<int>() : removedPasskeys,
                 };
 
             async Task<VaultItemAccess?> Access(Guid id, CancellationToken cancellation)
@@ -139,7 +142,7 @@ internal sealed partial class VaultWindow
             async void Save()
             {
                 if (busy || Props.ReadOnly || uncertain || pending.Current is not null) return;
-                if (savedId is null && (!validDestination || !VaultSession.AreItemFieldsValid(Props.Draft.Type, latestValues.Current)
+                if (savedId is null && (!validDestination || !VaultSession.AreItemFieldsValid(itemType, latestValues.Current)
                     || string.IsNullOrWhiteSpace(latestValues.Current.GetValueOrDefault("name")))) return;
                 using var request = new CancellationTokenSource();
                 pending.Current = request;
@@ -267,10 +270,12 @@ internal sealed partial class VaultWindow
                 setValues(latestValues.Current);
             }
 
-            async void ImportSshKey(string? supplied = null, string? passphrase = null)
+            void ImportSshKey(string? supplied = null, string? passphrase = null)
             {
-                if (!creating || Props.Draft.Type != 5 || inputBusy || Props.ReadOnly || pending.Current is not null
+                if ((!creating && !typeChanged) || itemType != 5 || inputBusy || Props.ReadOnly || pending.Current is not null
                     || !Props.Generator.IsCurrentUnlockedView()) return;
+                CrashGuard.Run("VaultEditor.ImportSshKey", async () =>
+                {
                 using var request = new CancellationTokenSource();
                 pending.Current = request;
                 setLocalBusy(true);
@@ -320,6 +325,37 @@ internal sealed partial class VaultWindow
                     pending.Current = null;
                     if (!request.IsCancellationRequested) setLocalBusy(false);
                 }
+                });
+            }
+
+            void ChangeItemType(int nextType)
+            {
+                if (nextType == itemType || inputBusy || secretsHidden) return;
+                if (!creating && Props.Draft.Type == 1 && Props.Draft.Passkeys is { Count: > 0 }) return;
+                var nextValues = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["name"] = latestValues.Current.GetValueOrDefault("name") ?? "",
+                    ["notes"] = latestValues.Current.GetValueOrDefault("notes") ?? "",
+                };
+                foreach (var field in VaultSession.ItemTypeFields(nextType))
+                    nextValues[field] = latestValues.Current.TryGetValue(field, out var existing) ? existing : "";
+                if (nextType == 5 && string.IsNullOrEmpty(nextValues.GetValueOrDefault("privateKey")))
+                    nextValues = new Dictionary<string, string>(WithSshKey(nextValues, VaultSshKey.Generate()), StringComparer.Ordinal);
+                latestValues.Current = nextValues;
+                setValues(nextValues);
+                if (nextType == 1 && websites.Length == 0)
+                    setWebsites([new(Guid.NewGuid(), new(""))]);
+                var allowedLinks = LinkedFields(nextType).Select(entry => entry.Id).ToHashSet();
+                var compatibleFields = latestFields.Current
+                    .Where(row => row.Value.Type != VaultFieldType.Linked || (row.Value.LinkedId is { } id && allowedLinks.Contains(id)))
+                    .ToArray();
+                if (compatibleFields.Length != latestFields.Current.Length)
+                {
+                    latestFields.Current = compatibleFields;
+                    setCustomFields(compatibleFields);
+                }
+                setGeneratorField(null);
+                setItemType(nextType);
             }
 
             Element HiddenField(string label) => VStack(3, Caption(label), Description(t.Get("Editor.HiddenByCollection")));
@@ -336,7 +372,7 @@ internal sealed partial class VaultWindow
                     }),
                 TextBox(values.GetValueOrDefault("keyFingerprint") ?? "", header: FieldLabel(t, "keyFingerprint"))
                     .AutomationName(FieldLabel(t, "keyFingerprint")).CornerRadius(Radius).Set(control => control.IsReadOnly = true),
-                creating ? WrapActions(
+                (creating || typeChanged) ? WrapActions(
                     IconButton(t.Get("Ssh.ImportFromClipboard"), "\uE77F", () => ImportSshKey()).IsEnabled(!inputBusy && !Props.ReadOnly),
                     IconButton(t.Get("Ssh.GenerateKey"), "\uE72C", () =>
                     {
@@ -362,7 +398,7 @@ internal sealed partial class VaultWindow
                 if (VaultSession.IsSensitiveField(name))
                 {
                     var secret = SecretBox(t, value, label, Change, Save, inputBusy,
-                        maxLength: Props.Draft.Type >= 6 ? 1000 : 0);
+                        maxLength: itemType >= 6 ? 1000 : 0);
                     return name == "password"
                         ? Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                             secret.WithKey(generatorField == name ? "picker-open" : "picker-closed").Grid(row: 0, column: 0),
@@ -372,8 +408,8 @@ internal sealed partial class VaultWindow
                 }
                 var field = EditBox(value, label, Change, Save, inputBusy,
                     multiline: name == "notes", maxLength: name == "name" ? 200
-                        : Props.Draft.Type >= 6 && name != "notes" ? 1000 : 10000);
-                return Props.Draft.Type == 1 && name == "username"
+                        : itemType >= 6 && name != "notes" ? 1000 : 10000);
+                return itemType == 1 && name == "username"
                     ? Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         field.Grid(row: 0, column: 0),
                         ActionGlyph(t.Get("Editor.GenerateUsername"), "\uE72C", () => setGeneratorField(name))
@@ -381,7 +417,7 @@ internal sealed partial class VaultWindow
                     : field;
             }
 
-            var links = LinkedFields(Props.Draft.Type);
+            var links = LinkedFields(itemType);
             VaultFieldType[] fieldTypes = secretsHidden ? [VaultFieldType.Text, VaultFieldType.Boolean]
                 : links.Length == 0 ? [VaultFieldType.Text, VaultFieldType.Hidden, VaultFieldType.Boolean]
                 : [VaultFieldType.Text, VaultFieldType.Hidden, VaultFieldType.Boolean, VaultFieldType.Linked];
@@ -541,8 +577,11 @@ internal sealed partial class VaultWindow
                 CheckBox(reprompt, setReprompt, t.Get("Editor.MasterPasswordRePrompt"))
                     .IsEnabled(!inputBusy && Props.HasMasterPassword && !secretsHidden));
             var passkeys = Props.Draft.Id == Guid.Empty ? null : Props.Draft.Passkeys;
-            var fields = Props.Draft.Type == 5 ? Array.Empty<Element>() : values.Keys.Where(name => name is not ("name" or "notes" or "uri")).Select(name => Field(name).WithKey(name)).ToArray();
-            var kind = ItemKind(t, Props.Draft.Type);
+            var hasPasskeys = passkeys is { Count: > 0 };
+            var canChangeType = !secretsHidden && (creating || !hasPasskeys);
+            var typeLabels = VaultTypes.Select(type => ItemKind(t, type)).ToArray();
+            var fields = itemType == 5 ? Array.Empty<Element>() : values.Keys.Where(name => name is not ("name" or "notes" or "uri")).Select(name => Field(name).WithKey($"{itemType}:{name}")).ToArray();
+            var kind = ItemKind(t, itemType);
             var title = Props.Draft.Id == Guid.Empty
                 ? t.Format("Editor.NewItem", t.InSentence(kind))
                 : t.Format("Editor.EditItem", t.InSentence(kind));
@@ -565,14 +604,19 @@ internal sealed partial class VaultWindow
                     : t.Get("Editor.PendingAttachmentsHint"))))
                     .IsVisible(savedId is not null || uncertain).WithKey("editor-save-status"),
                 secretsHidden ? Description(t.Get("Editor.CollectionEditHint")).TextWrapping() : null,
+                secretsHidden ? null : VStack(6,
+                    EditorChoice(t.Get("Vault.ItemType"), typeLabels, Array.IndexOf(VaultTypes, itemType),
+                        index => ChangeItemType(VaultTypes[index]), inputBusy || !canChangeType),
+                    !creating && hasPasskeys ? Description(t.Get("Editor.RemovePasskeysToChangeType")).TextWrapping()
+                        : !creating && typeChanged ? Description(t.Get("Editor.ChangeTypeHint")).TextWrapping() : null),
                 Field("name").WithKey("name"),
-                Props.Draft.Type == 5 ? SshKeyFields() : fields.Length == 0 ? null : VStack(12, fields),
-                Props.Draft.Type == 1 ? VStack(8,
+                itemType == 5 ? SshKeyFields() : fields.Length == 0 ? null : VStack(12, fields),
+                itemType == 1 ? VStack(8,
                     BodyStrong(t.Get("Editor.WebsitesAndApps")),
                     VStack(8, websites.Select(WebsiteRow).ToArray()),
                     IconButton(t.Get("Editor.AddWebsite"), "\uE710",
                         () => setWebsites([.. websites, new(Guid.NewGuid(), new(""))])).IsEnabled(!inputBusy)) : null,
-                passkeys is not { Count: > 0 } ? null : VStack(8, BodyStrong(t.Get("Vault.Passkeys")),
+                itemType != 1 || passkeys is not { Count: > 0 } ? null : VStack(8, BodyStrong(t.Get("Vault.Passkeys")),
                     Description(t.Get("Editor.SelectedPasskeysWillBeRemovedWhenYouSave")),
                     VStack(8, passkeys.Select(passkey =>
                     {
@@ -607,7 +651,7 @@ internal sealed partial class VaultWindow
                         .CornerRadius(Radius).IsEnabled(!busy),
                     IconButton(saveLabel, "\uE74E", Save).AccentButton()
                     .IsEnabled(!busy && !Props.ReadOnly && !uncertain && (savedId is not null || validDestination
-                        && VaultSession.AreItemFieldsValid(Props.Draft.Type, values) && !string.IsNullOrWhiteSpace(values.GetValueOrDefault("name")))))
+                        && VaultSession.AreItemFieldsValid(itemType, values) && !string.IsNullOrWhiteSpace(values.GetValueOrDefault("name")))))
                     .HAlign(HorizontalAlignment.Right));
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()], pane,
                 generatorField is null ? null : new ComponentElement(typeof(GeneratorPage), Props.Generator with

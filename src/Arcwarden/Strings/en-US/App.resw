@@ -2852,6 +2852,15 @@
   <data name="Settings.UpdateCheckFailed" xml:space="preserve">
     <value>Could not check for updates. Check your connection and try again.</value>
   </data>
+  <data name="Vault.ItemType" xml:space="preserve">
+    <value>Item type</value>
+  </data>
+  <data name="Editor.ChangeTypeHint" xml:space="preserve">
+    <value>Saving will clear fields specific to the previous type while keeping the name, notes, custom fields, and attachments.</value>
+  </data>
+  <data name="Editor.RemovePasskeysToChangeType" xml:space="preserve">
+    <value>Remove saved passkeys before changing this item's type.</value>
+  </data>
   <data name="Settings.SwitchBrowserHost" xml:space="preserve">
     <value>Switch to Arcwarden</value>
   </data>

@@ -82,7 +82,10 @@ public sealed partial class VaultSession
             lock (_state)
             {
                 var cipher = FindCipher(draft.Id);
-                if (!CanReadSecrets(cipher) || !CanEditVaultItem(cipher, draft.Type) || cipher.Number("type") != draft.Type
+                var existingType = cipher.Number("type");
+                var typeChanged = existingType != draft.Type;
+                if (!CanReadSecrets(cipher) || !CanEditVaultItem(cipher, existingType) || !IsSupportedItemType(draft.Type)
+                    || (typeChanged && sitePasskey is not null)
                     || sitePasskey is { } registration && registration.Epoch != _itemAccessEpoch
                     || sitePasskey is SitePasskeyCounterWrite counter && !counter.Matches(cipher)
                     || (cipher.Text("revisionDate") != draft.Revision && draft.ContentFingerprint != EditFingerprint(cipher))
@@ -93,15 +96,30 @@ public sealed partial class VaultSession
                 var key = itemKey ?? vaultKey;
                 var existingBlob = BitwardenCipherBlob.IsPresent(cipher);
                 if (!existingBlob && key.Length == 32) throw new VaultInputException();
-                using var blob = existingBlob ? BitwardenCipherBlob.Open(cipher.Text("data")!, key, TypeNames[draft.Type - 1]) : null;
-                var edited = blob?.CloneContent() ?? MigrateLegacyContent(cipher, key, draft.Type);
+                using var blob = existingBlob ? BitwardenCipherBlob.Open(cipher.Text("data")!, key, TypeNames[existingType - 1]) : null;
+                var edited = blob?.CloneContent() ?? MigrateLegacyContent(cipher, key, existingType);
                 using var legacy = existingBlob ? null : SnapshotMigrationContent(edited, legacyBuffer = new());
                 var previous = blob?.Content ?? legacy!.RootElement;
-                var type = edited["typeData"]!.AsObject();
+                if (typeChanged && existingType == 1 && previous.Object("typeData").Array("fido2Credentials").Any())
+                    throw new VaultInputException();
+                JsonObject type;
+                if (typeChanged)
+                {
+                    type = new JsonObject { ["type"] = TypeNames[draft.Type - 1] };
+                    if (draft.Type == 2) type["secureNoteType"] = 0;
+                    edited["typeData"] = type;
+                }
+                else
+                {
+                    type = edited["typeData"]!.AsObject();
+                }
                 var onlyCounter = sitePasskey is SitePasskeyCounterWrite;
-                if (!onlyCounter) ApplyBlobDraft(edited, type, draft, name);
+                if (!onlyCounter) ApplyBlobDraft(edited, type, draft, name, typeChanged);
+                if (typeChanged && draft.Type == 5)
+                    foreach (var field in new[] { "privateKey", "publicKey", "fingerprint" })
+                        if (type[field] is null) type[field] = "";
                 if (sitePasskey is not null) ApplySitePasskey(type, sitePasskey, encryptionKey: null);
-                if (!onlyCounter) RecordPasswordChanges(previous, previous.Object("typeData"), edited, type, draft, key: null);
+                if (!onlyCounter) RecordPasswordChanges(previous, existingType == 1 ? previous.Object("typeData") : default, edited, draft.Type == 1 ? type : null, draft, key: null);
                 // Older field-based records without an item key used the user key.
                 if (!existingBlob && itemKey is null)
                     replacementKey = RandomNumberGenerator.GetBytes(64);
@@ -184,18 +202,19 @@ public sealed partial class VaultSession
         SetProperty(target, property, text);
     }
 
-    private static void ApplyBlobDraft(JsonObject blob, JsonObject type, VaultEditDraft draft, string name)
+    private static void ApplyBlobDraft(JsonObject blob, JsonObject type, VaultEditDraft draft, string name, bool typeChanged = false)
     {
         SetProperty(blob, "name", name.Trim());
         if (draft.Fields.TryGetValue("notes", out var notes)) SetChangedText(blob, "notes", notes);
-        foreach (var field in draft is { Type: 5, Id: var id } && id != Guid.Empty ? Array.Empty<string>() : TypeFields[draft.Type - 1])
+        var fieldsToWrite = !typeChanged && draft is { Type: 5, Id: var id } && id != Guid.Empty ? Array.Empty<string>() : TypeFields[draft.Type - 1];
+        foreach (var field in fieldsToWrite)
             if (draft.Fields.TryGetValue(field, out var value))
                 SetChangedText(type, field == "keyFingerprint" ? "fingerprint" : field, value);
         if (draft.CustomFields is { } fields) ApplyCustomFields(blob, fields, key: null);
         if (draft.Type != 1) return;
         if (draft.Websites is { } websites) ApplyWebsites(type, websites, key: null);
         else if (draft.Fields.TryGetValue("uri", out var uri)) ReplacePrimaryUri(type, uri.Trim(), key: null);
-        if (draft.RemovedPasskeys is not { Count: > 0 } removed) return;
+        if (typeChanged || draft.RemovedPasskeys is not { Count: > 0 } removed) return;
         if (Property(type, "fido2Credentials") is not JsonArray passkeys
             || removed.Any(index => index < 0 || index >= passkeys.Count)) throw new VaultInputException();
         foreach (var index in removed.OrderDescending()) passkeys.RemoveAt(index);

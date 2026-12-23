@@ -58,6 +58,9 @@ public sealed partial class VaultSession
 
     private static bool IsSupportedItemType(int type) => type >= 1 && type <= TypeNames.Length;
 
+    public static IReadOnlyList<string> ItemTypeFields(int type) =>
+        IsSupportedItemType(type) ? TypeFields[type - 1] : [];
+
     private static readonly string[][] QuickCopyFields =
     [
         [], ["notes"], ["number", "code"], ["username", "email", "phone", "ssn", "passportNumber", "licenseNumber"],
@@ -674,8 +677,17 @@ public sealed partial class VaultSession
         string? organizationEnvelope = null;
         long accessEpoch;
 
-        bool CanUpdate(JsonElement cipher) => CanReadItem(cipher) && CanEditDraft(cipher, draft.Type)
-            && cipher.Number("type") == draft.Type && draft.SecretsHidden == !CanViewPasswords(cipher);
+        bool CanUpdate(JsonElement cipher)
+        {
+            var existingType = cipher.Number("type");
+            if (!CanReadItem(cipher) || !CanEditDraft(cipher, existingType)
+                || !IsSupportedItemType(draft.Type) || draft.SecretsHidden != !CanViewPasswords(cipher))
+                return false;
+            if (existingType == draft.Type) return true;
+            if (draft.SecretsHidden || sitePasskey is not null) return false;
+            if (existingType == 1 && cipher.Object("login").Array("fido2Credentials").Any()) return false;
+            return true;
+        }
         try
         {
             lock (_state)
@@ -688,6 +700,8 @@ public sealed partial class VaultSession
                     || (Guid.TryParse(cipher.Text("organizationId"), out var organization) ? organization : (Guid?)null) != draft.OrganizationId
                     || (draft.CollectionIds is { } collections && !CollectionIds(cipher).Order().SequenceEqual(collections.Order())))
                     throw new VaultInputException();
+                var existingType = cipher.Number("type");
+                var typeChanged = existingType != draft.Type;
                 accessEpoch = _itemAccessEpoch;
                 if (draft.SecretsHidden && (draft.RemovedPasskeys is { Count: > 0 } ||
                     draft.RequireMasterPassword is { } repromptSetting && repromptSetting != (ItemReprompt(cipher) == 1) ||
@@ -716,24 +730,37 @@ public sealed partial class VaultSession
                         ApplyCustomFields(payload, customFields, key,
                             draft.SecretsHidden ? ValidateRestrictedCustomFields(cipher, customFields, key) : null);
                     var dataName = TypeNames[draft.Type - 1];
-                    var data = payload[dataName]?.AsObject();
+                    JsonObject? data;
+                    if (typeChanged)
+                    {
+                        payload["type"] = draft.Type;
+                        foreach (var section in TypeNames) payload.Remove(section);
+                        data = new JsonObject();
+                        payload[dataName] = data;
+                        if (draft.Type == 2) data["type"] = 0;
+                    }
+                    else
+                    {
+                        data = payload[dataName]?.AsObject();
+                    }
                     if (data is not null)
                     {
-                        var original = cipher.Object(dataName);
-                        foreach (var property in draft.Type == 5 ? Array.Empty<string>() : TypeFields[draft.Type - 1])
+                        var original = typeChanged ? default : cipher.Object(dataName);
+                        var fieldsToWrite = !typeChanged && draft.Type == 5 ? Array.Empty<string>() : TypeFields[draft.Type - 1];
+                        foreach (var property in fieldsToWrite)
                         {
-                            if ((!draft.SecretsHidden || !IsSensitiveField(property)) && draft.Fields.TryGetValue(property, out var value) &&
-                                value != (BitwardenCrypto.DecryptText(original.Text(property), key) ?? ""))
+                            if ((!draft.SecretsHidden || !IsSensitiveField(property)) && draft.Fields.TryGetValue(property, out var value)
+                                && (typeChanged || value != (BitwardenCrypto.DecryptText(original.Text(property), key) ?? "")))
                                 SetProperty(data, property, EncryptVaultText(value, key));
                         }
                         if (draft.Type == 1 && draft.Websites is { } websites)
                             ApplyWebsites(data, websites, key);
                         else if (draft.Type == 1 && draft.Fields.TryGetValue("uri", out var uri))
                         {
-                            var current = BitwardenCrypto.DecryptText(original.Array("uris").FirstOrDefault().Text("uri") ?? original.Text("uri"), key) ?? "";
-                            if (uri != current) ReplacePrimaryUri(data, uri, key);
+                            var current = typeChanged ? "" : BitwardenCrypto.DecryptText(original.Array("uris").FirstOrDefault().Text("uri") ?? original.Text("uri"), key) ?? "";
+                            if (typeChanged || uri != current) ReplacePrimaryUri(data, uri, key);
                         }
-                        if (draft.Type == 1 && draft.RemovedPasskeys is { Count: > 0 } removed
+                        if (!typeChanged && draft.Type == 1 && draft.RemovedPasskeys is { Count: > 0 } removed
                             && Property(data, "fido2Credentials") is JsonArray passkeys)
                         {
                             if (removed.Any(index => index < 0 || index >= passkeys.Count)) throw new VaultInputException();
@@ -746,7 +773,7 @@ public sealed partial class VaultSession
                         ApplySitePasskey(login, sitePasskey, key);
                     }
                     if (!draft.SecretsHidden)
-                        RecordPasswordChanges(cipher, cipher.Object("login"), payload, payload["login"] as JsonObject, draft, key);
+                        RecordPasswordChanges(cipher, existingType == 1 ? cipher.Object("login") : default, payload, payload["login"] as JsonObject, draft, key);
                 }
             }
         }
