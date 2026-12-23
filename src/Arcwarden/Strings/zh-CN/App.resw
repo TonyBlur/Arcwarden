@@ -2810,7 +2810,7 @@
     <value>查看发布页</value>
   </data>
   <data name="Settings.UpdateCheckFailed" xml:space="preserve">
-    <value>无法检查更新，请检查网络连接后重试。</value>
+    <value>无法检查更新，请稍后重试</value>
   </data>
   <data name="Vault.ItemType" xml:space="preserve">
     <value>项目类型</value>
@@ -3365,7 +3365,7 @@
   <data name="Vault.PasswordUpdatedAt" xml:space="preserve"><value>密码更新于：{0}</value></data>
   <data name="Editor.DefaultWithMethod" xml:space="preserve"><value>默认（{0}）</value></data>
   <data name="Settings.DefaultUriMatch" xml:space="preserve"><value>默认网址匹配检测</value></data>
-  <data name="Settings.DefaultUriMatchHint" xml:space="preserve"><value>当登录网址的匹配检测设为“默认”时使用此规则。</value></data>
+  <data name="Settings.DefaultUriMatchHint" xml:space="preserve"><value>决定网址匹配检测设为“默认”的登录项如何匹配当前网站（例如按基础域名、主机名或完全一致，主要用于浏览器自动填充）。</value></data>
   <data name="Settings.DesktopShortcuts" xml:space="preserve"><value>内置快捷键</value></data>
   <data name="Settings.DesktopShortcutsHint" xml:space="preserve"><value>查看用于密码库导航、复制与窗口操作的键盘快捷键。</value></data>
   <data name="Shortcuts.SearchVault" xml:space="preserve"><value>聚焦密码库搜索</value></data>

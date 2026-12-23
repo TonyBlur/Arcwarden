@@ -2850,7 +2850,7 @@
     <value>View release</value>
   </data>
   <data name="Settings.UpdateCheckFailed" xml:space="preserve">
-    <value>Could not check for updates. Check your connection and try again.</value>
+    <value>Could not check for updates</value>
   </data>
   <data name="Vault.ItemType" xml:space="preserve">
     <value>Item type</value>
@@ -3405,7 +3405,7 @@
   <data name="Vault.PasswordUpdatedAt" xml:space="preserve"><value>Password updated: {0}</value></data>
   <data name="Editor.DefaultWithMethod" xml:space="preserve"><value>Default ({0})</value></data>
   <data name="Settings.DefaultUriMatch" xml:space="preserve"><value>Default URI match detection</value></data>
-  <data name="Settings.DefaultUriMatchHint" xml:space="preserve"><value>Used when a login website leaves match detection set to Default.</value></data>
+  <data name="Settings.DefaultUriMatchHint" xml:space="preserve"><value>Controls how login websites set to Default match a site URL (such as base domain, host, or exact URL), primarily for browser autofill.</value></data>
   <data name="Settings.DesktopShortcuts" xml:space="preserve"><value>Built-in shortcuts</value></data>
   <data name="Settings.DesktopShortcutsHint" xml:space="preserve"><value>View keyboard shortcuts for vault navigation, copying, and window actions.</value></data>
   <data name="Shortcuts.SearchVault" xml:space="preserve"><value>Focus vault search</value></data>

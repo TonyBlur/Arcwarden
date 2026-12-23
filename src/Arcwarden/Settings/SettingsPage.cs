@@ -225,29 +225,38 @@ internal sealed partial class VaultWindow
         var assembly = typeof(VaultWindow).Assembly;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
             ?? assembly.GetName().Version?.ToString(3) ?? "—";
-        var subtitle = updateCheck?.Result switch
-        {
-            { Status: UpdateCheckStatus.UpToDate } result =>
-                $"{t.Format("Settings.Version", version)} · {t.Format("Settings.UpToDate", result.LatestVersion ?? version)}",
-            { Status: UpdateCheckStatus.UpdateAvailable, LatestVersion: { } latest } =>
-                $"{t.Format("Settings.Version", version)} · {t.Format("Settings.UpdateAvailable", latest)}",
-            { Status: UpdateCheckStatus.Failed } =>
-                $"{t.Format("Settings.Version", version)} · {t.Get("Settings.UpdateCheckFailed")}",
-            _ => t.Format("Settings.Version", version),
-        };
+        var subtitle = t.Format("Settings.Version", version);
 
         Element? updateActions = null;
         if (updateCheck is not null)
         {
+            Element? statusBadge = updateCheck.Result switch
+            {
+                { Status: UpdateCheckStatus.UpToDate } result => HStack(6,
+                    Glyph("\uE930", 14).Foreground(Theme.Ref("SystemFillColorSuccessBrush")).VAlign(VerticalAlignment.Center),
+                    Caption(t.Format("Settings.UpToDate", result.LatestVersion ?? version))
+                        .Foreground(Theme.SecondaryText).TextTrimming(TextTrimming.CharacterEllipsis)
+                        .VAlign(VerticalAlignment.Center)).VAlign(VerticalAlignment.Center),
+                { Status: UpdateCheckStatus.UpdateAvailable, LatestVersion: { } latest } => HStack(6,
+                    Glyph("\uE7BA", 14).Foreground(Theme.Ref("SystemFillColorCautionBrush")).VAlign(VerticalAlignment.Center),
+                    Caption(t.Format("Settings.UpdateAvailable", latest))
+                        .Foreground(Theme.SecondaryText).TextTrimming(TextTrimming.CharacterEllipsis)
+                        .VAlign(VerticalAlignment.Center)).VAlign(VerticalAlignment.Center),
+                { Status: UpdateCheckStatus.Failed } => HStack(6,
+                    Glyph("\uEA39", 14).Foreground(Theme.Ref("SystemFillColorCriticalBrush")).VAlign(VerticalAlignment.Center),
+                    Caption(t.Get("Settings.UpdateCheckFailed"))
+                        .Foreground(Theme.SecondaryText).TextTrimming(TextTrimming.CharacterEllipsis)
+                        .VAlign(VerticalAlignment.Center)).VAlign(VerticalAlignment.Center),
+                _ => null,
+            };
+            Element? releaseLink = updateCheck.Result is { Status: UpdateCheckStatus.UpdateAvailable, ReleaseUrl: { } releaseUrl }
+                ? Link(t.Get("Settings.DownloadUpdate"), releaseUrl.AbsoluteUri).VAlign(VerticalAlignment.Center)
+                : null;
             var buttonLabel = t.Get(updateCheck.Checking ? "Settings.CheckingForUpdates" : "Settings.CheckForUpdates");
             var checkButton = Button(HStack(8, updateCheck.Checking ? BusyRing() : null, Body(buttonLabel)), updateCheck.Check)
                 .AutomationName(buttonLabel).CornerRadius(Radius).IsEnabled(!updateCheck.Checking)
                 .VAlign(VerticalAlignment.Center);
-            updateActions = updateCheck.Result is { Status: UpdateCheckStatus.UpdateAvailable, ReleaseUrl: { } releaseUrl }
-                ? HStack(8,
-                    Link(t.Get("Settings.DownloadUpdate"), releaseUrl.AbsoluteUri).VAlign(VerticalAlignment.Center),
-                    checkButton)
-                : checkButton;
+            updateActions = HStack(10, statusBadge, releaseLink, checkButton).VAlign(VerticalAlignment.Center);
         }
 
         var header = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
