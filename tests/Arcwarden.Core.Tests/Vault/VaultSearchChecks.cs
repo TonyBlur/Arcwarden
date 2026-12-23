@@ -73,7 +73,16 @@ internal static class VaultSearchChecks
         async Task Only(string text, int index) => Check((await Search(text)).SequenceEqual([ids[index]]), text);
         await Only("pine\tALICIA  Cafe", 0);
         await Only("aliCia 季度", 0);
+        await Only("alicia jdbg", 0);
         await Only("secondary Café", 0);
+        Check(ChinesePinyin.ContainsInitials("支付宝", "zfb")
+            && ChinesePinyin.ContainsInitials("微信", "wx")
+            && ChinesePinyin.ContainsInitials("招商银行", "zsyh")
+            && ChinesePinyin.ContainsInitials("招商银行", "zsyx")
+            && ChinesePinyin.ContainsInitials("哔哩哔哩", "blbl")
+            && !ChinesePinyin.ContainsInitials("支付宝", "wx")
+            && !ChinesePinyin.ContainsInitials("English Only", "en"),
+            "Chinese Pinyin initial search and polyphone matching");
         await Only("bücher.example.test", 0);
         await Only("xn--bcher-kva.example.test", 0);
         await Only("a1b2c3d4", 0);

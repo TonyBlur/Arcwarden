@@ -213,38 +213,42 @@ internal sealed partial class VaultWindow
         var assembly = typeof(VaultWindow).Assembly;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
             ?? assembly.GetName().Version?.ToString(3) ?? "—";
-        var header = HStack(12, Image(Logo).Width(28).Height(28).AccessibilityHidden().VAlign(VerticalAlignment.Center),
-            VStack(3, BodyStrong("Arcwarden"), Caption(t.Format("Settings.Version", version))
-                .Foreground(Theme.SecondaryText)).VAlign(VerticalAlignment.Center)).Margin(0, 10);
+        var subtitle = updateCheck?.Result switch
+        {
+            { Status: UpdateCheckStatus.UpToDate } result =>
+                $"{t.Format("Settings.Version", version)} · {t.Format("Settings.UpToDate", result.LatestVersion ?? version)}",
+            { Status: UpdateCheckStatus.UpdateAvailable, LatestVersion: { } latest } =>
+                $"{t.Format("Settings.Version", version)} · {t.Format("Settings.UpdateAvailable", latest)}",
+            { Status: UpdateCheckStatus.Failed } =>
+                $"{t.Format("Settings.Version", version)} · {t.Get("Settings.UpdateCheckFailed")}",
+            _ => t.Format("Settings.Version", version),
+        };
 
-        Element? updateSection = null;
+        Element? updateActions = null;
         if (updateCheck is not null)
         {
             var buttonLabel = t.Get(updateCheck.Checking ? "Settings.CheckingForUpdates" : "Settings.CheckForUpdates");
-            Element? statusElement = updateCheck.Result switch
-            {
-                { Status: UpdateCheckStatus.UpToDate } result =>
-                    SettingsDescription(t.Format("Settings.UpToDate", result.LatestVersion ?? version)),
-                { Status: UpdateCheckStatus.UpdateAvailable, LatestVersion: { } latest, ReleaseUrl: { } url } =>
-                    HStack(8,
-                        BodyStrong(t.Format("Settings.UpdateAvailable", latest)).VAlign(VerticalAlignment.Center),
-                        Link(t.Get("Settings.DownloadUpdate"), url.AbsoluteUri).VAlign(VerticalAlignment.Center)),
-                { Status: UpdateCheckStatus.Failed } =>
-                    SettingsDescription(t.Get("Settings.UpdateCheckFailed")),
-                _ => null,
-            };
-            updateSection = VStack(6,
-                Button(HStack(8, updateCheck.Checking ? BusyRing() : null, Body(buttonLabel)), updateCheck.Check)
-                    .AutomationName(buttonLabel).CornerRadius(Radius).IsEnabled(!updateCheck.Checking)
-                    .HAlign(HorizontalAlignment.Left),
-                statusElement).Margin(0, 6, 0, 0);
+            var checkButton = Button(HStack(8, updateCheck.Checking ? BusyRing() : null, Body(buttonLabel)), updateCheck.Check)
+                .AutomationName(buttonLabel).CornerRadius(Radius).IsEnabled(!updateCheck.Checking)
+                .VAlign(VerticalAlignment.Center);
+            updateActions = updateCheck.Result is { Status: UpdateCheckStatus.UpdateAvailable, ReleaseUrl: { } releaseUrl }
+                ? HStack(8,
+                    Link(t.Get("Settings.DownloadUpdate"), releaseUrl.AbsoluteUri).VAlign(VerticalAlignment.Center),
+                    checkButton)
+                : checkButton;
         }
+
+        var header = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+            Image(Logo).Width(28).Height(28).AccessibilityHidden().VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+            VStack(3, BodyStrong("Arcwarden"), Caption(subtitle).TextWrapping().TextTrimming(TextTrimming.None)
+                .Foreground(Theme.SecondaryText)).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
+            updateActions?.VAlign(VerticalAlignment.Center).Margin(0, 0, 4, 0).Grid(row: 0, column: 2))
+            .HAlign(HorizontalAlignment.Stretch).Margin(0, 10) with { ColumnSpacing = 12 };
 
         return Expander("Arcwarden", VStack(6,
                 SettingsDescription(t.Get("Settings.Copyright")),
                 Link(t.Get("Settings.SourceCode"), "https://github.com/TonyBlur/Arcwarden"),
-                Link(t.Get("Settings.MITLicense"), "https://github.com/TonyBlur/Arcwarden/blob/main/LICENSE"),
-                updateSection)
+                Link(t.Get("Settings.MITLicense"), "https://github.com/TonyBlur/Arcwarden/blob/main/LICENSE"))
                 .HAlign(HorizontalAlignment.Left).Margin(48, 0, 0, 0))
             .HeaderContent(header).CornerRadius(Radius).MinHeight(SettingsRowHeight).HAlign(HorizontalAlignment.Stretch)
             .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);

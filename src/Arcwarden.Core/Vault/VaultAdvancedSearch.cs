@@ -1,20 +1,11 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
-using Lunr;
-using LunrIndex = Lunr.Index;
 
 namespace Arcwarden.Core;
 
 public sealed partial class VaultSession
 {
-    private static readonly string[] AdvancedTextFields =
-        ["shortid", "name", "subtitle", "notes", "login.username", "fields_joined", "attachments_joined", "organizationid"];
-    private static readonly string[] AdvancedListFields = ["login.uris", "fields", "attachments"];
-    private static readonly string[] AdvancedFieldNames = [.. AdvancedTextFields, .. AdvancedListFields];
-    private static readonly Regex SearchAccents = new(@"[\u0300-\u036f]", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     private readonly SemaphoreSlim _advancedSearchGate = new(1);
     private int _advancedSearchGeneration;
     private AdvancedSearchWork? _advancedSearchWork;
@@ -22,7 +13,21 @@ public sealed partial class VaultSession
     private sealed record AdvancedSearchWork(VaultItems View, IReadOnlyList<VaultItem> Scope,
         Task<AdvancedSearchIndex?> Index, CancellationTokenSource Lifetime);
 
-    private sealed record AdvancedSearchIndex(LunrIndex Index, IReadOnlyList<VaultItem> Rows);
+    private sealed record AdvancedSearchIndex(VaultSearchEngine Engine, IReadOnlyList<VaultItem> Rows);
+
+    private sealed record AdvancedDocumentRow(
+        int Position,
+        string ShortId,
+        string Name,
+        string Subtitle,
+        string Notes,
+        string Username,
+        string FieldsJoined,
+        string AttachmentsJoined,
+        string OrganizationId,
+        string[] Uris,
+        string[] Fields,
+        string[] Attachments);
 
     internal static bool IsAdvancedSearch(string text) => text.Length > 1 && text[0] == '>';
 
@@ -58,8 +63,8 @@ public sealed partial class VaultSession
         string text, int generation, CancellationToken cancellation)
     {
         if (!IsCurrentSearchView(view)) return null;
-        var query = ParseAdvancedSearch(text);
-        if (query is null) return [];
+        var clauses = VaultSearchEngine.ParseQuery(text);
+        if (clauses is null) return [];
 
         AdvancedSearchWork work;
         lock (_state)
@@ -77,7 +82,7 @@ public sealed partial class VaultSession
                 var build = Task.Run(async () =>
                 {
                     await _advancedSearchGate.WaitAsync(buildCancellation).ConfigureAwait(false);
-                    try { return await BuildAdvancedIndexAsync(view, items, buildCancellation).ConfigureAwait(false); }
+                    try { return BuildAdvancedIndex(view, items, buildCancellation); }
                     finally { _advancedSearchGate.Release(); }
                 }, buildCancellation);
                 work = _advancedSearchWork = new(view, items, build, lifetime);
@@ -92,62 +97,32 @@ public sealed partial class VaultSession
         lock (_state)
             if (!ReferenceEquals(_advancedSearchWork, work) || !IsSearchViewCurrent(view)) return null;
 
-        var matches = new List<(int Position, double Score)>();
-        await foreach (var match in index.Index.Query(parsed =>
-        {
-            foreach (var clause in query.Clauses) parsed.AddClause(clause);
-        }, cancellation).ConfigureAwait(false))
-        {
-            if (int.TryParse(match.DocumentReference, NumberStyles.None, CultureInfo.InvariantCulture, out var position)
-                && position < index.Rows.Count)
-                matches.Add((position, match.Score));
-        }
-
-        matches.Sort(static (left, right) =>
-        {
-            var score = right.Score.CompareTo(left.Score);
-            return score != 0 ? score : left.Position.CompareTo(right.Position);
-        });
-        var results = matches.Select(match => index.Rows[match.Position]).ToArray();
+        var matches = index.Engine.Search(clauses, cancellation);
+        var results = new VaultItem[matches.Count];
+        for (var i = 0; i < matches.Count; i++)
+            results[i] = index.Rows[matches[i].Position];
         cancellation.ThrowIfCancellationRequested();
         lock (_state)
             return ReferenceEquals(_advancedSearchWork, work) && IsSearchViewCurrent(view) ? results : null;
     }
 
-    private static Query? ParseAdvancedSearch(string text)
-    {
-        try
-        {
-            var query = new QueryParser(NormalizeSearchAccents(text).ToLowerInvariant(), new Query(AdvancedFieldNames), CultureInfo.InvariantCulture).Parse();
-            // Lunr expands fuzzy terms before matching and does not observe cancellation within that expansion.
-            return query.Clauses.Count > 0 && query.Clauses.All(clause => clause.EditDistance <= 3) ? query : null;
-        }
-        catch (Exception error) when (error is QueryParserException or ArgumentException or InvalidOperationException or RegexMatchTimeoutException)
-        {
-            return null;
-        }
-    }
-
-    private async Task<AdvancedSearchIndex?> BuildAdvancedIndexAsync(VaultItems view, IReadOnlyList<VaultItem> items,
+    private AdvancedSearchIndex? BuildAdvancedIndex(VaultItems view, IReadOnlyList<VaultItem> items,
         CancellationToken cancellation)
     {
-        var builder = new Builder(new Pipeline(), new Pipeline(), new VaultSearchTokenizer());
-        foreach (var field in AdvancedTextFields)
-            builder.AddField(field, field switch { "shortid" => 100, "name" => 10, "subtitle" => 5, _ => 1 });
-        foreach (var field in AdvancedListFields)
-            builder.AddField(new Field<string[]>(field, field == "login.uris" ? 2 : 1));
+        var builder = new VaultSearchEngine.Builder(items.Count);
 
         // References are positions in the indexed rows. An index owns its row
         // order and can resolve matches without rescanning the source scope.
         var indexedRows = new List<VaultItem>(items.Count);
-        var documents = new List<Document>(32);
+        var documents = new List<AdvancedDocumentRow>(32);
         for (var cursor = 0; cursor < items.Count;)
         {
             if (!ReadSearchBatch(view, items, ref cursor, documents, IndexRow, cancellation)) return null;
-            foreach (var document in documents)
+            foreach (var doc in documents)
             {
                 cancellation.ThrowIfCancellationRequested();
-                await builder.Add(document, culture: CultureInfo.InvariantCulture, cancellationToken: cancellation).ConfigureAwait(false);
+                builder.AddDocument(doc.Position, doc.ShortId, doc.Name, doc.Subtitle, doc.Notes, doc.Username,
+                    doc.FieldsJoined, doc.AttachmentsJoined, doc.OrganizationId, doc.Uris, doc.Fields, doc.Attachments);
             }
             documents.Clear();
         }
@@ -155,7 +130,7 @@ public sealed partial class VaultSession
         cancellation.ThrowIfCancellationRequested();
         return IsCurrentSearchView(view) ? new AdvancedSearchIndex(builder.Build(), indexedRows) : null;
 
-        Document IndexRow(VaultItem item, JsonElement cipher, Func<byte[]?> openKey)
+        AdvancedDocumentRow IndexRow(VaultItem item, JsonElement cipher, Func<byte[]?> openKey)
         {
             var document = ReadAdvancedDocument(item, cipher, openKey, indexedRows.Count);
             indexedRows.Add(item);
@@ -163,63 +138,59 @@ public sealed partial class VaultSession
         }
     }
 
-    private Document ReadAdvancedDocument(VaultItem item, JsonElement cipher, Func<byte[]?> openKey, int position)
+    private AdvancedDocumentRow ReadAdvancedDocument(VaultItem item, JsonElement cipher, Func<byte[]?> openKey, int position)
     {
         Span<char> itemId = stackalloc char[32];
         _ = item.Id.TryFormat(itemId, out _, "N");
-        var document = new Document
-        {
-            ["id"] = position.ToString(CultureInfo.InvariantCulture),
-            ["shortid"] = new string(itemId[..8]),
-            ["name"] = item.Name,
-            ["login.username"] = item.UserName ?? "",
-            ["organizationid"] = item.OrganizationId?.ToString("D") ?? "",
-            ["subtitle"] = "",
-            ["notes"] = "",
-            ["fields"] = Array.Empty<string>(),
-            ["fields_joined"] = "",
-            ["attachments"] = Array.Empty<string>(),
-            ["attachments_joined"] = "",
-            ["login.uris"] = Array.Empty<string>(),
-        };
+        var shortId = new string(itemId[..8]);
+        var username = item.UserName ?? "";
+        var organizationId = item.OrganizationId?.ToString("D") ?? "";
+        var subtitle = "";
+        var notes = "";
+        var fields = Array.Empty<string>();
+        var fieldsJoined = "";
+        var attachments = Array.Empty<string>();
+        var attachmentsJoined = "";
+        var uris = Array.Empty<string>();
 
         var type = cipher.Number("type");
-        if (!CanSearchItemContent(cipher, type) || openKey() is not { } key) return document;
-
-        try
+        if (CanSearchItemContent(cipher, type) && openKey() is { } key)
         {
-            using var content = OpenCipherContent(cipher, key, type);
-            var canViewSecrets = CanViewPasswords(cipher);
-            var subtitle = type == 1 ? item.UserName : SearchSubtitle(content, type, canViewSecrets);
-            document["subtitle"] = (type == 3 ? subtitle?.Replace("*", "") : subtitle) ?? "";
-            document["notes"] = ReadSearchText(content, content.Properties.Text("notes")) ?? "";
-            if (type == 1)
-                document["login.uris"] = AdvancedUriTokens(content, _accountSecurityVersion >= 2 && !content.IsBlob, item.Website);
-
-            var fields = new List<string>();
-            foreach (var field in content.Properties.Array("fields"))
+            try
             {
-                if (ReadSearchText(content, field.Text("name")) is { Length: > 0 } name) fields.Add(name);
-                if (OptionalNumber(field, "type") == (int)VaultFieldType.Text
-                    && ReadSearchText(content, field.Text("value")) is { Length: > 0 } value) fields.Add(value);
-            }
-            document["fields"] = fields.ToArray();
-            document["fields_joined"] = string.Join(' ', fields);
+                using var content = OpenCipherContent(cipher, key, type);
+                var canViewSecrets = CanViewPasswords(cipher);
+                var rawSubtitle = type == 1 ? item.UserName : SearchSubtitle(content, type, canViewSecrets);
+                subtitle = (type == 3 ? rawSubtitle?.Replace("*", "") : rawSubtitle) ?? "";
+                notes = ReadSearchText(content, content.Properties.Text("notes")) ?? "";
+                if (type == 1)
+                    uris = AdvancedUriTokens(content, _accountSecurityVersion >= 2 && !content.IsBlob, item.Website);
 
-            if (canViewSecrets)
-            {
-                var attachments = cipher.Array("attachments").Where(value => ValidAttachmentId(value.Text("id")))
-                    .Select(value => ReadSearchText(content, value.Text("fileName"), separatelyEncrypted: true))
-                    .OfType<string>().Where(name => name.Length > 0).ToArray();
-                document["attachments"] = attachments;
-                document["attachments_joined"] = string.Join(' ',
-                    attachments.Select(name => name.LastIndexOf('.') is var dot && dot >= 0 ? name[..dot] : name));
+                var fieldList = new List<string>();
+                foreach (var field in content.Properties.Array("fields"))
+                {
+                    if (ReadSearchText(content, field.Text("name")) is { Length: > 0 } name) fieldList.Add(name);
+                    if (OptionalNumber(field, "type") == (int)VaultFieldType.Text
+                        && ReadSearchText(content, field.Text("value")) is { Length: > 0 } value) fieldList.Add(value);
+                }
+                fields = fieldList.ToArray();
+                fieldsJoined = string.Join(' ', fields);
+
+                if (canViewSecrets)
+                {
+                    attachments = cipher.Array("attachments").Where(value => ValidAttachmentId(value.Text("id")))
+                        .Select(value => ReadSearchText(content, value.Text("fileName"), separatelyEncrypted: true))
+                        .OfType<string>().Where(name => name.Length > 0).ToArray();
+                    attachmentsJoined = string.Join(' ',
+                        attachments.Select(name => name.LastIndexOf('.') is var dot && dot >= 0 ? name[..dot] : name));
+                }
             }
+            catch (Exception error) when (error is CryptographicException or FormatException or BitwardenException or VaultInputException
+                or ArgumentException) { }
         }
-        catch (Exception error) when (error is CryptographicException or FormatException or BitwardenException or VaultInputException
-            or ArgumentException or RegexMatchTimeoutException) { }
 
-        return document;
+        return new(position, shortId, item.Name, subtitle, notes, username, fieldsJoined, attachmentsJoined,
+            organizationId, uris, fields, attachments);
     }
 
     private static string[] AdvancedUriTokens(CipherContent content, bool requireChecksum, string? legacyWebsite)
@@ -272,18 +243,5 @@ public sealed partial class VaultSession
         var port = authority[(colon + 1)..];
         return ushort.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && uri.Port == parsed
             ? parsed.ToString(CultureInfo.InvariantCulture) : null;
-    }
-
-    private static string NormalizeSearchAccents(string value) =>
-        SearchAccents.Replace(value.Normalize(NormalizationForm.FormD), "");
-
-    private sealed class VaultSearchTokenizer : ITokenizer
-    {
-        private readonly Tokenizer _tokenizer = new();
-
-        public IEnumerable<Token> Tokenize(object value, TokenMetadata metadata, CultureInfo culture,
-            Func<char, bool>? separator = null) => value is string[] items
-                ? items.Select(item => new Token(NormalizeSearchAccents(item).ToLower(culture), metadata))
-                : _tokenizer.Tokenize(value is string text ? NormalizeSearchAccents(text) : value, metadata, culture, separator);
     }
 }

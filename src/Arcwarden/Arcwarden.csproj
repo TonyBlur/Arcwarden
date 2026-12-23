@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>0.41.0</Version>
+    <Version>0.42.0</Version>
     <TargetFramework>net11.0-windows10.0.22621.0</TargetFramework>
     <Platforms>x64</Platforms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -28,7 +28,6 @@
     <EmbeddedResource Include="Strings/**/App.resw" WithCulture="false"
                       LogicalName="Arcwarden.Strings/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))App.resw" />
     <None Include="../../licenses/BouncyCastle.Cryptography.md" Link="licenses/BouncyCastle.Cryptography.md" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../licenses/LunrCore.txt" Link="licenses/LunrCore.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../licenses/zxcvbn-core.txt" Link="licenses/zxcvbn-core.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../licenses/SSH.NET.txt" Link="licenses/SSH.NET.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />

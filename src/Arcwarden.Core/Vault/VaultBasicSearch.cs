@@ -28,7 +28,8 @@ internal sealed class VaultBasicSearch
         return true;
     }
 
-    private static bool Contains(string? text, string term) => text is not null && Compare.IndexOf(text, term, Options) >= 0;
+    private static bool Contains(string? text, string term) => text is not null
+        && (Compare.IndexOf(text, term, Options) >= 0 || ChinesePinyin.ContainsInitials(text, term));
 
     private static bool HasIdPrefix(Guid id, string term)
     {

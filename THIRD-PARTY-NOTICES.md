@@ -12,7 +12,6 @@ Arcwarden is licensed under the [MIT License](LICENSE). It incorporates or depen
 | **ASP.NET Core SignalR Client** | MIT | <https://github.com/dotnet/aspnetcore> |
 | **System.Formats.Cbor** | MIT | <https://github.com/dotnet/runtime> |
 | **BouncyCastle.Cryptography** | MIT | <https://www.bouncycastle.org/csharp/> ([licenses/BouncyCastle.Cryptography.md](licenses/BouncyCastle.Cryptography.md)) |
-| **LunrCore** | Apache-2.0 | <https://github.com/bleroy/lunr-core> ([licenses/LunrCore.txt](licenses/LunrCore.txt)) |
 | **SSH.NET** | MIT | <https://github.com/sshnet/SSH.NET> ([licenses/SSH.NET.txt](licenses/SSH.NET.txt)) |
 | **zxcvbn-core** | MIT | <https://github.com/trichards57/zxcvbn-cs> ([licenses/zxcvbn-core.txt](licenses/zxcvbn-core.txt)) |
 
