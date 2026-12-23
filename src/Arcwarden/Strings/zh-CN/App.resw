@@ -2801,10 +2801,10 @@
     <value>正在检查更新…</value>
   </data>
   <data name="Settings.UpToDate" xml:space="preserve">
-    <value>当前已是最新版本（{0}）。</value>
+    <value>当前已是最新版本（{0}）</value>
   </data>
   <data name="Settings.UpdateAvailable" xml:space="preserve">
-    <value>发现新版本 Arcwarden {0}。</value>
+    <value>发现新版本 Arcwarden {0}</value>
   </data>
   <data name="Settings.DownloadUpdate" xml:space="preserve">
     <value>查看发布页</value>
@@ -2837,7 +2837,7 @@
     <value>与浏览器扩展同步锁定状态</value>
   </data>
   <data name="Settings.BrowserLockSyncHint" xml:space="preserve">
-    <value>与已连接的 Bitwarden 浏览器扩展保持密码库锁定和解锁状态同步。</value>
+    <value>与已连接的 Bitwarden 浏览器扩展保持密码库锁定和解锁状态同步（需同时在扩展中开启「与桌面同步解锁」）。</value>
   </data>
   <data name="FileTransfer.AwaitingServer" xml:space="preserve">
     <value>等待服务器确认</value>

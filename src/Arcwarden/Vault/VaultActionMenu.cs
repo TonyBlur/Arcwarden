@@ -35,24 +35,21 @@ internal sealed partial class VaultWindow
 
     private static void ApplyAccountMenuMaterial(Flyout flyout, Preferences preferences)
     {
-        // Keep the account switcher inside the window visual tree so FlyoutPresenter
-        // backdrop, shadow, and close animations stay synchronized with zero snap-off.
-        if (!flyout.ShouldConstrainToRootBounds)
+        // WinUI fixes the popup's window mode the first time it opens.
+        // Keep ShouldConstrainToRootBounds = false so Mica / Desktop Acrylic backdrops render natively.
+        if (flyout.ShouldConstrainToRootBounds)
         {
-            try { flyout.ShouldConstrainToRootBounds = true; }
+            try { flyout.ShouldConstrainToRootBounds = false; }
             catch (System.Runtime.InteropServices.COMException) { }
         }
-        if (flyout.SystemBackdrop is not null)
-        {
-            try { flyout.SystemBackdrop = null; }
-            catch (System.Runtime.InteropServices.COMException) { }
-        }
-        var background = preferences.Material == Material.Solid
-            ? "SolidBackgroundFillColorBaseBrush" : "AcrylicInAppFillColorDefaultBrush";
+        var useBackdrop = !flyout.ShouldConstrainToRootBounds && preferences.Material != Material.Solid;
+        try { flyout.SystemBackdrop = useBackdrop ? preferences.CreateBackdrop() : null; }
+        catch (System.Runtime.InteropServices.COMException) { }
+        var background = !useBackdrop
+            ? "SolidBackgroundFillColorBaseBrush" : "DesktopAcrylicTransparentBrush";
         flyout.FlyoutPresenterStyle = (Style)XamlReader.Load($$"""
             <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                   TargetType="FlyoutPresenter"
-                   BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
+                   TargetType="FlyoutPresenter">
                 <Setter Property="Background" Value="{ThemeResource {{background}}}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
                 <Setter Property="BorderThickness" Value="1" />

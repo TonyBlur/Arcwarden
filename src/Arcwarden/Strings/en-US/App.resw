@@ -2841,10 +2841,10 @@
     <value>Checking for updates…</value>
   </data>
   <data name="Settings.UpToDate" xml:space="preserve">
-    <value>You are using the latest version ({0}).</value>
+    <value>You are using the latest version ({0})</value>
   </data>
   <data name="Settings.UpdateAvailable" xml:space="preserve">
-    <value>Arcwarden {0} is available.</value>
+    <value>Arcwarden {0} is available</value>
   </data>
   <data name="Settings.DownloadUpdate" xml:space="preserve">
     <value>View release</value>
@@ -2877,7 +2877,7 @@
     <value>Sync lock status with browser extension</value>
   </data>
   <data name="Settings.BrowserLockSyncHint" xml:space="preserve">
-    <value>Keep vault lock and unlock states synchronized with connected Bitwarden browser extensions.</value>
+    <value>Keep vault lock and unlock states synchronized with connected Bitwarden browser extensions (requires enabling Synchronize unlock with desktop in the extension).</value>
   </data>
   <data name="FileTransfer.AwaitingServer" xml:space="preserve">
     <value>Waiting for the server</value>
