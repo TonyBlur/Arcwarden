@@ -115,32 +115,32 @@ function Get-ArcwardenPackage {
         Where-Object PackageFamilyName -EQ $family
 }
 
+$getRunningFor = {
+    param($package)
+    if (!$package -or !$package.InstallLocation) { return @() }
+    $installPrefix = $package.InstallLocation.TrimEnd('\') + '\'
+    @(Get-Process -Name 'Arcwarden' -ErrorAction SilentlyContinue | Where-Object {
+        try { $_.Path -and $_.Path.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase) }
+        catch { $false }
+    })
+}
+
 $packages = @(Get-ArcwardenPackage)
-$operation = if ($packages.Count) { 'Uninstall and remove local data and browser registrations' }
+$hasRunning = ($packages | ForEach-Object { & $getRunningFor $_ }).Count -gt 0
+$operation = if ($packages.Count -and $hasRunning) { 'Close running Arcwarden, uninstall, and remove local data and browser registrations' }
+    elseif ($packages.Count) { 'Uninstall and remove local data and browser registrations' }
     else { 'Remove remaining browser registrations' }
 if (!$PSCmdlet.ShouldProcess($family, $operation)) { return }
 
-# Close running processes for the target package channel when confirmed by the user.
+# Close running processes for the target package channel.
 foreach ($package in $packages) {
-    if (!$package.InstallLocation) { continue }
-    $installPrefix = $package.InstallLocation.TrimEnd('\') + '\'
-    $getRunning = {
-        @(Get-Process -Name 'Arcwarden' -ErrorAction SilentlyContinue | Where-Object {
-            try { $_.Path -and $_.Path.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase) }
-            catch { $false }
-        })
-    }
-    $running = & $getRunning
+    $running = & $getRunningFor $package
     if ($running.Count -gt 0) {
-        if (!$PSCmdlet.ShouldProcess("Arcwarden $($package.Version)", 'Close running Arcwarden process(es) before uninstalling')) {
-            Write-Output 'Uninstall canceled. Close Arcwarden from the system tray and run Uninstall.ps1 again.'
-            return
-        }
         foreach ($proc in $running) {
-            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            Stop-Process -Id $proc.Id -Force -Confirm:$false -ErrorAction SilentlyContinue
         }
         $deadline = [DateTime]::UtcNow.AddSeconds(5)
-        while ((& $getRunning).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
+        while ((& $getRunningFor $package).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
             Start-Sleep -Milliseconds 150
         }
     }

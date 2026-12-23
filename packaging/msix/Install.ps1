@@ -60,9 +60,21 @@ if ($installed -and [version]$installed.Version -eq [version]$identity.Version -
     return
 }
 
+$getRunning = {
+    if (!$installed -or !$installed.InstallLocation) { return @() }
+    $installPrefix = $installed.InstallLocation.TrimEnd('\') + '\'
+    @(Get-Process -Name 'Arcwarden' -ErrorAction SilentlyContinue | Where-Object {
+        try { $_.Path -and $_.Path.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase) }
+        catch { $false }
+    })
+}
+$running = & $getRunning
+
 $store = "Cert:\LocalMachine\TrustedPeople\$($certificate.Thumbprint)"
 $needsTrust = !(Test-Path -LiteralPath $store)
-$action = if ($needsTrust) { 'Trust the public signing certificate on this PC and install for the current user' }
+$action = if ($needsTrust -and $running.Count -gt 0) { 'Close running Arcwarden, trust the public signing certificate on this PC, and install for the current user' }
+    elseif ($needsTrust) { 'Trust the public signing certificate on this PC and install for the current user' }
+    elseif ($running.Count -gt 0) { 'Close running Arcwarden and upgrade for the current user' }
     else { 'Install for the current user' }
 $target = "Arcwarden $($identity.Version) ($($certificate.Subject), $($certificate.Thumbprint))"
 if (!$PSCmdlet.ShouldProcess($target, $action)) { return }
@@ -85,34 +97,21 @@ try { $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
     }
 }
 
-if ($installed -and $installed.InstallLocation) {
-    $installPrefix = $installed.InstallLocation.TrimEnd('\') + '\'
-    $getRunning = {
-        @(Get-Process -Name 'Arcwarden' -ErrorAction SilentlyContinue | Where-Object {
-            try { $_.Path -and $_.Path.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase) }
-            catch { $false }
-        })
+$running = & $getRunning
+if ($running.Count -gt 0) {
+    foreach ($proc in $running) {
+        Stop-Process -Id $proc.Id -Force -Confirm:$false -ErrorAction SilentlyContinue
     }
-    $running = & $getRunning
-    if ($running.Count -gt 0) {
-        if (!$PSCmdlet.ShouldProcess("Arcwarden $($installed.Version)", 'Close running Arcwarden process(es) before upgrading')) {
-            Write-Output 'Upgrade canceled. Close Arcwarden from the system tray and run Install.ps1 again.'
-            return
-        }
-        foreach ($proc in $running) {
-            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-        }
-        $deadline = [DateTime]::UtcNow.AddSeconds(5)
-        while ((& $getRunning).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
-            Start-Sleep -Milliseconds 150
-        }
-        if ((& $getRunning).Count -gt 0) {
-            throw 'Arcwarden is still running. Quit Arcwarden from the system tray and run Install.ps1 again.'
-        }
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ((& $getRunning).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 150
+    }
+    if ((& $getRunning).Count -gt 0) {
+        throw 'Arcwarden is still running. Quit Arcwarden from the system tray and run Install.ps1 again.'
     }
 }
 
-Add-AppxPackage -Path $msix
+Add-AppxPackage -Path $msix -Confirm:$false
 $installed = Get-AppxPackage -Name $channel.Name | Where-Object PackageFamilyName -EQ $channel.Family
 if (!$installed -or [version]$installed.Version -ne [version]$identity.Version) {
     throw 'Windows did not register the requested version of Arcwarden from GitHub.'
