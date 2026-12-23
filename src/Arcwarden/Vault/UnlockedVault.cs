@@ -532,7 +532,7 @@ internal sealed partial class VaultWindow
                     new VaultItemDetailsProps(t, selected, vault, Props.Session, Props.Account, Props.Busy, Props.Copy, Props.Notify,
                         () => ClosePane(() => { select(null); ReleasePane(); }),
                         () => OpenEditor(selected), () => OpenEditor(selected, clone: true), () => Delete([selected]), () => OpenHistory(selected.Id),
-                        () => View(selected), () => Share(selected), change => RequestMutation([selected], change)));
+                        () => View(selected), () => Share(selected), change => RequestMutation([selected], change), Props.Generator.Theme));
 
             var syncLabel = Props.Syncing ? t.Get("Vault.Syncing") : t.Get("Common.Sync");
             var lastSync = Props.Session.LastSynced.ToLocalTime().ToString("HH:mm");

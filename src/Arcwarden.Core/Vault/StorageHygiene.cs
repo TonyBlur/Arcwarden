@@ -42,6 +42,8 @@ public static class StorageHygiene
             ref removedTemp, ref removedOrphans, removeWhenEmpty: true);
         PruneDirectory(Path.Combine(root, "avatars"), cutoff, fileName => IsOrphanAvatarFile(fileName, activeAvatars),
             ref removedTemp, ref removedOrphans, removeWhenEmpty: true);
+        PruneDirectory(Path.Combine(root, "hello"), cutoff, fileName => IsOrphanHelloFile(fileName, activeBindings),
+            ref removedTemp, ref removedOrphans, removeWhenEmpty: true);
         var removedCaches = TryDeleteTreeWithoutReparsePoints(Path.Combine(root, "DuoWebView")) ? 1 : 0;
 
         return new(removedTemp, removedOrphans, removedCaches);
@@ -124,6 +126,14 @@ public static class StorageHygiene
         if (!span.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return false;
         span = span[..^".png".Length];
         return IsHexHash(span, 32) && !activeAvatars.Contains(span.ToString());
+    }
+
+    private static bool IsOrphanHelloFile(string name, HashSet<string> activeBindings)
+    {
+        ReadOnlySpan<char> span = name;
+        if (!span.EndsWith(".hello", StringComparison.OrdinalIgnoreCase)) return false;
+        span = span[..^".hello".Length];
+        return IsHexHash(span, 64) && !activeBindings.Contains(span.ToString());
     }
 
     private static bool IsHexHash(ReadOnlySpan<char> value, int expectedLength)

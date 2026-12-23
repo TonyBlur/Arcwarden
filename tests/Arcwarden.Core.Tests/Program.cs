@@ -19,6 +19,7 @@ var suites = new (string Name, Func<Task> Run)[]
     (nameof(DeviceLoginChecks), DeviceLoginChecks.RunAsync),
     Synchronous(nameof(AccountFingerprintChecks), AccountFingerprintChecks.Run),
     Synchronous(nameof(TotpCompatibilityChecks), TotpCompatibilityChecks.Run),
+    Synchronous(nameof(QrCodeChecks), QrCodeChecks.Run),
     (nameof(AttachmentChecks), AttachmentChecks.RunAsync),
     Synchronous(nameof(WebAuthnTwoStepChecks), WebAuthnTwoStepChecks.Run),
     (nameof(LoginVerificationChecks), LoginVerificationChecks.RunAsync),
@@ -67,6 +68,7 @@ var suites = new (string Name, Func<Task> Run)[]
     (nameof(AliasGeneratorChecks), AliasGeneratorChecks.RunAsync),
     (nameof(GeneratorOptionsChecks), GeneratorOptionsChecks.RunAsync),
     Synchronous(nameof(StorageHygieneChecks), StorageHygieneChecks.Run),
+    Synchronous(nameof(RestartHelloChecks), RestartHelloChecks.Run),
     (nameof(StabilityHardeningChecks), StabilityHardeningChecks.RunAsync),
     (nameof(ItemTypeConversionChecks), ItemTypeConversionChecks.RunAsync),
 };

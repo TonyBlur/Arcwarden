@@ -15,8 +15,8 @@ internal sealed partial class VaultWindow
     private const string HelloGlyph = "\uE928";
     private const double SettingsRowHeight = 72;
 
-    private sealed record SecuritySettings(bool HelloEnabled, bool PinEnabled, bool PinEnrollmentBlocked, bool Idle, bool Unlocked,
-        int Revision, Action<bool> ChangeHello, Action<bool> ChangePin, Action ChangeShortcut,
+    private sealed record SecuritySettings(bool HelloEnabled, bool HelloRestartEnabled, bool PinEnabled, bool PinEnrollmentBlocked, bool Idle, bool Unlocked,
+        int Revision, Action<bool> ChangeHello, Action<bool> ChangeHelloRestart, Action<bool> ChangePin, Action ChangeShortcut,
         SessionTimeoutSettings Timeout, SessionTimeoutPolicy TimeoutPolicy,
         Action<Func<SessionTimeoutSettings, SessionTimeoutSettings>> SaveTimeout,
         bool CapturePolicyFailed, int CaptureRevision, Action<bool> ChangeScreenCapture, Action ReviewDeviceLogins,
@@ -147,6 +147,10 @@ internal sealed partial class VaultWindow
                     t.Get("Settings.WindowsHelloStartupHint"),
                     Switch(t.Get("Accounts.UnlockWithWindowsHello"), security.HelloEnabled, security.ChangeHello)
                         .IsEnabled(canEditSecurity).WithKey($"hello-{security.Revision}")),
+                !security.HelloEnabled ? null : Row(HelloGlyph, t.Get("Settings.UnlockWithHelloOnRestart"),
+                    t.Get(timeout.SignsOut ? "Settings.UnlockWithHelloOnRestartSignOutHint" : "Settings.UnlockWithHelloOnRestartHint"),
+                    Switch(t.Get("Settings.UnlockWithHelloOnRestart"), security.HelloRestartEnabled, security.ChangeHelloRestart)
+                        .IsEnabled(canEditSecurity && !timeout.SignsOut).WithKey($"hello-restart-{security.Revision}")),
                 Row("\uE722", t.Get("Settings.AllowScreenCapture"),
                     security.CapturePolicyFailed
                         ? t.Get("Settings.ScreenCaptureSettingFailed")

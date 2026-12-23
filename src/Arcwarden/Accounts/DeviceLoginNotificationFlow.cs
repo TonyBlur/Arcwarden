@@ -42,6 +42,11 @@ internal sealed partial class VaultWindow
                     {
                         if (isCurrent()) manager.ShowResult(t.Get("DeviceLogin.Title"), t.Get("DeviceLogin.ResponseUnconfirmed"));
                     }
+                    catch (Exception error)
+                    {
+                        CrashGuard.Record(error, "DeviceLoginNotificationFlow.Respond");
+                        if (isCurrent()) manager.ShowResult(t.Get("DeviceLogin.Title"), t.Get("DeviceLogin.ResponseUnconfirmed"));
+                    }
                     if (isCurrent()) refresh();
                 });
         }

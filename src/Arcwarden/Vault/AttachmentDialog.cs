@@ -68,21 +68,26 @@ internal sealed partial class VaultWindow
                 }
             }
 
+            async Task UploadFile(string path, CancellationToken cancellation)
+            {
+                if (Props.Session.ReadAttachments(Props.Item.Id).Any(attachment => attachment.Name == Path.GetFileName(path)))
+                {
+                    Props.Notify(t.Get("Attachments.DuplicateAttachmentName"), InfoBarSeverity.Error);
+                    return;
+                }
+                var name = Path.GetFileName(path);
+                using var progress = Track(name, cancellation);
+                await Props.Session.AddAttachmentAsync(Props.Item.Id, path, cancellation, progress);
+                await Props.Session.SyncAsync(cancellation);
+                Props.Notify(t.Get("Attachments.AttachmentUploaded"), InfoBarSeverity.Success);
+            }
+
             async Task Upload(CancellationToken cancellation)
             {
                 var picker = new FileOpenPicker(window!.AppWindow.Id);
                 picker.FileTypeFilter.Add("*");
                 if (await picker.PickSingleFileAsync() is not { } file || cancellation.IsCancellationRequested) return;
-                if (Props.Session.ReadAttachments(Props.Item.Id).Any(attachment => attachment.Name == Path.GetFileName(file.Path)))
-                {
-                    Props.Notify(t.Get("Attachments.DuplicateAttachmentName"), InfoBarSeverity.Error);
-                    return;
-                }
-                var name = Path.GetFileName(file.Path);
-                using var progress = Track(name, cancellation);
-                await Props.Session.AddAttachmentAsync(Props.Item.Id, file.Path, cancellation, progress);
-                await Props.Session.SyncAsync(cancellation);
-                Props.Notify(t.Get("Attachments.AttachmentUploaded"), InfoBarSeverity.Success);
+                await UploadFile(file.Path, cancellation);
             }
 
             async Task Download(VaultAttachment attachment, CancellationToken cancellation)
@@ -133,7 +138,16 @@ internal sealed partial class VaultWindow
                     ? FileTransferStatus.View(t, current.Value, current.Name)
                     : HStack(8, BusyRing(), Description(t.Get("Attachments.WorkingOnAttachment"))),
                 Props.Item.CanEditAttachments && list is not null
-                    ? IconButton(t.Get("Attachments.AddAttachment"), "\uE710", () => Run(Upload)).IsEnabled(!busy) : null,
+                    ? Border(VStack(6,
+                        IconButton(t.Get("Attachments.AddAttachment"), "\uE710", () => Run(Upload)).IsEnabled(!busy),
+                        Caption(t.Get("Attachments.DropFilesHint")).Foreground(Theme.SecondaryText)))
+                        .Padding(10).CornerRadius(Radius)
+                        .Background(Theme.Ref("CardBackgroundFillColorSecondaryBrush"))
+                        .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"))
+                        .Set(control => FileDropZone.Attach(control,
+                            () => Props.Item.CanEditAttachments && list is not null && !busy && !Props.Session.IsOffline,
+                            () => t.Get("Attachments.DropToAttach"),
+                            paths => { if (paths.Length > 0) Run(ct => UploadFile(paths[0], ct)); })) : null,
                 list is null ? Description(t.Get("Attachments.AttachmentsCouldNotBeRead")) :
                 list.Count == 0 ? Description(t.Get("Attachments.NoAttachments")) :
                 ScrollView(VStack(8, list.Select(attachment => (Element)Grid(

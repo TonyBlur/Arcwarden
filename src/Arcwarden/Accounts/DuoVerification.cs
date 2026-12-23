@@ -131,6 +131,11 @@ internal static class DuoVerification
                 {
                     Finish(null, new Failed(true));
                 }
+                catch (Exception error)
+                {
+                    CrashGuard.Record(error, "DuoVerification.Loaded");
+                    Finish(null, new Failed(true));
+                }
             };
 
             return browser;

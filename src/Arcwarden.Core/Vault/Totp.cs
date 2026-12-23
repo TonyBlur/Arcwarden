@@ -13,6 +13,31 @@ internal static class Totp
 
     public static TotpCode? Generate(string input, DateTimeOffset now) => Generate(input, now, strictImport: false);
 
+    public static string? BuildOtpAuthUri(string input, string? issuer, string? accountName)
+    {
+        var trimmed = input.Trim();
+        if (trimmed.Length is 0 or > 4096) return null;
+        if (Generate(trimmed, DateTimeOffset.UnixEpoch, strictImport: true) is null) return null;
+        if (trimmed.StartsWith("otpauth://", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("steam://", StringComparison.OrdinalIgnoreCase))
+            return trimmed;
+
+        var cleanSecret = new string(trimmed.Where(ch => !char.IsWhiteSpace(ch) && ch != '-').Select(char.ToUpperInvariant).ToArray());
+        if (cleanSecret.Length == 0) return null;
+
+        var cleanIssuer = issuer?.Trim() ?? "";
+        var cleanAccount = accountName?.Trim() ?? "";
+        var label = (cleanIssuer.Length, cleanAccount.Length) switch
+        {
+            (> 0, > 0) => $"{Uri.EscapeDataString(cleanIssuer)}:{Uri.EscapeDataString(cleanAccount)}",
+            (> 0, 0) => Uri.EscapeDataString(cleanIssuer),
+            (0, > 0) => Uri.EscapeDataString(cleanAccount),
+            _ => "Account",
+        };
+        var suffix = cleanIssuer.Length > 0 ? $"&issuer={Uri.EscapeDataString(cleanIssuer)}" : "";
+        return $"otpauth://totp/{label}?secret={Uri.EscapeDataString(cleanSecret)}{suffix}";
+    }
+
     internal static bool CanImportSecret(string input) => Generate(input, DateTimeOffset.UnixEpoch, strictImport: true) is not null;
 
     private static TotpCode? Generate(string input, DateTimeOffset now, bool strictImport)

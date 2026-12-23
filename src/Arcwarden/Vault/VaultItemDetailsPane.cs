@@ -15,7 +15,7 @@ internal sealed partial class VaultWindow
 {
     private sealed record VaultItemDetailsProps(UiText Text, VaultItem Item, VaultItems Vault, VaultSession Session, AccountProfile Account,
         bool Busy, Action<string> Copy, Action<string, InfoBarSeverity> Notify, Action Close, Action Edit, Action CloneItem,
-        Action Delete, Action History, Action Authorize, Action Share, Action<VaultMutation> Mutate);
+        Action Delete, Action History, Action Authorize, Action Share, Action<VaultMutation> Mutate, ElementTheme Theme);
 
     private sealed class VaultItemDetailsPane : Component<VaultItemDetailsProps>
     {
@@ -24,6 +24,8 @@ internal sealed partial class VaultWindow
             var t = Props.Text;
             var item = Props.Item;
             var vault = Props.Vault;
+            var (totpQr, setTotpQr) = UseState<string?>(null);
+            UseEffect(() => setTotpQr(null), item.Id, item.Modified);
             var folder = vault.Folders.FirstOrDefault(value => value.Id == item.FolderId)?.Name;
             VaultItemDetails? data = null;
             if (item.CanRead)
@@ -116,7 +118,18 @@ internal sealed partial class VaultWindow
                 itemFields.Length == 0 ? null : Surface(VStack(12,
                     Caption(item.Type == 1 ? t.Get("Vault.LoginCredentials") : ItemKind(t, item.Type)).Foreground(Theme.SecondaryText),
                     VStack(12, itemFields))),
-                item.HasTotp ? VerificationCodeCard(t, Props.Session, item, Props.Copy) : null,
+                item.HasTotp ? VerificationCodeCard(t, Props.Session, item, Props.Copy, showQr: item.CanReadSensitive ? () =>
+                {
+                    try
+                    {
+                        if (Props.Session.ReadTotpUri(item.Id) is { } uri) setTotpQr(uri);
+                        else Props.Notify(t.Get("Vault.VerificationCodeIsUnavailable"), InfoBarSeverity.Error);
+                    }
+                    catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException)
+                    {
+                        Props.Notify(t.Get("Vault.VerificationCodeIsUnavailable"), InfoBarSeverity.Error);
+                    }
+                } : null) : null,
                 websites.Length == 0 ? null : Surface(VStack(12, websites)),
                 data?.Passkeys is not { Count: > 0 } passkeys ? null : Surface(VStack(8,
                     Caption(t.Get("Vault.Passkeys")).Foreground(Theme.SecondaryText),
@@ -127,7 +140,7 @@ internal sealed partial class VaultWindow
                     Caption(t.Get("Vault.CustomFields")).Foreground(Theme.SecondaryText), VStack(12, customFields))),
                 item.HasPasswordHistory ? IconButton(historyLabel, "\uE81C", Props.History) : null,
                 metadataLines.Count == 0 ? null : VStack(3, metadataLines.ToArray()).Margin(2, 4, 2, 0));
-            return ItemPane(t.Format("Vault.ViewItem", t.InSentence(ItemKind(t, item.Type))), details,
+            var pane = ItemPane(t.Format("Vault.ViewItem", t.InSentence(ItemKind(t, item.Type))), details,
                 HStack(4,
                     !item.IsDeleted && item.CanFavorite
                         ? ActionGlyph(item.Favorite ? t.Get("Vault.RemoveFromFavorites") : t.Get("Editor.Favorite"),
@@ -149,6 +162,11 @@ internal sealed partial class VaultWindow
                                 () => Props.Mutate(item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive)).IsEnabled(!Props.Busy) : null,
                         item.CanDelete ? DeleteButton(t, Props.Delete, !Props.Busy, iconOnly: true, permanent: item.IsDeleted) : null)
                         .Grid(row: 0, column: 1)));
+            return totpQr is null ? pane : Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+                pane,
+                QrCodeDialog.Create(t, t.Get("QrCode.TotpTitle"), item.Name, t.Get("QrCode.TotpHint"),
+                    totpQr, t.Get("QrCode.CopySetupUri"), Props.Copy, Props.Theme, () => setTotpQr(null),
+                    canShow: () => Props.Session.IsUnlocked));
         }
     }
 

@@ -471,6 +471,25 @@ public sealed partial class VaultSession : IDisposable
         }
     }
 
+    public string? ReadTotpUri(Guid id)
+    {
+        lock (_state)
+        {
+            var cipher = FindCipher(id);
+            if (!CanReadSecrets(cipher) || cipher.Number("type") != 1 || _key?.Open() is not { } vaultKey) return null;
+            try
+            {
+                using var content = OpenCipherContent(cipher, vaultKey, 1);
+                var secret = content.Read(content.TypeData(1).Text("totp"));
+                if (string.IsNullOrWhiteSpace(secret)) return null;
+                var name = content.Read(cipher.Text("name"));
+                var username = content.Read(content.TypeData(1).Text("username"));
+                return Totp.BuildOtpAuthUri(secret, name, username);
+            }
+            finally { CryptographicOperations.ZeroMemory(vaultKey); }
+        }
+    }
+
 
     private static DateTimeOffset? ItemDate(string? value) =>
         DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date) ? date : null;

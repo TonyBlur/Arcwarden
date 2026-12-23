@@ -199,10 +199,11 @@ internal sealed partial class VaultWindow
                     canAdd ? Button(t.Get("AccountPasskeys.New"), () => setCreating(true)).AccentButton().CornerRadius(Radius) : null,
                     Button(t.Get("AccountPasskeys.Reload"), Reload).SubtleButton().CornerRadius(Radius)
                         .IsEnabled(credentials is not null || loadError is not null),
-                    portal is null ? null : Button(t.Get("AccountPasskeys.OpenWeb"), async () =>
-                    {
-                        if (p.Current()) await Windows.System.Launcher.LaunchUriAsync(portal);
-                    }).SubtleButton().CornerRadius(Radius)) : null,
+                    portal is null ? null : Button(t.Get("AccountPasskeys.OpenWeb"), () =>
+                        CrashGuard.Run("AccountPasskeyDialog.OpenWeb", async () =>
+                        {
+                            if (p.Current()) await Windows.System.Launcher.LaunchUriAsync(portal);
+                        })).SubtleButton().CornerRadius(Radius)) : null,
                 creating && pending is null ? PasswordBox().Header(passwordLabel).AutomationName(passwordLabel).Ref(passwordBox)
                     .MaxLength(BitwardenClient.RegistrationPasswordMaximum).CornerRadius(Radius).IsEnabled(!busy)
                     .Set(box => EnterToSubmit.Bind(box, Create)) : null,

@@ -3425,4 +3425,21 @@
   <data name="Shortcuts.QuitApp" xml:space="preserve"><value>Quit Arcwarden</value></data>
   <data name="VerificationCodes.EmptyTitle" xml:space="preserve"><value>No verification codes</value></data>
   <data name="VerificationCodes.Empty" xml:space="preserve"><value>Add an authenticator key to a login item to view and copy verification codes here.</value></data>
+  <data name="Settings.UnlockWithHelloOnRestart" xml:space="preserve"><value>Unlock with Windows Hello after restart</value></data>
+  <data name="Settings.UnlockWithHelloOnRestartHint" xml:space="preserve"><value>Keep an encrypted unlock key protected by Windows Hello hardware so you do not need to re-enter your master password after restarting Arcwarden.</value></data>
+  <data name="Settings.UnlockWithHelloOnRestartSignOutHint" xml:space="preserve"><value>Unavailable when the session timeout action is set to Sign out.</value></data>
+  <data name="Vault.WindowsHelloRestartEnabled" xml:space="preserve"><value>Windows Hello unlock after restart enabled.</value></data>
+  <data name="Vault.WindowsHelloRestartUnsupported" xml:space="preserve"><value>Windows Hello hardware key protection is unavailable on this installation. Set up Windows Hello in an installed Arcwarden package to use restart unlock.</value></data>
+  <data name="Vault.WindowsHelloRestartNotFound" xml:space="preserve"><value>The Windows Hello restart key is no longer available. Unlock with your master password and enable it again in Settings.</value></data>
+  <data name="QrCode.ShowQrCode" xml:space="preserve"><value>Show QR code</value></data>
+  <data name="QrCode.TotpTitle" xml:space="preserve"><value>Authenticator QR code</value></data>
+  <data name="QrCode.TotpHint" xml:space="preserve"><value>Scan this code with an authenticator app on your phone to add the verification key.</value></data>
+  <data name="QrCode.CopySetupUri" xml:space="preserve"><value>Copy setup URI</value></data>
+  <data name="QrCode.SendTitle" xml:space="preserve"><value>Send link QR code</value></data>
+  <data name="QrCode.SendHint" xml:space="preserve"><value>Scan this code with your phone to open the Bitwarden Send link.</value></data>
+  <data name="QrCode.PayloadTooLong" xml:space="preserve"><value>This value is too long to display as a QR code. Copy it instead.</value></data>
+  <data name="Attachments.DropToAttach" xml:space="preserve"><value>Drop to attach file</value></data>
+  <data name="Attachments.DropFilesHint" xml:space="preserve"><value>Or drag and drop files here</value></data>
+  <data name="Send.DropFileCaption" xml:space="preserve"><value>Drop file to share</value></data>
+  <data name="Send.DropFileHint" xml:space="preserve"><value>Or drag and drop a file here</value></data>
 </root>

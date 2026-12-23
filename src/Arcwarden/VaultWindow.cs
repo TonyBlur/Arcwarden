@@ -153,6 +153,8 @@ internal sealed partial class VaultWindow : Component
         var account = preferences.Accounts.FirstOrDefault(profile => profile.Id == preferences.ActiveAccountId);
         var session = account is null ? null : _sessions.GetValueOrDefault(account.Id);
         var helloEnabled = account?.WindowsHelloEnabled == true;
+        var helloRestartEnabled = helloEnabled && account?.UnlockWithHelloOnRestart == true
+            && RestartHelloUnlock.HasKey(AppStorage.DirectoryPath, account);
         var securityPolicy = session?.SecurityPolicy ?? default;
         var timeoutPolicy = TimeoutPolicyFor(session);
         var pinEnabled = securityPolicy.AllowsConfiguredPin && !string.IsNullOrEmpty(account?.ProtectedPinVerifier);
@@ -167,6 +169,8 @@ internal sealed partial class VaultWindow : Component
             session ?? (object)"no-session", unlocked, session?.Revision ?? 0);
         var canUnlockWithPassword = !unlocked && (canUnlockLive
             || account is { RequireOnlineSignIn: false } && !accountTimeout.SignsOut && _cache.Exists(account));
+        var canUnlockHelloRestart = !unlocked && !canUnlockLive && helloRestartEnabled
+            && account is { RequireOnlineSignIn: false } && !accountTimeout.SignsOut && _cache.Exists(account);
         var vault = UseMemo(() =>
             {
                 if (!unlocked || trayViewReleased) return null;
@@ -326,11 +330,17 @@ internal sealed partial class VaultWindow : Component
         void SaveSessionTimeout(Func<SessionTimeoutSettings, SessionTimeoutSettings> change)
         {
             if (account is null || !CanChangeSecurity()) return;
-            var policy = TimeoutPolicyFor(_sessions.GetValueOrDefault(account.Id));
-            SaveUnlockOptions(account.Id, profile => profile with
+            var currentAccount = account;
+            var policy = TimeoutPolicyFor(_sessions.GetValueOrDefault(currentAccount.Id));
+            var updatedTimeout = policy.Apply(change(policy.Apply(_preferences.TimeoutFor(currentAccount))).Normalize());
+            SaveUnlockOptions(currentAccount.Id, profile => profile with
             {
-                SessionTimeout = policy.Apply(change(policy.Apply(_preferences.TimeoutFor(profile))).Normalize()),
+                SessionTimeout = updatedTimeout,
+                UnlockWithHelloOnRestart = updatedTimeout.SignsOut ? false : profile.UnlockWithHelloOnRestart,
             });
+            if (updatedTimeout.SignsOut && currentAccount.UnlockWithHelloOnRestart)
+                CrashGuard.Run("VaultWindow.ClearRestartHelloOnTimeout",
+                    () => RestartHelloUnlock.ClearAsync(AppStorage.DirectoryPath, currentAccount));
         }
 
         bool SaveUnlockOptions(Guid accountId, Func<AccountProfile, AccountProfile> change, bool preserveNotice = false)
@@ -555,6 +565,7 @@ internal sealed partial class VaultWindow : Component
                     : _cache.DeleteAsync(profile, CancellationToken.None));
                 await Remove(() => _aliasSettings.DeleteAsync(profile, null, CancellationToken.None));
                 await Remove(() => _generatorOptions.DeleteAsync(profile));
+                await RestartHelloUnlock.ClearAsync(AppStorage.DirectoryPath, profile);
                 if (!cleared && !revoked) Notify(t.Get("Vault.LocalAccountRemovalFailed"), InfoBarSeverity.Error);
                 return cleared;
             }
@@ -860,7 +871,7 @@ internal sealed partial class VaultWindow : Component
             var saved = PersistPreferences(next with
             {
                 Accounts = next.Accounts.Select(item => item.Id == profile.Id
-                    ? item with { RequireOnlineSignIn = true, ProtectedPinVerifier = null } : item).ToArray(),
+                    ? item with { RequireOnlineSignIn = true, ProtectedPinVerifier = null, UnlockWithHelloOnRestart = false } : item).ToArray(),
             }, preserveNotice: true);
             var epoch = _securityEpoch;
             RefreshVault();
@@ -883,7 +894,7 @@ internal sealed partial class VaultWindow : Component
             var saved = PersistPreferences(preferences with
             {
                 Accounts = preferences.Accounts.Select(item => item.Id == profile.Id
-                    ? item with { ProtectedPinVerifier = null, RequireOnlineSignIn = true } : item).ToArray(),
+                    ? item with { ProtectedPinVerifier = null, RequireOnlineSignIn = true, UnlockWithHelloOnRestart = false } : item).ToArray(),
             }, preserveNotice: true);
             var epoch = _securityEpoch;
             RefreshVault();
@@ -925,7 +936,7 @@ internal sealed partial class VaultWindow : Component
                 PersistPreferences(auth with
                 {
                     Accounts = auth.Accounts.Select(profile => profile.Id == id
-                        ? profile with { ProtectedPinVerifier = null, RequireOnlineSignIn = true } : profile).ToArray(),
+                        ? profile with { ProtectedPinVerifier = null, RequireOnlineSignIn = true, UnlockWithHelloOnRestart = false } : profile).ToArray(),
                 }, preserveNotice: true);
                 if (_preferences.ActiveAccountId == id && !_exitRequested)
                 {
@@ -933,6 +944,7 @@ internal sealed partial class VaultWindow : Component
                     OpenLogin(account);
                     RefreshVault();
                 }
+                await RestartHelloUnlock.ClearAsync(AppStorage.DirectoryPath, account);
                 try { await _cache.DeleteAsync(account, CancellationToken.None); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
@@ -1081,10 +1093,151 @@ internal sealed partial class VaultWindow : Component
                 VerifyHello(true);
                 return;
             }
+            var currentAccount = account;
             _securityEpoch++;
             ClearSshAuthorizations();
-            SaveUnlockOptions(account.Id, profile => profile with { WindowsHelloEnabled = false });
+            SaveUnlockOptions(currentAccount.Id, profile => profile with { WindowsHelloEnabled = false, UnlockWithHelloOnRestart = false });
+            CrashGuard.Run("VaultWindow.ClearRestartHello",
+                () => RestartHelloUnlock.ClearAsync(AppStorage.DirectoryPath, currentAccount));
             RefreshVault();
+        }
+
+        void ChangeHelloRestart(bool enabled)
+        {
+            if (account is null || session is null || window is null || !CanChangeSecurity() || !helloEnabled) return;
+            var currentAccount = account;
+            var currentSession = session;
+            var currentWindow = window.NativeWindow;
+            if (!enabled)
+            {
+                _securityEpoch++;
+                SaveUnlockOptions(currentAccount.Id, profile => profile with { UnlockWithHelloOnRestart = false });
+                CrashGuard.Run("VaultWindow.DisableRestartHello",
+                    () => RestartHelloUnlock.ClearAsync(AppStorage.DirectoryPath, currentAccount));
+                RefreshVault();
+                return;
+            }
+            if (accountTimeout.SignsOut || _browserPromptOpen || busyNow.Current) return;
+            CrashGuard.Run("VaultWindow.EnableRestartHello", async () =>
+            {
+                var epoch = _securityEpoch;
+                busyNow.Current = true;
+                setVaultBusy(true);
+                byte[]? key = null;
+                try
+                {
+                    key = currentSession.ExportUnlockKey();
+                    if (key is null)
+                    {
+                        Notify(t.Get("Vault.CouldNotEnableWindowsHello"), InfoBarSeverity.Error);
+                        return;
+                    }
+                    var outcome = await RestartHelloUnlock.EnrollAsync(
+                        AppStorage.DirectoryPath, currentWindow, currentAccount, key, CancellationToken.None);
+                    if (epoch != _securityEpoch || _exitRequested)
+                    {
+                        if (outcome == RestartHelloOutcome.Success)
+                            await RestartHelloUnlock.ClearAsync(AppStorage.DirectoryPath, currentAccount);
+                        return;
+                    }
+                    switch (outcome)
+                    {
+                        case RestartHelloOutcome.Success:
+                            if (SaveUnlockOptions(currentAccount.Id, profile => profile with { UnlockWithHelloOnRestart = true }))
+                                Notify(t.Get("Vault.WindowsHelloRestartEnabled"), InfoBarSeverity.Success);
+                            break;
+                        case RestartHelloOutcome.Unsupported:
+                            Notify(t.Get("Vault.WindowsHelloRestartUnsupported"), InfoBarSeverity.Warning);
+                            break;
+                        case RestartHelloOutcome.Canceled:
+                            Notify(t.Get("WindowsHello.VerificationCanceled"), InfoBarSeverity.Informational);
+                            break;
+                        default:
+                            Notify(t.Get("Vault.CouldNotEnableWindowsHello"), InfoBarSeverity.Error);
+                            break;
+                    }
+                }
+                finally
+                {
+                    if (key is not null) CryptographicOperations.ZeroMemory(key);
+                    busyNow.Current = false;
+                    setVaultBusy(false);
+                    RefreshVault();
+                }
+            });
+        }
+
+        void VerifyHelloRestart()
+        {
+            if (window is null || account is null || busyNow.Current || vaultBusy || _browserPromptOpen || !canUnlockHelloRestart) return;
+            var currentAccount = account;
+            var currentWindow = window.NativeWindow;
+            CrashGuard.Run("VaultWindow.VerifyHelloRestart", async () =>
+            {
+                var epoch = _securityEpoch;
+                busyNow.Current = true;
+                setVaultBusy(true);
+                byte[]? key = null;
+                VaultSession? restored = null;
+                try
+                {
+                    var result = await RestartHelloUnlock.UnlockAsync(
+                        AppStorage.DirectoryPath, currentWindow, currentAccount, CancellationToken.None);
+                    key = result.VaultKey;
+                    if (epoch != _securityEpoch || _exitRequested) return;
+                    if (result.Outcome == RestartHelloOutcome.NotEnrolled)
+                    {
+                        SaveUnlockOptions(currentAccount.Id, profile => profile with { UnlockWithHelloOnRestart = false }, preserveNotice: true);
+                        Notify(t.Get("Vault.WindowsHelloRestartNotFound"), InfoBarSeverity.Warning);
+                        return;
+                    }
+                    if (result.Outcome == RestartHelloOutcome.Canceled)
+                    {
+                        Notify(t.Get("WindowsHello.VerificationCanceled"), InfoBarSeverity.Informational);
+                        return;
+                    }
+                    if (result.Outcome != RestartHelloOutcome.Success || key is null)
+                    {
+                        Notify(t.Get("Vault.WindowsHelloCouldNotUnlockTheVault"), InfoBarSeverity.Error);
+                        return;
+                    }
+
+                    restored = await _cache.UnlockWithKeyAsync(_client, currentAccount, key, CancellationToken.None);
+                    if (epoch != _securityEpoch || _exitRequested) return;
+                    if (restored is null)
+                    {
+                        Notify(t.Get("Vault.WindowsHelloCouldNotUnlockTheVault"), InfoBarSeverity.Error);
+                        return;
+                    }
+                    var effectiveTimeout = TimeoutPolicyFor(restored).Apply(_preferences.TimeoutFor(currentAccount));
+                    if (effectiveTimeout.SignsOut)
+                    {
+                        await RestartHelloUnlock.ClearAsync(AppStorage.DirectoryPath, currentAccount);
+                        SaveUnlockOptions(currentAccount.Id, profile => profile with { UnlockWithHelloOnRestart = false }, preserveNotice: true);
+                        Notify(t.Get("Settings.UnlockWithHelloOnRestartSignOutHint"), InfoBarSeverity.Warning);
+                        return;
+                    }
+                    if (_sessions.Remove(currentAccount.Id, out var existing)) existing.Dispose();
+                    _sessions.Add(currentAccount.Id, restored);
+                    var unlockedSession = restored;
+                    restored = null;
+                    CompleteLocalUnlock(currentAccount, unlockedSession);
+                }
+                catch (Exception error) when (error is CryptographicException or IOException or UnauthorizedAccessException
+                    or BitwardenException or FormatException or System.Runtime.InteropServices.COMException)
+                {
+                    if (epoch == _securityEpoch && !_exitRequested)
+                        Notify(t.Get("Vault.WindowsHelloCouldNotUnlockTheVault"), InfoBarSeverity.Error);
+                }
+                finally
+                {
+                    restored?.Dispose();
+                    if (key is not null) CryptographicOperations.ZeroMemory(key);
+                    busyNow.Current = false;
+                    setVaultBusy(false);
+                    RefreshVault();
+                }
+            });
         }
 
         async void VerifyPin(bool enroll)
@@ -1605,23 +1758,60 @@ internal sealed partial class VaultWindow : Component
             });
         }, window ?? (object)"no-window", trayViewReleased);
 
+        void OpenWindow()
+        {
+            if (_exitRequested) return;
+            CancelTrayReclaim();
+            if (workspaceReleased.Current)
+            {
+                showWorkspaceRequested.Current = true;
+                setTrayViewReleased(false);
+            }
+            else if (!showWorkspaceRequested.Current) ShowWorkspace();
+        }
+
+        var jumpActionHandler = UseRef<Action<JumpListAction?>>(_ => { });
+        jumpActionHandler.Current = action =>
+        {
+            if (_exitRequested) return;
+            if (action == JumpListAction.LockAll)
+            {
+                LockAll();
+                return;
+            }
+            OpenWindow();
+            if (!unlocked) return;
+            switch (action)
+            {
+                case JumpListAction.NewLogin:
+                    RouteVaultShortcut(VaultShortcut.NewLogin);
+                    break;
+                case JumpListAction.Generator:
+                    Navigate(Generator);
+                    break;
+                case JumpListAction.Settings:
+                    Navigate(Settings);
+                    break;
+            }
+        };
+
+        UseEffect(() =>
+        {
+            TaskbarJumpList.SyncForLanguage(t, preferences.Language);
+        }, preferences.Language);
+
+        UseEffect(() =>
+        {
+            if (window is null) return;
+            if (Program.ConsumePendingJumpAction() is { } action)
+                window.NativeWindow.DispatcherQueue.TryEnqueue(() => jumpActionHandler.Current(action));
+        }, window ?? (object)"no-window");
+
         UseEffect(() =>
         {
             if (window is null) return () => { };
             var trayMenu = new TrayContextMenu();
             var dispatcher = window.NativeWindow.DispatcherQueue;
-
-            void OpenWindow()
-            {
-                if (_exitRequested) return;
-                CancelTrayReclaim();
-                if (workspaceReleased.Current)
-                {
-                    showWorkspaceRequested.Current = true;
-                    setTrayViewReleased(false);
-                }
-                else if (!showWorkspaceRequested.Current) ShowWorkspace();
-            }
 
             void ShowMenu(object? sender, EventArgs args)
             {
@@ -1657,7 +1847,8 @@ internal sealed partial class VaultWindow : Component
             }
             window.AppWindow.Closing += OnClosing;
             var activationWait = ThreadPool.RegisterWaitForSingleObject(Program.ActivationRequest,
-                (_, _) => dispatcher.TryEnqueue(OpenWindow), null, Timeout.Infinite, executeOnlyOnce: false);
+                (_, _) => dispatcher.TryEnqueue(() => jumpActionHandler.Current(Program.ConsumePendingJumpAction())),
+                null, Timeout.Infinite, executeOnlyOnce: false);
             return () =>
             {
                 activationWait.Unregister(null);
@@ -1962,8 +2153,8 @@ internal sealed partial class VaultWindow : Component
                 sshAgentUnavailable,
                 enabled => { if (CanChangeSecurity()) SavePreferences(_preferences with { SshAgentEnabled = enabled }); },
                 mode => { if (CanChangeSecurity() && _preferences.SshAgentEnabled) SavePreferences(_preferences with { SshAgentPromptMode = mode }); },
-                new SecuritySettings(helloEnabled, pinEnabled, securityPolicy.BlocksNewPin,
-                    !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangePin, ChangeShortcut, accountTimeout, timeoutPolicy, SaveSessionTimeout,
+                new SecuritySettings(helloEnabled, helloRestartEnabled, pinEnabled, securityPolicy.BlocksNewPin,
+                    !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangeHelloRestart, ChangePin, ChangeShortcut, accountTimeout, timeoutPolicy, SaveSessionTimeout,
                     capturePolicy.Failed, capturePolicy.Revision, ChangeScreenCapture, () => Navigate(DeviceRequests),
                     session?.CanChangeMasterPassword == true ? () =>
                     {
@@ -2077,10 +2268,10 @@ internal sealed partial class VaultWindow : Component
                     width => SavePreferences(_preferences with { VaultPaneWidth = width }),
                     retain => retainVaultView.Current = retain))
                 .WithKey($"{session!.AccountId:N}:{contentPage}"),
-            _ when account is not null && (canUnlockWithPassword || canUnlockPasskey) =>
+            _ when account is not null && (canUnlockWithPassword || canUnlockPasskey || canUnlockHelloRestart) =>
                 new ComponentElement(typeof(CacheUnlockPage),
                 new CacheUnlockProps(t, account, UnlockWithPassword, () => OpenLogin(account), vaultBusy, canUnlockWithPassword, canUnlockLive,
-                    quickUnlockAvailable && helloEnabled ? () => VerifyHello(false) : null,
+                    quickUnlockAvailable && helloEnabled ? () => VerifyHello(false) : canUnlockHelloRestart ? VerifyHelloRestart : null,
                     quickUnlockAvailable && pinEnabled ? () => VerifyPin(false) : null,
                     canUnlockPasskey ? UnlockWithPasskey : null)).WithKey($"unlock:{account.Id}:{renderSecurityEpoch}"),
             _ => VaultPage(t, account, () => OpenLogin(account), () => OpenLogin(null, create: true), quickUnlockAvailable && helloEnabled

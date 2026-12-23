@@ -3385,4 +3385,21 @@
   <data name="Shortcuts.QuitApp" xml:space="preserve"><value>退出 Arcwarden</value></data>
   <data name="VerificationCodes.EmptyTitle" xml:space="preserve"><value>暂无动态验证码</value></data>
   <data name="VerificationCodes.Empty" xml:space="preserve"><value>在登录项目中添加身份验证器密钥后，即可在此查看和复制动态验证码。</value></data>
+  <data name="Settings.UnlockWithHelloOnRestart" xml:space="preserve"><value>重启后直接用 Windows Hello 解锁</value></data>
+  <data name="Settings.UnlockWithHelloOnRestartHint" xml:space="preserve"><value>使用 Windows Hello 硬件保护加密解锁密钥，重启 Arcwarden 后无需重新输入主密码即可解锁。</value></data>
+  <data name="Settings.UnlockWithHelloOnRestartSignOutHint" xml:space="preserve"><value>当会话超时操作设为“退出登录”时不可用。</value></data>
+  <data name="Vault.WindowsHelloRestartEnabled" xml:space="preserve"><value>已启用重启后直接用 Windows Hello 解锁。</value></data>
+  <data name="Vault.WindowsHelloRestartUnsupported" xml:space="preserve"><value>当前安装环境不支持 Windows Hello 硬件密钥保护。请在已安装的 Arcwarden 打包版本并配置 Windows Hello 后启用此功能。</value></data>
+  <data name="Vault.WindowsHelloRestartNotFound" xml:space="preserve"><value>Windows Hello 重启解锁密钥已失效，请使用主密码解锁后在设置中重新启用。</value></data>
+  <data name="QrCode.ShowQrCode" xml:space="preserve"><value>显示二维码</value></data>
+  <data name="QrCode.TotpTitle" xml:space="preserve"><value>身份验证器二维码</value></data>
+  <data name="QrCode.TotpHint" xml:space="preserve"><value>使用手机上的身份验证器扫描此二维码，即可添加该动态验证码密钥。</value></data>
+  <data name="QrCode.CopySetupUri" xml:space="preserve"><value>复制配置链接</value></data>
+  <data name="QrCode.SendTitle" xml:space="preserve"><value>Send 分享链接二维码</value></data>
+  <data name="QrCode.SendHint" xml:space="preserve"><value>使用手机扫描此二维码即可直接打开该 Send 分享链接。</value></data>
+  <data name="QrCode.PayloadTooLong" xml:space="preserve"><value>内容过长，无法生成二维码，请直接复制使用。</value></data>
+  <data name="Attachments.DropToAttach" xml:space="preserve"><value>松开以添加附件</value></data>
+  <data name="Attachments.DropFilesHint" xml:space="preserve"><value>也可直接将文件拖拽至此</value></data>
+  <data name="Send.DropFileCaption" xml:space="preserve"><value>松开以选择要分享的文件</value></data>
+  <data name="Send.DropFileHint" xml:space="preserve"><value>也可直接将文件拖拽至此</value></data>
 </root>

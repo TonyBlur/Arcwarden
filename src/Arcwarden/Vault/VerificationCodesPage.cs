@@ -32,12 +32,12 @@ internal sealed partial class VaultWindow
     }
 
     private static Element VerificationCodeCard(UiText t, VaultSession session, VaultItem item, Action<string> copy,
-        AccountProfile? account = null, Action? open = null) =>
-        new ComponentElement(typeof(VaultTotp), new TotpProps(t, session, session.Revision, item, copy, account, open))
+        AccountProfile? account = null, Action? open = null, Action? showQr = null) =>
+        new ComponentElement(typeof(VaultTotp), new TotpProps(t, session, session.Revision, item, copy, account, open, showQr))
             .WithKey($"{session.AccountId:N}:{item.Id:N}");
 
     private sealed record TotpProps(UiText Text, VaultSession Session, int Revision, VaultItem Item, Action<string> Copy,
-        AccountProfile? Account, Action? Open);
+        AccountProfile? Account, Action? Open, Action? ShowQr = null);
 
     private sealed class VaultTotp : Component<TotpProps>
     {
@@ -91,10 +91,12 @@ internal sealed partial class VaultWindow
                 active is { } value ? BodyStrong(value.Code.Value).FontSize(18).Set(control =>
                         control.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 3) : null,
-                active is null ? null : ActionGlyph(t.Get("Vault.CopyVerificationCode"), "\uE8C8", () =>
-                {
-                    if (Read(DateTimeOffset.UtcNow) is { } code) props.Copy(code.Value);
-                }).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 4)) with { ColumnSpacing = 8 };
+                active is null ? null : HStack(2,
+                    props.ShowQr is null ? null : ActionGlyph(t.Get("QrCode.ShowQrCode"), "\uED14", props.ShowQr),
+                    ActionGlyph(t.Get("Vault.CopyVerificationCode"), "\uE8C8", () =>
+                    {
+                        if (Read(DateTimeOffset.UtcNow) is { } code) props.Copy(code.Value);
+                    })).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 4)) with { ColumnSpacing = 8 };
             var card = Surface(HighlightVaultRow(Border(row).Padding(14).CornerRadius(Radius)), 0);
             return props.Account is null ? card : card.Margin(0, 0, 4, 8);
         }

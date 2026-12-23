@@ -31,6 +31,7 @@ public sealed record AccountProfile(Guid Id, string Email, AccountServer Server,
     public string? DisplayName { get; init; }
     public Guid? AvatarId { get; init; }
     public bool WindowsHelloEnabled { get; init; }
+    public bool UnlockWithHelloOnRestart { get; init; }
     public SessionTimeoutSettings? SessionTimeout { get; init; }
     public const int DefaultClipboardClearSeconds = 300;
     public int ClipboardClearSeconds { get; init; } = DefaultClipboardClearSeconds;

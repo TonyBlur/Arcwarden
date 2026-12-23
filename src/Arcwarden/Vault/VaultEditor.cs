@@ -220,6 +220,34 @@ internal sealed partial class VaultWindow
                 }
             }
 
+            void StageAttachmentPaths(IEnumerable<string> paths)
+            {
+                if (busy || uncertain || Props.ReadOnly) return;
+                var next = new List<StagedAttachment>(attachments);
+                var duplicate = false;
+                var invalid = false;
+                foreach (var path in paths)
+                {
+                    try
+                    {
+                        var file = StagedAttachment.FromPath(path);
+                        if (next.Any(existing => existing.Name == file.Name || string.Equals(existing.Path, file.Path, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            duplicate = true;
+                            continue;
+                        }
+                        next.Add(file);
+                    }
+                    catch (Exception error) when (error is VaultInputException or IOException or UnauthorizedAccessException or ArgumentException)
+                    {
+                        invalid = true;
+                    }
+                }
+                if (next.Count != attachments.Length) setAttachments(next.ToArray());
+                if (duplicate) Props.Notify(t.Get("Editor.DuplicateStagedAttachment"), InfoBarSeverity.Error);
+                else if (invalid) Props.Notify(t.Get("Editor.InvalidAttachmentFile"), InfoBarSeverity.Error);
+            }
+
             async void PickAttachment()
             {
                 if (busy || uncertain || Props.ReadOnly || pending.Current is not null || window is null) return;
@@ -637,11 +665,19 @@ internal sealed partial class VaultWindow
                         () => SetFields([.. latestFields.Current, new(Guid.NewGuid(), new(""))])).IsEnabled(!inputBusy)),
                 !creating ? Props.AddAttachment is null ? null : IconButton(t.Get("Attachments.AddAttachment"), "\uE723", Props.AddAttachment)
                     .IsEnabled(!busy && !Props.ReadOnly && savedId is null)
-                    : VStack(8, BodyStrong(t.Get("Common.Attachments")),
+                    : Border(VStack(8, BodyStrong(t.Get("Common.Attachments")),
                         Description(t.Get("Editor.StagedAttachmentsHint")),
                         transfer is { } activeTransfer ? FileTransferStatus.View(t, activeTransfer.Value, activeTransfer.Name) : null,
                         VStack(6, attachmentRows),
-                        IconButton(t.Get("Attachments.AddAttachment"), "\uE723", PickAttachment).IsEnabled(!busy && !Props.ReadOnly && !uncertain)));
+                        WrapActions(IconButton(t.Get("Attachments.AddAttachment"), "\uE723", PickAttachment).IsEnabled(!busy && !Props.ReadOnly && !uncertain),
+                            Caption(t.Get("Attachments.DropFilesHint")).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center))))
+                        .Padding(12).CornerRadius(Radius)
+                        .Background(Theme.Ref("CardBackgroundFillColorSecondaryBrush"))
+                        .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"))
+                        .Set(control => FileDropZone.Attach(control,
+                            () => creating && !busy && !Props.ReadOnly && !uncertain,
+                            () => t.Get("Attachments.DropToAttach"),
+                            StageAttachmentPaths)));
             var saveLabel = savedId is null ? t.Get("Common.Save") : attachments.Length > 0
                 ? t.Get("Editor.RetryUpload") : t.Get("Editor.Finish");
             var pane = ItemPane(title, content, busy ? BusyRing() : null,
