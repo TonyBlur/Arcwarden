@@ -2294,6 +2294,9 @@
   <data name="Vault.DateAdded" xml:space="preserve">
     <value>Date added</value>
   </data>
+  <data name="Vault.Columns" xml:space="preserve">
+    <value>Columns</value>
+  </data>
   <data name="Vault.DateModified" xml:space="preserve">
     <value>Date modified</value>
   </data>

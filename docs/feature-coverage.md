@@ -35,6 +35,8 @@ Updated 2026-12-23. This is an implementation checklist, not a claim of full par
 
 ## Verification
 
+- On 2026-12-23, Arcwarden 0.43.4 added optional **Date modified** and **Date added** columns to the vault list with a toolbar **Columns** selector, persisted preferences, clickable sortable column headers, full timestamp tooltips, and responsive auto-hiding when space is narrow; moved the About update status directly beside the **Check for updates** button with native WinUI semantic status icons; and clarified the **Default URI match detection** hint.
+
 - On 2026-12-23, Arcwarden 0.43.2 changed **Sync lock status with browser extension** to opt-in (off by default), added pre-enable verification via `/api/config` (`featureStates["innovation-sprint-shared-unlock-part-2"]`) so unsupported or offline servers keep the toggle off with an actionable notice, and surfaced live extension sync connection status in **Settings → Connections**.
 
 - On 2026-12-23, Arcwarden 0.43.1 restored native Mica / Desktop Acrylic backdrops (`ShouldConstrainToRootBounds = false` + `SystemBackdrop`) on the Account Switcher flyout, upgraded `FlyoutMotion` to zero-flash GPU Composition (`ElementCompositionPreview` opacity + translation for in-app flyouts) and Win32 layered-alpha fades (`Microsoft.UI.Content.PopupWindowSiteBridge`) for windowed Mica/Acrylic flyouts, removed trailing punctuation from About update status strings, and added clear guidance for enabling Shared Unlock on the browser extension.

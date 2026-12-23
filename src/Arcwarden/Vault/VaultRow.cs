@@ -21,7 +21,11 @@ internal sealed partial class VaultWindow
     private const double VaultRowNameBorder = 1;
     private const double VaultRowIconSize = 32;
     private const double VaultRowIconGap = 10;
+    private const double VaultRowActionsMargin = 6;
     private const double VaultRowActionsWidth = 3 * ActionGlyphSize + 2 * VaultRowActionGap;
+    private const double VaultRowQuickCopyActionsWidth = 6 * ActionGlyphSize + 5 * VaultRowActionGap;
+    private const double VaultRowDateColumnWidth = 144;
+    private const double VaultRowDateColumnGap = 12;
 
     private static GridElement VaultListViewport(Element list, PageScrollPosition scrollPosition,
         Action<Border>? configure = null) =>
@@ -38,6 +42,7 @@ internal sealed partial class VaultWindow
             .AutomationName(label).IsEnabled(enabled);
 
     private sealed record VaultRowProps(VaultProps Vault, VaultItem Item, bool Selected, bool Editing, bool Checked, bool ShowQuickCopy,
+        bool ShowModifiedColumn, bool ShowCreatedColumn,
         Action View, Action Edit, Action CloneItem, Action Delete, Action Attachments, Action ChangeOwnership, Action Share, Action<bool, bool> Check,
         Action<VaultMutation> Mutate, Action CopyPassword, Action CopyTotp, Action<string> CopyField, Action<string> CopyItemField);
 
@@ -150,12 +155,37 @@ internal sealed partial class VaultWindow
                     .IsEnabled(!p.Editing && copy.Count > 0), copy).WithKey("copy-menu");
             }
 
-            var row = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+            static Element DateCell(UiText text, DateTimeOffset? value, int column)
+            {
+                var local = value?.ToLocalTime();
+                var label = local?.ToString("g", text.Culture) ?? "—";
+                var cell = Caption(label).Foreground(Theme.SecondaryText)
+                    .TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis)
+                    .Margin(VaultRowDateColumnGap, 0, 0, 0)
+                    .VAlign(VerticalAlignment.Center).HAlign(HorizontalAlignment.Left)
+                    .Grid(row: 0, column: column);
+                return local is { } timestamp ? cell.ToolTip(timestamp.ToString("f", text.Culture)) : cell;
+            }
+
+            var hasDateColumns = p.ShowModifiedColumn || p.ShowCreatedColumn;
+            var columns = new List<GridSize>(5) { GridSize.Auto, GridSize.Star() };
+            if (p.ShowModifiedColumn) columns.Add(GridSize.Px(VaultRowDateColumnWidth));
+            if (p.ShowCreatedColumn) columns.Add(GridSize.Px(VaultRowDateColumnWidth));
+            columns.Add(hasDateColumns
+                ? GridSize.Px((p.ShowQuickCopy ? VaultRowQuickCopyActionsWidth : VaultRowActionsWidth) + VaultRowActionsMargin)
+                : GridSize.Auto);
+
+            var cells = new List<Element?>(5)
+            {
                 VaultSelectionBox(CheckBox(p.Checked, check => p.Check(check, VaultListKeyboard.IsDown(Windows.System.VirtualKey.Shift))),
                     t.Format("Vault.SelectItem", item.Name), !p.Editing && !vault.Busy && CanSelectForBatch(item))
                     .Set(box => box.Tag = VaultListKeyboard.Target.Check).Grid(row: 0, column: 0),
                 name.Grid(row: 0, column: 1),
-                HStack(VaultRowActionGap,
+            };
+            var nextColumn = 2;
+            if (p.ShowModifiedColumn) cells.Add(DateCell(t, item.Modified, nextColumn++));
+            if (p.ShowCreatedColumn) cells.Add(DateCell(t, item.Created, nextColumn++));
+            cells.Add(HStack(VaultRowActionGap,
                     ActionGlyph(t.Get("Vault.OpenWebsite"), "\uE8A7", () => OpenWebsite(website))
                         .IsEnabled(!p.Editing && website is not null),
                     hasQuickCopy ? QuickButton(username, "quick-username") : null,
@@ -163,7 +193,10 @@ internal sealed partial class VaultWindow
                     hasQuickCopy ? QuickButton(code, "quick-code") : null,
                     copyControl,
                     ActionMenu(ActionGlyph(t.Get("Vault.MoreActions"), "\uE712").IsEnabled(!p.Editing), actions, more))
-                    .Margin(6, 0, 0, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2));
+                .Margin(VaultRowActionsMargin, 0, 0, 0)
+                .HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Center).Grid(row: 0, column: nextColumn));
+
+            var row = Grid(columns: columns.ToArray(), rows: [GridSize.Auto], cells.ToArray());
             return HighlightVaultRow(Border(row).Padding(VaultRowPadding, 0).CornerRadius(Radius)
                 .Margin(0, 0, VaultRowEndMargin, 4), p.Selected)
                 .OnRightTapped((sender, args) =>

@@ -41,6 +41,8 @@ internal sealed record Preferences
     public SshAgentPrompt SshAgentPromptMode { get; init; }
     public bool AllowScreenCapture { get; init; }
     public bool ShowVaultQuickCopy { get; init; }
+    public bool ShowVaultModifiedColumn { get; init; }
+    public bool ShowVaultCreatedColumn { get; init; }
     // Older profiles store one timeout for all accounts. Load copies it to each existing account.
     public int SessionTimeoutMinutes { get; init; } = DefaultTimeout;
     public int CustomTimeoutMinutes { get; init; } = DefaultTimeout;

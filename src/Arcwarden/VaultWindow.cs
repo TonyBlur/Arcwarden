@@ -2062,7 +2062,18 @@ internal sealed partial class VaultWindow : Component
                     },
                     new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, session!, IsCurrentUnlockedView, session!.GeneratorPolicy,
                         AliasSettings: _aliasSettings, OptionsStore: _generatorOptions),
-                    preferences.Material, preferences.ShowVaultQuickCopy, preferences.VaultPaneWidth,
+                    preferences.Material, preferences.ShowVaultQuickCopy,
+                    preferences.ShowVaultModifiedColumn, preferences.ShowVaultCreatedColumn,
+                    (showModified, showCreated) =>
+                    {
+                        if (IsCurrentUnlockedView() && !busyNow.Current)
+                            PersistPreferences(_preferences with
+                            {
+                                ShowVaultModifiedColumn = showModified,
+                                ShowVaultCreatedColumn = showCreated,
+                            }, preserveNotice: true);
+                    },
+                    preferences.VaultPaneWidth,
                     width => SavePreferences(_preferences with { VaultPaneWidth = width }),
                     retain => retainVaultView.Current = retain))
                 .WithKey($"{session!.AccountId:N}:{contentPage}"),
