@@ -171,12 +171,21 @@ internal static partial class BrowserBridge
                 if (!enabled && !IsOwned(value, target)) continue;
                 if (!SameValue(ReadValue(user, path), value)) throw new IOException("Browser registration changed during update.");
                 if (enabled && IsOwned(value, target)) continue;
-                using (var key = user.CreateSubKey(path))
+                if (enabled)
                 {
-                    if (enabled) key.SetValue(null, target.ManifestPath, RegistryValueKind.String);
-                    else key.DeleteValue("", throwOnMissingValue: false);
+                    using var key = user.CreateSubKey(path);
+                    key.SetValue(null, target.ManifestPath, RegistryValueKind.String);
                 }
-                if (!enabled) DeleteIfEmptySubKey(user, path);
+                else
+                {
+                    for (var pass = 0; pass < 2; pass++)
+                    {
+                        using (var key = user.OpenSubKey(path, writable: true))
+                            key?.DeleteValue("", throwOnMissingValue: false);
+                        DeleteIfEmptySubKey(user, path);
+                        if (!IsOwned(ReadValue(user, path), target)) break;
+                    }
+                }
                 changed.Add((target, path, value));
             }
 

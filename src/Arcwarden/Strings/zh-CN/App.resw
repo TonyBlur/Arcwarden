@@ -2789,7 +2789,10 @@
     <value>Windows Hello 验证通过。</value>
   </data>
   <data name="Settings.BrowserHostRepairHint" xml:space="preserve">
-    <value>关闭后重新开启即可修复连接。</value>
+    <value>点击修复，或关闭后重新开启以恢复浏览器扩展连接。</value>
+  </data>
+  <data name="Settings.RepairBrowserHost" xml:space="preserve">
+    <value>修复</value>
   </data>
   <data name="Settings.SwitchBrowserHost" xml:space="preserve">
     <value>切换到 Arcwarden</value>

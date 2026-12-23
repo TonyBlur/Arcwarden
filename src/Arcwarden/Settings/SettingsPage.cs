@@ -64,7 +64,15 @@ internal sealed partial class VaultWindow
             var toggle = Switch(label, registration is BrowserRegistration.On or BrowserRegistration.Repair, changeBrowser)
                 .IsEnabled(canEditSecurity && registration != BrowserRegistration.Unavailable)
                 .WithKey("browser-integration:" + browserToggleRevision);
-            return Row("\uE774", label, help, toggle);
+            Element action = registration == BrowserRegistration.Repair
+                ? HStack(8,
+                    Button(t.Get("Settings.RepairBrowserHost"), () => changeBrowser(true))
+                        .AutomationName(t.Get("Settings.RepairBrowserHost"))
+                        .CornerRadius(Radius).IsEnabled(canEditSecurity)
+                        .VAlign(VerticalAlignment.Center),
+                    toggle.VAlign(VerticalAlignment.Center))
+                : toggle;
+            return Row("\uE774", label, help, action);
         }
 
         return ToolPage(VStack(22, Title(t.Get("Common.Settings")),

@@ -2829,7 +2829,10 @@
     <value>Windows Hello verified your identity.</value>
   </data>
   <data name="Settings.BrowserHostRepairHint" xml:space="preserve">
-    <value>Toggle off and on to repair the connection.</value>
+    <value>Repair the connection, or toggle off and on to restore browser access.</value>
+  </data>
+  <data name="Settings.RepairBrowserHost" xml:space="preserve">
+    <value>Repair</value>
   </data>
   <data name="Settings.SwitchBrowserHost" xml:space="preserve">
     <value>Switch to Arcwarden</value>
