@@ -7,6 +7,7 @@ using Microsoft.UI.Reactor.Hooks;
 using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
 using static Arcwarden.UiStyle;
@@ -53,6 +54,7 @@ internal sealed partial class VaultWindow
             var (compactWorkspace, setCompactWorkspace) = UseState(false);
             var (listWidth, setListWidth) = UseState(0.0);
             var (toolbarWidth, setToolbarWidth) = UseState(0.0);
+            var columnScroll = UseMemo(() => new VaultColumnScroll(), []);
             var (folderPreviewRows, setFolderPreviewRows) = UseState(1);
             var searchBox = this.UseElementRef<AutoSuggestBox>();
             var (selectedId, select) = UseState<Guid?>(null);
@@ -634,8 +636,17 @@ internal sealed partial class VaultWindow
             var showModifiedColumn = Props.ShowModifiedColumn;
             var showCreatedColumn = Props.ShowCreatedColumn;
             var dateColumnCount = (showModifiedColumn ? 1 : 0) + (showCreatedColumn ? 1 : 0);
-            var minTableWidth = dateColumnCount == 0 ? 0d
-                : (quickCopyVisible ? 504d : 402d) + dateColumnCount * VaultRowDateColumnWidth;
+            var hasDateColumns = dateColumnCount > 0;
+            var middleContentWidth = dateColumnCount * VaultRowDateColumnWidth;
+            var headerActionsWidth = hasDateColumns
+                ? (quickCopyVisible ? VaultRowQuickCopyActionsWidth : VaultRowActionsWidth) + VaultRowActionsMargin
+                : VaultRowActionsWidth;
+            const double pinnedLeftMinWidth = 266; // Checkbox (34) + Name min (210) + row padding (22)
+            var middleViewportWidth = !hasDateColumns ? 0d
+                : listWidth <= 0 ? middleContentWidth
+                : Math.Clamp(listWidth - pinnedLeftMinWidth - headerActionsWidth, Math.Min(96d, middleContentWidth), middleContentWidth);
+            columnScroll.UpdateMetrics(middleViewportWidth, middleContentWidth);
+            var canScrollMiddleColumns = hasDateColumns && middleContentWidth - middleViewportWidth > 0.5;
             var itemList = searching
                 ? Surface(HStack(8, BusyRing(), Description(t.Get("Vault.Searching")))).VAlign(VerticalAlignment.Top)
                 : filtered.Length == 0
@@ -645,7 +656,7 @@ internal sealed partial class VaultWindow
                     (item, _) => item is null ? Border(null).Height(BatchBarHeight + 2 * BatchBarBottomInset).IsHitTestVisible(false).AccessibilityHidden()
                         : new ComponentElement(typeof(VaultRow), new VaultRowProps(Props, item,
                         item.Id == selectedId, draft is not null, marked.Contains(item.Id), quickCopyVisible,
-                        showModifiedColumn, showCreatedColumn, () => View(item),
+                        showModifiedColumn, showCreatedColumn, middleViewportWidth, columnScroll, () => View(item),
                         () => OpenEditor(item), () => OpenEditor(item, clone: true), () => Delete([item]),
                         () => Attachments(item), () => ChangeOwnership([item]), () => Share(item),
                         (check, extend) => ToggleCheck(item.Id, check, extend), change => RequestMutation([item], change),
@@ -710,14 +721,6 @@ internal sealed partial class VaultWindow
             var createdHeader = t.Get("Vault.DateAdded");
             var sortStatus = effectiveSort is { } currentSort ? SortLabel(t, currentSort) : t.Get("Vault.SortRelevance");
             const int headerPadding = 6;
-            var hasDateColumns = showModifiedColumn || showCreatedColumn;
-            var headerActionsWidth = hasDateColumns
-                ? (quickCopyVisible ? VaultRowQuickCopyActionsWidth : VaultRowActionsWidth) + VaultRowActionsMargin
-                : VaultRowActionsWidth;
-            var headerColumns = new List<GridSize>(5) { GridSize.Auto, GridSize.Star() };
-            if (showModifiedColumn) headerColumns.Add(GridSize.Px(VaultRowDateColumnWidth));
-            if (showCreatedColumn) headerColumns.Add(GridSize.Px(VaultRowDateColumnWidth));
-            headerColumns.Add(GridSize.Px(headerActionsWidth));
 
             Element DateHeaderButton(string label, VaultSortField field, bool activeSort, int column) =>
                 Button(HStack(6, Caption(label).Foreground(Theme.SecondaryText),
@@ -749,8 +752,39 @@ internal sealed partial class VaultWindow
                         .IsEnabled(!Props.Busy && draft is null).Grid(row: 0, column: 2)
                     : null).Grid(row: 0, column: 1);
 
-            var headerCells = new List<Element?>(5)
+            Element? middleHeader = null;
+            if (hasDateColumns)
             {
+                var dateCols = new List<GridSize>(2);
+                var dateHeaderCells = new List<Element?>(2);
+                var colIdx = 0;
+                if (showModifiedColumn)
+                {
+                    dateCols.Add(GridSize.Px(VaultRowDateColumnWidth));
+                    dateHeaderCells.Add(DateHeaderButton(modifiedHeader, VaultSortField.Modified, modifiedSort, colIdx++));
+                }
+                if (showCreatedColumn)
+                {
+                    dateCols.Add(GridSize.Px(VaultRowDateColumnWidth));
+                    dateHeaderCells.Add(DateHeaderButton(createdHeader, VaultSortField.Created, createdSort, colIdx++));
+                }
+                var strip = Grid(columns: dateCols.ToArray(), rows: [GridSize.Star()], dateHeaderCells.ToArray())
+                    .Width(middleContentWidth).HAlign(HorizontalAlignment.Left).VAlign(VerticalAlignment.Stretch);
+                middleHeader = Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+                        Border(Border(strip).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch))
+                            .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 0),
+                        Border(null).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0))
+                    .Width(middleViewportWidth)
+                    .VAlign(VerticalAlignment.Stretch)
+                    .Set(host => columnScroll.AttachViewport(host))
+                    .Grid(row: 0, column: 2);
+            }
+
+            GridSize[] headerColumns = hasDateColumns
+                ? [GridSize.Auto, GridSize.Star(), GridSize.Px(middleViewportWidth), GridSize.Px(headerActionsWidth)]
+                : [GridSize.Auto, GridSize.Star(), GridSize.Px(headerActionsWidth)];
+            var headerActionCol = hasDateColumns ? 3 : 2;
+            var headerRow = Grid(columns: headerColumns, rows: [GridSize.Auto],
                 VaultSelectionBox(ThreeStateCheckBox(allSelected, next =>
                 {
                     if (next == allSelected) return;
@@ -760,44 +794,45 @@ internal sealed partial class VaultWindow
                     .ToolTip(allSelected == true ? t.Get("Vault.ClearSelection") : t.Get("Vault.SelectAll"))
                     .Grid(row: 0, column: 0),
                 nameHeaderArea,
-            };
-            var headerNextCol = 2;
-            if (showModifiedColumn) headerCells.Add(DateHeaderButton(modifiedHeader, VaultSortField.Modified, modifiedSort, headerNextCol++));
-            if (showCreatedColumn) headerCells.Add(DateHeaderButton(createdHeader, VaultSortField.Created, createdSort, headerNextCol++));
-            headerCells.Add(Caption(t.Get("Vault.Actions")).Foreground(Theme.SecondaryText)
-                .HAlign(hasDateColumns ? HorizontalAlignment.Right : HorizontalAlignment.Left)
-                .VAlign(VerticalAlignment.Center)
-                .Margin(hasDateColumns ? 0 : (ActionGlyphSize - ActionGlyphIconSize) / 2, 0,
-                    hasDateColumns ? (ActionGlyphSize - ActionGlyphIconSize) / 2 : 0, 0)
-                .Grid(row: 0, column: headerNextCol));
+                middleHeader,
+                Caption(t.Get("Vault.Actions")).Foreground(Theme.SecondaryText)
+                    .HAlign(hasDateColumns ? HorizontalAlignment.Right : HorizontalAlignment.Left)
+                    .VAlign(VerticalAlignment.Center)
+                    .Margin(hasDateColumns ? 0 : (ActionGlyphSize - ActionGlyphIconSize) / 2, 0,
+                        hasDateColumns ? (ActionGlyphSize - ActionGlyphIconSize) / 2 : 0, 0)
+                    .Grid(row: 0, column: headerActionCol))
+                .Padding(VaultRowPadding, 0, VaultRowPadding + VaultRowEndMargin, 4);
+
+            Element? horizontalScrollBarRow = !canScrollMiddleColumns ? null
+                : Grid(columns: [GridSize.Star(), GridSize.Px(middleViewportWidth), GridSize.Px(headerActionsWidth)],
+                    rows: [GridSize.Auto],
+                    Border(null).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0),
+                    new XamlHostElement(
+                        static () => new ScrollBar
+                        {
+                            Orientation = Orientation.Horizontal,
+                            IndicatorMode = ScrollingIndicatorMode.MouseIndicator,
+                            Minimum = 0,
+                            Height = 14,
+                        },
+                        control => columnScroll.AttachScrollBar((ScrollBar)control))
+                        .WithKey("vault-columns-hscroll").Grid(row: 0, column: 1),
+                    Border(null).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 2))
+                    .Padding(VaultRowPadding, 2, VaultRowPadding + VaultRowEndMargin, 0);
 
             var paneOnly = pane is not null && compactWorkspace;
             var splitPane = pane is not null && !paneOnly;
-            var tableGrid = Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
-                Grid(columns: headerColumns.ToArray(), rows: [GridSize.Auto], headerCells.ToArray())
-                    .Padding(VaultRowPadding, 0, VaultRowPadding + VaultRowEndMargin, 4).Grid(row: 0, column: 0),
-                itemList.Grid(row: 1, column: 0))
-                .HAlign(HorizontalAlignment.Stretch)
-                .MinWidth(hasDateColumns ? minTableWidth : 0);
-            var listBody = (ScrollViewer(tableGrid) with
-            {
-                HorizontalScrollMode = hasDateColumns ? ScrollMode.Auto : ScrollMode.Disabled,
-                HorizontalScrollBarVisibility = hasDateColumns ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled,
-                VerticalScrollMode = ScrollMode.Disabled,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            }).Set(control =>
-            {
-                control.VerticalContentAlignment = VerticalAlignment.Stretch;
-                control.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            });
             var content = Grid(columns: splitPane ? [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()] : [GridSize.Star()],
                 rows: [GridSize.Star()],
-                Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
-                    listBody.Grid(row: 0, column: 0),
-                    batchBar.Grid(row: 0, column: 0)).Grid(row: 0, column: 0)
+                Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star(), GridSize.Auto],
+                    headerRow.Grid(row: 0, column: 0),
+                    itemList.Grid(row: 1, column: 0),
+                    batchBar.Grid(row: 1, column: 0),
+                    horizontalScrollBarRow?.Grid(row: 2, column: 0)).Grid(row: 0, column: 0)
+                    .Set(host => columnScroll.AttachWheelHost(host))
                     .IsVisible(!paneOnly).OnSizeChanged((_, args) =>
                     {
-                        if (Math.Abs(args.NewSize.Width - listWidth) >= 8)
+                        if (Math.Abs(args.NewSize.Width - listWidth) >= 2)
                             setListWidth(args.NewSize.Width);
                     }),
                 !splitPane ? null : new XamlHostElement(

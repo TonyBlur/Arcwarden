@@ -35,6 +35,8 @@ Updated 2026-12-23. This is an implementation checklist, not a claim of full par
 
 ## Verification
 
+- On 2026-12-24, Arcwarden 0.43.6 upgraded vault date-column scrolling (`VaultColumnScroll`) to pin Checkbox + Name on the left and Actions on the right while scrolling only the middle **Date modified / Date added** columns in lockstep across header and virtualized rows, with `Shift + MouseWheel` / horizontal wheel / scrollbar support and Composition alpha edge-fade transitions matching vertical `ScrollEdgeFade`.
+
 - On 2026-12-24, Arcwarden 0.43.5 merged vault sorting and **Date modified / Date added** column toggles into a single sectioned Sort/Columns toolbar menu and added synchronized horizontal scrolling for the sticky column header and virtualized vault list whenever the window is narrower than the enabled columns.
 
 - On 2026-12-23, Arcwarden 0.43.4 added optional **Date modified** and **Date added** columns to the vault list with a toolbar **Columns** selector, persisted preferences, clickable sortable column headers, full timestamp tooltips, and responsive auto-hiding when space is narrow; moved the About update status directly beside the **Check for updates** button with native WinUI semantic status icons; and clarified the **Default URI match detection** hint.
