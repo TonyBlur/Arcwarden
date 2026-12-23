@@ -80,6 +80,16 @@ internal sealed partial class VaultWindow : Component
         var startupRevision = UseRef(0);
         var (_, renderBrowserRegistrations) = UseState(_browserRegistrations);
         var (browserToggleRevision, setBrowserToggleRevision) = UseState(0);
+        var (browserLockSyncChecking, setBrowserLockSyncChecking) = UseState(false);
+        var (browserLockSyncRevision, setBrowserLockSyncRevision) = UseState(0);
+        var (browserLockSyncConnected, setBrowserLockSyncConnected) = UseState(_sharedUnlock?.HasActivePeers == true);
+        var browserLockSyncCts = UseRef<CancellationTokenSource?>(null);
+        UseEffect(() => () =>
+        {
+            browserLockSyncCts.Current?.Cancel();
+            browserLockSyncCts.Current?.Dispose();
+            browserLockSyncCts.Current = null;
+        }, []);
         var (updateChecking, setUpdateChecking) = UseState(false);
         var (updateResult, setUpdateResult) = UseState<UpdateCheckResult?>(null);
         var updateCheckCts = UseRef<CancellationTokenSource?>(null);
@@ -1276,6 +1286,67 @@ internal sealed partial class VaultWindow : Component
                 Notify(t.Get("Vault.BrowserHostRegistered"), InfoBarSeverity.Success);
         }
 
+        void ChangeBrowserLockSync(bool enabled)
+        {
+            if (enabled == _preferences.BrowserLockSync) return;
+            if (!CanChangeSecurity() || account is null || _browserRegistrations.Combined is not (BrowserRegistration.On or BrowserRegistration.Repair))
+            {
+                setBrowserLockSyncRevision(browserLockSyncRevision + 1);
+                return;
+            }
+            if (!enabled)
+            {
+                browserLockSyncCts.Current?.Cancel();
+                setBrowserLockSyncChecking(false);
+                SavePreferences(_preferences with { BrowserLockSync = false });
+                return;
+            }
+            if (_sharedUnlock?.HasActivePeers == true)
+            {
+                SavePreferences(_preferences with { BrowserLockSync = true });
+                return;
+            }
+
+            browserLockSyncCts.Current?.Cancel();
+            browserLockSyncCts.Current?.Dispose();
+            var cts = new CancellationTokenSource();
+            browserLockSyncCts.Current = cts;
+            var targetAccount = account;
+            var epoch = _securityEpoch;
+            setBrowserLockSyncChecking(true);
+            CrashGuard.Run("VaultWindow.ChangeBrowserLockSync", async () =>
+            {
+                try
+                {
+                    var supported = await _client.ServerSupportsSharedUnlockAsync(targetAccount, cts.Token);
+                    if (cts.IsCancellationRequested || epoch != _securityEpoch || _exitRequested) return;
+                    if (supported)
+                    {
+                        SavePreferences(_preferences with { BrowserLockSync = true });
+                    }
+                    else
+                    {
+                        setBrowserLockSyncRevision(browserLockSyncRevision + 1);
+                        Notify(t.Get("Settings.BrowserLockSyncUnsupported"), InfoBarSeverity.Warning);
+                    }
+                }
+                catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+                catch (Exception error) when (error is HttpRequestException or OperationCanceledException or BitwardenException or System.Text.Json.JsonException)
+                {
+                    if (!cts.IsCancellationRequested && epoch == _securityEpoch && !_exitRequested)
+                    {
+                        setBrowserLockSyncRevision(browserLockSyncRevision + 1);
+                        Notify(t.Get("Settings.BrowserLockSyncVerifyFailed"), InfoBarSeverity.Error);
+                    }
+                }
+                finally
+                {
+                    if (ReferenceEquals(browserLockSyncCts.Current, cts))
+                        setBrowserLockSyncChecking(false);
+                }
+            });
+        }
+
         void HideToTray()
         {
             if (window is null) return;
@@ -1442,6 +1513,16 @@ internal sealed partial class VaultWindow : Component
         UseEffect(() => ListenBrowser(window?.NativeWindow.DispatcherQueue, BrowserFamily.Chromium), window ?? (object)"no-window", _browserRegistrations.Chromium);
         UseEffect(() => ListenBrowser(window?.NativeWindow.DispatcherQueue, BrowserFamily.Firefox), window ?? (object)"no-window", _browserRegistrations.Firefox);
         UseEffect(() => StartBrowserSharedUnlockSync(window?.NativeWindow.DispatcherQueue), window ?? (object)"no-window", _browserRegistrations.Chromium, _browserRegistrations.Firefox);
+        UseEffect(() =>
+        {
+            if (window is null) return () => { };
+            var dispatcher = window.NativeWindow.DispatcherQueue;
+            var hub = EnsureSharedUnlockHub();
+            setBrowserLockSyncConnected(hub.HasActivePeers);
+            void OnPeersChanged() => dispatcher.TryEnqueue(() => setBrowserLockSyncConnected(hub.HasActivePeers));
+            hub.ActivePeersChanged += OnPeersChanged;
+            return () => hub.ActivePeersChanged -= OnPeersChanged;
+        }, window ?? (object)"no-window");
 
 
         UseEffect(() =>
@@ -1876,7 +1957,9 @@ internal sealed partial class VaultWindow : Component
             {
                 if (IsCurrentUnlockedView()) SavePreferences(next);
             }, startup, ChangeStartup,
-                _browserRegistrations, browserToggleRevision, enabled => ChangeBrowserIntegration(enabled), sshAgentUnavailable,
+                _browserRegistrations, browserToggleRevision, enabled => ChangeBrowserIntegration(enabled),
+                new BrowserLockSyncUiState(browserLockSyncConnected, browserLockSyncChecking, browserLockSyncRevision, ChangeBrowserLockSync),
+                sshAgentUnavailable,
                 enabled => { if (CanChangeSecurity()) SavePreferences(_preferences with { SshAgentEnabled = enabled }); },
                 mode => { if (CanChangeSecurity() && _preferences.SshAgentEnabled) SavePreferences(_preferences with { SshAgentPromptMode = mode }); },
                 new SecuritySettings(helloEnabled, pinEnabled, securityPolicy.BlocksNewPin,

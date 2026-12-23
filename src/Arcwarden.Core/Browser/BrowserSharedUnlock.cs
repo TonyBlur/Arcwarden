@@ -43,12 +43,18 @@ internal sealed class BrowserSharedUnlockHub
         _nowUnixMs = nowUnixMs ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
     }
 
+    public event Action? ActivePeersChanged;
+
     public void RegisterPeer(Guid peerId, Func<byte[], CancellationToken, Task> sendPayload) =>
         _peers[peerId] = new PeerEntry(sendPayload);
 
-    public void UnregisterPeer(Guid peerId) => _peers.TryRemove(peerId, out _);
+    public void UnregisterPeer(Guid peerId)
+    {
+        if (_peers.TryRemove(peerId, out var removed) && removed.Active)
+            ActivePeersChanged?.Invoke();
+    }
 
-    public bool HasActivePeers => _peers.Values.Any(peer => peer.Active);
+    public bool HasActivePeers => _peers.Values.Any(peer => peer.Active && Stopwatch.GetElapsedTime(peer.LastSeenTick) <= PeerStaleAfter);
 
     public static bool Supersedes(bool incomingUnlocked, long incomingChangedAt, bool? recordedUnlocked, long recordedChangedAt)
     {
@@ -185,16 +191,22 @@ internal sealed class BrowserSharedUnlockHub
         entry.LastSeenTick = Stopwatch.GetTimestamp();
         if (entry.Active) return false;
         entry.Active = true;
+        ActivePeersChanged?.Invoke();
         return true;
     }
 
     private void PruneStalePeers()
     {
+        var pruned = false;
         foreach (var (id, entry) in _peers)
         {
             if (entry.Active && Stopwatch.GetElapsedTime(entry.LastSeenTick) > PeerStaleAfter)
+            {
                 entry.Active = false;
+                pruned = true;
+            }
         }
+        if (pruned) ActivePeersChanged?.Invoke();
     }
 
     private void PruneUnknownUsers(IReadOnlyList<Guid> users)

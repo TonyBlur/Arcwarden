@@ -23,9 +23,11 @@ internal sealed partial class VaultWindow
         Action? ChangeMasterPassword, Action? ManagePasskeys);
 
     private sealed record UpdateCheckUiState(bool Checking, UpdateCheckResult? Result, Action Check);
+    private sealed record BrowserLockSyncUiState(bool Connected, bool Checking, int Revision, Action<bool> Change);
 
     private static Element SettingsPage(UiText t, Preferences preferences, Action<Preferences> save,
         StartupState startup, Action<bool> changeStartup, BrowserRegistrations browsers, int browserToggleRevision, Action<bool> changeBrowser,
+        BrowserLockSyncUiState browserLockSync,
         bool sshAgentUnavailable, Action<bool> changeSshAgent, Action<SshAgentPrompt> changeSshPrompt,
         SecuritySettings security, Action? manageSitePasskeys, AccountProfile account, PageScrollPosition scrollPosition, HashSet<string> expandedSections,
         SidebarDrag sidebarDrag, Action<Func<Preferences, Preferences>> saveSidebar, Action<Func<AccountProfile, AccountProfile>> saveAccount,
@@ -186,10 +188,15 @@ internal sealed partial class VaultWindow
                         enabled => save(preferences with { AutomaticSync = enabled }))),
                 BrowserRow(),
                 Row("\uE72E", t.Get("Settings.BrowserLockSync"),
-                    t.Get("Settings.BrowserLockSyncHint"),
-                    Switch(t.Get("Settings.BrowserLockSync"), preferences.BrowserLockSync,
-                        enabled => save(preferences with { BrowserLockSync = enabled }))
-                        .IsEnabled(canEditSecurity && browsers.Combined is BrowserRegistration.On or BrowserRegistration.Repair)),
+                    t.Get(!preferences.BrowserLockSync
+                        ? "Settings.BrowserLockSyncHint"
+                        : browserLockSync.Connected ? "Settings.BrowserLockSyncConnected" : "Settings.BrowserLockSyncWaiting"),
+                    HStack(8,
+                        browserLockSync.Checking ? BusyRing().VAlign(VerticalAlignment.Center) : null,
+                        Switch(t.Get("Settings.BrowserLockSync"), preferences.BrowserLockSync, browserLockSync.Change)
+                            .IsEnabled(canEditSecurity && !browserLockSync.Checking
+                                && browsers.Combined is BrowserRegistration.On or BrowserRegistration.Repair)
+                            .WithKey("browser-lock-sync:" + browserLockSync.Revision).VAlign(VerticalAlignment.Center))),
                 manageSitePasskeys is null ? null : Row("\uE8D7", t.Get("SitePasskeys.Title"), t.Get("SitePasskeys.Summary"),
                     Button(t.Get("SitePasskeys.Manage"), manageSitePasskeys).CornerRadius(Radius).IsEnabled(canEditSecurity)),
                 Row("\uE8D7", t.Get("SshAgent.Enable"),

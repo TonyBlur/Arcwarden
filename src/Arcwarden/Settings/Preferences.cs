@@ -36,7 +36,7 @@ internal sealed record Preferences
     public bool VaultSortDescending { get; init; }
     public int ZoomPercent { get; init; } = DefaultZoom;
     public bool AutomaticSync { get; init; } = true;
-    public bool BrowserLockSync { get; init; } = true;
+    public bool BrowserLockSync { get; init; }
     public bool SshAgentEnabled { get; init; }
     public SshAgentPrompt SshAgentPromptMode { get; init; }
     public bool AllowScreenCapture { get; init; }

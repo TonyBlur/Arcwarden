@@ -28,6 +28,7 @@ public sealed partial class BitwardenClient
     private const int RegistrationIterations = 600_000;
     private const int RegistrationResponseLimit = 16 * 1024;
     private const string V2RegistrationFeature = "pm-27278-v2-password-registration";
+    private const string SharedUnlockFeature = "innovation-sprint-shared-unlock-part-2";
 
     internal async Task<AccountRegistration> BeginRegistrationAsync(AccountProfile account, string? displayName,
         CancellationToken cancellation)
@@ -75,7 +76,18 @@ public sealed partial class BitwardenClient
         return new(account, RegistrationStep.SetPassword, token, useV2);
     }
 
-    private async Task<bool> ServerSupportsV2RegistrationAsync(AccountProfile account, CancellationToken cancellation)
+    public async Task<bool> ServerSupportsSharedUnlockAsync(AccountProfile account, CancellationToken cancellation)
+    {
+        if (!account.IsValid()) return false;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(6));
+        return await ServerSupportsFeatureAsync(account, SharedUnlockFeature, deadline.Token).ConfigureAwait(false);
+    }
+
+    private Task<bool> ServerSupportsV2RegistrationAsync(AccountProfile account, CancellationToken cancellation) =>
+        ServerSupportsFeatureAsync(account, V2RegistrationFeature, cancellation);
+
+    private async Task<bool> ServerSupportsFeatureAsync(AccountProfile account, string feature, CancellationToken cancellation)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, Api(account, "config"));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -87,7 +99,7 @@ public sealed partial class BitwardenClient
         response.EnsureSuccessStatusCode();
         var config = await ReadAsync(response, cancellation, maximumBytes: 256 * 1024).ConfigureAwait(false);
         if (config.ValueKind != JsonValueKind.Object) throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
-        var enabled = config.Object("featureStates").Field(V2RegistrationFeature);
+        var enabled = config.Object("featureStates").Field(feature);
         return enabled.ValueKind switch
         {
             JsonValueKind.True => true,

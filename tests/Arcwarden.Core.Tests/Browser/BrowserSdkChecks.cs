@@ -1,6 +1,9 @@
 using System.Buffers.Binary;
 using System.Formats.Cbor;
+using System.Net;
+using System.Net.Http;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Arcwarden.Core;
 
@@ -323,6 +326,8 @@ internal static class BrowserSdkChecks
         var clock = 5000L;
         var host = new FakeSharedUnlockHost(user);
         var hub = new BrowserSharedUnlockHub(host, () => clock);
+        var peerChangeEvents = 0;
+        hub.ActivePeersChanged += () => peerChangeEvents++;
 
         var outA = new List<byte[]>();
         var outB = new List<byte[]>();
@@ -439,6 +444,35 @@ internal static class BrowserSdkChecks
         clock = 10000;
         await hub.NotifyLocalLockAsync(user);
         Assert(outA.Count == 0 && outB.Count == 0, "Disabled lock sync does not broadcast local transitions");
+        Assert(peerChangeEvents >= 2 && hub.HasActivePeers, "ActivePeersChanged fired as peers connected");
+
+        // Verify /api/config feature-flag probe for enabling BrowserLockSync.
+        await CheckServerFeatureProbeAsync("""{"featureStates":{"innovation-sprint-shared-unlock-part-2":true}}""", HttpStatusCode.OK, expected: true);
+        await CheckServerFeatureProbeAsync("""{"featureStates":{"pm-19148-innovation-archive":true}}""", HttpStatusCode.OK, expected: false);
+        await CheckServerFeatureProbeAsync("""{"featureStates":{"innovation-sprint-shared-unlock-part-2":false}}""", HttpStatusCode.OK, expected: false);
+        await CheckServerFeatureProbeAsync("", HttpStatusCode.NotFound, expected: false);
+    }
+
+    private sealed class StubConfigHandler(string json, HttpStatusCode status) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert(request.Method == HttpMethod.Get && request.RequestUri?.AbsolutePath.EndsWith("/config", StringComparison.Ordinal) == true,
+                "Expected GET /api/config");
+            var response = new HttpResponseMessage(status);
+            if (status == HttpStatusCode.OK)
+                response.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            return Task.FromResult(response);
+        }
+    }
+
+    private static async Task CheckServerFeatureProbeAsync(string json, HttpStatusCode status, bool expected)
+    {
+        using var http = new HttpClient(new StubConfigHandler(json, status));
+        var client = new BitwardenClient(http);
+        var profile = new AccountProfile(Guid.NewGuid(), "probe@example.com", AccountServer.SelfHosted, "https://vault.example.test");
+        var supported = await client.ServerSupportsSharedUnlockAsync(profile, default);
+        Assert(supported == expected, $"Expected ServerSupportsSharedUnlockAsync={expected} for status={status}");
     }
 
     private static void Assert(bool condition, string message)

@@ -2837,7 +2837,19 @@
     <value>与浏览器扩展同步锁定状态</value>
   </data>
   <data name="Settings.BrowserLockSyncHint" xml:space="preserve">
-    <value>与已连接的 Bitwarden 浏览器扩展保持密码库锁定和解锁状态同步（需同时在扩展中开启「与桌面同步解锁」）。</value>
+    <value>与已连接的 Bitwarden 浏览器扩展保持密码库锁定和解锁状态同步（需服务器与扩展支持）。</value>
+  </data>
+  <data name="Settings.BrowserLockSyncConnected" xml:space="preserve">
+    <value>已与浏览器扩展建立锁定状态同步。</value>
+  </data>
+  <data name="Settings.BrowserLockSyncWaiting" xml:space="preserve">
+    <value>等待浏览器扩展连接。请在扩展的「设置 → 账户安全」中开启「与桌面同步解锁」。</value>
+  </data>
+  <data name="Settings.BrowserLockSyncUnsupported" xml:space="preserve">
+    <value>当前服务器尚未启用「与桌面同步解锁」特性（需要服务器启用 innovation-sprint-shared-unlock-part-2）。</value>
+  </data>
+  <data name="Settings.BrowserLockSyncVerifyFailed" xml:space="preserve">
+    <value>无法连接服务器以验证扩展锁定同步支持，请检查网络连接后重试。</value>
   </data>
   <data name="FileTransfer.AwaitingServer" xml:space="preserve">
     <value>等待服务器确认</value>
