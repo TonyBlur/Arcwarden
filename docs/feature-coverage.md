@@ -35,6 +35,8 @@ Updated 2026-12-23. This is an implementation checklist, not a claim of full par
 
 ## Verification
 
+- On 2026-12-24, Arcwarden 0.43.5 merged vault sorting and **Date modified / Date added** column toggles into a single sectioned Sort/Columns toolbar menu and added synchronized horizontal scrolling for the sticky column header and virtualized vault list whenever the window is narrower than the enabled columns.
+
 - On 2026-12-23, Arcwarden 0.43.4 added optional **Date modified** and **Date added** columns to the vault list with a toolbar **Columns** selector, persisted preferences, clickable sortable column headers, full timestamp tooltips, and responsive auto-hiding when space is narrow; moved the About update status directly beside the **Check for updates** button with native WinUI semantic status icons; and clarified the **Default URI match detection** hint.
 
 - On 2026-12-23, Arcwarden 0.43.2 changed **Sync lock status with browser extension** to opt-in (off by default), added pre-enable verification via `/api/config` (`featureStates["innovation-sprint-shared-unlock-part-2"]`) so unsupported or offline servers keep the toggle off with an actionable notice, and surfaced live extension sync connection status in **Settings → Connections**.

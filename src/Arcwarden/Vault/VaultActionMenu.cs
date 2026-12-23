@@ -19,7 +19,8 @@ namespace Arcwarden;
 internal sealed partial class VaultWindow
 {
     private sealed record VaultAction(string Text, string Glyph, Action Invoke, bool Destructive = false,
-        bool Selected = false, string? TrailingGlyph = null, string? AccessibleName = null, bool KeepOpen = false);
+        bool Selected = false, string? TrailingGlyph = null, string? AccessibleName = null, bool KeepOpen = false,
+        string? SectionHeader = null);
     private static readonly FontFamily ActionFont = new("Segoe UI Variable");
     private const double ActionSpacing = 7;
 
@@ -175,9 +176,36 @@ internal sealed partial class VaultWindow
             content.Children.Clear();
             var highContrast = new AccessibilitySettings().HighContrast;
             var anySelectable = _actions.Any(action => action.Selected);
+            Button? focusedButton = null;
             for (var i = 0; i < _actions.Count; i++)
             {
                 var action = _actions[i];
+                if (action.SectionHeader is { Length: > 0 } section)
+                {
+                    if (i > 0)
+                    {
+                        var divider = new Border
+                        {
+                            Height = 1,
+                            Margin = new Thickness(6, 4, 6, 4),
+                            IsHitTestVisible = false,
+                        };
+                        if (Application.Current.Resources.TryGetValue("DividerStrokeColorDefaultBrush", out var divBrush) && divBrush is Brush stroke)
+                            divider.Background = stroke;
+                        content.Children.Add(divider);
+                    }
+                    var heading = new TextBlock
+                    {
+                        Text = section,
+                        FontFamily = ActionFont,
+                        FontSize = 12,
+                        Margin = new Thickness(10, i > 0 ? 1 : 3, 10, 2),
+                        IsHitTestVisible = false,
+                    };
+                    if (Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var textBrush) && textBrush is Brush secondary)
+                        heading.Foreground = secondary;
+                    content.Children.Add(heading);
+                }
                 var label = new TextBlock
                 {
                     Text = action.Text,
@@ -230,10 +258,10 @@ internal sealed partial class VaultWindow
                     else menu.Hide();
                     action.Invoke();
                 };
+                if (i == focusIndex) focusedButton = item;
                 content.Children.Add(item);
             }
-            if (focusIndex >= 0 && focusIndex < content.Children.Count && content.Children[focusIndex] is Button focused)
-                focused.Focus(FocusState.Programmatic);
+            focusedButton?.Focus(FocusState.Programmatic);
         }
     }
 }

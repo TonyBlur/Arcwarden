@@ -631,34 +631,11 @@ internal sealed partial class VaultWindow
                 : "\uE8FD";
             var roomForQuickCopy = listWidth >= QuickCopyMinimumListWidth;
             var quickCopyVisible = Props.ShowQuickCopy && roomForQuickCopy;
-            var oneDateColMin = quickCopyVisible ? 640d : 540d;
-            var twoDateColMin = quickCopyVisible ? 800d : 700d;
-            bool showModifiedColumn;
-            bool showCreatedColumn;
-            if (Props.ShowModifiedColumn && Props.ShowCreatedColumn)
-            {
-                if (listWidth == 0 || listWidth >= twoDateColMin)
-                {
-                    showModifiedColumn = true;
-                    showCreatedColumn = true;
-                }
-                else if (listWidth >= oneDateColMin)
-                {
-                    showCreatedColumn = effectiveSort is { Field: VaultSortField.Created };
-                    showModifiedColumn = !showCreatedColumn;
-                }
-                else
-                {
-                    showModifiedColumn = false;
-                    showCreatedColumn = false;
-                }
-            }
-            else
-            {
-                var fitsOne = listWidth == 0 || listWidth >= oneDateColMin;
-                showModifiedColumn = Props.ShowModifiedColumn && fitsOne;
-                showCreatedColumn = Props.ShowCreatedColumn && fitsOne;
-            }
+            var showModifiedColumn = Props.ShowModifiedColumn;
+            var showCreatedColumn = Props.ShowCreatedColumn;
+            var dateColumnCount = (showModifiedColumn ? 1 : 0) + (showCreatedColumn ? 1 : 0);
+            var minTableWidth = dateColumnCount == 0 ? 0d
+                : (quickCopyVisible ? 504d : 402d) + dateColumnCount * VaultRowDateColumnWidth;
             var itemList = searching
                 ? Surface(HStack(8, BusyRing(), Description(t.Get("Vault.Searching")))).VAlign(VerticalAlignment.Top)
                 : filtered.Length == 0
@@ -796,13 +773,28 @@ internal sealed partial class VaultWindow
 
             var paneOnly = pane is not null && compactWorkspace;
             var splitPane = pane is not null && !paneOnly;
+            var tableGrid = Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
+                Grid(columns: headerColumns.ToArray(), rows: [GridSize.Auto], headerCells.ToArray())
+                    .Padding(VaultRowPadding, 0, VaultRowPadding + VaultRowEndMargin, 4).Grid(row: 0, column: 0),
+                itemList.Grid(row: 1, column: 0))
+                .HAlign(HorizontalAlignment.Stretch)
+                .MinWidth(hasDateColumns ? minTableWidth : 0);
+            var listBody = (ScrollViewer(tableGrid) with
+            {
+                HorizontalScrollMode = hasDateColumns ? ScrollMode.Auto : ScrollMode.Disabled,
+                HorizontalScrollBarVisibility = hasDateColumns ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled,
+                VerticalScrollMode = ScrollMode.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            }).Set(control =>
+            {
+                control.VerticalContentAlignment = VerticalAlignment.Stretch;
+                control.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            });
             var content = Grid(columns: splitPane ? [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()] : [GridSize.Star()],
                 rows: [GridSize.Star()],
-                Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
-                    Grid(columns: headerColumns.ToArray(), rows: [GridSize.Auto], headerCells.ToArray())
-                        .Padding(VaultRowPadding, 0, VaultRowPadding + VaultRowEndMargin, 4).Grid(row: 0, column: 0),
-                    itemList.Grid(row: 1, column: 0),
-                    batchBar.Grid(row: 1, column: 0)).Grid(row: 0, column: 0)
+                Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+                    listBody.Grid(row: 0, column: 0),
+                    batchBar.Grid(row: 0, column: 0)).Grid(row: 0, column: 0)
                     .IsVisible(!paneOnly).OnSizeChanged((_, args) =>
                     {
                         if (Math.Abs(args.NewSize.Width - listWidth) >= 8)
@@ -839,7 +831,7 @@ internal sealed partial class VaultWindow
             var filterBarProbe = FilterBar(t, unassigned ? filterOptions with { Vaults = [] } : filterOptions, Props.Browse, scopeFilters, defaultCollection,
                 !Props.Busy && draft is null, showPersonalFolders: currentFolder is null && !unassigned,
                 showSharedFolders: currentCollection is null && !unassigned, inline: true, ChangeFilters);
-            var inlineFilters = toolbarWidth == 0 || toolbarWidth >= 160 + filterBarProbe.ChipCount * 96 + 84;
+            var inlineFilters = toolbarWidth == 0 || toolbarWidth >= 160 + filterBarProbe.ChipCount * 96 + 48;
             var filterBar = inlineFilters ? filterBarProbe.Bar
                 : FilterBar(t, unassigned ? filterOptions with { Vaults = [] } : filterOptions, Props.Browse, scopeFilters, defaultCollection,
                     !Props.Busy && draft is null, showPersonalFolders: currentFolder is null && !unassigned,
@@ -857,33 +849,21 @@ internal sealed partial class VaultWindow
             var filterHost = Border(filterBar)
                 .VAlign(VerticalAlignment.Center)
                 .WithKey("vault-filters");
-            var columnsActions = new VaultAction[]
-            {
-                new(modifiedHeader, "\uE823",
-                    () => Props.SetDateColumns(!Props.ShowModifiedColumn, Props.ShowCreatedColumn),
-                    Selected: Props.ShowModifiedColumn, KeepOpen: true),
-                new(createdHeader, "\uE787",
-                    () => Props.SetDateColumns(Props.ShowModifiedColumn, !Props.ShowCreatedColumn),
-                    Selected: Props.ShowCreatedColumn, KeepOpen: true),
-            };
-            var columnsButton = Border(ActionMenu(ActionGlyph(t.Get("Vault.Columns"), "\uE8A9")
-                .IsEnabled(canSelect), columnsActions))
-                .VAlign(VerticalAlignment.Center)
-                .WithKey("vault-columns");
             var sortButton = Border(ActionMenu(ActionGlyph(t.Get("Vault.Sort"), "\uE8CB").ToolTip(sortStatus)
-                .ItemStatus(sortStatus).IsEnabled(canSelect), SortActions(t, effectiveSort, advancedSearch, ChangeSort)))
+                .ItemStatus(sortStatus).IsEnabled(canSelect),
+                SortAndColumnActions(t, effectiveSort, advancedSearch, ChangeSort,
+                    Props.ShowModifiedColumn, Props.ShowCreatedColumn, Props.SetDateColumns)))
                 .VAlign(VerticalAlignment.Center)
                 .WithKey("vault-sort");
-            var listControls = HStack(4, columnsButton, sortButton).VAlign(VerticalAlignment.Center);
             var searchToolbar = inlineFilters
                 ? Grid(columns: [GridSize.Star(), GridSize.Auto, GridSize.Auto], rows: [GridSize.Auto],
                     searchInput.Grid(row: 0, column: 0),
                     filterHost.Grid(row: 0, column: 1),
-                    listControls.Grid(row: 0, column: 2)) with { ColumnSpacing = 8 }
+                    sortButton.Grid(row: 0, column: 2)) with { ColumnSpacing = 8 }
                 : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto, GridSize.Auto],
                     searchInput.Grid(row: 0, column: 0),
                     filterHost.Grid(row: 1, column: 0, columnSpan: 2),
-                    listControls.Grid(row: 0, column: 1)) with { ColumnSpacing = 8, RowSpacing = 8 };
+                    sortButton.Grid(row: 0, column: 1)) with { ColumnSpacing = 8, RowSpacing = 8 };
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                 VStack(12, breadcrumbs, title,
                     searchToolbar.OnSizeChanged((_, args) =>
@@ -1159,10 +1139,12 @@ internal sealed partial class VaultWindow
 
     }
 
-    private static VaultAction[] SortActions(UiText t, VaultItemSort? sort, bool advanced, Action<VaultItemSort?> change)
+    private static VaultAction[] SortAndColumnActions(UiText t, VaultItemSort? sort, bool advanced, Action<VaultItemSort?> changeSort,
+        bool showModified, bool showCreated, Action<bool, bool> setDateColumns)
     {
+        var sortLabel = t.Get("Vault.Sort");
         var options = Enum.GetValues<VaultSortField>()
-            .Select(field =>
+            .Select((field, idx) =>
             {
                 var (label, glyph, defaultDescending) = field switch
                 {
@@ -1173,15 +1155,27 @@ internal sealed partial class VaultWindow
                 var selected = sort?.Field == field;
                 var descending = selected ? sort!.Value.Descending : defaultDescending;
                 return new VaultAction(label, glyph,
-                    () => change(new VaultItemSort(field, selected ? !descending : defaultDescending)),
+                    () => changeSort(new VaultItemSort(field, selected ? !descending : defaultDescending)),
                     Selected: selected,
                     TrailingGlyph: selected ? SortDirectionGlyph(descending) : null,
                     AccessibleName: selected ? SortLabel(t, sort!.Value) : label,
-                    KeepOpen: true);
+                    KeepOpen: true,
+                    SectionHeader: !advanced && idx == 0 ? sortLabel : null);
             }).ToArray();
-        return advanced
-            ? [new VaultAction(t.Get("Vault.SortRelevance"), "\uE721", () => change(null), Selected: sort is null, KeepOpen: true), .. options]
+        VaultAction[] sortItems = advanced
+            ? [new VaultAction(t.Get("Vault.SortRelevance"), "\uE721", () => changeSort(null),
+                Selected: sort is null, KeepOpen: true, SectionHeader: sortLabel), .. options]
             : options;
+        VaultAction[] columnItems =
+        [
+            new(t.Get("Vault.DateModified"), "\uE823",
+                () => setDateColumns(!showModified, showCreated),
+                Selected: showModified, KeepOpen: true, SectionHeader: t.Get("Vault.Columns")),
+            new(t.Get("Vault.DateAdded"), "\uE787",
+                () => setDateColumns(showModified, !showCreated),
+                Selected: showCreated, KeepOpen: true),
+        ];
+        return [.. sortItems, .. columnItems];
     }
 
     private static string SortLabel(UiText t, VaultItemSort sort)
