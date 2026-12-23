@@ -26,10 +26,12 @@ internal static class Program
         }
 
         ActivationRequest = activation;
+        CrashGuard.Install(AppStorage.DirectoryPath);
         if (AppStorage.IsPackaged || !StringComparer.OrdinalIgnoreCase.Equals(AppStorage.DirectoryPath, AppStorage.DefaultDirectory))
             ReactorApp.WindowPersistenceStore = new JsonFileStore(Path.Combine(AppStorage.DirectoryPath, "reactor-windows.json"));
         ReactorApp.Run(_ =>
         {
+            CrashGuard.AttachWinUI();
             var preferences = Preferences.Load(out var loadedFromDisk);
             if (loadedFromDisk)
                 Task.Run(() => Arcwarden.Core.StorageHygiene.PruneOrphans(AppStorage.DirectoryPath, preferences.Accounts));

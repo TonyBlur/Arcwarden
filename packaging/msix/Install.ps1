@@ -85,6 +85,17 @@ try { $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
     }
 }
 
+if ($installed -and $installed.InstallLocation) {
+    $installPrefix = $installed.InstallLocation.TrimEnd('\') + '\'
+    $running = @(Get-Process -Name 'Arcwarden' -ErrorAction SilentlyContinue | Where-Object {
+        try { $_.Path -and $_.Path.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase) }
+        catch { $false }
+    })
+    if ($running.Count -gt 0) {
+        throw 'Arcwarden is currently running. Quit Arcwarden from the system tray and run Install.ps1 again.'
+    }
+}
+
 Add-AppxPackage -Path $msix
 $installed = Get-AppxPackage -Name $channel.Name | Where-Object PackageFamilyName -EQ $channel.Family
 if (!$installed -or [version]$installed.Version -ne [version]$identity.Version) {

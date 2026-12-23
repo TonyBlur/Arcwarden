@@ -2794,6 +2794,24 @@
   <data name="Settings.RepairBrowserHost" xml:space="preserve">
     <value>修复</value>
   </data>
+  <data name="Settings.CheckForUpdates" xml:space="preserve">
+    <value>检查更新</value>
+  </data>
+  <data name="Settings.CheckingForUpdates" xml:space="preserve">
+    <value>正在检查更新…</value>
+  </data>
+  <data name="Settings.UpToDate" xml:space="preserve">
+    <value>当前已是最新版本（{0}）。</value>
+  </data>
+  <data name="Settings.UpdateAvailable" xml:space="preserve">
+    <value>发现新版本 Arcwarden {0}。</value>
+  </data>
+  <data name="Settings.DownloadUpdate" xml:space="preserve">
+    <value>查看发布页</value>
+  </data>
+  <data name="Settings.UpdateCheckFailed" xml:space="preserve">
+    <value>无法检查更新，请检查网络连接后重试。</value>
+  </data>
   <data name="Settings.SwitchBrowserHost" xml:space="preserve">
     <value>切换到 Arcwarden</value>
   </data>

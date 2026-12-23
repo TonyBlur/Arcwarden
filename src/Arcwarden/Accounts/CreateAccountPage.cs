@@ -75,18 +75,18 @@ internal sealed partial class VaultWindow
                 }
             }
 
-            async void Begin()
+            void Begin()
             {
                 if (activeRequest.Current is not null ||
                     (registration?.Account ?? Props.ResolveAccount(emailInput.Current?.Text ?? email)) is not { } account) return;
-                await Run(async cancellation =>
+                CrashGuard.Run("CreateAccountPage.Begin", () => Run(async cancellation =>
                 {
                     var result = await Props.Client.BeginRegistrationAsync(account, nameInput.Current?.Text ?? name, cancellation);
                     if (mounted.Current && !cancellation.IsCancellationRequested) setRegistration(result);
-                }, "Accounts.RegistrationStartFailed");
+                }, "Accounts.RegistrationStartFailed"));
             }
 
-            async void Finish()
+            void Finish()
             {
                 if (activeRequest.Current is not null || registration?.Step != RegistrationStep.SetPassword) return;
                 var secret = password.Current?.Password ?? "";
@@ -110,17 +110,20 @@ internal sealed partial class VaultWindow
                 }
 
                 ClearPasswords();
-                try
+                CrashGuard.Run("CreateAccountPage.Finish", async () =>
                 {
-                    await Run(async cancellation =>
+                    try
                     {
-                        await Props.Client.FinishRegistrationAsync(registration, secret, cancellation, passwordHint);
-                        if (!mounted.Current || cancellation.IsCancellationRequested) return;
-                        setCompleted(registration.Account);
-                        setRegistration(null);
-                    }, "Accounts.RegistrationFinishFailed");
-                }
-                finally { secret = ""; }
+                        await Run(async cancellation =>
+                        {
+                            await Props.Client.FinishRegistrationAsync(registration, secret, cancellation, passwordHint);
+                            if (!mounted.Current || cancellation.IsCancellationRequested) return;
+                            setCompleted(registration.Account);
+                            setRegistration(null);
+                        }, "Accounts.RegistrationFinishFailed");
+                    }
+                    finally { secret = ""; }
+                });
             }
 
             void Back()

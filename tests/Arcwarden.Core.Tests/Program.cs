@@ -67,6 +67,7 @@ var suites = new (string Name, Func<Task> Run)[]
     (nameof(AliasGeneratorChecks), AliasGeneratorChecks.RunAsync),
     (nameof(GeneratorOptionsChecks), GeneratorOptionsChecks.RunAsync),
     Synchronous(nameof(StorageHygieneChecks), StorageHygieneChecks.Run),
+    (nameof(StabilityHardeningChecks), StabilityHardeningChecks.RunAsync),
 };
 
 if (args is ["--list"])

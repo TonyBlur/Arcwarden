@@ -39,20 +39,21 @@ internal sealed partial class VaultWindow
                 }
             }
 
-            async void Unlock()
+            void Unlock()
             {
                 if (password.Current is not { Password.Length: > 0 } field) return;
-                await RunAsync(cancellation =>
+                CrashGuard.Run("CacheUnlockPage.Unlock", () => RunAsync(cancellation =>
                 {
                     var secret = field.Password;
                     field.Password = "";
                     return Props.Unlock(secret, cancellation);
-                });
+                }));
             }
 
-            async void UnlockWithPasskey()
+            void UnlockWithPasskey()
             {
-                if (Props.Passkey is { } unlock) await RunAsync(unlock, passkey: true);
+                if (Props.Passkey is { } unlock)
+                    CrashGuard.Run("CacheUnlockPage.UnlockWithPasskey", () => RunAsync(unlock, passkey: true));
             }
             ButtonElement? passkeyButton = null;
             if (Props.Passkey is not null)

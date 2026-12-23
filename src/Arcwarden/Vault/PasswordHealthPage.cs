@@ -133,6 +133,10 @@ internal sealed partial class VaultWindow
                 catch (OperationCanceledException) when (source.IsCancellationRequested) { }
                 catch (Exception error) when (error is HttpRequestException or IOException or BitwardenException
                     or CryptographicException or FormatException) { }
+                catch (Exception error)
+                {
+                    CrashGuard.Record(error, "PasswordHealthPage.StartExposureScan");
+                }
                 finally
                 {
                     dispatcher.TryEnqueue(() =>

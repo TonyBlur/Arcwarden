@@ -108,6 +108,11 @@ internal sealed partial class VaultWindow
                     Props.Notify(t.Get("Accounts.AvatarReadFailed"),
                         InfoBarSeverity.Error);
                 }
+                catch (Exception problem)
+                {
+                    CrashGuard.Record(problem, "AccountPages.PickAvatar");
+                    Props.Notify(t.Get("Accounts.AvatarReadFailed"), InfoBarSeverity.Error);
+                }
                 finally { setPicking(false); }
             }
 
@@ -352,6 +357,11 @@ internal sealed partial class VaultWindow
                 {
                     if (!request.IsCancellationRequested) ReportError(SignInError(t, error));
                 }
+                catch (Exception error)
+                {
+                    CrashGuard.Record(error, "AccountPages.StartPasskeyLogin");
+                    if (!request.IsCancellationRequested) ReportError(t.Get("Accounts.SecurityKeyUnavailable"));
+                }
                 finally
                 {
                     authenticated?.Dispose();
@@ -396,6 +406,11 @@ internal sealed partial class VaultWindow
                 }
                 catch (Exception error) when (error is SocketException or IOException or InvalidOperationException or COMException)
                 {
+                    if (!request.IsCancellationRequested) ReportError(t.Get("Accounts.SsoBrowserFailed"));
+                }
+                catch (Exception error)
+                {
+                    CrashGuard.Record(error, "AccountPages.StartEnterpriseSso");
                     if (!request.IsCancellationRequested) ReportError(t.Get("Accounts.SsoBrowserFailed"));
                 }
                 finally
@@ -459,6 +474,11 @@ internal sealed partial class VaultWindow
                     CryptographicException or FormatException or IOException or OperationCanceledException)
                 {
                     if (!request.IsCancellationRequested && mounted.Current) ReportError(SignInError(t, problem));
+                }
+                catch (Exception problem)
+                {
+                    CrashGuard.Record(problem, "AccountPages.StartDeviceLogin");
+                    if (!request.IsCancellationRequested && mounted.Current) ReportError(t.Get("Vault.VaultOperationFailed"));
                 }
                 finally
                 {
@@ -656,6 +676,11 @@ internal sealed partial class VaultWindow
                         ? t.Get(hardware ? "Accounts.SecurityKeyRejected" : duo ? "Accounts.DuoRejected" : "Accounts.VerificationCodeRejected")
                         : SignInError(t, problem));
                 }
+                catch (Exception problem)
+                {
+                    CrashGuard.Record(problem, "AccountPages.Submit");
+                    if (!request.IsCancellationRequested && mounted.Current) ReportError(t.Get("Vault.VaultOperationFailed"));
+                }
                 finally
                 {
                     secret = null;
@@ -701,6 +726,11 @@ internal sealed partial class VaultWindow
                 {
                     if (!request.IsCancellationRequested) ReportError(t.Get("Accounts.VerificationEmailFailed"));
                 }
+                catch (Exception problem)
+                {
+                    CrashGuard.Record(problem, "AccountPages.SendVerificationEmail");
+                    if (!request.IsCancellationRequested) ReportError(t.Get("Accounts.VerificationEmailFailed"));
+                }
                 finally
                 {
                     secret = null;
@@ -744,6 +774,12 @@ internal sealed partial class VaultWindow
                 }
                 catch (Exception error) when (error is HttpRequestException or OperationCanceledException)
                 {
+                    if (!request.IsCancellationRequested && mounted.Current)
+                        ReportError(t.Get("Accounts.PasswordHintRequestFailed"));
+                }
+                catch (Exception error)
+                {
+                    CrashGuard.Record(error, "AccountPages.SendPasswordHint");
                     if (!request.IsCancellationRequested && mounted.Current)
                         ReportError(t.Get("Accounts.PasswordHintRequestFailed"));
                 }

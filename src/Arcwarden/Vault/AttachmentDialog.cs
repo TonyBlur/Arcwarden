@@ -51,6 +51,12 @@ internal sealed partial class VaultWindow
                         Props.Notify(t.Get("Attachments.AttachmentOperationFailed"),
                             InfoBarSeverity.Error);
                 }
+                catch (Exception error)
+                {
+                    CrashGuard.Record(error, "AttachmentDialog.Run");
+                    if (!request.IsCancellationRequested)
+                        Props.Notify(t.Get("Attachments.AttachmentOperationFailed"), InfoBarSeverity.Error);
+                }
                 finally
                 {
                     pending.Current = null;

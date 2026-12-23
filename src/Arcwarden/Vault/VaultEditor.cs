@@ -198,6 +198,14 @@ internal sealed partial class VaultWindow
                             ? t.Get("Editor.SavedWithIncompleteAttachments")
                             : t.Get("Editor.SaveFailed"), InfoBarSeverity.Error);
                 }
+                catch (Exception error)
+                {
+                    CrashGuard.Record(error, "VaultEditor.Save");
+                    if (!request.IsCancellationRequested)
+                        Props.Notify(writtenId is not null
+                            ? t.Get("Editor.SavedWithIncompleteAttachments")
+                            : t.Get("Editor.SaveFailed"), InfoBarSeverity.Error);
+                }
                 finally
                 {
                     pending.Current = null;
@@ -231,6 +239,12 @@ internal sealed partial class VaultWindow
                 catch (Exception error) when (error is VaultInputException or IOException or UnauthorizedAccessException or ArgumentException
                     or System.Runtime.InteropServices.COMException)
                 {
+                    if (!request.IsCancellationRequested)
+                        Props.Notify(t.Get("Editor.InvalidAttachmentFile"), InfoBarSeverity.Error);
+                }
+                catch (Exception error)
+                {
+                    CrashGuard.Record(error, "VaultEditor.PickAttachment");
                     if (!request.IsCancellationRequested)
                         Props.Notify(t.Get("Editor.InvalidAttachmentFile"), InfoBarSeverity.Error);
                 }
@@ -294,6 +308,12 @@ internal sealed partial class VaultWindow
                         setSshError(supplied is null ? null : t.Get(message));
                     }
                     else Props.Notify(t.Get(message), InfoBarSeverity.Error);
+                }
+                catch (Exception error)
+                {
+                    CrashGuard.Record(error, "VaultEditor.ImportSshKey");
+                    if (!request.IsCancellationRequested && Props.Generator.IsCurrentUnlockedView())
+                        Props.Notify(t.Get("Ssh.InvalidKey"), InfoBarSeverity.Error);
                 }
                 finally
                 {

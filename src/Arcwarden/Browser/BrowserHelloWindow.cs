@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using Arcwarden.Core;
 
 namespace Arcwarden;
 
@@ -38,8 +39,7 @@ internal static partial class BrowserHelloWindow
             using var process = Process.GetProcessById(checked((int)processId));
             using var current = Process.GetCurrentProcess();
             if (process.SessionId != current.SessionId) return false;
-            var name = process.ProcessName.ToLowerInvariant();
-            return family == BrowserFamily.Firefox ? name == "firefox" : name is "chrome" or "msedge" or "chromium";
+            return BrowserProcessMatcher.Matches(process.ProcessName, family == BrowserFamily.Firefox);
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception or OverflowException)
         { return false; }

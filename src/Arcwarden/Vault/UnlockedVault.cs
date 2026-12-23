@@ -1206,8 +1206,9 @@ internal sealed partial class VaultWindow
         return $"{server}/{Uri.EscapeDataString(host)}/icon.png";
     }
 
-    private static async void OpenWebsite(Uri? website)
+    private static void OpenWebsite(Uri? website)
     {
-        if (website is not null) await Windows.System.Launcher.LaunchUriAsync(website);
+        if (website is not null)
+            CrashGuard.Run("UnlockedVault.OpenWebsite", async () => await Windows.System.Launcher.LaunchUriAsync(website));
     }
 }

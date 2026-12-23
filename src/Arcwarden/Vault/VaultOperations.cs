@@ -78,6 +78,12 @@ internal sealed partial class VaultWindow
                     scope.Notify(error is HttpRequestException { StatusCode: not null }
                         ? t.Get("Vault.VaultSyncFailed") : SignInError(t, error), InfoBarSeverity.Error);
             }
+            catch (Exception error)
+            {
+                CrashGuard.Record(error, "VaultOperations.Sync");
+                if (scope.IsCurrent() && !cancellation.IsCancellationRequested && trigger is SyncTrigger.Unlock or SyncTrigger.Manual)
+                    scope.Notify(t.Get("Vault.VaultSyncFailed"), InfoBarSeverity.Error);
+            }
             finally { Finish(scope); }
         }
 
@@ -171,6 +177,12 @@ internal sealed partial class VaultWindow
                     error is VaultCollectionDeletionUnconfirmedException or VaultCollectionEditUnconfirmedException
                         or CollectionAccessChangedException or CollectionAccessUnconfirmedException
                         ? InfoBarSeverity.Warning : InfoBarSeverity.Error);
+            }
+            catch (Exception error)
+            {
+                CrashGuard.Record(error, "VaultOperations.Write");
+                if (scope.IsCurrent())
+                    scope.Notify(t.Get("Vault.VaultOperationFailed"), InfoBarSeverity.Error);
             }
             finally { Finish(scope, settled); }
         }

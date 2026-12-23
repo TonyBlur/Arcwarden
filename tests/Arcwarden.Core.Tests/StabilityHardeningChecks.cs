@@ -1,0 +1,176 @@
+using System.Net;
+using System.Text;
+using Arcwarden.Core;
+
+internal static class StabilityHardeningChecks
+{
+    public static async Task RunAsync()
+    {
+        VerifyCrashDiagnosticsZeroSecrets();
+        VerifyCrashDiagnosticsBoundedRotation();
+        VerifyBrowserProcessMatcher();
+        await VerifyGitHubUpdateCheckerAsync();
+        Console.WriteLine("PASS: zero-secret crash diagnostics, bounded log rotation, multi-browser matching, and GitHub update checker.");
+    }
+
+    private static void VerifyCrashDiagnosticsZeroSecrets()
+    {
+        Exception captured;
+        try
+        {
+            ThrowWithSecretMessage();
+            throw new InvalidOperationException("unreachable");
+        }
+        catch (Exception ex)
+        {
+            captured = ex;
+        }
+
+        var formatted = CrashDiagnostics.Format(
+            captured,
+            "VaultWindow.ManageSitePasskeys",
+            "0.40.0",
+            "Microsoft Windows NT 10.0.26100.0",
+            packaged: true,
+            new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero));
+
+        Check(formatted.Contains("System.InvalidOperationException", StringComparison.Ordinal), "Outer exception type missing.");
+        Check(formatted.Contains("System.FormatException", StringComparison.Ordinal), "Inner exception type missing.");
+        Check(formatted.Contains("VaultWindow.ManageSitePasskeys", StringComparison.Ordinal), "Source header missing.");
+        Check(formatted.Contains("v0.40.0", StringComparison.Ordinal), "Version header missing.");
+        Check(!formatted.Contains("TOP-SECRET-MASTER-PASSWORD", StringComparison.Ordinal), "Exception.Message leaked!");
+        Check(!formatted.Contains("user@example.invalid", StringComparison.Ordinal), "Inner Exception.Message leaked!");
+        Check(!formatted.Contains("secret-token-value", StringComparison.Ordinal), "Exception.Data leaked!");
+
+        var enStripped = CrashDiagnostics.SanitizeStackLine(@"   at Arcwarden.VaultWindow.Save() in D:\Users\alice\Arcwarden\VaultWindow.cs:line 42");
+        Check(enStripped == "at Arcwarden.VaultWindow.Save()", $"English file path not stripped: {enStripped}");
+
+        var zhStripped = CrashDiagnostics.SanitizeStackLine(@"   在 Arcwarden.VaultWindow.Save() 位置 C:\Users\alice\Arcwarden\VaultWindow.cs:行号 42");
+        Check(zhStripped == "在 Arcwarden.VaultWindow.Save()", $"Chinese file path not stripped: {zhStripped}");
+    }
+
+    private static void ThrowWithSecretMessage()
+    {
+        var inner = new FormatException("user@example.invalid failed token parse");
+        inner.Data["token"] = "secret-token-value";
+        throw new InvalidOperationException("TOP-SECRET-MASTER-PASSWORD", inner);
+    }
+
+    private static void VerifyCrashDiagnosticsBoundedRotation()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "arcwarden-crash-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var entry = CrashDiagnostics.Format(
+                new InvalidOperationException("secret"),
+                "Test.Source",
+                "0.40.0",
+                "Windows",
+                packaged: false,
+                DateTimeOffset.UtcNow);
+            for (var i = 0; i < 40; i++)
+                Check(CrashDiagnostics.TryAppend(tempRoot, entry, maxBytes: 2048), "Crash log append failed.");
+
+            var logPath = Path.Combine(tempRoot, CrashDiagnostics.LogFileName);
+            Check(File.Exists(logPath), "crash.log not created.");
+            var size = new FileInfo(logPath).Length;
+            Check(size is > 0 and <= 2048, $"crash.log exceeded maxBytes: {size}");
+
+            // StorageHygiene should prune stale crash.log.*.tmp files while preserving crash.log.
+            var staleTmp = Path.Combine(tempRoot, "crash.log.1234.tmp");
+            File.WriteAllText(staleTmp, "tmp");
+            File.SetLastWriteTimeUtc(staleTmp, DateTime.UtcNow.AddMinutes(-15));
+            var report = StorageHygiene.PruneOrphans(tempRoot, []);
+            Check(report.RemovedTempFiles == 1, $"Expected stale crash tmp removed, got {report.RemovedTempFiles}");
+            Check(!File.Exists(staleTmp), "Stale crash tmp still exists.");
+            Check(File.Exists(logPath), "Active crash.log should be preserved.");
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    private static void VerifyBrowserProcessMatcher()
+    {
+        foreach (var chromium in new[] { "chrome", "msedge", "MSEdge.exe", "chromium", "brave", "vivaldi", "opera", "arc", "thorium", "supermium", "comet", "dia" })
+        {
+            Check(BrowserProcessMatcher.Matches(chromium, isFirefoxFamily: false), $"Expected Chromium match: {chromium}");
+            Check(!BrowserProcessMatcher.Matches(chromium, isFirefoxFamily: true), $"Unexpected Firefox match: {chromium}");
+        }
+
+        foreach (var gecko in new[] { "firefox", "FIREFOX.EXE", "zen", "librewolf", "waterfox", "floorp", "mullvadbrowser", "firedragon" })
+        {
+            Check(BrowserProcessMatcher.Matches(gecko, isFirefoxFamily: true), $"Expected Firefox match: {gecko}");
+            Check(!BrowserProcessMatcher.Matches(gecko, isFirefoxFamily: false), $"Unexpected Chromium match: {gecko}");
+        }
+
+        foreach (var nonBrowser in new[] { null, "", " ", "explorer", "powershell", "cmd", "notepad", "Arcwarden", "browser" })
+        {
+            Check(!BrowserProcessMatcher.Matches(nonBrowser, isFirefoxFamily: false), $"Unexpected Chromium match: {nonBrowser}");
+            Check(!BrowserProcessMatcher.Matches(nonBrowser, isFirefoxFamily: true), $"Unexpected Firefox match: {nonBrowser}");
+        }
+    }
+
+    private static async Task VerifyGitHubUpdateCheckerAsync()
+    {
+        const string payload = """
+        [
+          { "tag_name": "v0.42.0", "draft": true, "prerelease": true, "html_url": "https://github.com/TonyBlur/Arcwarden/releases/tag/v0.42.0" },
+          { "tag_name": "v0.41.0", "draft": false, "prerelease": true, "html_url": "https://github.com/TonyBlur/Arcwarden/releases/tag/v0.41.0" },
+          { "tag_name": "v0.40.0", "draft": false, "prerelease": true, "html_url": "https://github.com/TonyBlur/Arcwarden/releases/tag/v0.40.0" },
+          { "tag_name": "v9.9.9", "draft": false, "prerelease": false, "html_url": "https://evil.example/releases/tag/v9.9.9" }
+        ]
+        """;
+        var bytes = Encoding.UTF8.GetBytes(payload);
+
+        // 0.x preview channel discovers newer prerelease, ignores drafts and untrusted URLs.
+        var previewUpdate = GitHubUpdateChecker.EvaluateReleasesJson(bytes, "0.40.0");
+        Check(previewUpdate.Status == UpdateCheckStatus.UpdateAvailable, "Expected UpdateAvailable on 0.40.0.");
+        Check(previewUpdate.LatestVersion == "0.41.0", $"Unexpected latest version: {previewUpdate.LatestVersion}");
+        Check(previewUpdate.IsPrerelease, "Expected IsPrerelease=true.");
+        Check(previewUpdate.ReleaseUrl?.AbsoluteUri == "https://github.com/TonyBlur/Arcwarden/releases/tag/v0.41.0", "Unexpected release URL.");
+
+        // Already at latest 0.41.0 -> UpToDate.
+        var upToDate = GitHubUpdateChecker.EvaluateReleasesJson(bytes, "0.41.0");
+        Check(upToDate.Status == UpdateCheckStatus.UpToDate, "Expected UpToDate on 0.41.0.");
+
+        // 1.x stable channel ignores prereleases, detects newer stable releases.
+        const string stablePayload = """
+        [
+          { "tag_name": "v1.2.0", "draft": false, "prerelease": true, "html_url": "https://github.com/TonyBlur/Arcwarden/releases/tag/v1.2.0" },
+          { "tag_name": "v1.1.0", "draft": false, "prerelease": false, "html_url": "https://github.com/TonyBlur/Arcwarden/releases/tag/v1.1.0" }
+        ]
+        """;
+        var stableUpdate = GitHubUpdateChecker.EvaluateReleasesJson(Encoding.UTF8.GetBytes(stablePayload), "1.0.0");
+        Check(stableUpdate.Status == UpdateCheckStatus.UpdateAvailable && stableUpdate.LatestVersion == "1.1.0" && !stableUpdate.IsPrerelease,
+            "Stable channel should pick 1.1.0 and skip 1.2.0 prerelease.");
+
+        // HTTP failure & malformed JSON return Failed safely.
+        using var failingHandler = new StubHttpHandler(HttpStatusCode.Forbidden, "{}");
+        var failed = await GitHubUpdateChecker.CheckAsync("0.40.0", CancellationToken.None, failingHandler);
+        Check(failed.Status == UpdateCheckStatus.Failed, "Expected Failed on HTTP 403.");
+
+        using var okHandler = new StubHttpHandler(HttpStatusCode.OK, payload);
+        var viaHttp = await GitHubUpdateChecker.CheckAsync("0.40.0", CancellationToken.None, okHandler);
+        Check(viaHttp.Status == UpdateCheckStatus.UpdateAvailable && viaHttp.LatestVersion == "0.41.0",
+            "Expected UpdateAvailable via HTTP handler.");
+    }
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private sealed class StubHttpHandler(HttpStatusCode status, string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = new HttpResponseMessage(status)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            };
+            return Task.FromResult(response);
+        }
+    }
+}

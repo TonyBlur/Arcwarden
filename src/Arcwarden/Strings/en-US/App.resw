@@ -2834,6 +2834,24 @@
   <data name="Settings.RepairBrowserHost" xml:space="preserve">
     <value>Repair</value>
   </data>
+  <data name="Settings.CheckForUpdates" xml:space="preserve">
+    <value>Check for updates</value>
+  </data>
+  <data name="Settings.CheckingForUpdates" xml:space="preserve">
+    <value>Checking for updates…</value>
+  </data>
+  <data name="Settings.UpToDate" xml:space="preserve">
+    <value>You are using the latest version ({0}).</value>
+  </data>
+  <data name="Settings.UpdateAvailable" xml:space="preserve">
+    <value>Arcwarden {0} is available.</value>
+  </data>
+  <data name="Settings.DownloadUpdate" xml:space="preserve">
+    <value>View release</value>
+  </data>
+  <data name="Settings.UpdateCheckFailed" xml:space="preserve">
+    <value>Could not check for updates. Check your connection and try again.</value>
+  </data>
   <data name="Settings.SwitchBrowserHost" xml:space="preserve">
     <value>Switch to Arcwarden</value>
   </data>

@@ -100,7 +100,7 @@ internal sealed partial class VaultWindow
                 }
             }
 
-            async void Create()
+            void Create()
             {
                 if (passwordBox.Current is not { Password.Length: > 0 } field || !p.Current())
                 {
@@ -109,7 +109,7 @@ internal sealed partial class VaultWindow
                 }
                 var password = field.Password;
                 field.Password = "";
-                await RunAsync(async cancellation =>
+                CrashGuard.Run("AccountPasskeyDialog.Create", () => RunAsync(async cancellation =>
                 {
                     var enrollment = await p.Session.BeginPasskeyEnrollmentAsync(password, cancellation);
                     password = "";
@@ -118,13 +118,13 @@ internal sealed partial class VaultWindow
                     if (attestation is null || !p.Current() || cancellation.IsCancellationRequested) return;
                     setUseEncryption(attestation.SupportsPrf && WindowsWebAuthn.SupportsPrf);
                     setPending((enrollment, attestation));
-                });
+                }));
             }
 
-            async void Save()
+            void Save()
             {
                 if (pending is not { } credential || !VaultSession.IsPasskeyNameValid(name) || !p.Current()) return;
-                await RunAsync(async cancellation =>
+                CrashGuard.Run("AccountPasskeyDialog.Save", () => RunAsync(async cancellation =>
                 {
                     var prf = useEncryption ? p.Session.GetEnrollmentPrfRequest(credential.Enrollment, credential.Attestation) : null;
                     if (useEncryption && prf is null)
@@ -153,7 +153,7 @@ internal sealed partial class VaultWindow
                     Reload();
                     p.Notify(t.Get("AccountPasskeys.Created"), InfoBarSeverity.Success);
                     p.Refresh();
-                });
+                }));
             }
 
             string Describe(Exception exception) => t.Get(exception switch

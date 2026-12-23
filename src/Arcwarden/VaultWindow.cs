@@ -80,6 +80,15 @@ internal sealed partial class VaultWindow : Component
         var startupRevision = UseRef(0);
         var (_, renderBrowserRegistrations) = UseState(_browserRegistrations);
         var (browserToggleRevision, setBrowserToggleRevision) = UseState(0);
+        var (updateChecking, setUpdateChecking) = UseState(false);
+        var (updateResult, setUpdateResult) = UseState<UpdateCheckResult?>(null);
+        var updateCheckCts = UseRef<CancellationTokenSource?>(null);
+        UseEffect(() => () =>
+        {
+            updateCheckCts.Current?.Cancel();
+            updateCheckCts.Current?.Dispose();
+            updateCheckCts.Current = null;
+        }, []);
         var (sshAgentUnavailable, setSshAgentUnavailable) = UseState(false);
         var (sshApproval, setSshApproval) = UseState<SshApproval?>(null);
         var (page, setPage) = UseState(Vault);
@@ -696,7 +705,7 @@ internal sealed partial class VaultWindow : Component
             _client.RequestVerificationEmailAsync(new(Guid.NewGuid(), email, server, url) { Endpoints = endpoints },
                 password, _preferences.DeviceId, newDevice, cancellation);
 
-        async void RemoveAccount(Guid id)
+        void RemoveAccount(Guid id) => CrashGuard.Run("VaultWindow.RemoveAccount", async () =>
         {
             if (!IsCurrentUnlockedView() || _accountCleanups.Contains(id)) return;
             var current = _preferences;
@@ -722,7 +731,7 @@ internal sealed partial class VaultWindow : Component
             }
             if (PersistPreferences(current with { Accounts = accounts, ActiveAccountId = active }))
                 AccountAvatar.Remove(removed.AvatarId);
-        }
+        });
 
         void EditProfile(Guid id, string? name, Guid? avatar, bool changeAvatar)
         {
@@ -957,6 +966,12 @@ internal sealed partial class VaultWindow : Component
                 if (epoch == _securityEpoch)
                     Notify(t.Get("Vault.WindowsHelloIsUnavailable"), InfoBarSeverity.Error);
             }
+            catch (Exception error)
+            {
+                CrashGuard.Record(error, "VaultWindow.VerifyHello");
+                if (epoch == _securityEpoch)
+                    Notify(t.Get("Vault.WindowsHelloIsUnavailable"), InfoBarSeverity.Error);
+            }
             finally
             {
                 if (key is not null) CryptographicOperations.ZeroMemory(key);
@@ -1040,6 +1055,12 @@ internal sealed partial class VaultWindow : Component
                 if (epoch == _securityEpoch)
                     Notify(t.Get("Vault.PINUnlockIsUnavailable"), InfoBarSeverity.Error);
             }
+            catch (Exception error)
+            {
+                CrashGuard.Record(error, "VaultWindow.VerifyPin");
+                if (epoch == _securityEpoch)
+                    Notify(t.Get("Vault.PINUnlockIsUnavailable"), InfoBarSeverity.Error);
+            }
             finally
             {
                 if (key is not null) CryptographicOperations.ZeroMemory(key);
@@ -1111,7 +1132,7 @@ internal sealed partial class VaultWindow : Component
         bool CanShowAccountFingerprint(VaultSession owner, int epoch) => IsCurrentUnlockedView()
             && epoch == _securityEpoch && ReferenceEquals(owner, _sessions.GetValueOrDefault(owner.AccountId));
 
-        async void ChangeStartup(bool enabled)
+        void ChangeStartup(bool enabled) => CrashGuard.Run("VaultWindow.ChangeStartup", async () =>
         {
             if (!IsCurrentUnlockedView() || startupUpdating.Current) return;
             startupUpdating.Current = true;
@@ -1129,7 +1150,7 @@ internal sealed partial class VaultWindow : Component
                 StartupState.WindowsManagedOn or StartupState.WindowsManagedOff => t.Get("Settings.WindowsManagesStartup"),
                 _ => t.Get("Vault.CouldNotUpdateTheWindowsStartupEntry"),
             }, result is StartupState.On or StartupState.Off ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-        }
+        });
 
         void ChangeScreenCapture(bool allowed)
         {
@@ -1215,7 +1236,7 @@ internal sealed partial class VaultWindow : Component
             window.Close();
         }
 
-        async void ChangeShortcut()
+        void ChangeShortcut() => CrashGuard.Run("VaultWindow.ChangeShortcut", async () =>
         {
             if (window is null || _signals is null || !CanChangeSecurity()) return;
             var epoch = _securityEpoch;
@@ -1228,7 +1249,7 @@ internal sealed partial class VaultWindow : Component
                 return;
             }
             SavePreferences(_preferences with { QuickLockShortcut = result.Shortcut });
-        }
+        });
 
         void CheckSessionTimeout(int? deviceEvent = null)
         {
@@ -1306,12 +1327,12 @@ internal sealed partial class VaultWindow : Component
             if (window is null || visiblePage != Settings) return () => { };
             var nativeWindow = window.NativeWindow;
             var active = true;
-            async void RefreshStartup()
+            void RefreshStartup() => CrashGuard.Run("VaultWindow.RefreshStartup", async () =>
             {
                 var revision = startupRevision.Current;
                 var state = await StartupRegistration.ReadAsync();
                 if (active && !startupUpdating.Current && revision == startupRevision.Current) setStartup(state);
-            }
+            });
 
             void RefreshBrowserRegistrations() => ReadBrowserRegistrations(renderBrowserRegistrations);
             void OnActivated(object sender, WindowActivatedEventArgs args)
@@ -1722,7 +1743,32 @@ internal sealed partial class VaultWindow : Component
         if (!_pageScrollPositions.TryGetValue(pageKey, out var pageScroll))
             _pageScrollPositions.Add(pageKey, pageScroll = new PageScrollPosition());
 
-        async void ManageSitePasskeys()
+        void CheckForUpdates() => CrashGuard.Run("VaultWindow.CheckForUpdates", async () =>
+        {
+            if (updateChecking || (AppStorage.IsPackaged && !AppStorage.IsGitHubPackage)) return;
+            updateCheckCts.Current?.Cancel();
+            updateCheckCts.Current?.Dispose();
+            var cts = new CancellationTokenSource();
+            updateCheckCts.Current = cts;
+            setUpdateChecking(true);
+            try
+            {
+                var result = await GitHubUpdateChecker.CheckAsync(CrashGuard.CurrentVersion, cts.Token);
+                if (!cts.IsCancellationRequested && ReferenceEquals(updateCheckCts.Current, cts))
+                    setUpdateResult(result);
+            }
+            finally
+            {
+                if (ReferenceEquals(updateCheckCts.Current, cts))
+                {
+                    updateCheckCts.Current = null;
+                    setUpdateChecking(false);
+                }
+                cts.Dispose();
+            }
+        });
+
+        void ManageSitePasskeys() => CrashGuard.Run("VaultWindow.ManageSitePasskeys", async () =>
         {
             if (!CanChangeSecurity() || !_passkeyServerAvailable || _passkeyRegistration is not { } registration) return;
             if (!await Task.Run(registration.Register))
@@ -1733,7 +1779,7 @@ internal sealed partial class VaultWindow : Component
             if (!IsCurrentUnlockedView()) return;
             _sitePasskeyDiscovery?.Signal();
             await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:passkeys-advancedoptions"));
-        }
+        });
 
         Element content = contentPage switch
         {
@@ -1764,7 +1810,8 @@ internal sealed partial class VaultWindow : Component
                     {
                         Accounts = _preferences.Accounts.Select(profile => profile.Id == session!.AccountId ? change(profile) : profile).ToArray(),
                     });
-                }),
+                }, (!AppStorage.IsPackaged || AppStorage.IsGitHubPackage)
+                    ? new UpdateCheckUiState(updateChecking, updateResult, CheckForUpdates) : null),
             DeviceRequests when unlocked => new ComponentElement(typeof(DeviceLoginPage),
                 new DeviceLoginProps(t, account!, session!, preferences.DeviceId, deviceLoginRevision, pageScroll,
                     () => Navigate(deviceBackPage.Current), IsCurrentUnlockedView, Notify,

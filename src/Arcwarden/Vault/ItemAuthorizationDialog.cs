@@ -58,6 +58,12 @@ internal sealed partial class VaultWindow
                     if (!cancellation.IsCancellationRequested)
                         setError(t.Get("ItemAuthorization.AuthorizationFailed"));
                 }
+                catch (Exception exception)
+                {
+                    CrashGuard.Record(exception, "ItemAuthorizationDialog.Verify");
+                    if (!cancellation.IsCancellationRequested)
+                        setError(t.Get("ItemAuthorization.AuthorizationFailed"));
+                }
                 finally
                 {
                     if (!delivered) grant?.Dispose();

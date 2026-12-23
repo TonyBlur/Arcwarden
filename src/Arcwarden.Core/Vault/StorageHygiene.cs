@@ -80,7 +80,8 @@ public static class StorageHygiene
     private static bool IsKnownRootTempFile(string name) =>
         (name.StartsWith("preferences.json.", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith("browser-host.json.", StringComparison.OrdinalIgnoreCase)
-            || name.StartsWith("firefox-host.json.", StringComparison.OrdinalIgnoreCase))
+            || name.StartsWith("firefox-host.json.", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("crash.log.", StringComparison.OrdinalIgnoreCase))
         && name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsOrphanVaultFile(string name, HashSet<string> activeBindings)

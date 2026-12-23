@@ -22,11 +22,14 @@ internal sealed partial class VaultWindow
         bool CapturePolicyFailed, int CaptureRevision, Action<bool> ChangeScreenCapture, Action ReviewDeviceLogins,
         Action? ChangeMasterPassword, Action? ManagePasskeys);
 
+    private sealed record UpdateCheckUiState(bool Checking, UpdateCheckResult? Result, Action Check);
+
     private static Element SettingsPage(UiText t, Preferences preferences, Action<Preferences> save,
         StartupState startup, Action<bool> changeStartup, BrowserRegistrations browsers, int browserToggleRevision, Action<bool> changeBrowser,
         bool sshAgentUnavailable, Action<bool> changeSshAgent, Action<SshAgentPrompt> changeSshPrompt,
         SecuritySettings security, Action? manageSitePasskeys, AccountProfile account, PageScrollPosition scrollPosition, HashSet<string> expandedSections,
-        SidebarDrag sidebarDrag, Action<Func<Preferences, Preferences>> saveSidebar, Action<Func<AccountProfile, AccountProfile>> saveAccount)
+        SidebarDrag sidebarDrag, Action<Func<Preferences, Preferences>> saveSidebar, Action<Func<AccountProfile, AccountProfile>> saveAccount,
+        UpdateCheckUiState? updateCheck = null)
     {
         var canEditSecurity = security.Unlocked && security.Idle;
         var timeout = security.Timeout;
@@ -192,7 +195,7 @@ internal sealed partial class VaultWindow
                     Choice(t.Get("SshAgent.Prompt"), [t.Get("SshAgent.Always"), t.Get("SshAgent.UntilLocked"), t.Get("SshAgent.Never")],
                         (int)preferences.SshAgentPromptMode, index => changeSshPrompt((SshAgentPrompt)index))
                         .Width(225).IsEnabled(canEditSecurity && preferences.SshAgentEnabled))),
-            Section(t.Get("Settings.About"), RememberExpansion(AboutCard(t), expandedSections, "about"))))
+            Section(t.Get("Settings.About"), RememberExpansion(AboutCard(t, updateCheck), expandedSections, "about"))))
             .Set(control => scrollPosition.Attach(control));
     }
 
@@ -205,7 +208,7 @@ internal sealed partial class VaultWindow
             index => save(preferences with { Language = tags[index] }));
     }
 
-    private static ExpanderElement AboutCard(UiText t)
+    private static ExpanderElement AboutCard(UiText t, UpdateCheckUiState? updateCheck)
     {
         var assembly = typeof(VaultWindow).Assembly;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
@@ -213,10 +216,35 @@ internal sealed partial class VaultWindow
         var header = HStack(12, Image(Logo).Width(28).Height(28).AccessibilityHidden().VAlign(VerticalAlignment.Center),
             VStack(3, BodyStrong("Arcwarden"), Caption(t.Format("Settings.Version", version))
                 .Foreground(Theme.SecondaryText)).VAlign(VerticalAlignment.Center)).Margin(0, 10);
+
+        Element? updateSection = null;
+        if (updateCheck is not null)
+        {
+            var buttonLabel = t.Get(updateCheck.Checking ? "Settings.CheckingForUpdates" : "Settings.CheckForUpdates");
+            Element? statusElement = updateCheck.Result switch
+            {
+                { Status: UpdateCheckStatus.UpToDate } result =>
+                    SettingsDescription(t.Format("Settings.UpToDate", result.LatestVersion ?? version)),
+                { Status: UpdateCheckStatus.UpdateAvailable, LatestVersion: { } latest, ReleaseUrl: { } url } =>
+                    HStack(8,
+                        BodyStrong(t.Format("Settings.UpdateAvailable", latest)).VAlign(VerticalAlignment.Center),
+                        Link(t.Get("Settings.DownloadUpdate"), url.AbsoluteUri).VAlign(VerticalAlignment.Center)),
+                { Status: UpdateCheckStatus.Failed } =>
+                    SettingsDescription(t.Get("Settings.UpdateCheckFailed")),
+                _ => null,
+            };
+            updateSection = VStack(6,
+                Button(HStack(8, updateCheck.Checking ? BusyRing() : null, Body(buttonLabel)), updateCheck.Check)
+                    .AutomationName(buttonLabel).CornerRadius(Radius).IsEnabled(!updateCheck.Checking)
+                    .HAlign(HorizontalAlignment.Left),
+                statusElement).Margin(0, 6, 0, 0);
+        }
+
         return Expander("Arcwarden", VStack(6,
                 SettingsDescription(t.Get("Settings.Copyright")),
                 Link(t.Get("Settings.SourceCode"), "https://github.com/TonyBlur/Arcwarden"),
-                Link(t.Get("Settings.MITLicense"), "https://github.com/TonyBlur/Arcwarden/blob/main/LICENSE"))
+                Link(t.Get("Settings.MITLicense"), "https://github.com/TonyBlur/Arcwarden/blob/main/LICENSE"),
+                updateSection)
                 .HAlign(HorizontalAlignment.Left).Margin(48, 0, 0, 0))
             .HeaderContent(header).CornerRadius(Radius).MinHeight(SettingsRowHeight).HAlign(HorizontalAlignment.Stretch)
             .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);

@@ -91,6 +91,15 @@ internal sealed partial class VaultWindow
                             setExposureStatus(ExposureStatus.Failed);
                     });
                 }
+                catch (Exception error)
+                {
+                    CrashGuard.Record(error, "MasterPasswordDialog.CheckExposure");
+                    dispatcher.TryEnqueue(() =>
+                    {
+                        if (!source.IsCancellationRequested && ReferenceEquals(exposureRequest.Current, source))
+                            setExposureStatus(ExposureStatus.Failed);
+                    });
+                }
                 finally
                 {
                     candidate = "";
@@ -142,6 +151,11 @@ internal sealed partial class VaultWindow
                 {
                     var error = await props.Submit(current, next, hint, source.Token);
                     if (!source.IsCancellationRequested && error is not null) setMessage(t.Get(error));
+                }
+                catch (Exception error)
+                {
+                    CrashGuard.Record(error, "MasterPasswordDialog.Submit");
+                    if (!source.IsCancellationRequested) setMessage(t.Get("Vault.VaultOperationFailed"));
                 }
                 finally
                 {
