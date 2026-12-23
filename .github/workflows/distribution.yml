@@ -53,8 +53,12 @@ jobs:
           $skip = 'false'
           if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -like 'refs/tags/v*') {
             $tag = $env:GITHUB_REF_NAME
-            $json = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" 2>$null
-            if ($LASTEXITCODE -eq 0 -and $json) {
+            $prevPreference = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            $json = & gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" 2>$null
+            $exitCode = $LASTEXITCODE
+            $ErrorActionPreference = $prevPreference
+            if ($exitCode -eq 0 -and $json) {
               $rel = $json | ConvertFrom-Json
               if (-not $rel.draft -and @($rel.assets | Where-Object { $_.name -like '*.zip' }).Count -gt 0) {
                 $skip = 'true'
