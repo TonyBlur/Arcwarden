@@ -87,12 +87,28 @@ try { $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
 
 if ($installed -and $installed.InstallLocation) {
     $installPrefix = $installed.InstallLocation.TrimEnd('\') + '\'
-    $running = @(Get-Process -Name 'Arcwarden' -ErrorAction SilentlyContinue | Where-Object {
-        try { $_.Path -and $_.Path.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase) }
-        catch { $false }
-    })
+    $getRunning = {
+        @(Get-Process -Name 'Arcwarden' -ErrorAction SilentlyContinue | Where-Object {
+            try { $_.Path -and $_.Path.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase) }
+            catch { $false }
+        })
+    }
+    $running = & $getRunning
     if ($running.Count -gt 0) {
-        throw 'Arcwarden is currently running. Quit Arcwarden from the system tray and run Install.ps1 again.'
+        if (!$PSCmdlet.ShouldProcess("Arcwarden $($installed.Version)", 'Close running Arcwarden process(es) before upgrading')) {
+            Write-Output 'Upgrade canceled. Close Arcwarden from the system tray and run Install.ps1 again.'
+            return
+        }
+        foreach ($proc in $running) {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+        }
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        while ((& $getRunning).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 150
+        }
+        if ((& $getRunning).Count -gt 0) {
+            throw 'Arcwarden is still running. Quit Arcwarden from the system tray and run Install.ps1 again.'
+        }
     }
 }
 

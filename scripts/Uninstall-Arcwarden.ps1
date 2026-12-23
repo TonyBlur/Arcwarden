@@ -120,6 +120,32 @@ $operation = if ($packages.Count) { 'Uninstall and remove local data and browser
     else { 'Remove remaining browser registrations' }
 if (!$PSCmdlet.ShouldProcess($family, $operation)) { return }
 
+# Close running processes for the target package channel when confirmed by the user.
+foreach ($package in $packages) {
+    if (!$package.InstallLocation) { continue }
+    $installPrefix = $package.InstallLocation.TrimEnd('\') + '\'
+    $getRunning = {
+        @(Get-Process -Name 'Arcwarden' -ErrorAction SilentlyContinue | Where-Object {
+            try { $_.Path -and $_.Path.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase) }
+            catch { $false }
+        })
+    }
+    $running = & $getRunning
+    if ($running.Count -gt 0) {
+        if (!$PSCmdlet.ShouldProcess("Arcwarden $($package.Version)", 'Close running Arcwarden process(es) before uninstalling')) {
+            Write-Output 'Uninstall canceled. Close Arcwarden from the system tray and run Uninstall.ps1 again.'
+            return
+        }
+        foreach ($proc in $running) {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+        }
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        while ((& $getRunning).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 150
+        }
+    }
+}
+
 # Remove the bundle first when present. Windows owns the package data and activation registrations.
 foreach ($package in $packages | Sort-Object -Property IsBundle -Descending) {
     if (Get-ArcwardenPackage | Where-Object PackageFullName -EQ $package.PackageFullName) {
