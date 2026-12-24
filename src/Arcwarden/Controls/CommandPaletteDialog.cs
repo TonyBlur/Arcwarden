@@ -48,14 +48,19 @@ internal sealed partial class VaultWindow
             var (selectedIndex, setSelectedIndex) = UseState(0);
             var inputRef = this.UseElementRef<TextBox>();
             var keyHandlerAttached = UseRef(false);
+            var dialogFocusAttached = UseRef(false);
             var activeRowsRef = UseRef<PaletteRow[]>([]);
             var selectedRef = UseRef(0);
+            var rowElementsRef = UseRef<Dictionary<string, FrameworkElement>>(new());
 
-            UseEffect(() =>
+            void FocusSearchBox()
             {
                 if (inputRef.Current is { } box)
-                    box.DispatcherQueue.TryEnqueue(() => box.Focus(FocusState.Programmatic));
-            }, []);
+                    box.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                        () => box.Focus(FocusState.Programmatic));
+            }
+
+            UseEffect(FocusSearchBox, []);
 
             var trimmed = query.Trim();
             var rows = new List<PaletteRow>(18);
@@ -126,6 +131,13 @@ internal sealed partial class VaultWindow
             var safeIndex = rows.Count == 0 ? 0 : Math.Clamp(selectedIndex, 0, rows.Count - 1);
             activeRowsRef.Current = rows.ToArray();
             selectedRef.Current = safeIndex;
+            var activeKey = rows.Count > 0 ? rows[safeIndex].Key : "";
+
+            UseEffect(() =>
+            {
+                if (activeKey.Length > 0 && rowElementsRef.Current.TryGetValue(activeKey, out var selectedElement))
+                    selectedElement.StartBringIntoView();
+            }, activeKey);
 
             void OnSearchPreviewKeyDown(object sender, KeyRoutedEventArgs args)
             {
@@ -177,10 +189,11 @@ internal sealed partial class VaultWindow
                     .VAlign(VerticalAlignment.Center).Margin(0, 0, 8, 0).Grid(row: 0, column: 0);
                 if (active) indicator = ((BorderElement)indicator).Background(Theme.Ref("AccentFillColorDefaultBrush"));
 
-                Element? trailing = null;
+                Element? trailingButtons = null;
+                Element? shortcutBadge = null;
                 if (row.Item is { } vaultItem && !vaultItem.RequiresMasterPassword)
                 {
-                    trailing = HStack(2,
+                    trailingButtons = HStack(2,
                         vaultItem.UserName is { Length: > 0 } user
                             ? ActionGlyph(t.Get("Vault.CopyUsername"), "\uE77B", () => ExecuteAndClose(() => p.CopyField(user)))
                             : null,
@@ -193,7 +206,7 @@ internal sealed partial class VaultWindow
                 }
                 else if (!string.IsNullOrEmpty(row.Shortcut))
                 {
-                    trailing = Border(Caption(row.Shortcut).Foreground(Theme.SecondaryText))
+                    shortcutBadge = Border(Caption(row.Shortcut).Foreground(Theme.SecondaryText))
                         .Padding(7, 2).CornerRadius(4)
                         .Background(Theme.Ref("SubtleFillColorSecondaryBrush"))
                         .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"))
@@ -207,35 +220,49 @@ internal sealed partial class VaultWindow
                             .TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis));
 
                 var mainButton = Button(
-                    Grid(columns: [GridSize.Auto, GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
+                    Grid(columns: [GridSize.Auto, GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         indicator,
                         Glyph(row.Glyph, 16).VAlign(VerticalAlignment.Center).Margin(0, 0, 10, 0).Grid(row: 0, column: 1),
-                        labelStack.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2)),
+                        labelStack.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2),
+                        shortcutBadge?.Margin(10, 0, 0, 0).Grid(row: 0, column: 3)),
                     row.Invoke)
-                    .SubtleButton().CornerRadius(Radius).Padding(8, 7)
+                    .SubtleButton().CornerRadius(Radius).Padding(8, 7).BorderThickness(0)
                     .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(HorizontalAlignment.Stretch)
                     .AutomationName(string.IsNullOrEmpty(row.Subtitle) ? row.Title : $"{row.Title} · {row.Subtitle}")
                     .Grid(row: 0, column: 0);
 
-                if (active) mainButton = mainButton.Background(Theme.Ref("SubtleFillColorSecondaryBrush"));
-
-                return Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                var rowGrid = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                     mainButton,
-                    trailing?.Margin(6, 0, 0, 0).Grid(row: 0, column: 1))
+                    trailingButtons?.Margin(4, 0, 6, 0).Grid(row: 0, column: 1));
+
+                var container = Border(rowGrid)
+                    .CornerRadius(Radius)
+                    .Set(border => rowElementsRef.Current[row.Key] = border)
                     .WithKey(row.Key);
+                if (active)
+                    container = container.Background(Theme.Ref("SubtleFillColorSecondaryBrush"))
+                        .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"));
+                return container;
             }
 
             Element listArea = rows.Count == 0
                 ? Surface(Description(t.Get("CommandPalette.NoResults")).HAlign(HorizontalAlignment.Center), 16)
-                : ScrollView(VStack(2, rows.Select(RenderRow).ToArray())).MaxHeight(340);
+                : ScrollView(VStack(3, rows.Select(RenderRow).ToArray()).Padding(0, 0, 10, 0)).MaxHeight(340);
 
             var content = VStack(10,
                 searchBox,
                 listArea,
                 Caption(t.Get("CommandPalette.FooterHint")).Foreground(Theme.SecondaryText))
-                .MinWidth(420);
+                .MinWidth(430);
 
-            return DialogChrome.Create(t, t.Get("CommandPalette.Title"), content, p.Theme, canShow: p.CanShow)
+            return DialogChrome.Create(t, t.Get("CommandPalette.Title"), content, p.Theme,
+                    configure: dialog =>
+                    {
+                        if (dialogFocusAttached.Current) return;
+                        dialogFocusAttached.Current = true;
+                        dialog.Opened += (_, _) => FocusSearchBox();
+                    },
+                    canShow: p.CanShow)
                 .Closed(_ => p.Close())
                 .WithKey("command-palette");
         }

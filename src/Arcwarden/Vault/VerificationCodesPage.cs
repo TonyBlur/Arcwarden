@@ -6,6 +6,7 @@ using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using static Arcwarden.UiStyle;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -13,23 +14,58 @@ namespace Arcwarden;
 
 internal sealed partial class VaultWindow
 {
-    private static Element CodesPage(UiText t, VaultSession session, AccountProfile account, VaultItems vault, PageScrollPosition scrollPosition,
-        Action<string> copy,
-        Action<Guid> open)
+    private sealed record CodesPageProps(UiText Text, VaultSession Session, AccountProfile Account, VaultItems Vault,
+        PageScrollPosition ScrollPosition, Action<string> Copy, Action<string, InfoBarSeverity> Notify,
+        ElementTheme Theme, Action<Guid> Open);
+
+    private sealed class VerificationCodesPageView : Component<CodesPageProps>
     {
-        var items = vault.Items.Where(item => item.HasTotp && !item.IsDeleted).ToArray();
-        Element content = items.Length == 0
-            ? EmptyState("\uE916", t.Get("VerificationCodes.EmptyTitle"), t.Get("VerificationCodes.Empty"))
-                .VAlign(VerticalAlignment.Top)
-            : VaultListViewport(LazyVStack(items, item => item.Id.ToString("N"),
-                (item, _) => VerificationCodeCard(t, session, item, copy, account, () => open(item.Id))), scrollPosition);
-        return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
-            VStack(6,
-                Title(t.Get("Settings.VerificationCodes")),
-                Description(t.Get("VerificationCodes.VerificationCodesHint")))
-                .Grid(row: 0, column: 0),
-            content.Margin(0, 16, 0, 0).Grid(row: 1, column: 0)).Padding(PagePadding);
+        public override Element Render()
+        {
+            var p = Props;
+            var t = p.Text;
+            var (qrItem, setQrItem) = UseState<(string Name, string Uri)?>(null);
+            UseEffect(() => setQrItem(null), p.Session.AccountId, p.Session.Revision);
+
+            var items = p.Vault.Items.Where(item => item.HasTotp && !item.IsDeleted).ToArray();
+            void ShowQr(VaultItem item)
+            {
+                try
+                {
+                    if (p.Session.ReadTotpUri(item.Id) is { } uri) setQrItem((item.Name, uri));
+                    else p.Notify(t.Get("Vault.VerificationCodeIsUnavailable"), InfoBarSeverity.Error);
+                }
+                catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException)
+                {
+                    p.Notify(t.Get("Vault.VerificationCodeIsUnavailable"), InfoBarSeverity.Error);
+                }
+            }
+
+            Element content = items.Length == 0
+                ? EmptyState("\uE916", t.Get("VerificationCodes.EmptyTitle"), t.Get("VerificationCodes.Empty"))
+                    .VAlign(VerticalAlignment.Top)
+                : VaultListViewport(LazyVStack(items, item => item.Id.ToString("N"),
+                    (item, _) => VerificationCodeCard(t, p.Session, item, p.Copy, p.Account, () => p.Open(item.Id),
+                        showQr: item.CanReadSensitive ? () => ShowQr(item) : null)), p.ScrollPosition);
+            var page = Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
+                VStack(6,
+                    Title(t.Get("Settings.VerificationCodes")),
+                    Description(t.Get("VerificationCodes.VerificationCodesHint")))
+                    .Grid(row: 0, column: 0),
+                content.Margin(0, 16, 0, 0).Grid(row: 1, column: 0)).Padding(PagePadding);
+            return qrItem is not { } activeQr ? page : Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+                page,
+                QrCodeDialog.Create(t, t.Get("QrCode.TotpTitle"), activeQr.Name, t.Get("QrCode.TotpHint"),
+                    activeQr.Uri, t.Get("QrCode.CopySetupUri"), p.Copy, p.Theme, () => setQrItem(null),
+                    canShow: () => p.Session.IsUnlocked));
+        }
     }
+
+    private static Element CodesPage(UiText t, VaultSession session, AccountProfile account, VaultItems vault, PageScrollPosition scrollPosition,
+        Action<string> copy, Action<string, InfoBarSeverity> notify, ElementTheme theme, Action<Guid> open) =>
+        new ComponentElement(typeof(VerificationCodesPageView),
+            new CodesPageProps(t, session, account, vault, scrollPosition, copy, notify, theme, open))
+            .WithKey(session.AccountId.ToString("N"));
 
     private static Element VerificationCodeCard(UiText t, VaultSession session, VaultItem item, Action<string> copy,
         AccountProfile? account = null, Action? open = null, Action? showQr = null) =>

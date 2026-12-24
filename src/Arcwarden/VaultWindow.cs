@@ -2244,7 +2244,7 @@ internal sealed partial class VaultWindow : Component
                 new TransferProps(t, session!, visiblePage == Export, Notify, RefreshVault, vault!, pageScroll,
                     new GeneratorProps(t, CopyField, Notify, null, preferences.Theme, session!, IsCurrentUnlockedView, session!.GeneratorPolicy)))
                 .WithKey($"{session!.AccountId:N}:{visiblePage}"),
-            VerificationCodes when vault is not null => CodesPage(t, session!, account!, vault, pageScroll, CopyField, id =>
+            VerificationCodes when vault is not null => CodesPage(t, session!, account!, vault, pageScroll, CopyField, Notify, preferences.Theme, id =>
             {
                 Navigate(vault.Items.Any(item => item.Id == id && item.IsArchived) ? Archive : Vault);
                 setOpenItem(id);

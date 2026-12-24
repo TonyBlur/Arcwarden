@@ -180,7 +180,8 @@ internal sealed partial class VaultWindow
             var summaryParts = new List<string>();
             if (report is not null)
             {
-                summaryParts.Add(t.Format("PasswordHealth.SummaryChecked", report.CheckedCount));
+                if (report.CheckedCount == 0)
+                    summaryParts.Add(t.Format("PasswordHealth.SummaryChecked", report.CheckedCount));
                 if (report.ExcludedCount > 0)
                     summaryParts.Add(t.Format("PasswordHealth.SummaryExcluded", report.ExcludedCount));
             }
