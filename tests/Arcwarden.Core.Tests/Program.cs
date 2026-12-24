@@ -70,6 +70,7 @@ var suites = new (string Name, Func<Task> Run)[]
     Synchronous(nameof(StorageHygieneChecks), StorageHygieneChecks.Run),
     Synchronous(nameof(RestartHelloChecks), RestartHelloChecks.Run),
     (nameof(StabilityHardeningChecks), StabilityHardeningChecks.RunAsync),
+    Synchronous(nameof(CommandPaletteAndHealthChecks), CommandPaletteAndHealthChecks.Run),
     (nameof(ItemTypeConversionChecks), ItemTypeConversionChecks.RunAsync),
 };
 

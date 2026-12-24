@@ -3442,4 +3442,21 @@
   <data name="Attachments.DropFilesHint" xml:space="preserve"><value>Or drag and drop files here</value></data>
   <data name="Send.DropFileCaption" xml:space="preserve"><value>Drop file to share</value></data>
   <data name="Send.DropFileHint" xml:space="preserve"><value>Or drag and drop a file here</value></data>
+  <data name="Shortcuts.CommandPalette" xml:space="preserve"><value>Open command palette</value></data>
+  <data name="CommandPalette.Title" xml:space="preserve"><value>Command palette</value></data>
+  <data name="CommandPalette.Placeholder" xml:space="preserve"><value>Search vault items or type a command…</value></data>
+  <data name="CommandPalette.NoResults" xml:space="preserve"><value>No matching items or commands.</value></data>
+  <data name="CommandPalette.FooterHint" xml:space="preserve"><value>↑↓ to navigate · Enter to open · Esc to close</value></data>
+  <data name="CommandPalette.SwitchToAccount" xml:space="preserve"><value>Switch to {0}</value></data>
+  <data name="PasswordHealth.ScoreTitle" xml:space="preserve"><value>Vault security score</value></data>
+  <data name="PasswordHealth.GradeExcellent" xml:space="preserve"><value>Excellent security</value></data>
+  <data name="PasswordHealth.GradeGood" xml:space="preserve"><value>Good security</value></data>
+  <data name="PasswordHealth.GradeFair" xml:space="preserve"><value>Fair security</value></data>
+  <data name="PasswordHealth.GradeNeedsAttention" xml:space="preserve"><value>Needs attention</value></data>
+  <data name="PasswordHealth.ScoreSubtitleClean" xml:space="preserve"><value>{0} logins checked · No issues detected</value></data>
+  <data name="PasswordHealth.ScoreSubtitleIssues" xml:space="preserve"><value>{0} logins checked · {1} logins need attention</value></data>
+  <data name="PasswordHealth.MetricWeak" xml:space="preserve"><value>Weak</value></data>
+  <data name="PasswordHealth.MetricReused" xml:space="preserve"><value>Reused</value></data>
+  <data name="PasswordHealth.MetricUnsecured" xml:space="preserve"><value>Unsecured</value></data>
+  <data name="PasswordHealth.MetricExposed" xml:space="preserve"><value>Exposed</value></data>
 </root>

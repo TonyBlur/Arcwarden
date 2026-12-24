@@ -3402,4 +3402,21 @@
   <data name="Attachments.DropFilesHint" xml:space="preserve"><value>也可直接将文件拖拽至此</value></data>
   <data name="Send.DropFileCaption" xml:space="preserve"><value>松开以选择要分享的文件</value></data>
   <data name="Send.DropFileHint" xml:space="preserve"><value>也可直接将文件拖拽至此</value></data>
+  <data name="Shortcuts.CommandPalette" xml:space="preserve"><value>打开命令面板</value></data>
+  <data name="CommandPalette.Title" xml:space="preserve"><value>命令面板</value></data>
+  <data name="CommandPalette.Placeholder" xml:space="preserve"><value>搜索密码库项目或输入指令…</value></data>
+  <data name="CommandPalette.NoResults" xml:space="preserve"><value>没有匹配的项目或指令。</value></data>
+  <data name="CommandPalette.FooterHint" xml:space="preserve"><value>↑↓ 选择 · Enter 打开 · Esc 关闭</value></data>
+  <data name="CommandPalette.SwitchToAccount" xml:space="preserve"><value>切换到 {0}</value></data>
+  <data name="PasswordHealth.ScoreTitle" xml:space="preserve"><value>密码库安全评分</value></data>
+  <data name="PasswordHealth.GradeExcellent" xml:space="preserve"><value>安全状态极佳</value></data>
+  <data name="PasswordHealth.GradeGood" xml:space="preserve"><value>安全状态良好</value></data>
+  <data name="PasswordHealth.GradeFair" xml:space="preserve"><value>存在改进空间</value></data>
+  <data name="PasswordHealth.GradeNeedsAttention" xml:space="preserve"><value>建议尽快加固</value></data>
+  <data name="PasswordHealth.ScoreSubtitleClean" xml:space="preserve"><value>已检查 {0} 个登录项 · 未发现风险问题</value></data>
+  <data name="PasswordHealth.ScoreSubtitleIssues" xml:space="preserve"><value>已检查 {0} 个登录项 · {1} 个项目需要注意</value></data>
+  <data name="PasswordHealth.MetricWeak" xml:space="preserve"><value>弱密码</value></data>
+  <data name="PasswordHealth.MetricReused" xml:space="preserve"><value>重复密码</value></data>
+  <data name="PasswordHealth.MetricUnsecured" xml:space="preserve"><value>不安全网址</value></data>
+  <data name="PasswordHealth.MetricExposed" xml:space="preserve"><value>已泄露</value></data>
 </root>

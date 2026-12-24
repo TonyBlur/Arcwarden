@@ -433,6 +433,7 @@ internal sealed partial class VaultWindow
     {
         (string Label, string Keys)[] items =
         [
+            (t.Get("Shortcuts.CommandPalette"), "Ctrl+K"),
             (t.Get("Shortcuts.SearchVault"), "Ctrl+F"),
             (t.Get("Shortcuts.NewLogin"), "Ctrl+N"),
             (t.Get("Shortcuts.SyncVault"), "F5 / Ctrl+Shift+S"),

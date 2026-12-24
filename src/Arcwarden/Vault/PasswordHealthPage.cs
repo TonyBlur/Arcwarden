@@ -222,6 +222,10 @@ internal sealed partial class VaultWindow
                         : Caption(string.Join(" · ", summaryParts)).Foreground(Theme.SecondaryText).TextWrapping()),
                 breachCommand, stackBelow: 480);
 
+            var scoreCard = report is not { CheckedCount: > 0 } ? null
+                : BuildScoreCard(t, PasswordHealthScore.Compute(report.CheckedCount, allRows.Length,
+                    weakCount, reusedCount, unsecuredCount, exposedCount), exposure is not null, filter, setFilter);
+
             var filterTabs = TabStrip(
                 [
                     (t.Format("PasswordHealth.FilterAll", allRows.Length), "\uEA18"),
@@ -233,7 +237,7 @@ internal sealed partial class VaultWindow
                 selectedIndex: (int)filter,
                 onSelected: index => setFilter((PasswordHealthFilter)index));
 
-            var header = VStack(14, titleRow, filterTabs);
+            var header = VStack(14, titleRow, scoreCard, filterTabs);
 
             Element body;
             if (report is null)
@@ -354,6 +358,69 @@ internal sealed partial class VaultWindow
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 3)) with { ColumnSpacing = 8 };
 
             return Surface(HighlightVaultRow(Border(grid).Padding(14).CornerRadius(Radius)), 0).Margin(0, 0, 4, 8);
+        }
+
+        private static Element BuildScoreCard(UiText t, PasswordHealthSummary summary, bool exposureChecked,
+            PasswordHealthFilter activeFilter, Action<PasswordHealthFilter> setFilter)
+        {
+            var ringBrush = summary.Grade switch
+            {
+                PasswordHealthGrade.Excellent => "SystemFillColorSuccessBrush",
+                PasswordHealthGrade.Good => "AccentTextFillColorPrimaryBrush",
+                PasswordHealthGrade.Fair => "SystemFillColorCautionBrush",
+                _ => "SystemFillColorCriticalBrush",
+            };
+            var gradeText = t.Get(summary.Grade switch
+            {
+                PasswordHealthGrade.Excellent => "PasswordHealth.GradeExcellent",
+                PasswordHealthGrade.Good => "PasswordHealth.GradeGood",
+                PasswordHealthGrade.Fair => "PasswordHealth.GradeFair",
+                _ => "PasswordHealth.GradeNeedsAttention",
+            });
+            var subtitle = summary.IssueItemCount == 0
+                ? t.Format("PasswordHealth.ScoreSubtitleClean", summary.CheckedCount)
+                : t.Format("PasswordHealth.ScoreSubtitleIssues", summary.CheckedCount, summary.IssueItemCount);
+
+            const double ringSize = 52;
+            var ring = Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+                Border(null).Width(ringSize - 4).Height(ringSize - 4).CornerRadius(ringSize / 2)
+                    .WithBorder(Theme.Ref("ControlStrokeColorDefaultBrush"), 3)
+                    .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center).AccessibilityHidden(),
+                ProgressRing(summary.Score).IsActive(true).Width(ringSize).Height(ringSize)
+                    .Foreground(Theme.Ref(ringBrush)).AccessibilityHidden(),
+                BodyStrong(summary.Score.ToString()).HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center)
+                    .AutomationName($"{t.Get("PasswordHealth.ScoreTitle")}: {summary.Score}"))
+                .Width(ringSize).Height(ringSize).VAlign(VerticalAlignment.Center);
+
+            Element MetricPill(string label, string countText, bool hasIssue, bool critical, PasswordHealthFilter target)
+            {
+                var selected = activeFilter == target;
+                var countBrush = !hasIssue ? "TextFillColorSecondaryBrush"
+                    : critical ? "SystemFillColorCriticalBrush" : "SystemFillColorCautionBrush";
+                var button = Button(VStack(1,
+                    BodyStrong(countText).Foreground(Theme.Ref(countBrush)).HAlign(HorizontalAlignment.Center),
+                    Caption(label).Foreground(Theme.SecondaryText).HAlign(HorizontalAlignment.Center)),
+                    () => setFilter(target))
+                    .SubtleButton().CornerRadius(Radius).Padding(12, 6)
+                    .AutomationName($"{label}: {countText}");
+                return selected ? button.Background(Theme.Ref("SubtleFillColorSecondaryBrush")) : button;
+            }
+
+            var metrics = WrapActions(
+                MetricPill(t.Get("PasswordHealth.MetricWeak"), summary.WeakCount.ToString(), summary.WeakCount > 0, false, PasswordHealthFilter.Weak),
+                MetricPill(t.Get("PasswordHealth.MetricReused"), summary.ReusedCount.ToString(), summary.ReusedCount > 0, false, PasswordHealthFilter.Reused),
+                MetricPill(t.Get("PasswordHealth.MetricUnsecured"), summary.UnsecuredCount.ToString(), summary.UnsecuredCount > 0, false, PasswordHealthFilter.Unsecured),
+                MetricPill(t.Get("PasswordHealth.MetricExposed"), exposureChecked ? summary.ExposedCount.ToString() : "—",
+                    exposureChecked && summary.ExposedCount > 0, true, PasswordHealthFilter.Exposed));
+
+            var overview = Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
+                ring.Grid(row: 0, column: 0),
+                VStack(3,
+                    BodyStrong(gradeText).TextWrapping(),
+                    Caption(subtitle).Foreground(Theme.SecondaryText).TextWrapping())
+                    .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)) with { ColumnSpacing = 14 };
+
+            return Surface(TrailingActionRow(null, overview, metrics, stackBelow: 620), 14);
         }
 
         private static Element HealthBadge(string label, bool critical) =>

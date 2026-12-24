@@ -179,7 +179,11 @@ internal sealed class BrowserSharedUnlockHub
             {
                 try { await SyncActivePeersOnceAsync(cancellation).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { break; }
-                catch { }
+                catch (Exception error) when (error is IOException or CryptographicException or ObjectDisposedException
+                    or InvalidOperationException or FormatException)
+                {
+                    // Transient browser disconnect or stale peer write during periodic sync; next tick retries.
+                }
             }
         }
         catch (OperationCanceledException) { }
