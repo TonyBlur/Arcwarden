@@ -41,7 +41,19 @@ internal static class RestartHelloChecks
         Check(!RestartHelloKeyEnvelope.TryExtractChallenge(envelope[..20], out _), "Truncated envelope must fail challenge extraction.");
         Check(RestartHelloKeyEnvelope.Open(account, envelope[..20], signature) is null, "Truncated envelope must fail Open.");
 
-        Console.WriteLine("PASS: restart Windows Hello key envelope binds account identity, derives HKDF wrapping keys, and rejects tampering.");
+        // DPAPI user-binding round-trip (verifies 32-byte entropy invariant with WindowsCacheProtection).
+        var protectedBlob = RestartHelloKeyEnvelope.ProtectForCurrentUser(account, envelope);
+        var unprotected = RestartHelloKeyEnvelope.UnprotectForCurrentUser(account, protectedBlob);
+        Check(unprotected.SequenceEqual(envelope), "DPAPI round-trip must recover exact envelope.");
+        var openedAfterDpapi = RestartHelloKeyEnvelope.Open(account, unprotected, signature);
+        Check(openedAfterDpapi is not null && openedAfterDpapi.SequenceEqual(vaultKey), "Envelope opened after DPAPI must recover exact vault key.");
+
+        var crossAccountRejected = false;
+        try { _ = RestartHelloKeyEnvelope.UnprotectForCurrentUser(otherAccount, protectedBlob); }
+        catch (CryptographicException) { crossAccountRejected = true; }
+        Check(crossAccountRejected, "DPAPI unprotect under a different account binding must fail.");
+
+        Console.WriteLine("PASS: restart Windows Hello key envelope binds account identity, derives HKDF wrapping keys, passes DPAPI round-trip, and rejects tampering.");
     }
 
     private static void Check(bool condition, string message)

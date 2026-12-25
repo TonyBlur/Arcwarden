@@ -35,6 +35,8 @@ Updated 2026-12-24. This is an implementation checklist, not a claim of full par
 
 ## Verification
 
+- On 2026-12-25, Arcwarden 0.46.1 fixed the 32-byte DPAPI entropy requirement in `RestartHelloKeyEnvelope.ProtectForCurrentUser` / `UnprotectForCurrentUser` (covered by new DPAPI round-trip assertions in `RestartHelloChecks`) and upgraded `RestartHelloUnlock` to use Windows 11 HWND-bound `IKeyCredentialManagerCreateWithWindowStatics::RequestCreateForWindowAsync` and `IKeyCredentialWithWindow::RequestSignForWindowAsync` (with automatic fallback on older Windows 11 builds) plus Native AOT-safe `CryptographicBuffer.CopyToByteArray`.
+
 - On 2026-12-25, Arcwarden 0.46.0 added keyboard `StartBringIntoView` scrolling to the `Ctrl+K` Command palette and direct 1-click QR code export buttons on every readable card in **Tools → Verification codes**, followed by isolated Native AOT runtime and CUA visual verification.
 
 - On 2026-12-24, Arcwarden 0.45.0 added a `Ctrl+K` global **Command palette** (`CommandPaletteMatcher` + `CommandPaletteDialog`, supporting vault item search with Chinese Pinyin initials, inline quick-copy for unlocked non-reprompt items, account switching, and full keyboard navigation), a **Vault security score** overview card (`PasswordHealthScore`) with clickable issue-category pills in **Tools → Password health**, eliminated the last bare `catch` in `BrowserSharedUnlock`, and synchronized `README.md`, `README.zh-CN.md`, and `docs/store-submission.md` for `1.0` readiness.

@@ -112,7 +112,7 @@ public static class RestartHelloKeyEnvelope
         WindowsCacheProtection.Unprotect(protectedBlob, DpapiEntropy(account));
 
     private static byte[] DpapiEntropy(AccountProfile account) =>
-        Encoding.UTF8.GetBytes($"Arcwarden.RestartHello.v1|{VaultCacheStore.Binding(account)}");
+        SHA256.HashData(Encoding.UTF8.GetBytes($"Arcwarden.RestartHello.v1|{VaultCacheStore.Binding(account)}"));
 
     private static byte[] AssociatedData(AccountProfile account) =>
         Encoding.UTF8.GetBytes($"arcwarden-hello-restart-v1\n{VaultCacheStore.Binding(account)}");
