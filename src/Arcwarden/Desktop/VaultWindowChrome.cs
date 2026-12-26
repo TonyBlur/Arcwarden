@@ -145,7 +145,7 @@ internal sealed partial class VaultWindow
             .RightHeader(Border(openCommandPalette is null
                 ? accountButton
                 : HStack(4,
-                    ActionGlyph(t.Get("CommandPalette.Title"), "\uE756", openCommandPalette)
+                    ActionGlyph(t.Get("CommandPalette.Title"), "\uE945", openCommandPalette)
                         .ToolTip(t.Get("CommandPalette.Tooltip"))
                         .VAlign(VerticalAlignment.Center),
                     accountButton.VAlign(VerticalAlignment.Center)))

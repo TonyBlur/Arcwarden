@@ -7,12 +7,24 @@ namespace Arcwarden;
 
 internal sealed record LockShortcut(uint Modifiers, uint Key)
 {
-    public bool IsValid() => (Modifiers is > 0 and <= 7) &&
-        (Key is >= 0x30 and <= 0x39 or >= 0x41 and <= 0x5A or >= 0x70 and <= 0x7B);
+    public bool IsValid() => (Modifiers is > 0 and <= 15) &&
+        (Key is 0x20 or >= 0x30 and <= 0x39 or >= 0x41 and <= 0x5A or >= 0x70 and <= 0x7B);
 
-    public string Label => string.Join(" + ",
-        new[] { (Modifiers & 2) != 0 ? "Ctrl" : "", (Modifiers & 1) != 0 ? "Alt" : "", (Modifiers & 4) != 0 ? "Shift" : "",
-            Key >= 0x70 ? $"F{Key - 0x6F}" : ((char)Key).ToString() }.Where(part => part.Length != 0));
+    public string[] KeyParts
+    {
+        get
+        {
+            var list = new List<string>(5);
+            if ((Modifiers & 8) != 0) list.Add("Win");
+            if ((Modifiers & 2) != 0) list.Add("Ctrl");
+            if ((Modifiers & 1) != 0) list.Add("Alt");
+            if ((Modifiers & 4) != 0) list.Add("Shift");
+            list.Add(Key == 0x20 ? "Space" : Key >= 0x70 ? $"F{Key - 0x6F}" : ((char)Key).ToString());
+            return list.ToArray();
+        }
+    }
+
+    public string Label => string.Join(" + ", KeyParts);
 }
 
 internal sealed partial class WindowSignals : IDisposable
@@ -29,6 +41,7 @@ internal sealed partial class WindowSignals : IDisposable
     private const uint PowerSettingChange = 0x8013;
     private static readonly Guid PowerSavingStatus = new("E00958C0-C213-4ACE-AC77-FECCED2EEEA5");
     private const int FirstHotkey = 0x4257;
+    private const int FirstPaletteHotkey = 0x4259;
     private const uint NoRepeat = 0x4000;
     private const uint CaptureAllowed = 0;
     private const uint ExcludeFromCapture = 0x11;
@@ -43,7 +56,10 @@ internal sealed partial class WindowSignals : IDisposable
     private bool _disposed;
     private int _hotkey;
     private LockShortcut? _shortcut;
+    private int _paletteHotkey;
+    private LockShortcut? _paletteShortcut;
     public event Action? HotkeyPressed;
+    public event Action? CommandPalettePressed;
     public event Action<int>? DeviceTimeout;
     public event Action? Resumed;
     public event Action? PowerStateChanged;
@@ -93,6 +109,26 @@ internal sealed partial class WindowSignals : IDisposable
         return true;
     }
 
+    public bool SetCommandPaletteShortcut(LockShortcut? shortcut)
+    {
+        if (shortcut == _paletteShortcut) return true;
+        if (shortcut is null)
+        {
+            if (_paletteHotkey != 0) _ = UnregisterHotKey(_window, _paletteHotkey);
+            _paletteShortcut = null;
+            _paletteHotkey = 0;
+            return true;
+        }
+        var next = _paletteHotkey == FirstPaletteHotkey ? FirstPaletteHotkey + 1 : FirstPaletteHotkey;
+        if (!_attached || !shortcut.IsValid() || shortcut == _shortcut
+            || !RegisterHotKey(_window, next, shortcut.Modifiers | NoRepeat, shortcut.Key))
+            return false;
+        if (_paletteHotkey != 0) _ = UnregisterHotKey(_window, _paletteHotkey);
+        _paletteShortcut = shortcut;
+        _paletteHotkey = next;
+        return true;
+    }
+
     public static TimeSpan TimeUntilSystemIdle(TimeSpan timeout)
     {
         var input = new LastInput { Size = 8 };
@@ -120,7 +156,8 @@ internal sealed partial class WindowSignals : IDisposable
 
     private nint ProcessMessage(nint hwnd, uint message, nuint wparam, nint lparam, nuint id, nuint data)
     {
-        if (message == HotkeyMessage && wparam == (nuint)_hotkey) HotkeyPressed?.Invoke();
+        if (message == HotkeyMessage && _hotkey != 0 && wparam == (nuint)_hotkey) HotkeyPressed?.Invoke();
+        if (message == HotkeyMessage && _paletteHotkey != 0 && wparam == (nuint)_paletteHotkey) CommandPalettePressed?.Invoke();
         if (message == SessionMessage && wparam == SessionLock) DeviceTimeout?.Invoke(SessionTimeoutSettings.WhenSystemLocks);
         if (message == PowerMessage) OnPowerMessage(wparam, lparam);
         return DefSubclassProc(hwnd, message, wparam, lparam);
@@ -167,6 +204,7 @@ internal sealed partial class WindowSignals : IDisposable
         if (_disposed) return;
         _disposed = true;
         SetShortcut(null);
+        SetCommandPaletteShortcut(null);
         if (!_attached) return;
         if (HasSessionLockMonitor) _ = WTSUnRegisterSessionNotification(_window);
         if (_powerNotification != 0) _ = UnregisterPowerSettingNotification(_powerNotification);

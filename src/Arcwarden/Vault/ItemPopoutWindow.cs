@@ -1,0 +1,470 @@
+using System.Security.Cryptography;
+using Arcwarden.Core;
+using Microsoft.UI.Reactor;
+using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Hooks;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Windows.System;
+using static Arcwarden.UiStyle;
+using static Microsoft.UI.Reactor.Factories;
+
+namespace Arcwarden;
+
+internal sealed partial class VaultWindow
+{
+    private sealed record AuxWindowSnapshot(
+        int SecurityEpoch,
+        UiText Text,
+        Preferences Preferences,
+        AccountProfile? Account,
+        VaultSession? Session,
+        VaultItems? Vault,
+        bool Unlocked,
+        bool Busy,
+        bool Syncing,
+        IReadOnlyDictionary<Guid, string> AccountStatuses,
+        Action<string> CopyField,
+        Action<Guid> CopyPassword,
+        Action<string, InfoBarSeverity> NotifyMain,
+        Func<Func<Task>, CancellationToken, Task> RunEditorSave,
+        Action<Guid, VaultMutation, Action?> Mutate,
+        Action<Guid[], VaultMutation, Action?> MutateMany,
+        Action Sync,
+        Action Lock,
+        Action? LockAll,
+        Action<Guid> SelectAccount,
+        Action OpenMainWindow,
+        Action<bool> SetCommandPaletteAlwaysOnTop,
+        Action<Guid, bool> OpenItemPopout,
+        Action<VaultEditDraft> OpenDraftPopout,
+        Action<int> OpenNewItemPopout,
+        Func<GeneratorProps?> CreateGeneratorProps,
+        Func<Task<string?>> GeneratePasswordAsync);
+
+    private sealed class AuxWindowHub
+    {
+        private readonly List<ReactorWindow> _itemWindows = [];
+        private ReactorWindow? _paletteWindow;
+        public AuxWindowSnapshot? Current { get; private set; }
+        public event Action? Changed;
+
+        public void Publish(AuxWindowSnapshot snapshot)
+        {
+            var previous = Current;
+            Current = snapshot;
+            if (previous is not null && (previous.SecurityEpoch != snapshot.SecurityEpoch
+                || (previous.Unlocked && !snapshot.Unlocked)
+                || previous.Account?.Id != snapshot.Account?.Id))
+            {
+                CloseAllItemWindows();
+            }
+            Changed?.Invoke();
+        }
+
+        public void TrackItemWindow(ReactorWindow window)
+        {
+            _itemWindows.Add(window);
+            window.Closed += (_, _) => _itemWindows.Remove(window);
+        }
+
+        public void TrackPaletteWindow(ReactorWindow window)
+        {
+            _paletteWindow = window;
+            window.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_paletteWindow, window)) _paletteWindow = null;
+            };
+        }
+
+        public ReactorWindow? PaletteWindow => _paletteWindow;
+
+        public void CloseAllItemWindows()
+        {
+            foreach (var window in _itemWindows.ToArray())
+            {
+                try { window.Close(); }
+                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            }
+            _itemWindows.Clear();
+        }
+
+        public void CloseAll()
+        {
+            CloseAllItemWindows();
+            if (_paletteWindow is { } palette)
+            {
+                _paletteWindow = null;
+                try { palette.Close(); }
+                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            }
+        }
+    }
+
+    private sealed class ItemPopoutWindow(
+        AuxWindowHub hub,
+        int openedEpoch,
+        Guid? initialItemId,
+        VaultEditDraft? initialDraft,
+        bool startInEdit) : Component
+    {
+        public override Element Render()
+        {
+            var window = UseWindow();
+            var (_, setTick) = UseState(0);
+            var tickRef = UseRef(0);
+            var (alwaysOnTop, setAlwaysOnTop) = UseState(false);
+            var (draft, setDraft) = UseState<VaultEditDraft?>(initialDraft);
+            var (notice, setNotice) = UseState<(long Id, string Message, InfoBarSeverity Severity)?>(null);
+            var noticeRef = UseRef<(long Id, string Message, InfoBarSeverity Severity)?>(null);
+            noticeRef.Current = notice;
+            var noticeId = UseRef(0L);
+            var (attachments, setAttachments) = UseState<VaultItem?>(null);
+            var (authorization, setAuthorization) = UseState<ItemAuthorizationRequest?>(null);
+            var (history, setHistory) = UseState<IReadOnlyList<VaultPasswordHistoryEntry>?>(null);
+            var (confirmDelete, setConfirmDelete) = UseState<VaultItem?>(null);
+            var viewAccess = UseRef<VaultItemAccess?>(null);
+            var editAccess = UseRef<VaultItemAccess?>(null);
+            var attachmentAccess = UseRef<VaultItemAccess?>(null);
+            var historyAccess = UseRef<VaultItemAccess?>(null);
+            var startedAutoEdit = UseRef(false);
+            var committedDraft = UseRef<VaultEditDraft?>(null);
+
+            UseEffect(() =>
+            {
+                void OnChanged() => window?.NativeWindow.DispatcherQueue.TryEnqueue(() => setTick(++tickRef.Current));
+                hub.Changed += OnChanged;
+                return () =>
+                {
+                    hub.Changed -= OnChanged;
+                    viewAccess.Current?.Dispose(); viewAccess.Current = null;
+                    editAccess.Current?.Dispose(); editAccess.Current = null;
+                    attachmentAccess.Current?.Dispose(); attachmentAccess.Current = null;
+                    historyAccess.Current?.Dispose(); historyAccess.Current = null;
+                };
+            }, []);
+
+            var snap = hub.Current;
+            var validSession = snap is not null && snap.Unlocked && snap.Session is { IsUnlocked: true }
+                && snap.Account is not null && snap.SecurityEpoch == openedEpoch;
+
+            UseEffect(() =>
+            {
+                if (!validSession && window is not null)
+                    window.NativeWindow.DispatcherQueue.TryEnqueue(() =>
+                    {
+                        try { window.Close(); }
+                        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+                    });
+            }, validSession, window ?? (object)"no-window");
+
+            UseEffect(() =>
+            {
+                if (window?.AppWindow.Presenter is OverlappedPresenter presenter)
+                    presenter.IsAlwaysOnTop = alwaysOnTop;
+            }, alwaysOnTop, window ?? (object)"no-window");
+
+            UseEffect(() =>
+            {
+                if (window is null || snap is null || !AppWindowTitleBar.IsCustomizationSupported()) return;
+                var dark = snap.Preferences.Appearance == Appearance.Dark
+                    || (snap.Preferences.Appearance == Appearance.System && Application.Current.RequestedTheme == ApplicationTheme.Dark);
+                window.AppWindow.TitleBar.PreferredTheme = dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+            }, window ?? (object)"no-window", snap?.Preferences.Appearance ?? Appearance.System);
+
+            if (!validSession || snap is null)
+                return Border(null).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"));
+
+            var t = snap.Text;
+            var session = snap.Session!;
+            var account = snap.Account!;
+            var preferences = snap.Preferences;
+
+            // If main window is hidden in tray, snapshot.Vault may be null; read directly on demand.
+            var vault = UseMemo(() => snap.Vault ?? session.ReadItemsForDisplay(),
+                snap.Vault ?? (object)"on-demand", session, session.Revision);
+
+            var currentItem = initialItemId is { } id
+                ? vault.Items.FirstOrDefault(item => item.Id == id)
+                : null;
+
+            void NotifyLocal(string message, InfoBarSeverity severity = InfoBarSeverity.Informational)
+            {
+                if (string.IsNullOrWhiteSpace(message)) { setNotice(null); return; }
+                var nextId = ++noticeId.Current;
+                setNotice((nextId, message, severity));
+                if (severity != InfoBarSeverity.Error)
+                {
+                    var dispatcher = window?.NativeWindow.DispatcherQueue;
+                    _ = Task.Delay(3000).ContinueWith(_ => dispatcher?.TryEnqueue(() =>
+                    {
+                        if (noticeRef.Current?.Id == nextId) setNotice(null);
+                    }), TaskScheduler.Default);
+                }
+            }
+
+            void CopyLocal(string value)
+            {
+                snap.CopyField(value);
+                NotifyLocal(t.Get("Vault.Copied"), InfoBarSeverity.Success);
+            }
+
+            void WithAccess(Guid[] ids, string label, Action<VaultItemAccess> granted)
+            {
+                try
+                {
+                    if (!session.RequiresItemAuthorization(ids))
+                    {
+                        granted(session.AcquireItemAccess(ids));
+                        return;
+                    }
+                    setAuthorization(new(ids, label, access =>
+                    {
+                        setAuthorization(null);
+                        granted(access);
+                    }));
+                }
+                catch (Exception error) when (error is VaultInputException or BitwardenException)
+                {
+                    NotifyLocal(t.Get("Vault.ThisItemIsUnavailableSyncAndTryAgain"), InfoBarSeverity.Error);
+                }
+            }
+
+            void BeginEdit(VaultItem item, bool clone = false)
+            {
+                if (session.IsOffline || (!item.Editable && !clone)) return;
+                WithAccess([item.Id], item.Name, access =>
+                {
+                    try
+                    {
+                        VaultEditDraft? editable = null;
+                        if (clone && session.ReadClonePreview(item.Id) is { } preview
+                            && session.ReadCloneDraft(preview) is { } cloneDraft)
+                        {
+                            var fields = new Dictionary<string, string>(cloneDraft.Fields, StringComparer.Ordinal);
+                            var originalName = fields.GetValueOrDefault("name") ?? item.Name;
+                            fields["name"] = t.Format("Vault.CloneName", originalName);
+                            editable = cloneDraft with { Fields = fields };
+                        }
+                        else if (!clone)
+                        {
+                            editable = session.ReadEditDraft(item.Id);
+                        }
+                        if (editable is null)
+                        {
+                            access.Dispose();
+                            NotifyLocal(t.Get("Vault.ThisItemCannotBeEdited"), InfoBarSeverity.Error);
+                            return;
+                        }
+                        editAccess.Current?.Dispose();
+                        editAccess.Current = access;
+                        setDraft(editable);
+                    }
+                    catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException or VaultInputException)
+                    {
+                        access.Dispose();
+                        NotifyLocal(t.Get("Vault.ThisItemCannotBeEdited"), InfoBarSeverity.Error);
+                    }
+                });
+            }
+
+            void CloseWindow()
+            {
+                try { window?.Close(); }
+                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            }
+
+            UseEffect(() =>
+            {
+                if (startInEdit && !startedAutoEdit.Current && draft is null && currentItem is not null)
+                {
+                    startedAutoEdit.Current = true;
+                    if (!session.IsOffline && currentItem.Editable)
+                        BeginEdit(currentItem);
+                }
+            }, currentItem?.Id ?? Guid.Empty, startInEdit);
+
+            // If we committed a draft edit, clear draft once vault revision updates
+            if (draft is not null && ReferenceEquals(committedDraft.Current, draft) && !snap.Busy)
+            {
+                committedDraft.Current = null;
+                editAccess.Current?.Dispose(); editAccess.Current = null;
+                if (initialItemId is null)
+                {
+                    CloseWindow();
+                    return Border(null);
+                }
+                setDraft(null);
+            }
+
+            var generator = snap.CreateGeneratorProps()
+                ?? new GeneratorProps(t, CopyLocal, NotifyLocal, null, preferences.Theme, session,
+                    () => hub.Current is { Unlocked: true } s && s.SecurityEpoch == openedEpoch, session.GeneratorPolicy);
+            generator = generator with { Copy = CopyLocal, Notify = NotifyLocal };
+
+            void OpenAttachments(VaultItem item) => WithAccess([item.Id], item.Name, access =>
+            {
+                attachmentAccess.Current?.Dispose();
+                attachmentAccess.Current = access;
+                setAttachments(item);
+            });
+
+            void OpenHistory(VaultItem item) => WithAccess([item.Id], item.Name, access =>
+            {
+                try
+                {
+                    if (session.ReadPasswordHistory(item.Id) is { Count: > 0 } entries)
+                    {
+                        historyAccess.Current?.Dispose();
+                        historyAccess.Current = access;
+                        setHistory(entries);
+                        return;
+                    }
+                }
+                catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
+                access.Dispose();
+                NotifyLocal(t.Get("Vault.CouldNotReadItemContents"), InfoBarSeverity.Error);
+            });
+
+            var windowTitle = draft is not null
+                ? (draft.Id == Guid.Empty
+                    ? t.Format("Editor.NewItem", t.InSentence(ItemKind(t, draft.Type)))
+                    : t.Format("Editor.EditItem", t.InSentence(ItemKind(t, draft.Type))))
+                : currentItem?.Name ?? "Arcwarden";
+
+            Element body;
+            if (draft is not null)
+            {
+                var attachmentTarget = draft.Id != Guid.Empty
+                    ? vault.Items.FirstOrDefault(item => item.Id == draft.Id && item.CanRead && item.CanEditAttachments)
+                    : null;
+                body = new ComponentElement(typeof(VaultEditor), new EditorProps(
+                    t, draft, vault.Folders, snap.Busy, snap.RunEditorSave,
+                    () =>
+                    {
+                        editAccess.Current?.Dispose(); editAccess.Current = null;
+                        if (initialItemId is null || startInEdit && initialDraft is not null)
+                            CloseWindow();
+                        else
+                            setDraft(null);
+                    },
+                    generator,
+                    attachmentTarget is null ? null : () => OpenAttachments(attachmentTarget),
+                    session.HasMasterPassword,
+                    session.AccountSecurityVersion == 0 ? vault : vault with { Organizations = [], Collections = [] },
+                    session.AllowsPersonalOwnership, session.IsOffline, snap.Sync, session, NotifyLocal,
+                    () =>
+                    {
+                        committedDraft.Current = draft;
+                        if (initialItemId is null) CloseWindow();
+                    }, account.DefaultUriMatch))
+                    .WithKey($"popout-editor:{draft.Id:N}:{draft.Type}");
+            }
+            else if (currentItem is not null)
+            {
+                body = new ComponentElement(typeof(VaultItemDetailsPane), new VaultItemDetailsProps(
+                    t, currentItem, vault, session, account, snap.Busy, CopyLocal, NotifyLocal,
+                    Close: null,
+                    Edit: () => BeginEdit(currentItem),
+                    CloneItem: () => BeginEdit(currentItem, clone: true),
+                    Delete: () => setConfirmDelete(currentItem),
+                    History: () => OpenHistory(currentItem),
+                    Authorize: () => WithAccess([currentItem.Id], currentItem.Name, access =>
+                    {
+                        viewAccess.Current?.Dispose();
+                        viewAccess.Current = access;
+                        setTick(++tickRef.Current);
+                    }),
+                    Share: null,
+                    Mutate: mutation => snap.Mutate(currentItem.Id, mutation, null),
+                    Theme: preferences.Theme))
+                    .WithKey($"popout-view:{currentItem.Id:N}");
+            }
+            else
+            {
+                body = EmptyState("\uE7BA", t.Get("Vault.ItemUnavailable"), t.Get("Vault.CouldNotReadItemContents"))
+                    .VAlign(VerticalAlignment.Center).HAlign(HorizontalAlignment.Center);
+            }
+
+            var pinButton = ActionGlyph(
+                t.Get(alwaysOnTop ? "Window.UnpinAlwaysOnTop" : "Window.PinAlwaysOnTop"),
+                alwaysOnTop ? "\uE840" : "\uE718",
+                () => setAlwaysOnTop(!alwaysOnTop))
+                .Foreground(alwaysOnTop ? Theme.Ref("AccentTextFillColorPrimaryBrush") : Theme.Ref("TextFillColorPrimaryBrush"))
+                .VAlign(VerticalAlignment.Center);
+
+            var titleBar = TitleBar(windowTitle).NoIcon().Tall().AutoRefreshDragRegions()
+                .Set(control =>
+                {
+                    control.Resources["TitleBarMinDragRegionWidth"] = 4d;
+                })
+                .OnMountAdd(element =>
+                {
+                    var bar = (TitleBar)element;
+                    bar.Unloaded += static (sender, _) =>
+                    {
+                        if (sender is TitleBar tb && tb.IconSource is not null) tb.IconSource = null;
+                    };
+                })
+                .LeftHeader(Border(Image(Logo).Width(18).Height(18).AccessibilityHidden().VAlign(VerticalAlignment.Center))
+                    .Margin(10, 0, 8, 0).VAlign(VerticalAlignment.Center).IsDragRegion(true))
+                .RightHeader(Border(pinButton).IsDragRegion(false).HAlign(HorizontalAlignment.Right)
+                    .Set(anchor => CaptionInsets.Attach(anchor, window?.AppWindow)));
+
+            var root = Border(Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
+                titleBar.Grid(row: 0, column: 0).WithKey("popout-titlebar"),
+                Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+                    body.Padding(14, 6, 14, 14).Grid(row: 0, column: 0).WithKey("popout-body"),
+                    notice is null ? null : Border((InfoBar(message: notice.Value.Message).Closed(() => setNotice(null)) with
+                        { IsOpen = true, IsClosable = true, Severity = notice.Value.Severity })
+                        .CornerRadius(Radius)
+                        .Set(control => control.IsIconVisible = notice.Value.Severity != InfoBarSeverity.Informational))
+                        .CornerRadius(Radius).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"))
+                        .MaxWidth(420).HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Bottom)
+                        .Margin(16).Grid(row: 0, column: 0).WithKey($"popout-notice:{notice.Value.Id}"))
+                    .Grid(row: 1, column: 0).WithKey("popout-content"),
+                attachments is null ? null : new ComponentElement(typeof(AttachmentDialog),
+                    new AttachmentProps(t, session, attachments, () =>
+                    {
+                        setAttachments(null);
+                        attachmentAccess.Current?.Dispose(); attachmentAccess.Current = null;
+                    }, NotifyLocal, preferences.Theme)).WithKey("popout-attachments"),
+                authorization is null ? null : new ComponentElement(typeof(ItemAuthorizationDialog),
+                    new ItemAuthorizationProps(t, session, authorization, preferences.Theme, () => setAuthorization(null)))
+                    .WithKey("popout-authorization"),
+                history is null ? null : DialogChrome.Create(t, t.Get("Vault.PasswordHistory"),
+                    ScrollView(VStack(12, history.Select((entry, index) =>
+                        new ComponentElement(typeof(DetailSecretField), new DetailSecretProps(t,
+                            entry.LastUsed?.ToLocalTime().ToString("g") ?? "—", () => entry.Password, CopyLocal, NotifyLocal))
+                            .WithKey(index.ToString())).ToArray())).MaxHeight(360), preferences.Theme).Closed(_ =>
+                    {
+                        setHistory(null);
+                        historyAccess.Current?.Dispose(); historyAccess.Current = null;
+                    }).WithKey("popout-history"),
+                confirmDelete is not { } deleting ? null : (ContentDialog(
+                    deleting.IsDeleted ? t.Get("Vault.PermanentlyDelete") : t.Get("Common.Delete"),
+                    Description(deleting.IsDeleted ? t.Format("Vault.ConfirmPermanentDeleteItem", deleting.Name) : t.Format("Vault.ConfirmTrashItem", deleting.Name)),
+                    deleting.IsDeleted ? t.Get("Vault.PermanentlyDelete") : t.Get("Common.Delete")).Closed(result =>
+                    {
+                        setConfirmDelete(null);
+                        if (result != ContentDialogResult.Primary) return;
+                        snap.Mutate(deleting.Id, deleting.IsDeleted ? VaultMutation.PermanentDelete : VaultMutation.Trash, CloseWindow);
+                    }) with
+                    {
+                        IsOpen = true,
+                        CloseButtonText = t.Get("Common.Cancel"),
+                        DefaultButton = ContentDialogButton.Close,
+                    }).Set((ContentDialog dialog) => dialog.RequestedTheme = preferences.Theme).WithKey("popout-delete")))
+                .RequestedTheme(preferences.Theme)
+                .Set(control => DesktopAccelerators.Update(control,
+                [
+                    new(VirtualKey.W, CloseWindow),
+                    new(VirtualKey.T, () => setAlwaysOnTop(!alwaysOnTop), Shift: true),
+                ]));
+
+            return root.Backdrop(preferences.WindowBackdrop).Background(Theme.Ref(preferences.Material == Material.Solid
+                ? "SolidBackgroundFillColorBaseBrush" : "SubtleFillColorTransparentBrush"));
+        }
+    }
+}

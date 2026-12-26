@@ -30,7 +30,8 @@ internal sealed partial class VaultWindow
     private sealed record EditorProps(UiText Text, VaultEditDraft Draft, IReadOnlyList<VaultFolder> Folders,
         bool Busy, Func<Func<Task>, CancellationToken, Task> RunSave, Action Cancel, GeneratorProps Generator, Action? AddAttachment,
         bool HasMasterPassword, VaultItems Vault, bool AllowPersonalOwnership, bool ReadOnly, Action Reconnect,
-        VaultSession Session, Action<string, InfoBarSeverity> Notify, Action Committed, int DefaultUriMatch = 0);
+        VaultSession Session, Action<string, InfoBarSeverity> Notify, Action Committed, int DefaultUriMatch = 0,
+        Action<VaultEditDraft>? PopOut = null);
 
     private sealed class VaultEditor : Component<EditorProps>
     {
@@ -680,7 +681,14 @@ internal sealed partial class VaultWindow
                             StageAttachmentPaths)));
             var saveLabel = savedId is null ? t.Get("Common.Save") : attachments.Length > 0
                 ? t.Get("Editor.RetryUpload") : t.Get("Editor.Finish");
-            var pane = ItemPane(title, content, busy ? BusyRing() : null,
+            var headerAction = busy || Props.PopOut is not null
+                ? HStack(4,
+                    busy ? BusyRing().VAlign(VerticalAlignment.Center) : null,
+                    Props.PopOut is not null && !busy && savedId is null && !uncertain
+                        ? ActionGlyph(t.Get("Window.OpenInNewWindow"), "\uE78B", () => Props.PopOut(CurrentDraft()))
+                        : null)
+                : null;
+            var pane = ItemPane(title, content, headerAction,
                 HStack(8,
                     Button(savedId is not null || uncertain ? t.Get("Common.Close") : t.Get("Common.Cancel"), Props.Cancel)
                         .AutomationName(savedId is not null || uncertain ? t.Get("Common.Close") : t.Get("Common.Cancel"))

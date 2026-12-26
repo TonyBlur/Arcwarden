@@ -3464,4 +3464,19 @@
   <data name="CommandPalette.Tooltip" xml:space="preserve"><value>Command palette (Ctrl+K)</value></data>
   <data name="CommandPalette.GenerateAndCopyPassword" xml:space="preserve"><value>Generate and copy password</value></data>
   <data name="CommandPalette.PasswordGeneratedCopied" xml:space="preserve"><value>Generated password copied to clipboard.</value></data>
+  <data name="CommandPalette.LockedTitle" xml:space="preserve"><value>Vault is locked</value></data>
+  <data name="CommandPalette.LockedHint" xml:space="preserve"><value>Unlock Arcwarden to search items and run quick actions.</value></data>
+  <data name="CommandPalette.QuickGeneratorHint" xml:space="preserve"><value>Generate passwords and passphrases here</value></data>
+  <data name="CommandPalette.QuickCodesHint" xml:space="preserve"><value>View and copy live verification codes here</value></data>
+  <data name="Settings.CommandPaletteShortcut" xml:space="preserve"><value>Command palette shortcut</value></data>
+  <data name="Settings.CommandPaletteShortcutHint" xml:space="preserve"><value>Open the floating Command palette from any app, even while Arcwarden is in the tray.</value></data>
+  <data name="Window.OpenInNewWindow" xml:space="preserve"><value>Open in new window</value></data>
+  <data name="Window.PinAlwaysOnTop" xml:space="preserve"><value>Keep window on top</value></data>
+  <data name="Window.UnpinAlwaysOnTop" xml:space="preserve"><value>Unpin from top</value></data>
+  <data name="Vault.ViewItemShort" xml:space="preserve"><value>View</value></data>
+  <data name="Vault.ItemUnavailable" xml:space="preserve"><value>Item unavailable</value></data>
+  <data name="Shortcuts.PowerToysHint" xml:space="preserve"><value>Shortcuts should start with the Windows key, Ctrl, Alt, or Shift.</value></data>
+  <data name="Shortcuts.ResetShortcut" xml:space="preserve"><value>Reset</value></data>
+  <data name="Shortcuts.ClearShortcut" xml:space="preserve"><value>Clear</value></data>
+  <data name="Shortcuts.NotSet" xml:space="preserve"><value>Not set</value></data>
 </root>

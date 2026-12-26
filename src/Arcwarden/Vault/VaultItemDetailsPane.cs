@@ -14,8 +14,9 @@ namespace Arcwarden;
 internal sealed partial class VaultWindow
 {
     private sealed record VaultItemDetailsProps(UiText Text, VaultItem Item, VaultItems Vault, VaultSession Session, AccountProfile Account,
-        bool Busy, Action<string> Copy, Action<string, InfoBarSeverity> Notify, Action Close, Action Edit, Action CloneItem,
-        Action Delete, Action History, Action Authorize, Action Share, Action<VaultMutation> Mutate, ElementTheme Theme);
+        bool Busy, Action<string> Copy, Action<string, InfoBarSeverity> Notify, Action? Close, Action Edit, Action CloneItem,
+        Action Delete, Action History, Action Authorize, Action? Share, Action<VaultMutation> Mutate, ElementTheme Theme,
+        Action? PopOut = null);
 
     private sealed class VaultItemDetailsPane : Component<VaultItemDetailsProps>
     {
@@ -148,9 +149,11 @@ internal sealed partial class VaultWindow
                             .Foreground(item.Favorite ? Theme.Ref("AccentTextFillColorPrimaryBrush") : Theme.Ref("TextFillColorPrimaryBrush"))
                             .IsEnabled(!Props.Busy)
                         : null,
-                    item.CanShare ? ActionGlyph(t.Get("Sharing.ShareViaLink"), "\uE72D", Props.Share)
+                    item.CanShare && Props.Share is not null ? ActionGlyph(t.Get("Sharing.ShareViaLink"), "\uE72D", Props.Share)
                         .IsEnabled(!Props.Busy) : null,
-                    ActionGlyph(t.Get("Vault.CloseDetails"), "\uE711", Props.Close)),
+                    Props.PopOut is not null ? ActionGlyph(t.Get("Window.OpenInNewWindow"), "\uE78B", Props.PopOut)
+                        .IsEnabled(!Props.Busy) : null,
+                    Props.Close is not null ? ActionGlyph(t.Get("Vault.CloseDetails"), "\uE711", Props.Close) : null),
                 !item.CanModify && !item.CanRead ? null : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                     item.Editable ? IconButton(t.Get("Common.Edit"), "\uE70F", Props.Edit)
                         .AccentButton().IsEnabled(!Props.Busy).HAlign(HorizontalAlignment.Left).Grid(row: 0, column: 0) : null,

@@ -51,6 +51,7 @@ internal sealed partial class VaultWindow : Component
     private readonly SidebarDrag _sidebarDrag = new();
     private readonly SessionActivity _activity = new();
     private readonly GeneratorHistory _generatorHistory = new();
+    private readonly AuxWindowHub _auxWindows = new();
 
     private Preferences _preferences;
     private bool _exitRequested;
@@ -138,7 +139,6 @@ internal sealed partial class VaultWindow : Component
         }, window ?? (object)"no-window");
         var remoteDeviceLoginRevision = UseRef(0);
         var (confirmReload, setConfirmReload) = UseState(false);
-        var (commandPaletteOpen, setCommandPaletteOpen) = UseState(false);
         var (minimalPane, setMinimalPane) = UseState(false);
         var (minimalPaneOpen, setMinimalPaneOpen) = UseState(false);
         var restoreSizeBeforeCompact = UseRef<Windows.Graphics.SizeInt32?>(null);
@@ -1523,6 +1523,7 @@ internal sealed partial class VaultWindow : Component
         {
             if (_exitRequested || window is null || restart && (busyNow.Current || _vaultOperations.IsPending)) return;
             _exitRequested = true;
+            _auxWindows.CloseAll();
             foreach (var active in _sessions.Values) active.Lock();
             await StopSitePasskeyDiscoveryAsync();
             await ResetActiveVaultViewAsync(closing: true);
@@ -1562,6 +1563,26 @@ internal sealed partial class VaultWindow : Component
                 return;
             }
             SavePreferences(_preferences with { QuickLockShortcut = result.Shortcut });
+        });
+
+        void ChangeCommandPaletteShortcut() => CrashGuard.Run("VaultWindow.ChangeCommandPaletteShortcut", async () =>
+        {
+            if (window is null || _signals is null || !CanChangeSecurity()) return;
+            var epoch = _securityEpoch;
+            var result = await LockShortcutDialog.PromptAsync(window.NativeWindow, t,
+                _preferences.EffectiveCommandPaletteShortcut, t.Get("Settings.CommandPaletteShortcut"),
+                Preferences.DefaultCommandPaletteShortcut);
+            if (!result.Accepted || epoch != _securityEpoch || !CanChangeSecurity() || _signals is not { } signals) return;
+            if (!signals.SetCommandPaletteShortcut(result.Shortcut))
+            {
+                Notify(t.Get("Vault.QuickLockShortcutUnavailable"), InfoBarSeverity.Error);
+                return;
+            }
+            SavePreferences(_preferences with
+            {
+                CommandPaletteShortcut = result.Shortcut,
+                CommandPaletteShortcutDisabled = result.Shortcut is null,
+            });
         });
 
         void CheckSessionTimeout(int? deviceEvent = null)
@@ -1606,12 +1627,111 @@ internal sealed partial class VaultWindow : Component
                 Notify(t.Get("Vault.SessionTimedOutSignedOut"));
         }
 
+        void OpenItemPopout(Guid itemId, bool startInEdit)
+        {
+            if (_exitRequested || !unlocked || session is not { IsUnlocked: true }) return;
+            var key = WindowKey.Of($"item-popout:{itemId:N}");
+            if (!startInEdit && ReactorApp.FindWindow(key) is { } existing)
+            {
+                existing.Show();
+                existing.Activate();
+                return;
+            }
+            if (startInEdit && ReactorApp.FindWindow(key) is { } old)
+            {
+                try { old.Close(); }
+                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            }
+            var popout = ReactorApp.OpenWindow(new WindowSpec
+            {
+                Title = "Arcwarden",
+                Width = 520,
+                Height = 680,
+                MinWidth = 420,
+                MinHeight = 480,
+                StartPosition = WindowStartPosition.CenterOnCurrent,
+                CornerStyle = WindowCornerStyle.Rounded,
+                Backdrop = BackdropChoice.Of(_preferences.WindowBackdrop),
+                Icon = TrayIcon,
+                Key = key,
+            }, () => new ItemPopoutWindow(_auxWindows, _securityEpoch, itemId, null, startInEdit));
+            _auxWindows.TrackItemWindow(popout);
+        }
+
+        void OpenDraftPopout(VaultEditDraft editDraft)
+        {
+            if (_exitRequested || !unlocked || session is not { IsUnlocked: true }) return;
+            var key = editDraft.Id != Guid.Empty
+                ? WindowKey.Of($"item-popout:{editDraft.Id:N}")
+                : WindowKey.Of($"new-item-popout:{Guid.NewGuid():N}");
+            if (ReactorApp.FindWindow(key) is { } old)
+            {
+                try { old.Close(); }
+                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            }
+            var popout = ReactorApp.OpenWindow(new WindowSpec
+            {
+                Title = "Arcwarden",
+                Width = 520,
+                Height = 680,
+                MinWidth = 420,
+                MinHeight = 480,
+                StartPosition = WindowStartPosition.CenterOnCurrent,
+                CornerStyle = WindowCornerStyle.Rounded,
+                Backdrop = BackdropChoice.Of(_preferences.WindowBackdrop),
+                Icon = TrayIcon,
+                Key = key,
+            }, () => new ItemPopoutWindow(_auxWindows, _securityEpoch,
+                editDraft.Id == Guid.Empty ? null : editDraft.Id, editDraft, startInEdit: true));
+            _auxWindows.TrackItemWindow(popout);
+        }
+
+        void OpenNewItemPopout(int type)
+        {
+            if (_exitRequested || !unlocked || session is not { IsUnlocked: true } || session.IsOffline) return;
+            OpenDraftPopout(VaultSession.NewDraft(type, null, null, null));
+        }
+
+        void ToggleCommandPaletteWindow(bool toggleIfActive)
+        {
+            if (_exitRequested) return;
+            if (_auxWindows.PaletteWindow is { } existing)
+            {
+                if (toggleIfActive && existing.IsActive)
+                {
+                    try { existing.Close(); }
+                    catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+                    return;
+                }
+                existing.Show();
+                existing.Activate();
+                return;
+            }
+            var palette = ReactorApp.OpenWindow(new WindowSpec
+            {
+                Title = t.Get("CommandPalette.Title"),
+                Width = 580,
+                Height = 540,
+                MinWidth = 440,
+                MinHeight = 380,
+                StartPosition = WindowStartPosition.CenterOnCurrent,
+                CornerStyle = WindowCornerStyle.Rounded,
+                Level = _preferences.CommandPaletteAlwaysOnTop ? WindowLevel.AlwaysOnTop : WindowLevel.Normal,
+                ShowInTaskbar = false,
+                ShowInSwitcher = true,
+                Backdrop = BackdropChoice.Of(_preferences.WindowBackdrop),
+                Icon = TrayIcon,
+                Key = WindowKey.Of("arcwarden-command-palette"),
+            }, () => new CommandPaletteWindow(_auxWindows));
+            _auxWindows.TrackPaletteWindow(palette);
+        }
+
         UseEffect(() => window is null ? () => { } : BindWindowSignals(window.NativeWindow, RefreshVault, () =>
         {
             setCapturePolicy((true, capturePolicy.Revision));
             Notify(t.Get("Settings.ScreenCaptureSettingFailed"), InfoBarSeverity.Error);
         }, () => Notify(t.Get("Vault.TheSavedQuickLockShortcutIsUnavailable"), InfoBarSeverity.Error),
-            LockAll, trigger => CheckSessionTimeout(trigger), () => CheckSessionTimeout()), window ?? (object)"no-window");
+            LockAll, () => ToggleCommandPaletteWindow(toggleIfActive: true), trigger => CheckSessionTimeout(trigger), () => CheckSessionTimeout()), window ?? (object)"no-window");
 
         void SignOutRevokedSession()
         {
@@ -2146,87 +2266,53 @@ internal sealed partial class VaultWindow : Component
             await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:passkeys-advancedoptions"));
         });
 
-        UseEffect(() =>
+        async Task<string?> GenerateQuickPasswordAsync()
         {
-            if (!unlocked && commandPaletteOpen) setCommandPaletteOpen(false);
-        }, unlocked, _securityEpoch);
-
-        void GenerateAndCopyPassword()
-        {
-            if (!IsCurrentUnlockedView() || session is not { IsUnlocked: true } activeSession) return;
+            if (session is not { IsUnlocked: true } activeSession) return null;
             var expectedEpoch = _securityEpoch;
-            CrashGuard.Run("VaultWindow.GenerateAndCopyPassword", async () =>
+            GeneratorOptions preferred = GeneratorOptions.Default;
+            try
             {
-                GeneratorOptions preferred = GeneratorOptions.Default;
-                try
-                {
-                    if (await _generatorOptions.LoadAsync(activeSession, CancellationToken.None) is { } saved)
-                        preferred = saved;
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException
-                    or FormatException or System.Text.Json.JsonException or BitwardenException)
-                { }
-
-                if (!IsCurrentUnlockedView() || _securityEpoch != expectedEpoch || !ReferenceEquals(session, activeSession))
-                    return;
-
-                var policy = activeSession.GeneratorPolicy;
-                var options = policy.Apply(preferred);
-                var mode = policy.ModeFor(options.PasswordTab);
-                if (!policy.SupportsMode(mode) || (mode == 0 && options.PasswordLength > GeneratorOptions.MaximumPasswordLength))
-                {
-                    Notify(t.Get("Generator.CheckTheGeneratorOptionsAndAddress"), InfoBarSeverity.Warning);
-                    return;
-                }
-                var generated = mode == 1
-                    ? CredentialGenerator.Passphrase(EffWords.Value, options, options.Separator)
-                    : CredentialGenerator.Password(options);
-                _generatorHistory.Add(generated);
-                CopyField(generated);
-                Notify(t.Get("CommandPalette.PasswordGeneratedCopied"), InfoBarSeverity.Success);
-            });
-        }
-
-        PaletteCommand[] BuildPaletteCommands()
-        {
-            if (!unlocked || session is null) return [];
-            var list = new List<PaletteCommand>();
-            if (canRouteVaultShortcut && !vaultBusy
-                && (session.CanWriteLegacyActions || session.CanCreatePersonalBlobItems
-                    || vault?.Collections.Any(folder => folder.CanAddItems) == true))
-                list.Add(new("new-login", t.Get("Shortcuts.NewLogin"), t.Get("Common.Vault"), "\uE710", "Ctrl+N",
-                    () => RouteVaultShortcut(VaultShortcut.NewLogin)));
-            list.Add(new("generate-copy", t.Get("CommandPalette.GenerateAndCopyPassword"), t.Get("Generator.Generator"),
-                "\uE8C8", null, GenerateAndCopyPassword));
-            if (!vaultBusy && !_vaultOperations.IsPending)
-                list.Add(new("sync", t.Get("Shortcuts.SyncVault"), t.Get("Common.Vault"), "\uE895", "F5", () => SyncVault()));
-            list.Add(new("vault", t.Get("Vault.AllItems"), null, "\uE72E", null, () => Navigate(Vault)));
-            list.Add(new("generator", t.Get("Generator.Generator"), t.Get("Shortcuts.OpenGenerator"), "\uE945", "Ctrl+G", () => Navigate(Generator)));
-            list.Add(new("codes", t.Get("Settings.VerificationCodes"), null, "\uE916", null, () => Navigate(VerificationCodes)));
-            list.Add(new("health", t.Get("PasswordHealth.Title"), null, "\uEA18", null, () => Navigate(PasswordHealth)));
-            list.Add(new("send", t.Get("Common.Send"), null, "\uE724", null, () => Navigate(Send)));
-            list.Add(new("trash", t.Get("Settings.Trash"), null, "\uE74D", null, () => Navigate(Trash)));
-            list.Add(new("settings", t.Get("Common.Settings"), t.Get("Shortcuts.OpenSettings"), "\uE713", "Ctrl+,", () => Navigate(Settings)));
-            list.Add(new("import", t.Get("Settings.Import"), null, "\uE8B5", null, () => Navigate(Import)));
-            list.Add(new("export", t.Get("Settings.Export"), null, "\uEDE1", null, () => Navigate(Export)));
-            list.Add(new("lock", t.Get("Shortcuts.LockVault"), null, "\uE72E", "Ctrl+L", Lock));
-            if (preferences.Accounts.Length > 1)
-                list.Add(new("lock-all", t.Get("Accounts.LockAllVaults"), null, "\uE72E", null, LockAll));
-            list.Add(new("always-on-top", t.Get("Shortcuts.AlwaysOnTop"), null, "\uE718", "Ctrl+Shift+T", () =>
-            {
-                if (window?.AppWindow.Presenter is OverlappedPresenter presenter)
-                    presenter.IsAlwaysOnTop = !presenter.IsAlwaysOnTop;
-            }));
-            list.Add(new("compact-mode", t.Get("Shortcuts.CompactMode"), null, "\uE740", "Ctrl+Shift+C", ToggleCompactMode));
-            foreach (var profile in preferences.Accounts)
-            {
-                if (profile.Id == account?.Id) continue;
-                var targetId = profile.Id;
-                list.Add(new($"switch:{targetId:N}", t.Format("CommandPalette.SwitchToAccount", ProfileName(profile)),
-                    ServerLabel(t, profile), "\uE77B", null, () => SelectAccount(targetId)));
+                if (await _generatorOptions.LoadAsync(activeSession, CancellationToken.None) is { } saved)
+                    preferred = saved;
             }
-            return list.ToArray();
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException
+                or FormatException or System.Text.Json.JsonException or BitwardenException)
+            { }
+
+            if (_securityEpoch != expectedEpoch || !ReferenceEquals(session, activeSession) || !activeSession.IsUnlocked)
+                return null;
+
+            var policy = activeSession.GeneratorPolicy;
+            var options = policy.Apply(preferred);
+            var mode = policy.ModeFor(options.PasswordTab);
+            if (!policy.SupportsMode(mode) || (mode == 0 && options.PasswordLength > GeneratorOptions.MaximumPasswordLength))
+                return null;
+
+            var generated = mode == 1
+                ? CredentialGenerator.Passphrase(EffWords.Value, options, options.Separator)
+                : CredentialGenerator.Password(options);
+            _generatorHistory.Add(generated);
+            CopyField(generated);
+            return generated;
         }
+
+        _auxWindows.Publish(new AuxWindowSnapshot(
+            _securityEpoch, t, preferences, account, session, vault, unlocked, vaultBusy, syncing, accountStatuses,
+            CopyField, CopyPassword, Notify, RunEditorSave,
+            (id, change, settled) => WriteItemMutation([id], change, settled),
+            WriteItemMutation,
+            () => SyncVault(), Lock,
+            preferences.Accounts.Length > 1 && accountStatuses.Values.Contains("Accounts.StatusUnlocked") ? LockAll : null,
+            SelectAccount, OpenWindow,
+            pinned => PersistPreferences(_preferences with { CommandPaletteAlwaysOnTop = pinned }, preserveNotice: true),
+            OpenItemPopout, OpenDraftPopout, OpenNewItemPopout,
+            () => unlocked && session is not null
+                ? new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, session,
+                    () => session.IsUnlocked && _securityEpoch == renderSecurityEpoch, session.GeneratorPolicy,
+                    AliasSettings: _aliasSettings, OptionsStore: _generatorOptions)
+                : null,
+            GenerateQuickPasswordAsync));
 
         Element content = contentPage switch
         {
@@ -2240,7 +2326,8 @@ internal sealed partial class VaultWindow : Component
                 enabled => { if (CanChangeSecurity()) SavePreferences(_preferences with { SshAgentEnabled = enabled }); },
                 mode => { if (CanChangeSecurity() && _preferences.SshAgentEnabled) SavePreferences(_preferences with { SshAgentPromptMode = mode }); },
                 new SecuritySettings(helloEnabled, helloRestartEnabled, pinEnabled, securityPolicy.BlocksNewPin,
-                    !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangeHelloRestart, ChangePin, ChangeShortcut, accountTimeout, timeoutPolicy, SaveSessionTimeout,
+                    !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangeHelloRestart, ChangePin, ChangeShortcut, ChangeCommandPaletteShortcut,
+                    accountTimeout, timeoutPolicy, SaveSessionTimeout,
                     capturePolicy.Failed, capturePolicy.Revision, ChangeScreenCapture, () => Navigate(DeviceRequests),
                     session?.CanChangeMasterPassword == true ? () =>
                     {
@@ -2286,23 +2373,11 @@ internal sealed partial class VaultWindow : Component
                 new TransferProps(t, session!, visiblePage == Export, Notify, RefreshVault, vault!, pageScroll,
                     new GeneratorProps(t, CopyField, Notify, null, preferences.Theme, session!, IsCurrentUnlockedView, session!.GeneratorPolicy)))
                 .WithKey($"{session!.AccountId:N}:{visiblePage}"),
-            VerificationCodes when vault is not null => CodesPage(t, session!, account!, vault, pageScroll, CopyField, Notify, preferences.Theme, id =>
-            {
-                Navigate(vault.Items.Any(item => item.Id == id && item.IsArchived) ? Archive : Vault);
-                setOpenItem(new(id));
-            }),
+            VerificationCodes when vault is not null => CodesPage(t, session!, account!, vault, pageScroll, CopyField, Notify, preferences.Theme,
+                id => OpenItemPopout(id, startInEdit: false)),
             PasswordHealth when vault is not null => new ComponentElement(typeof(PasswordHealthPage),
                 new PasswordHealthProps(t, session!, account!, vault, session!.Revision, pageScroll,
-                    id =>
-                    {
-                        Navigate(vault.Items.Any(item => item.Id == id && item.IsArchived) ? Archive : Vault);
-                        setOpenItem(new(id));
-                    },
-                    id =>
-                    {
-                        Navigate(vault.Items.Any(item => item.Id == id && item.IsArchived) ? Archive : Vault);
-                        setOpenItem(new(id, StartEdit: true));
-                    })).WithKey(session!.AccountId.ToString("N")),
+                    (id, startEdit) => OpenItemPopout(id, startEdit))).WithKey(session!.AccountId.ToString("N")),
             FolderGroup when vault is not null => new ComponentElement(typeof(PersonalFoldersPage),
                 new PersonalFoldersProps(t, vault, pageScroll, Navigate, () => EditFolder(Guid.Empty), canEditFolders && !vaultBusy))
                 .WithKey(session!.AccountId.ToString("N")),
@@ -2358,7 +2433,8 @@ internal sealed partial class VaultWindow : Component
                     },
                     preferences.VaultPaneWidth,
                     width => SavePreferences(_preferences with { VaultPaneWidth = width }),
-                    retain => retainVaultView.Current = retain))
+                    retain => retainVaultView.Current = retain,
+                    OpenItemPopout, OpenDraftPopout))
                 .WithKey($"{session!.AccountId:N}:{contentPage}"),
             _ when account is not null && (canUnlockWithPassword || canUnlockPasskey || canUnlockHelloRestart) =>
                 new ComponentElement(typeof(CacheUnlockPage),
@@ -2479,7 +2555,7 @@ internal sealed partial class VaultWindow : Component
                     if (minimalPane) setMinimalPaneOpen(!minimalPaneOpen);
                     else SavePreferences(_preferences with { PaneOpen = !_preferences.PaneOpen });
                 }, accountTrigger, window?.AppWindow,
-                unlocked ? () => { if (IsCurrentUnlockedView()) setCommandPaletteOpen(true); } : null)
+                unlocked ? () => ToggleCommandPaletteWindow(toggleIfActive: false) : null)
                 .Grid(row: 0, column: 0).WithKey("window-header"),
             viewport.Set(control => LayoutWorkspace(control, control.ActualWidth, control.ActualHeight))
                 .OnSizeChanged((control, args) => LayoutWorkspace((Canvas)control, args.NewSize.Width, args.NewSize.Height))
@@ -2560,25 +2636,13 @@ internal sealed partial class VaultWindow : Component
                     CloseButtonText = t.Get("Common.Cancel"),
                     DefaultButton = ContentDialogButton.Close,
                 }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = preferences.Theme)
-                .WithKey("reload-confirmation") : null,
-            commandPaletteOpen && unlocked && session is not null
-                ? new ComponentElement(typeof(CommandPaletteDialog), new CommandPaletteProps(
-                    t, vault, session, BuildPaletteCommands(),
-                    id =>
-                    {
-                        Navigate(vault?.Items.Any(item => item.Id == id && item.IsArchived) == true ? Archive : Vault);
-                        setOpenItem(new(id));
-                    },
-                    CopyField, item => CopyPassword(item.Id), Notify, preferences.Theme,
-                    IsCurrentUnlockedView, () => setCommandPaletteOpen(false)))
-                    .WithKey($"palette:{session.AccountId:N}:{renderSecurityEpoch}")
-                : null))
+                .WithKey("reload-confirmation") : null))
             .RequestedTheme(preferences.Theme).Set(control =>
             {
                 _activity.Attach(control);
                 DesktopAccelerators.Update(control,
                 [
-                    new(VirtualKey.K, () => { if (IsCurrentUnlockedView()) setCommandPaletteOpen(true); }, Enabled: unlocked),
+                    new(VirtualKey.K, () => ToggleCommandPaletteWindow(toggleIfActive: false), Enabled: unlocked),
                     new(VirtualKey.L, Lock, Enabled: unlocked),
                     new(VirtualKey.F5, () => SyncVault(), Enabled: unlocked && !vaultBusy && !_vaultOperations.IsPending, Control: false),
                     new(VirtualKey.S, () => SyncVault(), Enabled: unlocked && !vaultBusy && !_vaultOperations.IsPending, Shift: true),

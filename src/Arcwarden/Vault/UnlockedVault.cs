@@ -36,7 +36,8 @@ internal sealed partial class VaultWindow
         Action<string, InfoBarSeverity> Notify, OpenItemRequest? OpenItem, Func<VaultShortcut?> TakeShortcut,
         VaultItemSort Sort, Action<VaultItemSort> SetSort, GeneratorProps Generator,
         Material Material, bool ShowQuickCopy, bool ShowModifiedColumn, bool ShowCreatedColumn, Action<bool, bool> SetDateColumns,
-        double? PaneWidth, Action<double> SavePaneWidth, Action<Func<bool>?> RetainInBackground);
+        double? PaneWidth, Action<double> SavePaneWidth, Action<Func<bool>?> RetainInBackground,
+        Action<Guid, bool> PopOutItem, Action<VaultEditDraft> PopOutDraft);
 
     private sealed class UnlockedVault : Component<VaultProps>
     {
@@ -531,13 +532,24 @@ internal sealed partial class VaultWindow
                     attachmentTarget is null ? null : () => Attachments(attachmentTarget), Props.Session.HasMasterPassword,
                     Props.Session.AccountSecurityVersion == 0 ? vault : vault with { Organizations = [], Collections = [] },
                     Props.Session.AllowsPersonalOwnership, Props.Session.IsOffline, Props.Sync, Props.Session, Props.Notify,
-                    () => committedDraft.Current = draft, Props.Account.DefaultUriMatch))
+                    () => committedDraft.Current = draft, Props.Account.DefaultUriMatch,
+                    currentDraft =>
+                    {
+                        Props.PopOutDraft(currentDraft);
+                        ClosePane(() => edit(null));
+                    }))
                     .WithKey(paneKey!)
                 : selected is null ? null : new ComponentElement(typeof(VaultItemDetailsPane),
                     new VaultItemDetailsProps(t, selected, vault, Props.Session, Props.Account, Props.Busy, Props.Copy, Props.Notify,
                         () => ClosePane(() => { select(null); ReleasePane(); }),
                         () => OpenEditor(selected), () => OpenEditor(selected, clone: true), () => Delete([selected]), () => OpenHistory(selected.Id),
-                        () => View(selected), () => Share(selected), change => RequestMutation([selected], change), Props.Generator.Theme));
+                        () => View(selected), () => Share(selected), change => RequestMutation([selected], change), Props.Generator.Theme,
+                        () =>
+                        {
+                            var targetId = selected.Id;
+                            Props.PopOutItem(targetId, false);
+                            ClosePane(() => { select(null); ReleasePane(); });
+                        }));
 
             var syncLabel = Props.Syncing ? t.Get("Vault.Syncing") : t.Get("Common.Sync");
             var lastSync = Props.Session.LastSynced.ToLocalTime().ToString("HH:mm");

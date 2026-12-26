@@ -11,16 +11,18 @@ internal sealed partial class VaultWindow
     private static readonly TimeSpan SystemIdleLimit = TimeSpan.FromMinutes(5);
 
     private Action BindWindowSignals(Window window, Action refresh, Action captureFailed, Action shortcutFailed,
-        Action lockVault, Action<int> onDeviceTimeout, Action checkTimeout)
+        Action lockVault, Action openCommandPalette, Action<int> onDeviceTimeout, Action checkTimeout)
     {
         var signals = new WindowSignals(window);
         _signals = signals;
         if (!signals.HasSessionLockMonitor) refresh();
         if (!signals.TrySetScreenCaptureAllowed(_preferences.AllowScreenCapture)) captureFailed();
         if (!signals.SetShortcut(_preferences.QuickLockShortcut)) shortcutFailed();
+        _ = signals.SetCommandPaletteShortcut(_preferences.EffectiveCommandPaletteShortcut);
 
         void Resume() => window.DispatcherQueue.TryEnqueue(() => { if (ReferenceEquals(_signals, signals)) checkTimeout(); });
         signals.HotkeyPressed += lockVault;
+        signals.CommandPalettePressed += openCommandPalette;
         signals.DeviceTimeout += onDeviceTimeout;
         signals.Resumed += Resume;
         var efficiency = new WindowEfficiencyMode(window, _activity, SystemIdleLimit);
@@ -30,6 +32,7 @@ internal sealed partial class VaultWindow
             _windowEfficiency = null;
             _signals = null;
             signals.HotkeyPressed -= lockVault;
+            signals.CommandPalettePressed -= openCommandPalette;
             signals.DeviceTimeout -= onDeviceTimeout;
             signals.Resumed -= Resume;
             efficiency.Dispose();

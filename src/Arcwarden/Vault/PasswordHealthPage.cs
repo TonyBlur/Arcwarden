@@ -14,7 +14,7 @@ internal sealed partial class VaultWindow
     private static readonly PasswordExposureClient SharedExposureClient = new();
 
     private sealed record PasswordHealthProps(UiText Text, VaultSession Session, AccountProfile Account, VaultItems Vault,
-        int Revision, PageScrollPosition ScrollPosition, Action<Guid> OpenItem, Action<Guid> EditItem);
+        int Revision, PageScrollPosition ScrollPosition, Action<Guid, bool> OpenPopout);
 
     private enum PasswordHealthFilter { All, Weak, Reused, Unsecured, Exposed }
 
@@ -330,13 +330,13 @@ internal sealed partial class VaultWindow
             var item = row.Item;
             var icon = IconFor(props.Account, item, 32).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0);
             var tooltip = item.UserName is { Length: > 0 } user ? $"{item.Name}\n{user}" : item.Name;
+            var canQuickEdit = !props.Session.IsOffline && item.Editable;
             var name = BodyStrong(item.Name).TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(tooltip);
-            var title = RowLabel(Button(name, () => props.OpenItem(item.Id))
+            var title = RowLabel(Button(name, () => props.OpenPopout(item.Id, canQuickEdit))
                 .CornerRadius(Radius).Padding(4, 3).AutomationName(item.Name).HAlign(HorizontalAlignment.Stretch)
                 .HorizontalContentAlignment(HorizontalAlignment.Left));
 
             var website = WebsiteUri(item.Website);
-            var canQuickEdit = !props.Session.IsOffline && item.Editable;
 
             var badges = WrapActions(
                 row.IsExposed ? HealthBadge(t.Get("PasswordHealth.TagExposed"), critical: true) : null,
@@ -347,8 +347,10 @@ internal sealed partial class VaultWindow
             var trailing = HStack(4,
                 website is null ? null : ActionGlyph(t.Get("Vault.OpenWebsite"), "\uE8A7", () => OpenWebsite(website))
                     .ToolTip($"{t.Get("Vault.OpenWebsite")} ({website.Authority})"),
-                canQuickEdit ? ActionGlyph(t.Get("Common.Edit"), "\uE70F", () => props.EditItem(item.Id)) : null,
-                ActionGlyph(t.Get("PasswordHealth.OpenItem"), "\uE8AD", () => props.OpenItem(item.Id)))
+                ActionGlyph(
+                    t.Get(canQuickEdit ? "Common.Edit" : "Vault.ViewItemShort"),
+                    canQuickEdit ? "\uE70F" : "\uE890",
+                    () => props.OpenPopout(item.Id, canQuickEdit)))
                 .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2);
 
             var grid = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],

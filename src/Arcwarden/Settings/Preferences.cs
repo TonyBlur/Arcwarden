@@ -47,7 +47,16 @@ internal sealed record Preferences
     public int SessionTimeoutMinutes { get; init; } = DefaultTimeout;
     public int CustomTimeoutMinutes { get; init; } = DefaultTimeout;
     public TimeoutAction SessionTimeoutAction { get; init; }
+    internal static readonly LockShortcut DefaultCommandPaletteShortcut = new(Modifiers: 2 | 4, Key: 0x20);
+
     public LockShortcut? QuickLockShortcut { get; init; }
+    public LockShortcut? CommandPaletteShortcut { get; init; } = DefaultCommandPaletteShortcut;
+    public bool CommandPaletteShortcutDisabled { get; init; }
+    public bool CommandPaletteAlwaysOnTop { get; init; } = true;
+
+    [JsonIgnore]
+    internal LockShortcut? EffectiveCommandPaletteShortcut => CommandPaletteShortcutDisabled ? null
+        : CommandPaletteShortcut?.IsValid() == true ? CommandPaletteShortcut : DefaultCommandPaletteShortcut;
     public string? RememberedEmail { get; init; }
     public Dictionary<string, RememberedTwoFactorToken> RememberedTwoFactor { get; init; } = [];
     public Guid DeviceId { get; init; } = Guid.NewGuid();
@@ -131,6 +140,10 @@ internal sealed record Preferences
                     CustomTimeoutMinutes = DefaultTimeout,
                     SessionTimeoutAction = TimeoutAction.Lock,
                     QuickLockShortcut = saved.QuickLockShortcut?.IsValid() == true ? saved.QuickLockShortcut : null,
+                    CommandPaletteShortcut = saved.CommandPaletteShortcutDisabled ? null
+                        : saved.CommandPaletteShortcut?.IsValid() == true ? saved.CommandPaletteShortcut : DefaultCommandPaletteShortcut,
+                    CommandPaletteShortcutDisabled = saved.CommandPaletteShortcutDisabled,
+                    CommandPaletteAlwaysOnTop = saved.CommandPaletteAlwaysOnTop,
                     DeviceId = saved.DeviceId == Guid.Empty ? Guid.NewGuid() : saved.DeviceId,
                     Accounts = accounts,
 

@@ -3424,4 +3424,19 @@
   <data name="CommandPalette.Tooltip" xml:space="preserve"><value>命令面板 (Ctrl+K)</value></data>
   <data name="CommandPalette.GenerateAndCopyPassword" xml:space="preserve"><value>生成并复制密码</value></data>
   <data name="CommandPalette.PasswordGeneratedCopied" xml:space="preserve"><value>已生成密码并复制到剪贴板。</value></data>
+  <data name="CommandPalette.LockedTitle" xml:space="preserve"><value>密码库已锁定</value></data>
+  <data name="CommandPalette.LockedHint" xml:space="preserve"><value>请先解锁 Arcwarden 以搜索密码项并执行快捷操作。</value></data>
+  <data name="CommandPalette.QuickGeneratorHint" xml:space="preserve"><value>在此直接生成密码或密码短语</value></data>
+  <data name="CommandPalette.QuickCodesHint" xml:space="preserve"><value>在此直接查看并复制实时验证码</value></data>
+  <data name="Settings.CommandPaletteShortcut" xml:space="preserve"><value>命令面板全局快捷键</value></data>
+  <data name="Settings.CommandPaletteShortcutHint" xml:space="preserve"><value>在任意应用中呼出独立命令面板，即使主窗口隐藏在系统托盘中也可用。</value></data>
+  <data name="Window.OpenInNewWindow" xml:space="preserve"><value>在独立窗口中打开</value></data>
+  <data name="Window.PinAlwaysOnTop" xml:space="preserve"><value>始终置顶</value></data>
+  <data name="Window.UnpinAlwaysOnTop" xml:space="preserve"><value>取消置顶</value></data>
+  <data name="Vault.ViewItemShort" xml:space="preserve"><value>查看</value></data>
+  <data name="Vault.ItemUnavailable" xml:space="preserve"><value>项目不可用</value></data>
+  <data name="Shortcuts.PowerToysHint" xml:space="preserve"><value>快捷方式应以 Windows 键、Ctrl、Alt 或 Shift 开头。</value></data>
+  <data name="Shortcuts.ResetShortcut" xml:space="preserve"><value>重置</value></data>
+  <data name="Shortcuts.ClearShortcut" xml:space="preserve"><value>清除</value></data>
+  <data name="Shortcuts.NotSet" xml:space="preserve"><value>未设置</value></data>
 </root>

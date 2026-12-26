@@ -16,7 +16,8 @@ internal sealed partial class VaultWindow
     private const double SettingsRowHeight = 72;
 
     private sealed record SecuritySettings(bool HelloEnabled, bool HelloRestartEnabled, bool PinEnabled, bool PinEnrollmentBlocked, bool Idle, bool Unlocked,
-        int Revision, Action<bool> ChangeHello, Action<bool> ChangeHelloRestart, Action<bool> ChangePin, Action ChangeShortcut,
+        int Revision, Action<bool> ChangeHello, Action<bool> ChangeHelloRestart, Action<bool> ChangePin,
+        Action ChangeShortcut, Action ChangeCommandPaletteShortcut,
         SessionTimeoutSettings Timeout, SessionTimeoutPolicy TimeoutPolicy,
         Action<Func<SessionTimeoutSettings, SessionTimeoutSettings>> SaveTimeout,
         bool CapturePolicyFailed, int CaptureRevision, Action<bool> ChangeScreenCapture, Action ReviewDeviceLogins,
@@ -179,12 +180,15 @@ internal sealed partial class VaultWindow
                         account.DefaultUriMatch is >= 0 and < 6 ? account.DefaultUriMatch : 0,
                         index => saveAccount(profile => profile with { DefaultUriMatch = index })))),
             Section(t.Get("Settings.KeyboardShortcuts"),
+                Row("\uE945", t.Get("Settings.CommandPaletteShortcut"),
+                    t.Get("Settings.CommandPaletteShortcutHint"),
+                    ShortcutControl(t, preferences.EffectiveCommandPaletteShortcut, t.Get("Settings.CommandPaletteShortcut"),
+                        security.ChangeCommandPaletteShortcut, canEditSecurity)),
                 Row("\uE92E", t.Get("Settings.QuickLockVault"),
                     t.Get("Settings.QuickLockHint"),
-                    Button(preferences.QuickLockShortcut?.Label ?? t.Get("Settings.SetShortcut"), security.ChangeShortcut)
-                        .AutomationName(t.Get("Settings.SetQuickLockShortcut")).CornerRadius(Radius)
-                        .IsEnabled(canEditSecurity)),
-                RememberExpansion(ShortcutsReference(t), expandedSections, "shortcuts")),
+                    ShortcutControl(t, preferences.QuickLockShortcut, t.Get("Settings.SetQuickLockShortcut"),
+                        security.ChangeShortcut, canEditSecurity)),
+                RememberExpansion(ShortcutsReference(t, preferences.EffectiveCommandPaletteShortcut?.Label), expandedSections, "shortcuts")),
             Section(t.Get("Settings.Connections"),
                 Row("\uE895", t.Get("Settings.AutomaticSync"),
                     t.Get("Settings.AutoSyncHint"),
@@ -429,11 +433,43 @@ internal sealed partial class VaultWindow
         t.Get("Send.Never"),
     ];
 
-    private static ExpanderElement ShortcutsReference(UiText t)
+    private static Element ShortcutControl(UiText t, LockShortcut? shortcut, string label, Action edit, bool enabled)
     {
+        Element keycaps = shortcut is null
+            ? Caption(t.Get("Shortcuts.NotSet")).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center).Margin(0, 0, 4, 0)
+            : HStack(4, shortcut.KeyParts.Select(part => KeycapBadge(part, accent: true).WithKey(part)).ToArray())
+                .VAlign(VerticalAlignment.Center);
+        return Button(
+            HStack(8,
+                keycaps,
+                Glyph("\uE70F", 13).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center)),
+            edit)
+            .SubtleButton().CornerRadius(Radius).Padding(6, 4)
+            .AutomationName(shortcut is null ? $"{label}: {t.Get("Shortcuts.NotSet")}" : $"{label}: {shortcut.Label}")
+            .IsEnabled(enabled);
+    }
+
+    private static Element KeycapBadge(string part, bool accent)
+    {
+        var label = part == "Win" ? "⊞" : part;
+        var text = Caption(label)
+            .FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)
+            .Foreground(Theme.Ref(accent ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"))
+            .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center);
+        var border = Border(text)
+            .MinWidth(accent ? 30 : 24).Height(accent ? 30 : 24)
+            .Padding(accent ? 9 : 7, 0)
+            .CornerRadius(6)
+            .Background(Theme.Ref(accent ? "AccentFillColorDefaultBrush" : "SubtleFillColorSecondaryBrush"));
+        return accent ? border : border.WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"));
+    }
+
+    private static ExpanderElement ShortcutsReference(UiText t, string? globalPaletteShortcut)
+    {
+        var paletteKeys = string.IsNullOrEmpty(globalPaletteShortcut) ? "Ctrl+K" : $"Ctrl+K / {globalPaletteShortcut}";
         (string Label, string Keys)[] items =
         [
-            (t.Get("Shortcuts.CommandPalette"), "Ctrl+K"),
+            (t.Get("Shortcuts.CommandPalette"), paletteKeys),
             (t.Get("Shortcuts.SearchVault"), "Ctrl+F"),
             (t.Get("Shortcuts.NewLogin"), "Ctrl+N"),
             (t.Get("Shortcuts.SyncVault"), "F5 / Ctrl+Shift+S"),
@@ -452,13 +488,13 @@ internal sealed partial class VaultWindow
             Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                 Body(label).TextWrapping().VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 Border(Caption(keys).Foreground(Theme.SecondaryText))
-                    .Padding(8, 3).CornerRadius(4)
+                    .Padding(8, 3).CornerRadius(6)
                     .Background(Theme.Ref("SubtleFillColorSecondaryBrush"))
                     .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1))
                 .Padding(12, 8) with { ColumnSpacing = 12 };
         return ExpandableSettings("\uE765", t.Get("Settings.DesktopShortcuts"), t.Get("Settings.DesktopShortcutsHint"),
-            items.Select(item => ShortcutRow(item.Label, item.Keys)).ToArray());
+            items.Select(item => ShortcutRow(item.Label, item.Keys).WithKey(item.Label)).ToArray());
     }
 
     private static string ClipboardDelay(UiText t, int seconds) => seconds switch
