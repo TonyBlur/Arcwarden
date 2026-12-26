@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
 Uninstalls Arcwarden for the current Windows user and removes its browser registrations and local files cleanly.
@@ -119,10 +119,23 @@ $getRunningFor = {
     param($package)
     if (!$package -or !$package.InstallLocation) { return @() }
     $installPrefix = $package.InstallLocation.TrimEnd('\') + '\'
-    @(Get-Process -Name 'Arcwarden' -ErrorAction SilentlyContinue | Where-Object {
+    @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
         try { $_.Path -and $_.Path.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase) }
         catch { $false }
     })
+}
+$stopRunningFor = {
+    param($package)
+    $running = & $getRunningFor $package
+    if ($running.Count -eq 0) { return }
+    foreach ($proc in $running) {
+        Stop-Process -Id $proc.Id -Force -Confirm:$false -ErrorAction SilentlyContinue
+    }
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ((& $getRunningFor $package).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 150
+    }
+    Start-Sleep -Milliseconds 350
 }
 
 $packages = @(Get-ArcwardenPackage)
@@ -134,22 +147,26 @@ if (!$PSCmdlet.ShouldProcess($family, $operation)) { return }
 
 # Close running processes for the target package channel.
 foreach ($package in $packages) {
-    $running = & $getRunningFor $package
-    if ($running.Count -gt 0) {
-        foreach ($proc in $running) {
-            Stop-Process -Id $proc.Id -Force -Confirm:$false -ErrorAction SilentlyContinue
-        }
-        $deadline = [DateTime]::UtcNow.AddSeconds(5)
-        while ((& $getRunningFor $package).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
-            Start-Sleep -Milliseconds 150
-        }
-    }
+    & $stopRunningFor $package
 }
 
 # Remove the bundle first when present. Windows owns the package data and activation registrations.
 foreach ($package in $packages | Sort-Object -Property IsBundle -Descending) {
     if (Get-ArcwardenPackage | Where-Object PackageFullName -EQ $package.PackageFullName) {
-        Remove-AppxPackage -Package $package.PackageFullName -Confirm:$false
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+                Remove-AppxPackage -Package $package.PackageFullName -Confirm:$false
+                break
+            } catch {
+                $message = $_.Exception.Message
+                if ($attempt -lt 3 -and ($message -match '0x80073D02|in use|正在使用')) {
+                    & $stopRunningFor $package
+                    Start-Sleep -Milliseconds 600
+                    continue
+                }
+                throw
+            }
+        }
     }
 }
 if (Get-ArcwardenPackage) { throw 'Arcwarden is still installed. Exit it and run this script again.' }

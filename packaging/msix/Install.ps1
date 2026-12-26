@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param([switch]$VerifyOnly)
 
@@ -63,10 +63,22 @@ if ($installed -and [version]$installed.Version -eq [version]$identity.Version -
 $getRunning = {
     if (!$installed -or !$installed.InstallLocation) { return @() }
     $installPrefix = $installed.InstallLocation.TrimEnd('\') + '\'
-    @(Get-Process -Name 'Arcwarden' -ErrorAction SilentlyContinue | Where-Object {
+    @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
         try { $_.Path -and $_.Path.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase) }
         catch { $false }
     })
+}
+$stopRunning = {
+    $procs = & $getRunning
+    if ($procs.Count -eq 0) { return }
+    foreach ($proc in $procs) {
+        Stop-Process -Id $proc.Id -Force -Confirm:$false -ErrorAction SilentlyContinue
+    }
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ((& $getRunning).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 150
+    }
+    Start-Sleep -Milliseconds 350
 }
 $running = & $getRunning
 
@@ -97,21 +109,27 @@ try { $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
     }
 }
 
-$running = & $getRunning
-if ($running.Count -gt 0) {
-    foreach ($proc in $running) {
-        Stop-Process -Id $proc.Id -Force -Confirm:$false -ErrorAction SilentlyContinue
-    }
-    $deadline = [DateTime]::UtcNow.AddSeconds(5)
-    while ((& $getRunning).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
-        Start-Sleep -Milliseconds 150
-    }
-    if ((& $getRunning).Count -gt 0) {
-        throw 'Arcwarden is still running. Quit Arcwarden from the system tray and run Install.ps1 again.'
+& $stopRunning
+
+$installedOk = $false
+for ($attempt = 1; $attempt -le 3; $attempt++) {
+    try {
+        Add-AppxPackage -Path $msix -ForceApplicationShutdown -Confirm:$false
+        $installedOk = $true
+        break
+    } catch {
+        $message = $_.Exception.Message
+        if ($attempt -lt 3 -and ($message -match '0x80073D02|in use|正在使用')) {
+            & $stopRunning
+            Start-Sleep -Milliseconds 600
+            continue
+        }
+        throw
     }
 }
-
-Add-AppxPackage -Path $msix -Confirm:$false
+if (!$installedOk) {
+    throw 'Arcwarden is still running. Quit Arcwarden from the system tray and run Install.ps1 again.'
+}
 $installed = Get-AppxPackage -Name $channel.Name | Where-Object PackageFamilyName -EQ $channel.Family
 if (!$installed -or [version]$installed.Version -ne [version]$identity.Version) {
     throw 'Windows did not register the requested version of Arcwarden from GitHub.'
