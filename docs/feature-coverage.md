@@ -35,6 +35,8 @@ Updated 2026-12-24. This is an implementation checklist, not a claim of full par
 
 ## Verification
 
+- On 2026-12-26, Arcwarden 0.46.2 replaced `MarshalInterface<IAsyncOperation<T>>.FromAbi` in `RestartHelloUnlock` with a zero-reflection Native AOT-safe raw `IAsyncInfo` + `GetResults` + static `FromAbi` awaiter and `IWinRTObject.NativeObject.TryAs` interop, eliminating `System.NotSupportedException` (`CreateFactoryForImplementationType`) when invoking Windows 11 HWND-bound `RequestCreateForWindowAsync` / `RequestSignForWindowAsync` under Native AOT.
+
 - On 2026-12-25, Arcwarden 0.46.1 fixed the 32-byte DPAPI entropy requirement in `RestartHelloKeyEnvelope.ProtectForCurrentUser` / `UnprotectForCurrentUser` (covered by new DPAPI round-trip assertions in `RestartHelloChecks`) and upgraded `RestartHelloUnlock` to use Windows 11 HWND-bound `IKeyCredentialManagerCreateWithWindowStatics::RequestCreateForWindowAsync` and `IKeyCredentialWithWindow::RequestSignForWindowAsync` (with automatic fallback on older Windows 11 builds) plus Native AOT-safe `CryptographicBuffer.CopyToByteArray`.
 
 - On 2026-12-25, Arcwarden 0.46.0 added keyboard `StartBringIntoView` scrolling to the `Ctrl+K` Command palette and direct 1-click QR code export buttons on every readable card in **Tools → Verification codes**, followed by isolated Native AOT runtime and CUA visual verification.

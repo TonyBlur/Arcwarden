@@ -21,6 +21,10 @@ internal static partial class RestartHelloUnlock
         new("30b1b9c9-61ef-43e8-88ac-cc433b38d1a6");
     private static readonly Guid IidKeyCredentialWithWindow =
         new("050deb3b-b19c-4635-9df6-5650d66c62b1");
+    private static readonly Guid IidAsyncInfo =
+        new("00000036-0000-0000-c000-000000000046");
+    private static readonly Guid IidBuffer =
+        new("905a0fe0-bc53-11df-8c49-001e4fc686da");
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -79,8 +83,9 @@ internal static partial class RestartHelloUnlock
             return RestartHelloOutcome.Canceled;
         }
         catch (Exception error) when (error is COMException or CryptographicException or IOException
-            or UnauthorizedAccessException or InvalidOperationException)
+            or UnauthorizedAccessException or InvalidOperationException or NotSupportedException)
         {
+            CrashGuard.Record(error, "RestartHelloUnlock.EnrollAsync");
             return RestartHelloOutcome.Failed;
         }
         finally
@@ -142,8 +147,9 @@ internal static partial class RestartHelloUnlock
             return (RestartHelloOutcome.Canceled, null);
         }
         catch (Exception error) when (error is COMException or CryptographicException or IOException
-            or UnauthorizedAccessException or InvalidOperationException)
+            or UnauthorizedAccessException or InvalidOperationException or NotSupportedException)
         {
+            CrashGuard.Record(error, "RestartHelloUnlock.UnlockAsync");
             return (RestartHelloOutcome.Failed, null);
         }
         finally
@@ -163,25 +169,30 @@ internal static partial class RestartHelloUnlock
         catch (Exception error) when (error is COMException or UnauthorizedAccessException or InvalidOperationException) { }
     }
 
-    private static Task<KeyCredentialRetrievalResult> RequestCreateForWindowOrFallbackAsync(
+    private static async Task<KeyCredentialRetrievalResult> RequestCreateForWindowOrFallbackAsync(
         nint hwnd, string credentialName, CancellationToken cancellation)
     {
-        if (hwnd != 0 && TryRequestCreateForWindow(hwnd, credentialName) is { } windowed)
-            return windowed.AsTask(cancellation);
-        return KeyCredentialManager.RequestCreateAsync(credentialName, KeyCredentialCreationOption.ReplaceExisting)
+        if (hwnd != 0 && TryStartCreateForWindow(hwnd, credentialName) is var operation && operation != 0)
+        {
+            if (await AwaitRawOperationAsync(operation, KeyCredentialRetrievalResult.FromAbi, cancellation) is { } result)
+                return result;
+        }
+        return await KeyCredentialManager.RequestCreateAsync(credentialName, KeyCredentialCreationOption.ReplaceExisting)
             .AsTask(cancellation);
     }
 
-    private static Task<KeyCredentialOperationResult> RequestSignForWindowOrFallbackAsync(
+    private static async Task<KeyCredentialOperationResult> RequestSignForWindowOrFallbackAsync(
         KeyCredential credential, nint hwnd, IBuffer data, CancellationToken cancellation)
     {
-        if (hwnd != 0 && TryRequestSignForWindow(credential, hwnd, data) is { } windowed)
-            return windowed.AsTask(cancellation);
-        return credential.RequestSignAsync(data).AsTask(cancellation);
+        if (hwnd != 0 && TryStartSignForWindow(credential, hwnd, data) is var operation && operation != 0)
+        {
+            if (await AwaitRawOperationAsync(operation, KeyCredentialOperationResult.FromAbi, cancellation) is { } result)
+                return result;
+        }
+        return await credential.RequestSignAsync(data).AsTask(cancellation);
     }
 
-    private static unsafe IAsyncOperation<KeyCredentialRetrievalResult>? TryRequestCreateForWindow(
-        nint hwnd, string credentialName)
+    private static unsafe nint TryStartCreateForWindow(nint hwnd, string credentialName)
     {
         nint classId = 0;
         nint nameHString = 0;
@@ -190,58 +201,140 @@ internal static partial class RestartHelloUnlock
         try
         {
             if (WindowsCreateString(KeyCredentialManagerClassName, KeyCredentialManagerClassName.Length, out classId) < 0)
-                return null;
+                return 0;
             var iid = IidKeyCredentialManagerCreateWithWindowStatics;
             if (RoGetActivationFactory(classId, ref iid, out factory) < 0 || factory == 0)
-                return null;
+                return 0;
             if (WindowsCreateString(credentialName, credentialName.Length, out nameHString) < 0)
-                return null;
+                return 0;
 
             var vtable = *(nint**)factory;
             var requestCreate = (delegate* unmanaged[Stdcall]<nint, ulong, nint, int, nint*, int>)vtable[6];
             var hr = requestCreate(factory, (ulong)hwnd, nameHString, (int)KeyCredentialCreationOption.ReplaceExisting, &operation);
-            if (hr < 0 || operation == 0) return null;
-            return MarshalInterface<IAsyncOperation<KeyCredentialRetrievalResult>>.FromAbi(operation);
+            return hr >= 0 ? operation : 0;
         }
         finally
         {
-            if (operation != 0) Marshal.Release(operation);
             if (factory != 0) Marshal.Release(factory);
             if (nameHString != 0) WindowsDeleteString(nameHString);
             if (classId != 0) WindowsDeleteString(classId);
         }
     }
 
-    private static unsafe IAsyncOperation<KeyCredentialOperationResult>? TryRequestSignForWindow(
-        KeyCredential credential, nint hwnd, IBuffer data)
+    private static unsafe nint TryStartSignForWindow(KeyCredential credential, nint hwnd, IBuffer data)
     {
-        nint credentialAbi = 0;
+        if (credential is not IWinRTObject credentialObj || data is not IWinRTObject dataObj)
+            return 0;
         nint withWindow = 0;
-        nint bufferAbi = 0;
-        nint operation = 0;
+        nint bufferPtr = 0;
         try
         {
-            credentialAbi = MarshalInspectable<KeyCredential>.FromManaged(credential);
-            if (credentialAbi == 0) return null;
-            var iid = IidKeyCredentialWithWindow;
-            if (Marshal.QueryInterface(credentialAbi, in iid, out withWindow) < 0 || withWindow == 0)
-                return null;
-            bufferAbi = MarshalInterface<IBuffer>.FromManaged(data);
-            if (bufferAbi == 0) return null;
+            if (credentialObj.NativeObject.TryAs(IidKeyCredentialWithWindow, out withWindow) < 0 || withWindow == 0)
+                return 0;
+            if (dataObj.NativeObject.TryAs(IidBuffer, out bufferPtr) < 0 || bufferPtr == 0)
+                return 0;
 
+            nint operation = 0;
             var vtable = *(nint**)withWindow;
             var requestSign = (delegate* unmanaged[Stdcall]<nint, ulong, nint, nint*, int>)vtable[6];
-            var hr = requestSign(withWindow, (ulong)hwnd, bufferAbi, &operation);
-            if (hr < 0 || operation == 0) return null;
-            return MarshalInterface<IAsyncOperation<KeyCredentialOperationResult>>.FromAbi(operation);
+            var hr = requestSign(withWindow, (ulong)hwnd, bufferPtr, &operation);
+            return hr >= 0 ? operation : 0;
         }
         finally
         {
-            if (operation != 0) Marshal.Release(operation);
-            if (bufferAbi != 0) Marshal.Release(bufferAbi);
+            if (bufferPtr != 0) Marshal.Release(bufferPtr);
             if (withWindow != 0) Marshal.Release(withWindow);
-            if (credentialAbi != 0) Marshal.Release(credentialAbi);
         }
+    }
+
+    // Zero-reflection AOT-safe awaiter for raw WinRT IAsyncOperation<T> COM pointers.
+    // Avoids MarshalInterface<IAsyncOperation<T>>.FromAbi which calls reflection-based RCW creation under Native AOT.
+    private static async Task<T?> AwaitRawOperationAsync<T>(
+        nint operation, Func<nint, T> fromAbi, CancellationToken cancellation) where T : class
+    {
+        nint asyncInfo = 0;
+        nint resultAbi = 0;
+        try
+        {
+            var infoIid = IidAsyncInfo;
+            if (Marshal.QueryInterface(operation, in infoIid, out asyncInfo) < 0 || asyncInfo == 0)
+                return null;
+
+            while (true)
+            {
+                if (cancellation.IsCancellationRequested)
+                {
+                    CallAsyncInfoCancel(asyncInfo);
+                    cancellation.ThrowIfCancellationRequested();
+                }
+
+                var status = GetAsyncInfoStatus(asyncInfo);
+                if (status != AsyncStatus.Started)
+                {
+                    if (status == AsyncStatus.Canceled)
+                        throw new OperationCanceledException(cancellation);
+                    if (status == AsyncStatus.Error)
+                    {
+                        var hr = GetAsyncInfoErrorCode(asyncInfo);
+                        Marshal.ThrowExceptionForHR(hr < 0 ? hr : unchecked((int)0x80004005));
+                    }
+                    resultAbi = GetOperationResultAbi(operation);
+                    return resultAbi != 0 ? fromAbi(resultAbi) : null;
+                }
+
+                await Task.Delay(25, cancellation);
+            }
+        }
+        finally
+        {
+            if (resultAbi != 0) Marshal.Release(resultAbi);
+            if (asyncInfo != 0)
+            {
+                CallAsyncInfoClose(asyncInfo);
+                Marshal.Release(asyncInfo);
+            }
+            Marshal.Release(operation);
+        }
+    }
+
+    private static unsafe AsyncStatus GetAsyncInfoStatus(nint asyncInfo)
+    {
+        var vtable = *(nint**)asyncInfo;
+        var getStatus = (delegate* unmanaged[Stdcall]<nint, AsyncStatus*, int>)vtable[7];
+        AsyncStatus status = AsyncStatus.Error;
+        return getStatus(asyncInfo, &status) >= 0 ? status : AsyncStatus.Error;
+    }
+
+    private static unsafe int GetAsyncInfoErrorCode(nint asyncInfo)
+    {
+        var vtable = *(nint**)asyncInfo;
+        var getError = (delegate* unmanaged[Stdcall]<nint, int*, int>)vtable[8];
+        int errorCode = unchecked((int)0x80004005);
+        return getError(asyncInfo, &errorCode) >= 0 ? errorCode : unchecked((int)0x80004005);
+    }
+
+    private static unsafe void CallAsyncInfoCancel(nint asyncInfo)
+    {
+        var vtable = *(nint**)asyncInfo;
+        var cancel = (delegate* unmanaged[Stdcall]<nint, int>)vtable[9];
+        cancel(asyncInfo);
+    }
+
+    private static unsafe void CallAsyncInfoClose(nint asyncInfo)
+    {
+        var vtable = *(nint**)asyncInfo;
+        var close = (delegate* unmanaged[Stdcall]<nint, int>)vtable[10];
+        close(asyncInfo);
+    }
+
+    private static unsafe nint GetOperationResultAbi(nint operation)
+    {
+        var vtable = *(nint**)operation;
+        var getResults = (delegate* unmanaged[Stdcall]<nint, nint*, int>)vtable[8];
+        nint result = 0;
+        var hr = getResults(operation, &result);
+        if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+        return result;
     }
 
     private static async Task<bool> IsSupportedAsync(CancellationToken cancellation)
