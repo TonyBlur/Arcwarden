@@ -3419,4 +3419,7 @@
   <data name="PasswordHealth.MetricReused" xml:space="preserve"><value>重复密码</value></data>
   <data name="PasswordHealth.MetricUnsecured" xml:space="preserve"><value>不安全网址</value></data>
   <data name="PasswordHealth.MetricExposed" xml:space="preserve"><value>已泄露</value></data>
+  <data name="Settings.WindowsHelloRestartActiveHint" xml:space="preserve"><value>按账户保存。重启 Arcwarden 后也可直接使用 Windows Hello 解锁。</value></data>
+  <data name="Shortcuts.CompactMode" xml:space="preserve"><value>切换紧凑窄栏模式</value></data>
+  <data name="CommandPalette.Tooltip" xml:space="preserve"><value>命令面板 (Ctrl+K)</value></data>
 </root>

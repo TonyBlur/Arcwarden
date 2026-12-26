@@ -253,7 +253,7 @@ internal sealed partial class VaultWindow
                 searchBox,
                 listArea,
                 Caption(t.Get("CommandPalette.FooterHint")).Foreground(Theme.SecondaryText))
-                .MinWidth(430);
+                .MinWidth(340);
 
             return DialogChrome.Create(t, t.Get("CommandPalette.Title"), content, p.Theme,
                     configure: dialog =>

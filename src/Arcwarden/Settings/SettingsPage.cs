@@ -144,7 +144,7 @@ internal sealed partial class VaultWindow
                         .IsEnabled(canEditSecurity && (!security.PinEnrollmentBlocked || security.PinEnabled))
                         .WithKey($"pin-{security.Revision}")),
                 Row(HelloGlyph, t.Get("Accounts.UnlockWithWindowsHello"),
-                    t.Get("Settings.WindowsHelloStartupHint"),
+                    t.Get(security.HelloRestartEnabled ? "Settings.WindowsHelloRestartActiveHint" : "Settings.WindowsHelloStartupHint"),
                     Switch(t.Get("Accounts.UnlockWithWindowsHello"), security.HelloEnabled, security.ChangeHello)
                         .IsEnabled(canEditSecurity).WithKey($"hello-{security.Revision}")),
                 !security.HelloEnabled ? null : Row(HelloGlyph, t.Get("Settings.UnlockWithHelloOnRestart"),
@@ -443,6 +443,7 @@ internal sealed partial class VaultWindow
             (t.Get("Shortcuts.CopyCredentials"), "Ctrl+U / P / T"),
             (t.Get("Shortcuts.DisplayZoom"), "Ctrl++ / - / 0"),
             (t.Get("Shortcuts.AlwaysOnTop"), "Ctrl+Shift+T"),
+            (t.Get("Shortcuts.CompactMode"), "Ctrl+Shift+C"),
             (t.Get("Shortcuts.FullScreen"), "F11"),
             (t.Get("Shortcuts.MinimizeOrHide"), "Ctrl+M / Ctrl+Shift+M"),
             (t.Get("Shortcuts.QuitApp"), "Ctrl+Q"),

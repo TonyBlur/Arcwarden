@@ -3459,4 +3459,7 @@
   <data name="PasswordHealth.MetricReused" xml:space="preserve"><value>Reused</value></data>
   <data name="PasswordHealth.MetricUnsecured" xml:space="preserve"><value>Unsecured</value></data>
   <data name="PasswordHealth.MetricExposed" xml:space="preserve"><value>Exposed</value></data>
+  <data name="Settings.WindowsHelloRestartActiveHint" xml:space="preserve"><value>Saved per account. Windows Hello can also unlock this vault after restarting Arcwarden.</value></data>
+  <data name="Shortcuts.CompactMode" xml:space="preserve"><value>Toggle compact mode</value></data>
+  <data name="CommandPalette.Tooltip" xml:space="preserve"><value>Command palette (Ctrl+K)</value></data>
 </root>

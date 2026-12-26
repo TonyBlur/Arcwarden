@@ -139,6 +139,9 @@ internal sealed partial class VaultWindow : Component
         var remoteDeviceLoginRevision = UseRef(0);
         var (confirmReload, setConfirmReload) = UseState(false);
         var (commandPaletteOpen, setCommandPaletteOpen) = UseState(false);
+        var (minimalPane, setMinimalPane) = UseState(false);
+        var (minimalPaneOpen, setMinimalPaneOpen) = UseState(false);
+        var restoreSizeBeforeCompact = UseRef<Windows.Graphics.SizeInt32?>(null);
         var (browserSwitch, setBrowserSwitch) = UseState<int?>(null);
         var (accountFingerprint, setAccountFingerprint) = UseState<(VaultSession Session, int Epoch, string Phrase)?>(null);
         var (folderDialog, setFolderDialog) = UseState<FolderDialogState?>(null);
@@ -2176,6 +2179,7 @@ internal sealed partial class VaultWindow : Component
                 if (window?.AppWindow.Presenter is OverlappedPresenter presenter)
                     presenter.IsAlwaysOnTop = !presenter.IsAlwaysOnTop;
             }));
+            list.Add(new("compact-mode", t.Get("Shortcuts.CompactMode"), null, "\uE740", "Ctrl+Shift+C", ToggleCompactMode));
             foreach (var profile in preferences.Accounts)
             {
                 if (profile.Id == account?.Id) continue;
@@ -2327,17 +2331,47 @@ internal sealed partial class VaultWindow : Component
             if (control.Transitions is null or { Count: 0 })
                 control.Transitions = new TransitionCollection { new EntranceThemeTransition { FromVerticalOffset = 18 } };
         });
+        void ToggleCompactMode()
+        {
+            if (window?.AppWindow is not { } appWindow) return;
+            if (appWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized } maximized)
+                maximized.Restore();
+            var scale = (window.NativeWindow.Content as FrameworkElement)?.XamlRoot?.RasterizationScale ?? 1d;
+            var current = appWindow.Size;
+            var compactThreshold = (int)Math.Round(560 * scale);
+            if (current.Width <= compactThreshold && restoreSizeBeforeCompact.Current is { } saved)
+            {
+                restoreSizeBeforeCompact.Current = null;
+                appWindow.Resize(saved);
+                return;
+            }
+            if (current.Width > compactThreshold)
+                restoreSizeBeforeCompact.Current = current;
+            var compactWidth = (int)Math.Round(460 * scale);
+            var compactHeight = Math.Max((int)Math.Round(680 * scale), current.Height);
+            appWindow.Resize(new Windows.Graphics.SizeInt32(compactWidth, compactHeight));
+        }
+
+        var effectivePaneOpen = minimalPane ? minimalPaneOpen : preferences.PaneOpen;
         var navigation = NavigationView(sidebarItems, animated)
-            .PaneDisplayMode(NavigationViewPaneDisplayMode.Left)
+            .PaneDisplayMode(minimalPane ? NavigationViewPaneDisplayMode.LeftMinimal : NavigationViewPaneDisplayMode.Left)
             .CompactPaneLength(CompactSidebarWidth).OpenPaneLength(252)
             .PaneToggleButtonVisible(false)
             .TitleBarAutoPadding(false).AlwaysShowHeader(false).BackButtonVisible(false)
             .PaneFooter(SidebarBoundary())
             .FooterMenuItems(footerItems)
-            .IsPaneOpen(preferences.PaneOpen, open => SavePreferences(_preferences with { PaneOpen = open }))
+            .IsPaneOpen(effectivePaneOpen, open =>
+            {
+                if (minimalPane) setMinimalPaneOpen(open);
+                else SavePreferences(_preferences with { PaneOpen = open });
+            })
             .ItemExpanding(tag => SaveSidebarExpansion(tag, expanded: true))
             .ItemCollapsed(tag => SaveSidebarExpansion(tag, expanded: false))
             .Ref(navigationRef);
+        UseEffect(() =>
+        {
+            if (minimalPane && minimalPaneOpen) setMinimalPaneOpen(false);
+        }, visiblePage);
         var selectedTag = visiblePage switch
         {
             Login => unlocked ? Accounts : Vault,
@@ -2374,8 +2408,16 @@ internal sealed partial class VaultWindow : Component
         void LayoutWorkspace(Canvas viewport, double width, double height)
         {
             if (viewport.Children.FirstOrDefault() is not Grid work || width <= 0 || height <= 0) return;
-            work.Width = width / zoom;
-            work.Height = height / zoom;
+            var logicalWidth = width / zoom;
+            var logicalHeight = height / zoom;
+            work.Width = logicalWidth;
+            work.Height = logicalHeight;
+            var shouldUseMinimal = logicalWidth < 680;
+            if (shouldUseMinimal != minimalPane)
+            {
+                setMinimalPane(shouldUseMinimal);
+                if (!shouldUseMinimal) setMinimalPaneOpen(false);
+            }
             if (work.RenderTransform is not ScaleTransform scale) work.RenderTransform = scale = new ScaleTransform();
             scale.ScaleX = scale.ScaleY = zoom;
             if (viewport.Clip is not RectangleGeometry clip) viewport.Clip = clip = new RectangleGeometry();
@@ -2385,6 +2427,19 @@ internal sealed partial class VaultWindow : Component
         var viewport = new CanvasElement([workspace]);
         var shell = Border(Grid(
             columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
+            Header(t, account, preferences.Accounts, accountStatuses, () => OpenLogin(null), unlocked ? () => Navigate(Accounts) : null,
+                unlocked ? () => Navigate(DeviceRequests) : null, unlocked ? ShowAccountFingerprint : null, SelectAccount,
+                preferences.Accounts.Length > 1 && accountStatuses.Values.Contains("Accounts.StatusUnlocked") ? LockAll : null,
+                () =>
+                {
+                    if (minimalPane) setMinimalPaneOpen(!minimalPaneOpen);
+                    else SavePreferences(_preferences with { PaneOpen = !_preferences.PaneOpen });
+                }, accountTrigger, window?.AppWindow,
+                unlocked ? () => { if (IsCurrentUnlockedView()) setCommandPaletteOpen(true); } : null)
+                .Grid(row: 0, column: 0).WithKey("window-header"),
+            viewport.Set(control => LayoutWorkspace(control, control.ActualWidth, control.ActualHeight))
+                .OnSizeChanged((control, args) => LayoutWorkspace((Canvas)control, args.NewSize.Width, args.NewSize.Height))
+                .Grid(row: 1, column: 0).WithKey("window-viewport"),
             newCollection is { } collection && unlocked && collection.AccountId == session!.AccountId && vault is not null
                 ? new ComponentElement(typeof(NewCollectionDialog), new NewCollectionProps(t, vault, collection, preferences.Theme,
                     () => { if (IsCurrentUnlockedView()) setNewCollection(null); }, CreateSharedFolder))
@@ -2404,9 +2459,11 @@ internal sealed partial class VaultWindow : Component
             deleteCollection is { } deleting && unlocked && deleting.AccountId == session!.AccountId
                 ? ConfirmSharedFolderDeletion(t, deleting, preferences.Theme,
                     () => { if (IsCurrentUnlockedView()) setDeleteCollection(null); }, RemoveSharedFolders)
+                    .WithKey("delete-collection")
                 : null,
             folderDialog is { } folder && canEditFolders && folder.AccountId == session!.AccountId
                 ? FolderDialog(t, folder, preferences.Theme, ChangeFolderDialog, SaveFolder, DeleteFolder)
+                    .WithKey("folder-dialog")
                 : null,
             passwordChangeSession is { IsUnlocked: true } changing && ReferenceEquals(changing, session) && account is not null
                 ? new ComponentElement(typeof(MasterPasswordDialog), new MasterPasswordDialogProps(t, preferences.Theme, account.Email,
@@ -2471,15 +2528,7 @@ internal sealed partial class VaultWindow : Component
                     CopyField, item => CopyPassword(item.Id), Notify, preferences.Theme,
                     IsCurrentUnlockedView, () => setCommandPaletteOpen(false)))
                     .WithKey($"palette:{session.AccountId:N}:{renderSecurityEpoch}")
-                : null,
-            Header(t, account, preferences.Accounts, accountStatuses, () => OpenLogin(null), unlocked ? () => Navigate(Accounts) : null,
-                unlocked ? () => Navigate(DeviceRequests) : null, unlocked ? ShowAccountFingerprint : null, SelectAccount,
-                preferences.Accounts.Length > 1 && accountStatuses.Values.Contains("Accounts.StatusUnlocked") ? LockAll : null,
-                () => SavePreferences(_preferences with { PaneOpen = !_preferences.PaneOpen }), accountTrigger, window?.AppWindow)
-                .Grid(row: 0, column: 0),
-            viewport.Set(control => LayoutWorkspace(control, control.ActualWidth, control.ActualHeight))
-                .OnSizeChanged((control, args) => LayoutWorkspace((Canvas)control, args.NewSize.Width, args.NewSize.Height))
-                .Grid(row: 1, column: 0)))
+                : null))
             .RequestedTheme(preferences.Theme).Set(control =>
             {
                 _activity.Attach(control);
@@ -2513,6 +2562,7 @@ internal sealed partial class VaultWindow : Component
                         if (window?.AppWindow.Presenter is OverlappedPresenter presenter)
                             presenter.IsAlwaysOnTop = !presenter.IsAlwaysOnTop;
                     }, Shift: true),
+                    new(VirtualKey.C, ToggleCompactMode, Shift: true),
                     new(VirtualKey.F11, () =>
                     {
                         if (window?.AppWindow is { } app)

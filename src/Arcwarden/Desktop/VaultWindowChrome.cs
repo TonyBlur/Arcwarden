@@ -62,7 +62,8 @@ internal sealed partial class VaultWindow
     private static Element Header(UiText t, AccountProfile? account, AccountProfile[] profiles,
         IReadOnlyDictionary<Guid, string> accountStatuses, Action login, Action? manage, Action? devices,
         Action? showFingerprint, Action<Guid> select, Action? lockAll, Action togglePane,
-        ElementRef<Microsoft.UI.Xaml.Controls.Button> accountTrigger, AppWindow? appWindow)
+        ElementRef<Microsoft.UI.Xaml.Controls.Button> accountTrigger, AppWindow? appWindow,
+        Action? openCommandPalette = null)
     {
         Element accountButton = IconButton(t.Get("Common.SignIn"), "\uE77B", login);
         if (account is { } active)
@@ -118,17 +119,37 @@ internal sealed partial class VaultWindow
                 with { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         }
 
-        return TitleBar("Arcwarden").Icon(Logo).Tall().AutoRefreshDragRegions()
+        // Avoid WinUI 3.3 TitleBar.IconSource: TitleBar::UpdateIcon subscribes a raw-`this`
+        // InputNonClientPointerSource.WindowRectChanged handler that ~TitleBar() never revokes,
+        // causing 0xC0000005 on window drag after any TitleBar unmount (e.g. tray hide/restore).
+        // Rendering the app icon in LeftHeader with NoIcon() keeps the exact visual slot safely.
+        return TitleBar("Arcwarden").NoIcon().Tall().AutoRefreshDragRegions()
             .PaneToggleButtonVisible(true).PaneToggleRequested(togglePane)
             .Set(control =>
             {
                 control.Resources["TitleBarMinDragRegionWidth"] = 4d;
                 control.Resources["TitleBarPaneToggleButtonWidth"] = CompactSidebarButtonWidth;
-                control.Resources["TitleBarIconMaxWidth"] = 24d;
-                control.Resources["TitleBarIconMaxHeight"] = 24d;
             })
-            .OnMountAdd(element => AlignTitleBarPaneButton((TitleBar)element))
-            .RightHeader(Border(accountButton).IsDragRegion(false).HAlign(HorizontalAlignment.Right)
+            .OnMountAdd(element =>
+            {
+                var titleBar = (TitleBar)element;
+                AlignTitleBarPaneButton(titleBar);
+                titleBar.Unloaded += static (sender, _) =>
+                {
+                    if (sender is TitleBar bar && bar.IconSource is not null)
+                        bar.IconSource = null;
+                };
+            })
+            .LeftHeader(Border(Image(Logo).Width(20).Height(20).AccessibilityHidden().VAlign(VerticalAlignment.Center))
+                .Margin(6, 0, 10, 0).VAlign(VerticalAlignment.Center).IsDragRegion(true))
+            .RightHeader(Border(openCommandPalette is null
+                ? accountButton
+                : HStack(4,
+                    ActionGlyph(t.Get("CommandPalette.Title"), "\uE721", openCommandPalette)
+                        .ToolTip(t.Get("CommandPalette.Tooltip"))
+                        .VAlign(VerticalAlignment.Center),
+                    accountButton.VAlign(VerticalAlignment.Center)))
+                .IsDragRegion(false).HAlign(HorizontalAlignment.Right)
                 .Set(anchor => CaptionInsets.Attach(anchor, appWindow)));
     }
 
@@ -145,7 +166,7 @@ internal sealed partial class VaultWindow
             anchor.LayoutUpdated += (_, _) =>
             {
                 // The template presenter can be projected as a base type in Native AOT.
-                if (_window is null || anchor.XamlRoot is not { } xaml
+                if (_window is null || !anchor.IsLoaded || anchor.XamlRoot is not { } xaml
                     || VisualTreeHelper.GetParent(anchor) is not { } header
                     || VisualTreeHelper.GetParent(header) is not Grid { Name: "PART_LayoutRoot" } layout
                     || layout.ColumnDefinitions.Count < 3) return;
