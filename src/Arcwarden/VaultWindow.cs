@@ -109,7 +109,7 @@ internal sealed partial class VaultWindow : Component
         var canReleaseView = UseRef(false);
         var retainVaultView = UseRef<Func<bool>?>(null);
         var deviceBackPage = UseRef(Settings);
-        var (openItem, setOpenItem) = UseState<Guid?>(null);
+        var (openItem, setOpenItem) = UseState<OpenItemRequest?>(null);
         var routedShortcut = UseRef<(VaultSession Session, int Epoch, VaultShortcut Command)?>(null);
         var (startRegistration, setStartRegistration) = UseState(false);
         var (loginAccount, setLoginAccount) = UseState<AccountProfile?>(null);
@@ -2151,6 +2151,42 @@ internal sealed partial class VaultWindow : Component
             if (!unlocked && commandPaletteOpen) setCommandPaletteOpen(false);
         }, unlocked, _securityEpoch);
 
+        void GenerateAndCopyPassword()
+        {
+            if (!IsCurrentUnlockedView() || session is not { IsUnlocked: true } activeSession) return;
+            var expectedEpoch = _securityEpoch;
+            CrashGuard.Run("VaultWindow.GenerateAndCopyPassword", async () =>
+            {
+                GeneratorOptions preferred = GeneratorOptions.Default;
+                try
+                {
+                    if (await _generatorOptions.LoadAsync(activeSession, CancellationToken.None) is { } saved)
+                        preferred = saved;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException
+                    or FormatException or System.Text.Json.JsonException or BitwardenException)
+                { }
+
+                if (!IsCurrentUnlockedView() || _securityEpoch != expectedEpoch || !ReferenceEquals(session, activeSession))
+                    return;
+
+                var policy = activeSession.GeneratorPolicy;
+                var options = policy.Apply(preferred);
+                var mode = policy.ModeFor(options.PasswordTab);
+                if (!policy.SupportsMode(mode) || (mode == 0 && options.PasswordLength > GeneratorOptions.MaximumPasswordLength))
+                {
+                    Notify(t.Get("Generator.CheckTheGeneratorOptionsAndAddress"), InfoBarSeverity.Warning);
+                    return;
+                }
+                var generated = mode == 1
+                    ? CredentialGenerator.Passphrase(EffWords.Value, options, options.Separator)
+                    : CredentialGenerator.Password(options);
+                _generatorHistory.Add(generated);
+                CopyField(generated);
+                Notify(t.Get("CommandPalette.PasswordGeneratedCopied"), InfoBarSeverity.Success);
+            });
+        }
+
         PaletteCommand[] BuildPaletteCommands()
         {
             if (!unlocked || session is null) return [];
@@ -2160,6 +2196,8 @@ internal sealed partial class VaultWindow : Component
                     || vault?.Collections.Any(folder => folder.CanAddItems) == true))
                 list.Add(new("new-login", t.Get("Shortcuts.NewLogin"), t.Get("Common.Vault"), "\uE710", "Ctrl+N",
                     () => RouteVaultShortcut(VaultShortcut.NewLogin)));
+            list.Add(new("generate-copy", t.Get("CommandPalette.GenerateAndCopyPassword"), t.Get("Generator.Generator"),
+                "\uE8C8", null, GenerateAndCopyPassword));
             if (!vaultBusy && !_vaultOperations.IsPending)
                 list.Add(new("sync", t.Get("Shortcuts.SyncVault"), t.Get("Common.Vault"), "\uE895", "F5", () => SyncVault()));
             list.Add(new("vault", t.Get("Vault.AllItems"), null, "\uE72E", null, () => Navigate(Vault)));
@@ -2251,14 +2289,20 @@ internal sealed partial class VaultWindow : Component
             VerificationCodes when vault is not null => CodesPage(t, session!, account!, vault, pageScroll, CopyField, Notify, preferences.Theme, id =>
             {
                 Navigate(vault.Items.Any(item => item.Id == id && item.IsArchived) ? Archive : Vault);
-                setOpenItem(id);
+                setOpenItem(new(id));
             }),
             PasswordHealth when vault is not null => new ComponentElement(typeof(PasswordHealthPage),
-                new PasswordHealthProps(t, session!, account!, vault, session!.Revision, pageScroll, id =>
-                {
-                    Navigate(vault.Items.Any(item => item.Id == id && item.IsArchived) ? Archive : Vault);
-                    setOpenItem(id);
-                })).WithKey(session!.AccountId.ToString("N")),
+                new PasswordHealthProps(t, session!, account!, vault, session!.Revision, pageScroll,
+                    id =>
+                    {
+                        Navigate(vault.Items.Any(item => item.Id == id && item.IsArchived) ? Archive : Vault);
+                        setOpenItem(new(id));
+                    },
+                    id =>
+                    {
+                        Navigate(vault.Items.Any(item => item.Id == id && item.IsArchived) ? Archive : Vault);
+                        setOpenItem(new(id, StartEdit: true));
+                    })).WithKey(session!.AccountId.ToString("N")),
             FolderGroup when vault is not null => new ComponentElement(typeof(PersonalFoldersPage),
                 new PersonalFoldersProps(t, vault, pageScroll, Navigate, () => EditFolder(Guid.Empty), canEditFolders && !vaultBusy))
                 .WithKey(session!.AccountId.ToString("N")),
@@ -2523,7 +2567,7 @@ internal sealed partial class VaultWindow : Component
                     id =>
                     {
                         Navigate(vault?.Items.Any(item => item.Id == id && item.IsArchived) == true ? Archive : Vault);
-                        setOpenItem(id);
+                        setOpenItem(new(id));
                     },
                     CopyField, item => CopyPassword(item.Id), Notify, preferences.Theme,
                     IsCurrentUnlockedView, () => setCommandPaletteOpen(false)))

@@ -3422,4 +3422,6 @@
   <data name="Settings.WindowsHelloRestartActiveHint" xml:space="preserve"><value>按账户保存。重启 Arcwarden 后也可直接使用 Windows Hello 解锁。</value></data>
   <data name="Shortcuts.CompactMode" xml:space="preserve"><value>切换紧凑窄栏模式</value></data>
   <data name="CommandPalette.Tooltip" xml:space="preserve"><value>命令面板 (Ctrl+K)</value></data>
+  <data name="CommandPalette.GenerateAndCopyPassword" xml:space="preserve"><value>生成并复制密码</value></data>
+  <data name="CommandPalette.PasswordGeneratedCopied" xml:space="preserve"><value>已生成密码并复制到剪贴板。</value></data>
 </root>

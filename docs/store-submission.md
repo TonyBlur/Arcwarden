@@ -47,7 +47,7 @@ Copy and adapt the following text into **Submission → Notes for certification*
 Before uploading the Store `.msix`:
 
 - [ ] Build `Store` + `NativeAot` x64 MSIX with `0` warnings and `0` errors.
-- [ ] Verify all `Arcwarden.Core.Tests` regression suites pass (`71/71`).
+- [ ] Verify all `Arcwarden.Core.Tests` regression suites pass (`72/72`).
 - [ ] Verify `en-US` and `zh-CN` `.resw` localization keys match 100% with zero missing or extra keys.
 - [ ] Run **Windows App Certification Kit (WACK)** locally against the Store MSIX and verify **PASSED** (check App manifest compliance, Supported API test, Bytecode / Native binary security flags, Crash and Hang, Clean reversible install).
 - [ ] Verify Store & GitHub side-by-side coexistence (`TonyBlu.Arcwarden` vs `TonyBlu.Arcwarden.GitHub` separate `LocalState` directories and AppExecutionAliases).

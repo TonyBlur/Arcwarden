@@ -3462,4 +3462,6 @@
   <data name="Settings.WindowsHelloRestartActiveHint" xml:space="preserve"><value>Saved per account. Windows Hello can also unlock this vault after restarting Arcwarden.</value></data>
   <data name="Shortcuts.CompactMode" xml:space="preserve"><value>Toggle compact mode</value></data>
   <data name="CommandPalette.Tooltip" xml:space="preserve"><value>Command palette (Ctrl+K)</value></data>
+  <data name="CommandPalette.GenerateAndCopyPassword" xml:space="preserve"><value>Generate and copy password</value></data>
+  <data name="CommandPalette.PasswordGeneratedCopied" xml:space="preserve"><value>Generated password copied to clipboard.</value></data>
 </root>

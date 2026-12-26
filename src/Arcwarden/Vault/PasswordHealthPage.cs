@@ -14,7 +14,7 @@ internal sealed partial class VaultWindow
     private static readonly PasswordExposureClient SharedExposureClient = new();
 
     private sealed record PasswordHealthProps(UiText Text, VaultSession Session, AccountProfile Account, VaultItems Vault,
-        int Revision, PageScrollPosition ScrollPosition, Action<Guid> OpenItem);
+        int Revision, PageScrollPosition ScrollPosition, Action<Guid> OpenItem, Action<Guid> EditItem);
 
     private enum PasswordHealthFilter { All, Weak, Reused, Unsecured, Exposed }
 
@@ -336,6 +336,7 @@ internal sealed partial class VaultWindow
                 .HorizontalContentAlignment(HorizontalAlignment.Left));
 
             var website = WebsiteUri(item.Website);
+            var canQuickEdit = !props.Session.IsOffline && item.Editable;
 
             var badges = WrapActions(
                 row.IsExposed ? HealthBadge(t.Get("PasswordHealth.TagExposed"), critical: true) : null,
@@ -343,7 +344,14 @@ internal sealed partial class VaultWindow
                 row.IsReused ? HealthBadge(t.Format("PasswordHealth.TagReused", row.ReuseCount), critical: false) : null,
                 row.IsUnsecured ? HealthBadge(t.Get("PasswordHealth.TagUnsecured"), critical: false) : null);
 
-            var grid = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Auto], rows: [GridSize.Auto],
+            var trailing = HStack(4,
+                website is null ? null : ActionGlyph(t.Get("Vault.OpenWebsite"), "\uE8A7", () => OpenWebsite(website))
+                    .ToolTip($"{t.Get("Vault.OpenWebsite")} ({website.Authority})"),
+                canQuickEdit ? ActionGlyph(t.Get("Common.Edit"), "\uE70F", () => props.EditItem(item.Id)) : null,
+                ActionGlyph(t.Get("PasswordHealth.OpenItem"), "\uE8AD", () => props.OpenItem(item.Id)))
+                .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2);
+
+            var grid = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                 icon,
                 VStack(4,
                     title,
@@ -353,10 +361,7 @@ internal sealed partial class VaultWindow
                         : null,
                     badges.Margin(4, 2, 0, 0))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
-                website is null ? null : ActionGlyph(t.Get("Vault.OpenWebsite"), "\uE8A7", () => OpenWebsite(website))
-                    .ToolTip($"{t.Get("Vault.OpenWebsite")} ({website.Authority})").VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2),
-                ActionGlyph(t.Get("PasswordHealth.OpenItem"), "\uE8AD", () => props.OpenItem(item.Id))
-                    .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 3)) with { ColumnSpacing = 8 };
+                trailing) with { ColumnSpacing = 8 };
 
             return Surface(HighlightVaultRow(Border(grid).Padding(14).CornerRadius(Radius)), 0).Margin(0, 0, 4, 8);
         }

@@ -21,6 +21,8 @@ internal sealed partial class VaultWindow
 
     private enum VaultShortcut { FocusSearch, NewLogin }
 
+    private sealed record OpenItemRequest(Guid ItemId, bool StartEdit = false);
+
     private sealed record VaultProps(UiText Text, VaultSession Session, VaultItems Vault, AccountProfile Account, string Filter,
         VaultBrowseState Browse, PageScrollPosition ScrollPosition, bool Busy, bool Syncing, Action Lock, Action Sync, Action<Guid> CopyPassword, Action<string> Copy,
         Action<Guid, VaultMutation, Action?> Mutate, Action<Guid[], VaultMutation, Action?> MutateMany,
@@ -31,7 +33,7 @@ internal sealed partial class VaultWindow
         Action<string> Navigate, Action<Guid> OpenSharedFolder,
         IReadOnlyList<VaultSharedFolderTree> SharedFolderTrees, IReadOnlyList<Guid> PinnedSharedFolders, Action<Guid, bool> SetSharedFolderPinned,
         Action<OwnershipChange, Action, Action> ChangeOwnership,
-        Action<string, InfoBarSeverity> Notify, Guid? OpenItem, Func<VaultShortcut?> TakeShortcut,
+        Action<string, InfoBarSeverity> Notify, OpenItemRequest? OpenItem, Func<VaultShortcut?> TakeShortcut,
         VaultItemSort Sort, Action<VaultItemSort> SetSort, GeneratorProps Generator,
         Material Material, bool ShowQuickCopy, bool ShowModifiedColumn, bool ShowCreatedColumn, Action<bool, bool> SetDateColumns,
         double? PaneWidth, Action<double> SavePaneWidth, Action<Func<bool>?> RetainInBackground);
@@ -84,7 +86,7 @@ internal sealed partial class VaultWindow
             var ownershipAccess = UseRef<VaultItemAccess?>(null);
             var shareAccess = UseRef<VaultItemAccess?>(null);
             var active = UseRef(true);
-            var handledOpenItem = UseRef<Guid?>(null);
+            var handledOpenItem = UseRef<OpenItemRequest?>(null);
             UseEffect(() => () =>
             {
                 active.Current = false;
@@ -256,11 +258,14 @@ internal sealed partial class VaultWindow
 
             UseEffect(() =>
             {
-                if (Props.OpenItem is { } id && handledOpenItem.Current != id
-                    && vault.Items.FirstOrDefault(item => item.Id == id) is { } item)
+                if (Props.OpenItem is { } request && !Equals(handledOpenItem.Current, request)
+                    && vault.Items.FirstOrDefault(item => item.Id == request.ItemId) is { } item)
                 {
-                    handledOpenItem.Current = id;
-                    View(item);
+                    handledOpenItem.Current = request;
+                    if (request.StartEdit && !Props.Session.IsOffline && item.Editable)
+                        OpenEditor(item);
+                    else
+                        View(item);
                 }
                 return () => { };
             }, Props.OpenItem);
@@ -412,7 +417,7 @@ internal sealed partial class VaultWindow
                 }
                 if (filtered is [var first, ..] && session.IsCurrentSearchView(vault)) View(first);
             }
-            var selected = (selectedId is { } id && Props.OpenItem == id ? vault.Items : filtered)
+            var selected = (selectedId is { } id && Props.OpenItem?.ItemId == id ? vault.Items : filtered)
                 .FirstOrDefault(item => item.Id == selectedId);
             var attachmentTarget = draft is { Id: var draftId } && draftId != Guid.Empty
                 ? vault.Items.FirstOrDefault(item => item.Id == draftId && item.CanRead && item.CanEditAttachments) : null;
