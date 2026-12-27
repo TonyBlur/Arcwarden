@@ -142,6 +142,7 @@ internal sealed partial class VaultWindow : Component
         var (shortcutsDialogOpen, setShortcutsDialogOpen) = UseState(false);
         var (minimalPane, setMinimalPane) = UseState(false);
         var (minimalPaneOpen, setMinimalPaneOpen) = UseState(false);
+        var latestMinimalPane = UseRef(false);
         var restoreSizeBeforeCompact = UseRef<Windows.Graphics.SizeInt32?>(null);
         var (browserSwitch, setBrowserSwitch) = UseState<int?>(null);
         var (accountFingerprint, setAccountFingerprint) = UseState<(VaultSession Session, int Epoch, string Phrase)?>(null);
@@ -2655,7 +2656,14 @@ internal sealed partial class VaultWindow : Component
             .IsPaneOpen(effectivePaneOpen, open =>
             {
                 if (minimalPane) setMinimalPaneOpen(open);
-                else SavePreferences(_preferences with { PaneOpen = open });
+                else if (open != _preferences.PaneOpen) SavePreferences(_preferences with { PaneOpen = open });
+            })
+            .Set(control =>
+            {
+                // Disable NavigationView's built-in 641/1008px adaptive thresholds so they never
+                // fight with our explicit 680px minimalPane switch or saved PaneOpen preference.
+                if (control.CompactModeThresholdWidth != 0) control.CompactModeThresholdWidth = 0;
+                if (control.ExpandedModeThresholdWidth != 0) control.ExpandedModeThresholdWidth = 0;
             })
             .ItemExpanding(tag => SaveSidebarExpansion(tag, expanded: true))
             .ItemCollapsed(tag => SaveSidebarExpansion(tag, expanded: false))
@@ -2705,12 +2713,14 @@ internal sealed partial class VaultWindow : Component
             if (double.IsNaN(work.Width) || Math.Abs(work.Width - logicalWidth) > 0.25) work.Width = logicalWidth;
             if (double.IsNaN(work.Height) || Math.Abs(work.Height - logicalHeight) > 0.25) work.Height = logicalHeight;
             var shouldUseMinimal = logicalWidth < 680;
-            if (shouldUseMinimal != minimalPane)
+            if (shouldUseMinimal != latestMinimalPane.Current)
             {
+                latestMinimalPane.Current = shouldUseMinimal;
                 viewport.DispatcherQueue.TryEnqueue(() =>
                 {
-                    setMinimalPane(shouldUseMinimal);
-                    if (!shouldUseMinimal) setMinimalPaneOpen(false);
+                    var target = latestMinimalPane.Current;
+                    setMinimalPane(target);
+                    setMinimalPaneOpen(false);
                 });
             }
             if (work.RenderTransform is not ScaleTransform scale) work.RenderTransform = scale = new ScaleTransform();
@@ -2727,8 +2737,18 @@ internal sealed partial class VaultWindow : Component
                 preferences.Accounts.Length > 1 && accountStatuses.Values.Contains("Accounts.StatusUnlocked") ? LockAll : null,
                 () =>
                 {
-                    if (minimalPane) setMinimalPaneOpen(!minimalPaneOpen);
-                    else SavePreferences(_preferences with { PaneOpen = !_preferences.PaneOpen });
+                    if (minimalPane)
+                    {
+                        var nextOpen = !(navigationRef.Current?.IsPaneOpen ?? minimalPaneOpen);
+                        setMinimalPaneOpen(nextOpen);
+                        if (navigationRef.Current is { } nav && nav.IsPaneOpen != nextOpen)
+                            nav.IsPaneOpen = nextOpen;
+                    }
+                    else
+                    {
+                        var nextOpen = !(navigationRef.Current?.IsPaneOpen ?? _preferences.PaneOpen);
+                        SavePreferences(_preferences with { PaneOpen = nextOpen });
+                    }
                 }, accountTrigger, window?.AppWindow,
                 unlocked && preferences.CommandPaletteEnabled ? () => ToggleCommandPaletteWindow(toggleIfActive: false) : null)
                 .Grid(row: 0, column: 0).WithKey("window-header"),

@@ -53,13 +53,10 @@ internal sealed partial class VaultWindow
             var (searchResult, setSearchResult) = UseState<VaultSearchResult?>(null);
             var pendingSearchSubmit = UseRef<(VaultItem[] Scope, string Term)?>(null);
             var waitingSearch = UseRef<(VaultItem[] Scope, string Term, TaskCompletionSource Submit)?>(null);
-            var (compactWorkspace, setCompactWorkspace) = UseState(false);
-            var (listWidth, setListWidth) = UseState(0.0);
-            var (toolbarWidth, setToolbarWidth) = UseState(0.0);
+            var (workspaceWidth, setWorkspaceWidth) = UseState(0.0);
+            var (dragPaneWidth, setDragPaneWidth) = UseState<double?>(null);
             var (folderPreviewRows, setFolderPreviewRows) = UseState(1);
-            var latestListWidth = UseRef(0.0);
-            var latestToolbarWidth = UseRef(0.0);
-            var latestCompactWorkspace = UseRef(false);
+            var latestWorkspaceWidth = UseRef(0.0);
             var latestFolderPreviewRows = UseRef(1);
             var resizeDispatchPending = UseRef(false);
             var columnScroll = UseMemo(() => new VaultColumnScroll(), []);
@@ -670,7 +667,16 @@ internal sealed partial class VaultWindow
                 : filter == Favorites ? FavoriteGlyph
                 : filter.StartsWith(FolderPrefix, StringComparison.Ordinal) || filter.StartsWith(CollectionPrefix, StringComparison.Ordinal) ? "\uE8B7"
                 : "\uE8FD";
-            var roomForQuickCopy = listWidth >= QuickCopyMinimumListWidth;
+            var compactWorkspace = workspaceWidth > 0 && workspaceWidth < VaultPaneSplitter.MinimumWorkspaceWidth;
+            var paneOnly = pane is not null && compactWorkspace;
+            var splitPane = pane is not null && !paneOnly;
+            var resolvedPaneWidth = splitPane
+                ? VaultPaneSplitter.ComputeWidth(workspaceWidth, dragPaneWidth ?? Props.PaneWidth)
+                : 0d;
+            var effectiveListWidth = workspaceWidth <= 0 ? 0d
+                : splitPane ? Math.Max(0d, workspaceWidth - VaultPaneSplitter.Gutter - resolvedPaneWidth)
+                : workspaceWidth;
+            var roomForQuickCopy = effectiveListWidth >= QuickCopyMinimumListWidth;
             var quickCopyVisible = Props.ShowQuickCopy && roomForQuickCopy;
             var showModifiedColumn = Props.ShowModifiedColumn;
             var showCreatedColumn = Props.ShowCreatedColumn;
@@ -680,8 +686,8 @@ internal sealed partial class VaultWindow
             const double pinnedLeftMinWidth = 220; // Row padding (22) + Checkbox (34) + readable Name min (164)
             const double minMiddleViewportWidth = 64;
             var actionsWidthWithDates = (quickCopyVisible ? VaultRowQuickCopyActionsWidth : VaultRowActionsWidth) + VaultRowActionsMargin;
-            var availableMiddleWidth = listWidth <= 0 ? middleContentWidth
-                : listWidth - pinnedLeftMinWidth - actionsWidthWithDates;
+            var availableMiddleWidth = effectiveListWidth <= 0 ? middleContentWidth
+                : effectiveListWidth - pinnedLeftMinWidth - actionsWidthWithDates;
             var hasDateColumns = wantsDateColumns && availableMiddleWidth >= minMiddleViewportWidth;
             var middleViewportWidth = hasDateColumns ? Math.Min(availableMiddleWidth, middleContentWidth) : 0d;
             var headerActionsWidth = hasDateColumns ? actionsWidthWithDates : VaultRowActionsWidth;
@@ -874,52 +880,39 @@ internal sealed partial class VaultWindow
                 {
                     resizeDispatchPending.Current = false;
                     if (!active.Current) return;
-                    var nextListWidth = latestListWidth.Current;
-                    if (nextListWidth > 0 && Math.Abs(nextListWidth - listWidth) >= 2)
-                        setListWidth(nextListWidth);
-                    var nextToolbarWidth = latestToolbarWidth.Current;
-                    if (nextToolbarWidth > 0 && Math.Abs(nextToolbarWidth - toolbarWidth) >= 8)
-                        setToolbarWidth(nextToolbarWidth);
-                    var nextCompact = latestCompactWorkspace.Current;
-                    if (nextCompact != compactWorkspace)
-                        setCompactWorkspace(nextCompact);
+                    var nextWidth = latestWorkspaceWidth.Current;
+                    if (nextWidth > 0 && Math.Abs(nextWidth - workspaceWidth) >= 2)
+                        setWorkspaceWidth(nextWidth);
                     var nextRows = latestFolderPreviewRows.Current;
                     if (nextRows != folderPreviewRows)
                         setFolderPreviewRows(nextRows);
                 });
             }
 
-            var paneOnly = pane is not null && compactWorkspace;
-            var splitPane = pane is not null && !paneOnly;
-            var content = Grid(columns: splitPane ? [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()] : [GridSize.Star()],
+            var content = Grid(
+                columns: [GridSize.Star(), GridSize.Px(splitPane ? VaultPaneSplitter.Gutter : 0), GridSize.Px(splitPane ? resolvedPaneWidth : 0)],
                 rows: [GridSize.Star()],
                 Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star(), GridSize.Auto],
                     headerRow.Grid(row: 0, column: 0),
                     itemList.Grid(row: 1, column: 0),
                     batchBar.Grid(row: 1, column: 0),
-                    horizontalScrollBarRow?.Grid(row: 2, column: 0)).Grid(row: 0, column: 0)
+                    horizontalScrollBarRow?.Grid(row: 2, column: 0))
+                    .WithKey("vault-list-pane")
+                    .Grid(row: 0, column: 0)
                     .Set(host => columnScroll.AttachWheelHost(host))
-                    .IsVisible(!paneOnly).OnSizeChanged((sender, args) =>
-                    {
-                        var rounded = Math.Round(args.NewSize.Width);
-                        if (Math.Abs(rounded - latestListWidth.Current) >= 2)
-                        {
-                            latestListWidth.Current = rounded;
-                            if (sender is FrameworkElement element) QueueResizeFlush(element);
-                        }
-                    }),
+                    .IsVisible(!paneOnly),
                 !splitPane ? null : new XamlHostElement(
                     static () => new VaultPaneSplitter(), control => ((VaultPaneSplitter)control).Configure(
-                        Props.PaneWidth, Props.SavePaneWidth, t.Get("Vault.ResizePane")))
+                        Props.PaneWidth, setDragPaneWidth, Props.SavePaneWidth, t.Get("Vault.ResizePane")))
                     .WithKey("vault-splitter").Grid(row: 0, column: 1),
                 pane is null ? null : Border(Border(pane).WithKey(paneKey!).OnMountAdd(element => PanelMotion.EnterWhenLoaded(element)))
-                    .Ref(paneRef).WithKey("vault-pane").Grid(row: 0, column: splitPane ? 2 : 0))
+                    .Ref(paneRef).WithKey("vault-pane").Grid(row: 0, column: splitPane ? 2 : 0, columnSpan: splitPane ? 1 : 3))
                 .OnSizeChanged((sender, args) =>
                 {
-                    var nextCompact = args.NewSize.Width < VaultPaneSplitter.MinimumWorkspaceWidth;
-                    if (nextCompact != latestCompactWorkspace.Current)
+                    var rounded = Math.Round(args.NewSize.Width);
+                    if (rounded > 0 && Math.Abs(rounded - latestWorkspaceWidth.Current) >= 2)
                     {
-                        latestCompactWorkspace.Current = nextCompact;
+                        latestWorkspaceWidth.Current = rounded;
                         if (sender is FrameworkElement element) QueueResizeFlush(element);
                     }
                 });
@@ -944,7 +937,7 @@ internal sealed partial class VaultWindow
             var filterBarProbe = FilterBar(t, unassigned ? filterOptions with { Vaults = [] } : filterOptions, Props.Browse, scopeFilters, defaultCollection,
                 !Props.Busy && draft is null, showPersonalFolders: currentFolder is null && !unassigned,
                 showSharedFolders: currentCollection is null && !unassigned, inline: true, ChangeFilters);
-            var inlineFilters = toolbarWidth == 0 || toolbarWidth >= 160 + filterBarProbe.ChipCount * 96 + 48;
+            var inlineFilters = workspaceWidth <= 0 || workspaceWidth >= 160 + filterBarProbe.ChipCount * 96 + 48;
             var filterBar = inlineFilters ? filterBarProbe.Bar
                 : FilterBar(t, unassigned ? filterOptions with { Vaults = [] } : filterOptions, Props.Browse, scopeFilters, defaultCollection,
                     !Props.Busy && draft is null, showPersonalFolders: currentFolder is null && !unassigned,
@@ -979,15 +972,7 @@ internal sealed partial class VaultWindow
                     sortButton.Grid(row: 0, column: 1)) with { ColumnSpacing = 8, RowSpacing = 8 };
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                 VStack(12, breadcrumbs, title,
-                    searchToolbar.OnSizeChanged((sender, args) =>
-                    {
-                        var rounded = Math.Round(args.NewSize.Width);
-                        if (Math.Abs(rounded - latestToolbarWidth.Current) >= 8)
-                        {
-                            latestToolbarWidth.Current = rounded;
-                            if (sender is FrameworkElement element) QueueResizeFlush(element);
-                        }
-                    }),
+                    searchToolbar,
                     vault.Unavailable > 0
                         ? Description(t.Format("Vault.UnavailableCount", vault.Unavailable))
                         : null,

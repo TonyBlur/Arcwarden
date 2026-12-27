@@ -29,7 +29,16 @@ internal sealed partial class VaultPaneSplitter : UserControl
     private double? _preferred;
     private double? _dragWidth;
     private double? _dragStartWidth;
+    private Action<double?>? _onDragging;
     private Action<double>? _save;
+
+    internal static double ComputeWidth(double workspaceWidth, double? preferred)
+    {
+        if (workspaceWidth <= 0) return preferred ?? MinimumPane;
+        var max = Math.Max(0, workspaceWidth - Gutter - MinimumList);
+        var desired = preferred ?? (workspaceWidth - Gutter) / 2.18;
+        return Math.Round(Math.Clamp(desired, Math.Min(MinimumPane, max), max));
+    }
 
     public VaultPaneSplitter()
     {
@@ -42,24 +51,24 @@ internal sealed partial class VaultPaneSplitter : UserControl
             {
                 if (parent is not Grid { ColumnDefinitions.Count: 3 } grid) continue;
                 _grid = grid;
-                grid.SizeChanged += OnGridSizeChanged;
-                Apply();
                 break;
             }
         };
         Unloaded += (_, _) =>
         {
-            if (_grid is { } grid) grid.SizeChanged -= OnGridSizeChanged;
             _grid = null;
             _dragWidth = null;
             _dragStartWidth = null;
+            _onDragging?.Invoke(null);
         };
         _thumb.DragStarted += (_, _) => _dragStartWidth = _dragWidth = Track?.ActualWidth;
         _thumb.DragDelta += (_, args) =>
         {
             if (_dragWidth is not { } width) return;
-            _dragWidth = Clamp(width - args.HorizontalChange);
-            Apply();
+            var clamped = Clamp(width - args.HorizontalChange);
+            _dragWidth = clamped;
+            if (Track is { } track) track.Width = new GridLength(clamped);
+            _onDragging?.Invoke(clamped);
         };
         _thumb.DragCompleted += (_, args) =>
         {
@@ -67,54 +76,33 @@ internal sealed partial class VaultPaneSplitter : UserControl
             var changed = _dragStartWidth is { } initial && Math.Abs(initial - width) >= 1;
             _dragWidth = null;
             _dragStartWidth = null;
+            _onDragging?.Invoke(null);
             if (!args.Canceled && changed) Save(width);
-            Apply();
         };
         _thumb.KeyDown += (_, args) =>
         {
             if (Track is not { } track || args.Key is not (VirtualKey.Left or VirtualKey.Right)) return;
-            Save(Clamp(track.ActualWidth + (args.Key == VirtualKey.Left ? 16 : -16)));
-            Apply();
+            var next = Clamp(track.ActualWidth + (args.Key == VirtualKey.Left ? 16 : -16));
+            Save(next);
             args.Handled = true;
         };
     }
 
-    internal void Configure(double? preferred, Action<double> save, string label)
+    internal void Configure(double? preferred, Action<double?> onDragging, Action<double> save, string label)
     {
         _preferred = preferred;
+        _onDragging = onDragging;
         _save = save;
         AutomationProperties.SetName(_thumb, label);
         ToolTipService.SetToolTip(_thumb, label);
-        Apply();
     }
 
     private ColumnDefinition? Track => _grid?.ColumnDefinitions is { Count: 3 } columns ? columns[2] : null;
 
-    private bool _applyQueued;
-
-    private void OnGridSizeChanged(object sender, SizeChangedEventArgs args)
-    {
-        if (_applyQueued || _grid is null) return;
-        _applyQueued = true;
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            _applyQueued = false;
-            if (_grid is not null) Apply();
-        });
-    }
-
-    private void Apply()
-    {
-        if (Track is not { } track || _grid!.ActualWidth <= 0) return;
-        var width = Clamp(_dragWidth ?? _preferred ?? (_grid.ActualWidth - Gutter) / 2.18);
-        if (!track.Width.IsAbsolute || Math.Abs(track.Width.Value - width) > 0.5)
-            track.Width = new GridLength(width);
-    }
-
     private double Clamp(double width)
     {
         var max = Math.Max(0, (_grid?.ActualWidth ?? 0) - Gutter - MinimumList);
-        return Math.Clamp(width, Math.Min(MinimumPane, max), max);
+        return Math.Round(Math.Clamp(width, Math.Min(MinimumPane, max), max));
     }
 
     private void Save(double width)
