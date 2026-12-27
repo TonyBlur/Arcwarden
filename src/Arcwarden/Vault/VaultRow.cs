@@ -167,7 +167,7 @@ internal sealed partial class VaultWindow
                 return local is { } timestamp ? cell.ToolTip(timestamp.ToString("f", text.Culture)) : cell;
             }
 
-            var hasDateColumns = p.ShowModifiedColumn || p.ShowCreatedColumn;
+            var hasDateColumns = (p.ShowModifiedColumn || p.ShowCreatedColumn) && p.MiddleViewportWidth > 0.5;
             Element? middleColumns = null;
             if (hasDateColumns)
             {
@@ -218,10 +218,20 @@ internal sealed partial class VaultWindow
                     copyControl,
                     ActionMenu(ActionGlyph(t.Get("Vault.MoreActions"), "\uE712").IsEnabled(!p.Editing), actions, more))
                 .Margin(VaultRowActionsMargin, 0, 0, 0)
-                .HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Center).Grid(row: 0, column: actionColumn));
+                .HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Center)
+                .Set(panel =>
+                {
+                    panel.Tag = VaultRowActionsTag;
+                    panel.Background ??= TransparentHitBrush;
+                })
+                .Grid(row: 0, column: actionColumn));
             return HighlightVaultRow(Border(row).Padding(VaultRowPadding, 0).CornerRadius(Radius)
                 .Margin(0, 0, VaultRowEndMargin, 4), p.Selected)
-                .Set(control => p.ColumnScroll.AttachWheelHost(control))
+                .Set(control =>
+                {
+                    p.ColumnScroll.AttachWheelHost(control);
+                    VaultRowTapHandler.For(control).Update(p.View, p.Editing);
+                })
                 .OnRightTapped((sender, args) =>
                 {
                     if (!p.Editing && more.Current is { IsEnabled: true } button && sender is UIElement target)
@@ -275,6 +285,45 @@ internal sealed partial class VaultWindow
                 <Setter Property="Background" Value="{ThemeResource {{brush}}}"/>
             </Style>
             """);
+    }
+
+    private static readonly object VaultRowActionsTag = new();
+    private static readonly SolidColorBrush TransparentHitBrush = new(Microsoft.UI.Colors.Transparent);
+
+    private sealed class VaultRowTapHandler
+    {
+        private static readonly ConditionalWeakTable<Border, VaultRowTapHandler> Rows = new();
+        private readonly Border _row;
+        private Action? _view;
+        private bool _editing;
+
+        private VaultRowTapHandler(Border row)
+        {
+            _row = row;
+            row.Tapped += OnTapped;
+        }
+
+        internal static VaultRowTapHandler For(Border row) => Rows.GetValue(row, static control => new(control));
+
+        internal void Update(Action view, bool editing)
+        {
+            _view = view;
+            _editing = editing;
+        }
+
+        private void OnTapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs args)
+        {
+            if (args.Handled || _editing || _view is null) return;
+            for (var current = args.OriginalSource as DependencyObject; current is not null && !ReferenceEquals(current, _row);
+                 current = VisualTreeHelper.GetParent(current))
+            {
+                if (current is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase
+                    || (current is FrameworkElement element && ReferenceEquals(element.Tag, VaultRowActionsTag)))
+                    return;
+            }
+            args.Handled = true;
+            _view();
+        }
     }
 
     private static ButtonElement RowLabel(ButtonElement button) => button.SubtleButton().Set(control =>

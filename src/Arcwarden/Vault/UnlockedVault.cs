@@ -671,16 +671,17 @@ internal sealed partial class VaultWindow
             var showModifiedColumn = Props.ShowModifiedColumn;
             var showCreatedColumn = Props.ShowCreatedColumn;
             var dateColumnCount = (showModifiedColumn ? 1 : 0) + (showCreatedColumn ? 1 : 0);
-            var hasDateColumns = dateColumnCount > 0;
+            var wantsDateColumns = dateColumnCount > 0;
             var middleContentWidth = dateColumnCount * VaultRowDateColumnWidth;
-            var headerActionsWidth = hasDateColumns
-                ? (quickCopyVisible ? VaultRowQuickCopyActionsWidth : VaultRowActionsWidth) + VaultRowActionsMargin
-                : VaultRowActionsWidth;
-            const double pinnedLeftMinWidth = 266; // Checkbox (34) + Name min (210) + row padding (22)
-            var middleViewportWidth = !hasDateColumns ? 0d
-                : listWidth <= 0 ? middleContentWidth
-                : Math.Clamp(listWidth - pinnedLeftMinWidth - headerActionsWidth, Math.Min(96d, middleContentWidth), middleContentWidth);
-            columnScroll.UpdateMetrics(middleViewportWidth, middleContentWidth);
+            const double pinnedLeftMinWidth = 220; // Row padding (22) + Checkbox (34) + readable Name min (164)
+            const double minMiddleViewportWidth = 64;
+            var actionsWidthWithDates = (quickCopyVisible ? VaultRowQuickCopyActionsWidth : VaultRowActionsWidth) + VaultRowActionsMargin;
+            var availableMiddleWidth = listWidth <= 0 ? middleContentWidth
+                : listWidth - pinnedLeftMinWidth - actionsWidthWithDates;
+            var hasDateColumns = wantsDateColumns && availableMiddleWidth >= minMiddleViewportWidth;
+            var middleViewportWidth = hasDateColumns ? Math.Min(availableMiddleWidth, middleContentWidth) : 0d;
+            var headerActionsWidth = hasDateColumns ? actionsWidthWithDates : VaultRowActionsWidth;
+            columnScroll.UpdateMetrics(middleViewportWidth, hasDateColumns ? middleContentWidth : 0d);
             var canScrollMiddleColumns = hasDateColumns && middleContentWidth - middleViewportWidth > 0.5;
             var itemList = searching
                 ? Surface(HStack(8, BusyRing(), Description(t.Get("Vault.Searching")))).VAlign(VerticalAlignment.Top)
