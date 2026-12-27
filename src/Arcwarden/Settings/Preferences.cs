@@ -53,6 +53,7 @@ internal sealed record Preferences
     public LockShortcut? CommandPaletteShortcut { get; init; } = DefaultCommandPaletteShortcut;
     public bool CommandPaletteShortcutDisabled { get; init; }
     public bool CommandPaletteAlwaysOnTop { get; init; } = true;
+    public bool CommandPaletteAutoClose { get; init; } = true;
 
     [JsonIgnore]
     internal LockShortcut? EffectiveCommandPaletteShortcut => CommandPaletteShortcutDisabled ? null
@@ -144,6 +145,7 @@ internal sealed record Preferences
                         : saved.CommandPaletteShortcut?.IsValid() == true ? saved.CommandPaletteShortcut : DefaultCommandPaletteShortcut,
                     CommandPaletteShortcutDisabled = saved.CommandPaletteShortcutDisabled,
                     CommandPaletteAlwaysOnTop = saved.CommandPaletteAlwaysOnTop,
+                    CommandPaletteAutoClose = saved.CommandPaletteAutoClose,
                     DeviceId = saved.DeviceId == Guid.Empty ? Guid.NewGuid() : saved.DeviceId,
                     Accounts = accounts,
 

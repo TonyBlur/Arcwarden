@@ -37,6 +37,9 @@ internal sealed partial class VaultWindow
         Action<Guid> SelectAccount,
         Action OpenMainWindow,
         Action<bool> SetCommandPaletteAlwaysOnTop,
+        Action<bool> SetCommandPaletteAutoClose,
+        Action<Appearance> SetAppearance,
+        Action<bool> SetAutomaticSync,
         Action<Guid, bool> OpenItemPopout,
         Action<VaultEditDraft> OpenDraftPopout,
         Action<int> OpenNewItemPopout,
@@ -49,6 +52,9 @@ internal sealed partial class VaultWindow
         private ReactorWindow? _paletteWindow;
         public AuxWindowSnapshot? Current { get; private set; }
         public event Action? Changed;
+        public event Action<WindowKey>? PinRequested;
+
+        public void RequestPin(WindowKey key) => PinRequested?.Invoke(key);
 
         public void Publish(AuxWindowSnapshot snapshot)
         {
@@ -104,17 +110,19 @@ internal sealed partial class VaultWindow
 
     private sealed class ItemPopoutWindow(
         AuxWindowHub hub,
+        WindowKey windowKey,
         int openedEpoch,
         Guid? initialItemId,
         VaultEditDraft? initialDraft,
-        bool startInEdit) : Component
+        bool startInEdit,
+        bool startAlwaysOnTop) : Component
     {
         public override Element Render()
         {
             var window = UseWindow();
             var (_, setTick) = UseState(0);
             var tickRef = UseRef(0);
-            var (alwaysOnTop, setAlwaysOnTop) = UseState(false);
+            var (alwaysOnTop, setAlwaysOnTop) = UseState(startAlwaysOnTop);
             var (draft, setDraft) = UseState<VaultEditDraft?>(initialDraft);
             var (notice, setNotice) = UseState<(long Id, string Message, InfoBarSeverity Severity)?>(null);
             var noticeRef = UseRef<(long Id, string Message, InfoBarSeverity Severity)?>(null);
@@ -134,10 +142,17 @@ internal sealed partial class VaultWindow
             UseEffect(() =>
             {
                 void OnChanged() => window?.NativeWindow.DispatcherQueue.TryEnqueue(() => setTick(++tickRef.Current));
+                void OnPinRequested(WindowKey targetKey)
+                {
+                    if (targetKey == windowKey)
+                        window?.NativeWindow.DispatcherQueue.TryEnqueue(() => setAlwaysOnTop(true));
+                }
                 hub.Changed += OnChanged;
+                hub.PinRequested += OnPinRequested;
                 return () =>
                 {
                     hub.Changed -= OnChanged;
+                    hub.PinRequested -= OnPinRequested;
                     viewAccess.Current?.Dispose(); viewAccess.Current = null;
                     editAccess.Current?.Dispose(); editAccess.Current = null;
                     attachmentAccess.Current?.Dispose(); attachmentAccess.Current = null;
@@ -387,12 +402,7 @@ internal sealed partial class VaultWindow
                     .VAlign(VerticalAlignment.Center).HAlign(HorizontalAlignment.Center);
             }
 
-            var pinButton = ActionGlyph(
-                t.Get(alwaysOnTop ? "Window.UnpinAlwaysOnTop" : "Window.PinAlwaysOnTop"),
-                alwaysOnTop ? "\uE840" : "\uE718",
-                () => setAlwaysOnTop(!alwaysOnTop))
-                .Foreground(alwaysOnTop ? Theme.Ref("AccentTextFillColorPrimaryBrush") : Theme.Ref("TextFillColorPrimaryBrush"))
-                .VAlign(VerticalAlignment.Center);
+            var pinButton = PinWindowButton(t, alwaysOnTop, () => setAlwaysOnTop(!alwaysOnTop));
 
             var titleBar = TitleBar(windowTitle).NoIcon().Tall().AutoRefreshDragRegions()
                 .Set(control =>
@@ -466,5 +476,19 @@ internal sealed partial class VaultWindow
             return root.Backdrop(preferences.WindowBackdrop).Background(Theme.Ref(preferences.Material == Material.Solid
                 ? "SolidBackgroundFillColorBaseBrush" : "SubtleFillColorTransparentBrush"));
         }
+    }
+
+    private static Element PinWindowButton(UiText t, bool alwaysOnTop, Action toggle)
+    {
+        var label = t.Get(alwaysOnTop ? "Window.UnpinAlwaysOnTop" : "Window.PinAlwaysOnTop");
+        var icon = Glyph(alwaysOnTop ? "\uE77A" : "\uE718", 14)
+            .Foreground(Theme.Ref(alwaysOnTop ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"))
+            .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center);
+        var button = Button(icon, toggle)
+            .AutomationName(label).ToolTip(label)
+            .Width(32).Height(32).Padding(0).CornerRadius(Radius)
+            .VAlign(VerticalAlignment.Center)
+            .WithKey(alwaysOnTop ? "pin-active" : "pin-inactive");
+        return alwaysOnTop ? button.AccentButton() : button.SubtleButton();
     }
 }

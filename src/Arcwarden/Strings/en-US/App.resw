@@ -3479,4 +3479,19 @@
   <data name="Shortcuts.ResetShortcut" xml:space="preserve"><value>Reset</value></data>
   <data name="Shortcuts.ClearShortcut" xml:space="preserve"><value>Clear</value></data>
   <data name="Shortcuts.NotSet" xml:space="preserve"><value>Not set</value></data>
+  <data name="Shortcuts.ConflictSystem" xml:space="preserve"><value>This shortcut is reserved by Windows. Choose a different combination.</value></data>
+  <data name="Shortcuts.ConflictInUse" xml:space="preserve"><value>This shortcut is already in use by Windows or another app.</value></data>
+  <data name="Shortcuts.ConflictArcwarden" xml:space="preserve"><value>This shortcut is already assigned to another Arcwarden action.</value></data>
+  <data name="Settings.CommandPaletteAutoClose" xml:space="preserve"><value>Close command palette when focus is lost</value></data>
+  <data name="Settings.CommandPaletteAutoCloseHint" xml:space="preserve"><value>Automatically hide the unpinned command palette when you click outside it.</value></data>
+  <data name="CommandPalette.PrefixCommands" xml:space="preserve"><value>Commands</value></data>
+  <data name="CommandPalette.PrefixCodes" xml:space="preserve"><value>Codes</value></data>
+  <data name="CommandPalette.PrefixSettings" xml:space="preserve"><value>Settings</value></data>
+  <data name="CommandPalette.FooterHintPrefixes" xml:space="preserve"><value>&gt; Commands · @ Codes · / Settings · ↑↓ Navigate · Enter Open · Esc Close</value></data>
+  <data name="CommandPalette.SettingAlwaysOnTop" xml:space="preserve"><value>Always on top</value></data>
+  <data name="CommandPalette.SettingAutoClose" xml:space="preserve"><value>Auto-close when unpinned</value></data>
+  <data name="CommandPalette.SettingAutoSync" xml:space="preserve"><value>Automatic sync</value></data>
+  <data name="CommandPalette.SettingTheme" xml:space="preserve"><value>App theme</value></data>
+  <data name="CommandPalette.StatusOn" xml:space="preserve"><value>On</value></data>
+  <data name="CommandPalette.StatusOff" xml:space="preserve"><value>Off</value></data>
 </root>

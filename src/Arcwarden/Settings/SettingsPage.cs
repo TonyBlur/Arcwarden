@@ -17,7 +17,7 @@ internal sealed partial class VaultWindow
 
     private sealed record SecuritySettings(bool HelloEnabled, bool HelloRestartEnabled, bool PinEnabled, bool PinEnrollmentBlocked, bool Idle, bool Unlocked,
         int Revision, Action<bool> ChangeHello, Action<bool> ChangeHelloRestart, Action<bool> ChangePin,
-        Action ChangeShortcut, Action ChangeCommandPaletteShortcut,
+        Action ChangeShortcut, Action ChangeCommandPaletteShortcut, Action OpenShortcutsDialog,
         SessionTimeoutSettings Timeout, SessionTimeoutPolicy TimeoutPolicy,
         Action<Func<SessionTimeoutSettings, SessionTimeoutSettings>> SaveTimeout,
         bool CapturePolicyFailed, int CaptureRevision, Action<bool> ChangeScreenCapture, Action ReviewDeviceLogins,
@@ -184,11 +184,16 @@ internal sealed partial class VaultWindow
                     t.Get("Settings.CommandPaletteShortcutHint"),
                     ShortcutControl(t, preferences.EffectiveCommandPaletteShortcut, t.Get("Settings.CommandPaletteShortcut"),
                         security.ChangeCommandPaletteShortcut, canEditSecurity)),
+                Row("\uE8BB", t.Get("Settings.CommandPaletteAutoClose"),
+                    t.Get("Settings.CommandPaletteAutoCloseHint"),
+                    Switch(t.Get("Settings.CommandPaletteAutoClose"), preferences.CommandPaletteAutoClose,
+                        enabled => save(preferences with { CommandPaletteAutoClose = enabled }))),
                 Row("\uE92E", t.Get("Settings.QuickLockVault"),
                     t.Get("Settings.QuickLockHint"),
                     ShortcutControl(t, preferences.QuickLockShortcut, t.Get("Settings.SetQuickLockShortcut"),
                         security.ChangeShortcut, canEditSecurity)),
-                RememberExpansion(ShortcutsReference(t, preferences.EffectiveCommandPaletteShortcut?.Label), expandedSections, "shortcuts")),
+                SettingsLinkRow("\uE765", t.Get("Settings.DesktopShortcuts"), t.Get("Settings.DesktopShortcutsHint"),
+                    t.Get("Settings.DesktopShortcuts"), security.OpenShortcutsDialog)),
             Section(t.Get("Settings.Connections"),
                 Row("\uE895", t.Get("Settings.AutomaticSync"),
                     t.Get("Settings.AutoSyncHint"),
@@ -449,52 +454,75 @@ internal sealed partial class VaultWindow
             .IsEnabled(enabled);
     }
 
-    private static Element KeycapBadge(string part, bool accent)
+    private static Element KeycapBadge(string part, bool accent, bool compact = false)
     {
         var label = part == "Win" ? "⊞" : part;
-        var text = Caption(label)
-            .FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)
-            .Foreground(Theme.Ref(accent ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"))
-            .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center);
-        var border = Border(text)
-            .MinWidth(accent ? 30 : 24).Height(accent ? 30 : 24)
-            .Padding(accent ? 9 : 7, 0)
+        var large = accent && !compact;
+        var pill = Button(
+            Caption(label)
+                .FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)
+                .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
+            null)
+            .MinWidth(large ? 30 : 24).Height(large ? 30 : 24)
+            .Padding(large ? 9 : 8, 0)
             .CornerRadius(6)
-            .Background(Theme.Ref(accent ? "AccentFillColorDefaultBrush" : "SubtleFillColorSecondaryBrush"));
-        return accent ? border : border.WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"));
+            .AutomationName(label)
+            .IsHitTestVisible(false)
+            .IsTabStop(false);
+        return accent ? pill.AccentButton() : pill;
     }
 
-    private static ExpanderElement ShortcutsReference(UiText t, string? globalPaletteShortcut)
+    private static ContentDialogElement ShortcutsDialog(UiText t, string[]? globalPaletteKeyParts, ElementTheme theme, Action close)
     {
-        var paletteKeys = string.IsNullOrEmpty(globalPaletteShortcut) ? "Ctrl+K" : $"Ctrl+K / {globalPaletteShortcut}";
-        (string Label, string Keys)[] items =
+        string[][] paletteCombos = globalPaletteKeyParts is { Length: > 0 }
+            ? [["Ctrl", "K"], globalPaletteKeyParts]
+            : [["Ctrl", "K"]];
+        (string Label, string[][] Combos)[] items =
         [
-            (t.Get("Shortcuts.CommandPalette"), paletteKeys),
-            (t.Get("Shortcuts.SearchVault"), "Ctrl+F"),
-            (t.Get("Shortcuts.NewLogin"), "Ctrl+N"),
-            (t.Get("Shortcuts.SyncVault"), "F5 / Ctrl+Shift+S"),
-            (t.Get("Shortcuts.LockVault"), "Ctrl+L"),
-            (t.Get("Shortcuts.OpenGenerator"), "Ctrl+G"),
-            (t.Get("Shortcuts.OpenSettings"), "Ctrl+,"),
-            (t.Get("Shortcuts.CopyCredentials"), "Ctrl+U / P / T"),
-            (t.Get("Shortcuts.DisplayZoom"), "Ctrl++ / - / 0"),
-            (t.Get("Shortcuts.AlwaysOnTop"), "Ctrl+Shift+T"),
-            (t.Get("Shortcuts.CompactMode"), "Ctrl+Shift+C"),
-            (t.Get("Shortcuts.FullScreen"), "F11"),
-            (t.Get("Shortcuts.MinimizeOrHide"), "Ctrl+M / Ctrl+Shift+M"),
-            (t.Get("Shortcuts.QuitApp"), "Ctrl+Q"),
+            (t.Get("Shortcuts.CommandPalette"), paletteCombos),
+            (t.Get("Shortcuts.SearchVault"), [["Ctrl", "F"]]),
+            (t.Get("Shortcuts.NewLogin"), [["Ctrl", "N"]]),
+            (t.Get("Shortcuts.SyncVault"), [["F5"], ["Ctrl", "Shift", "S"]]),
+            (t.Get("Shortcuts.LockVault"), [["Ctrl", "L"]]),
+            (t.Get("Shortcuts.OpenGenerator"), [["Ctrl", "G"]]),
+            (t.Get("Shortcuts.OpenSettings"), [["Ctrl", ","]]),
+            (t.Get("Shortcuts.CopyCredentials"), [["Ctrl", "U"], ["Ctrl", "P"], ["Ctrl", "T"]]),
+            (t.Get("Shortcuts.DisplayZoom"), [["Ctrl", "+"], ["Ctrl", "-"], ["Ctrl", "0"]]),
+            (t.Get("Shortcuts.AlwaysOnTop"), [["Ctrl", "Shift", "T"]]),
+            (t.Get("Shortcuts.CompactMode"), [["Ctrl", "Shift", "C"]]),
+            (t.Get("Shortcuts.FullScreen"), [["F11"]]),
+            (t.Get("Shortcuts.MinimizeOrHide"), [["Ctrl", "M"], ["Ctrl", "Shift", "M"]]),
+            (t.Get("Shortcuts.QuitApp"), [["Ctrl", "Q"]]),
         ];
-        Element ShortcutRow(string label, string keys) =>
-            Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+
+        Element RenderCombos(string[][] combos)
+        {
+            var children = new List<Element>();
+            for (var i = 0; i < combos.Length; i++)
+            {
+                if (i > 0)
+                    children.Add(Caption("/").Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center).Margin(2, 0).WithKey($"sep-{i}"));
+                children.Add(HStack(3, combos[i].Select((part, idx) =>
+                    KeycapBadge(part, accent: false).WithKey($"k-{i}-{idx}")).ToArray())
+                    .VAlign(VerticalAlignment.Center).WithKey($"combo-{i}"));
+            }
+            return HStack(4, children.ToArray()).VAlign(VerticalAlignment.Center);
+        }
+
+        Element ShortcutRow(string label, string[][] combos) =>
+            Border(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                 Body(label).TextWrapping().VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
-                Border(Caption(keys).Foreground(Theme.SecondaryText))
-                    .Padding(8, 3).CornerRadius(6)
-                    .Background(Theme.Ref("SubtleFillColorSecondaryBrush"))
-                    .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"))
-                    .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1))
-                .Padding(12, 8) with { ColumnSpacing = 12 };
-        return ExpandableSettings("\uE765", t.Get("Settings.DesktopShortcuts"), t.Get("Settings.DesktopShortcutsHint"),
-            items.Select(item => ShortcutRow(item.Label, item.Keys).WithKey(item.Label)).ToArray());
+                RenderCombos(combos).Grid(row: 0, column: 1)) with { ColumnSpacing = 12 })
+                .Padding(12, 9).CornerRadius(Radius)
+                .Background(Theme.Ref("CardBackgroundFillColorDefaultBrush"))
+                .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"));
+
+        return DialogChrome.Create(t, t.Get("Settings.DesktopShortcuts"),
+            VStack(10,
+                Description(t.Get("Settings.DesktopShortcutsHint")),
+                ScrollView(VStack(4, items.Select(item => ShortcutRow(item.Label, item.Combos).WithKey(item.Label)).ToArray())
+                    .Padding(0, 0, 8, 0)).MaxHeight(420)),
+            theme).Closed(_ => close());
     }
 
     private static string ClipboardDelay(UiText t, int seconds) => seconds switch

@@ -139,6 +139,7 @@ internal sealed partial class VaultWindow : Component
         }, window ?? (object)"no-window");
         var remoteDeviceLoginRevision = UseRef(0);
         var (confirmReload, setConfirmReload) = UseState(false);
+        var (shortcutsDialogOpen, setShortcutsDialogOpen) = UseState(false);
         var (minimalPane, setMinimalPane) = UseState(false);
         var (minimalPaneOpen, setMinimalPaneOpen) = UseState(false);
         var restoreSizeBeforeCompact = UseRef<Windows.Graphics.SizeInt32?>(null);
@@ -216,7 +217,8 @@ internal sealed partial class VaultWindow : Component
         canReleaseView.Current = (visiblePage is Vault or Accounts or Settings or VerificationCodes or PasswordHealth
             || visiblePage.StartsWith("vault:", StringComparison.Ordinal))
             && folderDialog is null && newCollection is null && deleteCollection is null && editCollection is null && collectionAccess is null
-            && browserSwitch is null && accountFingerprint is null && passwordChangeSession is null && passkeySession is null && !confirmReload;
+            && browserSwitch is null && accountFingerprint is null && passwordChangeSession is null && passkeySession is null
+            && !confirmReload && !shortcutsDialogOpen;
 
         bool HasUnlockedActiveAccount() => !_exitRequested && _preferences.ActiveAccountId is { } active
             && _sessions.GetValueOrDefault(active)?.IsUnlocked == true;
@@ -633,6 +635,7 @@ internal sealed partial class VaultWindow : Component
             setPasswordChangeSession(null);
             setPasskeySession(null);
             setConfirmReload(false);
+            setShortcutsDialogOpen(false);
             setOpenItem(null);
             routedShortcut.Current = null;
             _vaultBrowse.Clear();
@@ -1554,7 +1557,8 @@ internal sealed partial class VaultWindow : Component
         {
             if (window is null || _signals is null || !CanChangeSecurity()) return;
             var epoch = _securityEpoch;
-            var result = await LockShortcutDialog.PromptAsync(window.NativeWindow, t, _preferences.QuickLockShortcut);
+            var result = await LockShortcutDialog.PromptAsync(window.NativeWindow, t, _preferences.QuickLockShortcut,
+                otherShortcut: _preferences.EffectiveCommandPaletteShortcut);
             if (!result.Accepted || epoch != _securityEpoch || !CanChangeSecurity() || _signals is not { } signals) return;
             if (!signals.SetShortcut(result.Shortcut))
             {
@@ -1571,7 +1575,7 @@ internal sealed partial class VaultWindow : Component
             var epoch = _securityEpoch;
             var result = await LockShortcutDialog.PromptAsync(window.NativeWindow, t,
                 _preferences.EffectiveCommandPaletteShortcut, t.Get("Settings.CommandPaletteShortcut"),
-                Preferences.DefaultCommandPaletteShortcut);
+                Preferences.DefaultCommandPaletteShortcut, otherShortcut: _preferences.QuickLockShortcut);
             if (!result.Accepted || epoch != _securityEpoch || !CanChangeSecurity() || _signals is not { } signals) return;
             if (!signals.SetCommandPaletteShortcut(result.Shortcut))
             {
@@ -1630,9 +1634,15 @@ internal sealed partial class VaultWindow : Component
         void OpenItemPopout(Guid itemId, bool startInEdit)
         {
             if (_exitRequested || !unlocked || session is not { IsUnlocked: true }) return;
+            var paletteTopmost = _auxWindows.PaletteWindow is not null && _preferences.CommandPaletteAlwaysOnTop;
             var key = WindowKey.Of($"item-popout:{itemId:N}");
             if (!startInEdit && ReactorApp.FindWindow(key) is { } existing)
             {
+                if (paletteTopmost)
+                {
+                    if (existing.AppWindow.Presenter is OverlappedPresenter p) p.IsAlwaysOnTop = true;
+                    _auxWindows.RequestPin(key);
+                }
                 existing.Show();
                 existing.Activate();
                 return;
@@ -1651,16 +1661,19 @@ internal sealed partial class VaultWindow : Component
                 MinHeight = 480,
                 StartPosition = WindowStartPosition.CenterOnCurrent,
                 CornerStyle = WindowCornerStyle.Rounded,
+                Level = paletteTopmost ? WindowLevel.AlwaysOnTop : WindowLevel.Normal,
                 Backdrop = BackdropChoice.Of(_preferences.WindowBackdrop),
                 Icon = TrayIcon,
                 Key = key,
-            }, () => new ItemPopoutWindow(_auxWindows, _securityEpoch, itemId, null, startInEdit));
+            }, () => new ItemPopoutWindow(_auxWindows, key, _securityEpoch, itemId, null, startInEdit, paletteTopmost));
             _auxWindows.TrackItemWindow(popout);
+            popout.Activate();
         }
 
         void OpenDraftPopout(VaultEditDraft editDraft)
         {
             if (_exitRequested || !unlocked || session is not { IsUnlocked: true }) return;
+            var paletteTopmost = _auxWindows.PaletteWindow is not null && _preferences.CommandPaletteAlwaysOnTop;
             var key = editDraft.Id != Guid.Empty
                 ? WindowKey.Of($"item-popout:{editDraft.Id:N}")
                 : WindowKey.Of($"new-item-popout:{Guid.NewGuid():N}");
@@ -1678,12 +1691,14 @@ internal sealed partial class VaultWindow : Component
                 MinHeight = 480,
                 StartPosition = WindowStartPosition.CenterOnCurrent,
                 CornerStyle = WindowCornerStyle.Rounded,
+                Level = paletteTopmost ? WindowLevel.AlwaysOnTop : WindowLevel.Normal,
                 Backdrop = BackdropChoice.Of(_preferences.WindowBackdrop),
                 Icon = TrayIcon,
                 Key = key,
-            }, () => new ItemPopoutWindow(_auxWindows, _securityEpoch,
-                editDraft.Id == Guid.Empty ? null : editDraft.Id, editDraft, startInEdit: true));
+            }, () => new ItemPopoutWindow(_auxWindows, key, _securityEpoch,
+                editDraft.Id == Guid.Empty ? null : editDraft.Id, editDraft, startInEdit: true, paletteTopmost));
             _auxWindows.TrackItemWindow(popout);
+            popout.Activate();
         }
 
         void OpenNewItemPopout(int type)
@@ -1723,6 +1738,11 @@ internal sealed partial class VaultWindow : Component
                 Icon = TrayIcon,
                 Key = WindowKey.Of("arcwarden-command-palette"),
             }, () => new CommandPaletteWindow(_auxWindows));
+            if (palette.AppWindow.Presenter is OverlappedPresenter palettePresenter)
+            {
+                palettePresenter.IsMinimizable = false;
+                palettePresenter.IsMaximizable = false;
+            }
             _auxWindows.TrackPaletteWindow(palette);
         }
 
@@ -2306,6 +2326,9 @@ internal sealed partial class VaultWindow : Component
             preferences.Accounts.Length > 1 && accountStatuses.Values.Contains("Accounts.StatusUnlocked") ? LockAll : null,
             SelectAccount, OpenWindow,
             pinned => PersistPreferences(_preferences with { CommandPaletteAlwaysOnTop = pinned }, preserveNotice: true),
+            autoClose => PersistPreferences(_preferences with { CommandPaletteAutoClose = autoClose }, preserveNotice: true),
+            appearance => PersistPreferences(_preferences with { Appearance = appearance }, preserveNotice: true),
+            autoSync => PersistPreferences(_preferences with { AutomaticSync = autoSync }, preserveNotice: true),
             OpenItemPopout, OpenDraftPopout, OpenNewItemPopout,
             () => unlocked && session is not null
                 ? new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, session,
@@ -2327,6 +2350,7 @@ internal sealed partial class VaultWindow : Component
                 mode => { if (CanChangeSecurity() && _preferences.SshAgentEnabled) SavePreferences(_preferences with { SshAgentPromptMode = mode }); },
                 new SecuritySettings(helloEnabled, helloRestartEnabled, pinEnabled, securityPolicy.BlocksNewPin,
                     !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangeHelloRestart, ChangePin, ChangeShortcut, ChangeCommandPaletteShortcut,
+                    () => setShortcutsDialogOpen(true),
                     accountTimeout, timeoutPolicy, SaveSessionTimeout,
                     capturePolicy.Failed, capturePolicy.Revision, ChangeScreenCapture, () => Navigate(DeviceRequests),
                     session?.CanChangeMasterPassword == true ? () =>
@@ -2624,6 +2648,10 @@ internal sealed partial class VaultWindow : Component
                         CloseButtonText = t.Get("Common.Cancel"),
                         DefaultButton = ContentDialogButton.Close,
                     }).Set((ContentDialog dialog) => dialog.RequestedTheme = preferences.Theme).WithKey("browser-host-switch")
+                : null,
+            shortcutsDialogOpen && unlocked
+                ? ShortcutsDialog(t, preferences.EffectiveCommandPaletteShortcut?.KeyParts, preferences.Theme,
+                    () => setShortcutsDialogOpen(false)).WithKey("shortcuts-dialog")
                 : null,
             confirmReload && unlocked ? (ContentDialog(t.Get("Vault.ReloadTitle"), Description(t.Get("Vault.ReloadConfirmation")),
                 t.Get("Vault.ReloadAction")).Closed(result =>

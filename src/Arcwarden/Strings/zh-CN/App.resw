@@ -3439,4 +3439,19 @@
   <data name="Shortcuts.ResetShortcut" xml:space="preserve"><value>重置</value></data>
   <data name="Shortcuts.ClearShortcut" xml:space="preserve"><value>清除</value></data>
   <data name="Shortcuts.NotSet" xml:space="preserve"><value>未设置</value></data>
+  <data name="Shortcuts.ConflictSystem" xml:space="preserve"><value>此快捷键与 Windows 系统保留快捷键冲突，请选择其他组合。</value></data>
+  <data name="Shortcuts.ConflictInUse" xml:space="preserve"><value>此快捷键已被系统或其他应用占用，请选择其他组合。</value></data>
+  <data name="Shortcuts.ConflictArcwarden" xml:space="preserve"><value>此快捷键已分配给 Arcwarden 的其他快捷操作。</value></data>
+  <data name="Settings.CommandPaletteAutoClose" xml:space="preserve"><value>命令面板失去焦点时自动关闭</value></data>
+  <data name="Settings.CommandPaletteAutoCloseHint" xml:space="preserve"><value>未置顶时，点击命令面板以外的区域将自动关闭面板。</value></data>
+  <data name="CommandPalette.PrefixCommands" xml:space="preserve"><value>指令</value></data>
+  <data name="CommandPalette.PrefixCodes" xml:space="preserve"><value>验证码</value></data>
+  <data name="CommandPalette.PrefixSettings" xml:space="preserve"><value>快捷设置</value></data>
+  <data name="CommandPalette.FooterHintPrefixes" xml:space="preserve"><value>&gt; 指令 · @ 验证码 · / 快捷设置 · ↑↓ 选择 · Enter 打开 · Esc 关闭</value></data>
+  <data name="CommandPalette.SettingAlwaysOnTop" xml:space="preserve"><value>始终置顶</value></data>
+  <data name="CommandPalette.SettingAutoClose" xml:space="preserve"><value>未置顶时失焦自动关闭</value></data>
+  <data name="CommandPalette.SettingAutoSync" xml:space="preserve"><value>自动同步</value></data>
+  <data name="CommandPalette.SettingTheme" xml:space="preserve"><value>应用主题</value></data>
+  <data name="CommandPalette.StatusOn" xml:space="preserve"><value>开启</value></data>
+  <data name="CommandPalette.StatusOff" xml:space="preserve"><value>关闭</value></data>
 </root>

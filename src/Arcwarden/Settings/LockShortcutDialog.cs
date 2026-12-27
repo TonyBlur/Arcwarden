@@ -12,10 +12,14 @@ namespace Arcwarden;
 
 internal static partial class LockShortcutDialog
 {
+    private const int ProbeHotkeyId = 0x4261;
+    private const uint NoRepeat = 0x4000;
+
     public static async Task<(bool Accepted, LockShortcut? Shortcut)> PromptAsync(Window window, UiText text, LockShortcut? current,
-        string? title = null, LockShortcut? defaultShortcut = null)
+        string? title = null, LockShortcut? defaultShortcut = null, LockShortcut? otherShortcut = null)
     {
         if (window.Content is not FrameworkElement root || root.XamlRoot is null) return (false, null);
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
 
         var result = current;
         var keycapPanel = new StackPanel
@@ -42,6 +46,13 @@ internal static partial class LockShortcutDialog
             captureSurface.BorderBrush = borderBrush;
         AutomationProperties.SetName(captureSurface, title ?? text.Get("Settings.QuickLockVault"));
 
+        var conflictBar = new InfoBar
+        {
+            IsOpen = false,
+            IsClosable = false,
+            Severity = InfoBarSeverity.Warning,
+        };
+
         var dialog = new ContentDialog
         {
             XamlRoot = root.XamlRoot,
@@ -50,6 +61,23 @@ internal static partial class LockShortcutDialog
             CloseButtonText = text.Get("Common.Cancel"),
             DefaultButton = ContentDialogButton.Primary,
         };
+
+        string? DetectConflict(LockShortcut? candidate)
+        {
+            if (candidate is null) return null;
+            if (otherShortcut is not null && candidate == otherShortcut)
+                return text.Get("Shortcuts.ConflictArcwarden");
+            if (IsReservedSystemShortcut(candidate))
+                return text.Get("Shortcuts.ConflictSystem");
+            if (candidate != current && hwnd != 0)
+            {
+                if (RegisterHotKey(hwnd, ProbeHotkeyId, candidate.Modifiers | NoRepeat, candidate.Key))
+                    _ = UnregisterHotKey(hwnd, ProbeHotkeyId);
+                else
+                    return text.Get("Shortcuts.ConflictInUse");
+            }
+            return null;
+        }
 
         void RefreshKeycaps()
         {
@@ -70,6 +98,12 @@ internal static partial class LockShortcutDialog
                 foreach (var part in result.KeyParts)
                     keycapPanel.Children.Add(BuildNativeKeycap(part, large: true));
             }
+
+            var conflict = DetectConflict(result);
+            conflictBar.Message = conflict ?? "";
+            conflictBar.Severity = InfoBarSeverity.Error;
+            conflictBar.IsOpen = conflict is not null;
+            dialog.IsPrimaryButtonEnabled = conflict is null;
         }
 
         RefreshKeycaps();
@@ -124,6 +158,7 @@ internal static partial class LockShortcutDialog
         var body = new StackPanel { Spacing = 14, MinWidth = 380 };
         body.Children.Add(hint);
         body.Children.Add(captureSurface);
+        body.Children.Add(conflictBar);
         body.Children.Add(utilityRow);
 
         DialogChrome.SetContent(dialog, text, title ?? text.Get("Settings.QuickLockVault"), body);
@@ -152,6 +187,26 @@ internal static partial class LockShortcutDialog
 #pragma warning restore REACTOR_DIALOG_001
         }
         finally { captureSurface.PreviewKeyDown -= Capture; }
+    }
+
+    internal static bool IsReservedSystemShortcut(LockShortcut shortcut)
+    {
+        // Modifiers: 1 = Alt, 2 = Ctrl, 4 = Shift, 8 = Win
+        return shortcut switch
+        {
+            // Common Windows shell shortcuts (Win + key)
+            { Modifiers: 8, Key: 0x20 or 'A' or 'C' or 'D' or 'E' or 'G' or 'H' or 'I' or 'K'
+                or 'L' or 'M' or 'N' or 'P' or 'R' or 'S' or 'U' or 'V' or 'W' or 'X' or 'Z' } => true,
+            // Win + Shift + S (Snipping Tool)
+            { Modifiers: 8 | 4, Key: 'S' } => true,
+            // Alt + F4 (Close Window)
+            { Modifiers: 1, Key: 0x73 } => true,
+            // Single-modifier common text-editing / browser shortcuts (Ctrl + A/C/V/X/Z/Y/S/F/W/T/N/P/R)
+            { Modifiers: 2, Key: 'A' or 'C' or 'F' or 'N' or 'P' or 'R' or 'S' or 'T' or 'V' or 'W' or 'X' or 'Y' or 'Z' } => true,
+            // Alt + Space (Window System Menu)
+            { Modifiers: 1, Key: 0x20 } => true,
+            _ => false,
+        };
     }
 
     internal static Border BuildNativeKeycap(string part, bool large)
@@ -216,4 +271,10 @@ internal static partial class LockShortcutDialog
 
     [LibraryImport("user32.dll")]
     private static partial short GetKeyState(int key);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool RegisterHotKey(nint hwnd, int id, uint modifiers, uint key);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool UnregisterHotKey(nint hwnd, int id);
 }
