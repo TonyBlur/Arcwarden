@@ -93,20 +93,21 @@ internal static class TaskbarJumpList
                 var jumpList = await JumpList.LoadCurrentAsync();
                 jumpList.SystemGroupKind = JumpListSystemGroupKind.None;
                 jumpList.Items.Clear();
-                jumpList.Items.Add(CreateItem(ArgNewLogin, newLoginLabel));
-                jumpList.Items.Add(CreateItem(ArgGenerator, generatorLabel));
-                jumpList.Items.Add(CreateItem(ArgSettings, settingsLabel));
-                jumpList.Items.Add(CreateItem(ArgLockAll, lockAllLabel));
+                jumpList.Items.Add(CreateItem(ArgNewLogin, newLoginLabel, "ms-appx:///Assets/JumpList/NewLogin.png"));
+                jumpList.Items.Add(CreateItem(ArgGenerator, generatorLabel, "ms-appx:///Assets/JumpList/Generator.png"));
+                jumpList.Items.Add(CreateItem(ArgSettings, settingsLabel, "ms-appx:///Assets/JumpList/Settings.png"));
+                jumpList.Items.Add(CreateItem(ArgLockAll, lockAllLabel, "ms-appx:///Assets/JumpList/LockAll.png"));
                 await jumpList.SaveAsync();
             }
             catch (Exception error) when (error is COMException or UnauthorizedAccessException or IOException or FileNotFoundException) { }
         });
     }
 
-    private static JumpListItem CreateItem(string arguments, string displayName)
+    private static JumpListItem CreateItem(string arguments, string displayName, string logoUri)
     {
         var item = JumpListItem.CreateWithArguments(arguments, displayName);
         item.Description = displayName;
+        item.Logo = new Uri(logoUri);
         return item;
     }
 }

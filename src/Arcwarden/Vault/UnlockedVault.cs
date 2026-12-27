@@ -644,7 +644,6 @@ internal sealed partial class VaultWindow
             var pendingCount = Props.Session.PendingChangeCount;
             var statusCaption = pendingCount > 0
                 ? t.Format(Props.Session.IsOffline ? "Vault.OfflinePendingSync" : "Vault.PendingSyncCount", pendingCount)
-                : Props.Session.IsOffline ? t.Get("Vault.OfflineLocalEditing")
                 : !Props.Session.CanWriteLegacyActions ? t.Get("Vault.V2Encryption") : null;
             var title = TrailingActionRow(null,
                 VStack(3, heading.HAlign(HorizontalAlignment.Left),

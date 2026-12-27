@@ -159,6 +159,11 @@ try {
         $logo.Dispose()
     }
 
+    $jumpListAssets = Join-Path $PSScriptRoot '../packaging/msix/Assets/JumpList'
+    if (Test-Path -LiteralPath $jumpListAssets -PathType Container) {
+        Copy-Item -LiteralPath $jumpListAssets -Destination $resourceAssets -Recurse -Force
+    }
+
     $config = Join-Path $PSScriptRoot '../packaging/msix/pri.config.xml'
     $priLog = Join-Path $stagingRoot 'makepri.log'
     & {
@@ -169,8 +174,8 @@ try {
         $details = ((Get-Content -LiteralPath $priLog -Tail 25) -join [Environment]::NewLine) -replace '\x00', ''
         throw "MakePri could not index package resources (exit $LASTEXITCODE).`n$details"
     }
-    foreach ($image in Get-ChildItem -LiteralPath $resourceAssets -File) {
-        Copy-Item -LiteralPath $image.FullName -Destination $assets
+    foreach ($image in Get-ChildItem -LiteralPath $resourceAssets) {
+        Copy-Item -LiteralPath $image.FullName -Destination $assets -Recurse -Force
     }
 
     $temporary = Join-Path $stagingRoot 'Arcwarden.msix'

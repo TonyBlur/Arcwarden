@@ -2702,8 +2702,8 @@ internal sealed partial class VaultWindow : Component
             if (viewport.Children.FirstOrDefault() is not Grid work || width <= 0 || height <= 0) return;
             var logicalWidth = width / zoom;
             var logicalHeight = height / zoom;
-            if (Math.Abs(work.Width - logicalWidth) > 0.25) work.Width = logicalWidth;
-            if (Math.Abs(work.Height - logicalHeight) > 0.25) work.Height = logicalHeight;
+            if (double.IsNaN(work.Width) || Math.Abs(work.Width - logicalWidth) > 0.25) work.Width = logicalWidth;
+            if (double.IsNaN(work.Height) || Math.Abs(work.Height - logicalHeight) > 0.25) work.Height = logicalHeight;
             var shouldUseMinimal = logicalWidth < 680;
             if (shouldUseMinimal != minimalPane)
             {

@@ -152,10 +152,20 @@ internal sealed partial class VaultWindow
         public override Element Render()
         {
             var (height, setHeight) = UseState(0d);
-            return ScrollView(Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+            return (ScrollViewer(Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
                     Props.Margin(20).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Center))
-                .MinHeight(height).HAlign(HorizontalAlignment.Stretch))
-                .OnSizeChanged((_, args) => setHeight(args.NewSize.Height));
+                .MinHeight(height).HAlign(HorizontalAlignment.Stretch)) with
+            {
+                HorizontalScrollMode = ScrollMode.Disabled,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            }).HorizontalContentAlignment(HorizontalAlignment.Stretch)
+                .OnSizeChanged((sender, args) =>
+                {
+                    var next = Math.Round(args.NewSize.Height);
+                    if (Math.Abs(next - height) >= 1 && sender is FrameworkElement element)
+                        element.DispatcherQueue.TryEnqueue(() => setHeight(next));
+                });
         }
     }
 
