@@ -38,6 +38,10 @@ internal sealed partial class VaultWindow
             var window = UseWindow();
             var (_, setTick) = UseState(0);
             var tickRef = UseRef(0);
+            var (standby, setStandby) = UseState(false);
+            var standbyRef = UseRef(false);
+            standbyRef.Current = standby;
+            var showRequested = UseRef(false);
             var (mode, setMode) = UseState(PaletteViewMode.Search);
             var (query, setQuery) = UseState("");
             var queryRef = UseRef("");
@@ -62,10 +66,10 @@ internal sealed partial class VaultWindow
 
             void FocusSearchBox(bool moveCaretToEnd = false)
             {
-                if (!active.Current || inputRef.Current is not { } box) return;
+                if (!active.Current || standbyRef.Current || inputRef.Current is not { } box) return;
                 box.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                 {
-                    if (!active.Current || !box.IsLoaded) return;
+                    if (!active.Current || standbyRef.Current || !box.IsLoaded) return;
                     box.Focus(FocusState.Programmatic);
                     if (moveCaretToEnd)
                         box.SelectionStart = box.Text?.Length ?? 0;
@@ -74,33 +78,130 @@ internal sealed partial class VaultWindow
 
             void CloseWindow()
             {
-                try { window?.Close(); }
+                if (window is null) return;
+                if (hub.AllowDestroyPalette || !ReferenceEquals(hub.PaletteWindow, window))
+                {
+                    try { window.Close(); }
+                    catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+                    return;
+                }
+                if (standbyRef.Current) return;
+                standbyRef.Current = true;
+                showRequested.Current = false;
+                pendingSyncRef.Current = false;
+                sawSyncingRef.Current = false;
+                activeRowsRef.Current = [];
+                rowElementsRef.Current.Clear();
+                setQuery("");
+                setSelectedIndex(-1);
+                setMode(PaletteViewMode.Search);
+                setGeneratedPreview(null);
+                setNotice(null);
+                setStandby(true);
+                try { window.Hide(); }
                 catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+                hub.SetPaletteVisible(false);
             }
 
             UseEffect(() =>
             {
                 void OnChanged()
                 {
-                    if (!active.Current) return;
+                    if (!active.Current || standbyRef.Current) return;
                     try
                     {
                         window?.NativeWindow.DispatcherQueue.TryEnqueue(() =>
                         {
-                            if (active.Current) setTick(++tickRef.Current);
+                            if (active.Current && !standbyRef.Current) setTick(++tickRef.Current);
+                        });
+                    }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                        or System.Runtime.InteropServices.COMException) { }
+                }
+                void OnPaletteVisibilityChanged(bool visible)
+                {
+                    if (!active.Current || window is null) return;
+                    try
+                    {
+                        window.NativeWindow.DispatcherQueue.TryEnqueue(() =>
+                        {
+                            if (!active.Current) return;
+                            if (visible)
+                            {
+                                openedAtTickRef.Current = Stopwatch.GetTimestamp();
+                                if (standbyRef.Current)
+                                {
+                                    showRequested.Current = true;
+                                    standbyRef.Current = false;
+                                    setStandby(false);
+                                }
+                                else
+                                {
+                                    window.Show();
+                                    ForegroundWindowHelper.ForceActivate(window.NativeWindow, alwaysOnTopRef.Current);
+                                    FocusSearchBox();
+                                }
+                            }
+                            else
+                            {
+                                CloseWindow();
+                            }
                         });
                     }
                     catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
                         or System.Runtime.InteropServices.COMException) { }
                 }
                 hub.Changed += OnChanged;
+                hub.PaletteVisibilityChanged += OnPaletteVisibilityChanged;
                 return () =>
                 {
                     active.Current = false;
                     hub.Changed -= OnChanged;
+                    hub.PaletteVisibilityChanged -= OnPaletteVisibilityChanged;
+                    activeRowsRef.Current = [];
                     rowElementsRef.Current.Clear();
                 };
             }, []);
+
+            UseEffect(() =>
+            {
+                if (window is null) return () => { };
+                void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
+                {
+                    if (hub.AllowDestroyPalette || !ReferenceEquals(hub.PaletteWindow, window)) return;
+                    args.Cancel = true;
+                    CloseWindow();
+                }
+                window.AppWindow.Closing += OnClosing;
+                return () =>
+                {
+                    try { window.AppWindow.Closing -= OnClosing; }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                        or System.Runtime.InteropServices.COMException) { }
+                };
+            }, window ?? (object)"no-window");
+
+            UseEffect(() =>
+            {
+                if (window is null) return;
+                if (standby)
+                {
+                    try { window.NativeWindow.SystemBackdrop = null; }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                        or System.Runtime.InteropServices.COMException) { }
+                    return;
+                }
+                if (!showRequested.Current) return;
+                window.NativeWindow.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                {
+                    if (!active.Current || standbyRef.Current || !showRequested.Current) return;
+                    showRequested.Current = false;
+                    openedAtTickRef.Current = Stopwatch.GetTimestamp();
+                    window.Show();
+                    ForegroundWindowHelper.ForceActivate(window.NativeWindow, alwaysOnTopRef.Current);
+                    FocusSearchBox();
+                });
+            }, window ?? (object)"no-window", standby);
 
             UseEffect(() =>
             {
@@ -114,6 +215,7 @@ internal sealed partial class VaultWindow
                 if (window is null) return () => { };
                 void OnActivated(object sender, WindowActivatedEventArgs args)
                 {
+                    if (standbyRef.Current) return;
                     if (args.WindowActivationState == WindowActivationState.Deactivated)
                     {
                         if (!alwaysOnTopRef.Current && autoCloseRef.Current
@@ -131,11 +233,11 @@ internal sealed partial class VaultWindow
                 return () => window.NativeWindow.Activated -= OnActivated;
             }, window ?? (object)"no-window");
 
-            var snap = hub.Current;
+            var snap = standby ? null : hub.Current;
             var activeSession = snap is { Unlocked: true, Session: { IsUnlocked: true } s } ? s : null;
             var resolvedVault = UseMemo(() =>
-                activeSession is null ? null : snap!.Vault ?? activeSession.ReadItemsForDisplay(),
-                snap?.Vault ?? (object)"on-demand", activeSession ?? (object)"locked", activeSession?.Revision ?? -1);
+                standby || activeSession is null ? null : snap!.Vault ?? activeSession.ReadItemsForDisplay(),
+                standby, snap?.Vault ?? (object)"on-demand", activeSession ?? (object)"locked", activeSession?.Revision ?? -1);
 
             var trimmedStart = query.TrimStart();
             var isCommandPrefix = trimmedStart.StartsWith('>');
@@ -221,8 +323,9 @@ internal sealed partial class VaultWindow
                 }
             }, isSyncing);
 
-            if (snap is null)
-                return Border(null).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"));
+            if (standby || snap is null)
+                return Border(null).WithKey("palette-standby").Backdrop(BackdropKind.None)
+                    .Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"));
 
             // Reset view cleanly on lock / account switch / security epoch change
             if (lastEpoch.Current != snap.SecurityEpoch || !snap.Unlocked)

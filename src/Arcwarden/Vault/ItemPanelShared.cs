@@ -149,6 +149,7 @@ internal sealed partial class VaultWindow
             if (!args.DidSizeChange) return;
             try
             {
+                if (!sender.IsVisible) return;
                 if (sender.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized or OverlappedPresenterState.Maximized })
                     return;
                 var scale = window.NativeWindow.Content?.XamlRoot?.RasterizationScale is > 0 and var s ? s : 1.0;

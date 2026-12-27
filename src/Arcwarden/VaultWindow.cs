@@ -1738,7 +1738,7 @@ internal sealed partial class VaultWindow : Component
             CancelTrayReclaim();
             _windowEfficiency?.PrepareForInteraction();
             PublishAuxSnapshot();
-            var paletteTopmost = _auxWindows.PaletteWindow is not null && _preferences.CommandPaletteAlwaysOnTop;
+            var paletteTopmost = _auxWindows.IsPaletteVisible && _preferences.CommandPaletteAlwaysOnTop;
             var key = WindowKey.Of($"item-popout:{itemId:N}");
             if (!startInEdit && ReactorApp.FindWindow(key) is { } existing)
             {
@@ -1782,7 +1782,7 @@ internal sealed partial class VaultWindow : Component
             CancelTrayReclaim();
             _windowEfficiency?.PrepareForInteraction();
             PublishAuxSnapshot();
-            var paletteTopmost = _auxWindows.PaletteWindow is not null && _preferences.CommandPaletteAlwaysOnTop;
+            var paletteTopmost = _auxWindows.IsPaletteVisible && _preferences.CommandPaletteAlwaysOnTop;
             var key = editDraft.Id != Guid.Empty
                 ? WindowKey.Of($"item-popout:{editDraft.Id:N}")
                 : WindowKey.Of($"new-item-popout:{Guid.NewGuid():N}");
@@ -1825,14 +1825,20 @@ internal sealed partial class VaultWindow : Component
             _windowEfficiency?.PrepareForInteraction();
             if (_auxWindows.PaletteWindow is { } existing)
             {
-                if (toggleIfActive && existing.IsActive)
+                if (_auxWindows.IsPaletteVisible)
                 {
-                    try { existing.Close(); }
-                    catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+                    if (toggleIfActive && existing.IsActive)
+                    {
+                        _auxWindows.SetPaletteVisible(false);
+                        return;
+                    }
+                    PublishAuxSnapshot();
+                    existing.Show();
+                    ForegroundWindowHelper.ForceActivate(existing.NativeWindow, _preferences.CommandPaletteAlwaysOnTop);
                     return;
                 }
-                existing.Show();
-                ForegroundWindowHelper.ForceActivate(existing.NativeWindow, _preferences.CommandPaletteAlwaysOnTop);
+                PublishAuxSnapshot();
+                _auxWindows.SetPaletteVisible(true);
                 return;
             }
             PublishAuxSnapshot();

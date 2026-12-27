@@ -52,10 +52,13 @@ internal sealed partial class VaultWindow
     {
         private readonly List<ReactorWindow> _itemWindows = [];
         private ReactorWindow? _paletteWindow;
+        private bool _paletteVisible;
+        private bool _paletteAllowDestroy;
         public AuxWindowSnapshot? Current { get; private set; }
         public event Action? Changed;
         public event Action<WindowKey>? PinRequested;
         public event Action? AllWindowsClosed;
+        public event Action<bool>? PaletteVisibilityChanged;
 
         public void RequestPin(WindowKey key) => PinRequested?.Invoke(key);
 
@@ -72,13 +75,18 @@ internal sealed partial class VaultWindow
             Changed?.Invoke();
         }
 
-        public bool HasOpenWindows => _itemWindows.Count > 0 || _paletteWindow is not null;
+        public bool IsPaletteVisible => _paletteWindow is not null && _paletteVisible;
+        public bool AllowDestroyPalette => _paletteAllowDestroy;
+        public bool HasOpenWindows => _itemWindows.Count > 0 || IsPaletteVisible;
 
         public void TrackItemWindow(ReactorWindow window)
         {
             _itemWindows.Add(window);
             window.Closed += (_, _) =>
             {
+                try { window.NativeWindow.SystemBackdrop = null; }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                    or System.Runtime.InteropServices.COMException) { }
                 _itemWindows.Remove(window);
                 if (!HasOpenWindows)
                 {
@@ -91,9 +99,20 @@ internal sealed partial class VaultWindow
         public void TrackPaletteWindow(ReactorWindow window)
         {
             _paletteWindow = window;
+            _paletteVisible = true;
+            _paletteAllowDestroy = false;
             window.Closed += (_, _) =>
             {
-                if (ReferenceEquals(_paletteWindow, window)) _paletteWindow = null;
+                try { window.NativeWindow.SystemBackdrop = null; }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                    or System.Runtime.InteropServices.COMException) { }
+                var wasTracked = ReferenceEquals(_paletteWindow, window);
+                if (wasTracked)
+                {
+                    _paletteWindow = null;
+                    _paletteVisible = false;
+                    _paletteAllowDestroy = false;
+                }
                 if (!HasOpenWindows)
                 {
                     Current = null;
@@ -102,15 +121,34 @@ internal sealed partial class VaultWindow
             };
         }
 
+        public void SetPaletteVisible(bool visible)
+        {
+            if (_paletteWindow is null || _paletteVisible == visible) return;
+            _paletteVisible = visible;
+            PaletteVisibilityChanged?.Invoke(visible);
+            if (!visible && !HasOpenWindows)
+            {
+                Current = null;
+                AllWindowsClosed?.Invoke();
+            }
+        }
+
         public ReactorWindow? PaletteWindow => _paletteWindow;
 
         public void ClosePaletteWindow()
         {
             if (_paletteWindow is not { } palette) return;
+            _paletteAllowDestroy = true;
+            _paletteVisible = false;
             _paletteWindow = null;
             try { palette.Close(); }
             catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
-            if (!HasOpenWindows) Current = null;
+            finally { _paletteAllowDestroy = false; }
+            if (!HasOpenWindows)
+            {
+                Current = null;
+                AllWindowsClosed?.Invoke();
+            }
         }
 
         public void CloseAllItemWindows()
