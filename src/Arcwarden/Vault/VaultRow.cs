@@ -167,9 +167,10 @@ internal sealed partial class VaultWindow
                 return local is { } timestamp ? cell.ToolTip(timestamp.ToString("f", text.Culture)) : cell;
             }
 
-            var hasDateColumns = (p.ShowModifiedColumn || p.ShowCreatedColumn) && p.MiddleViewportWidth > 0.5;
+            var wantsDateColumns = p.ShowModifiedColumn || p.ShowCreatedColumn;
+            var hasDateColumns = wantsDateColumns && p.MiddleViewportWidth > 0.5;
             Element? middleColumns = null;
-            if (hasDateColumns)
+            if (wantsDateColumns)
             {
                 var dateCols = new List<GridSize>(2);
                 var dateCells = new List<Element?>(2);
@@ -192,17 +193,20 @@ internal sealed partial class VaultWindow
                             .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 0),
                         Border(null).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0))
                     .Width(p.MiddleViewportWidth)
+                    .IsVisible(hasDateColumns)
                     .VAlign(VerticalAlignment.Stretch)
                     .Set(host => p.ColumnScroll.AttachViewport(host))
                     .Grid(row: 0, column: 2);
             }
 
-            GridSize[] rowColumns = hasDateColumns
+            GridSize[] rowColumns = wantsDateColumns
                 ? [GridSize.Auto, GridSize.Star(), GridSize.Px(p.MiddleViewportWidth),
-                    GridSize.Px((p.ShowQuickCopy ? VaultRowQuickCopyActionsWidth : VaultRowActionsWidth) + VaultRowActionsMargin)]
+                    hasDateColumns
+                        ? GridSize.Px((p.ShowQuickCopy ? VaultRowQuickCopyActionsWidth : VaultRowActionsWidth) + VaultRowActionsMargin)
+                        : GridSize.Auto]
                 : [GridSize.Auto, GridSize.Star(), GridSize.Auto];
 
-            var actionColumn = hasDateColumns ? 3 : 2;
+            var actionColumn = wantsDateColumns ? 3 : 2;
             var row = Grid(columns: rowColumns, rows: [GridSize.Auto],
                 VaultSelectionBox(CheckBox(p.Checked, check => p.Check(check, VaultListKeyboard.IsDown(Windows.System.VirtualKey.Shift))),
                     t.Format("Vault.SelectItem", item.Name), !p.Editing && !vault.Busy && CanSelectForBatch(item))

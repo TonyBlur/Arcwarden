@@ -122,9 +122,11 @@ internal sealed partial class VaultWindow
                     !hasMore ? null : Button(t.Get(useScroll ? "Vault.ShowFewerFolders" : "Vault.ShowAllFolders"),
                         () => setExpanded(!useScroll)).SubtleButton().CornerRadius(Radius).Grid(row: 0, column: 1))
                     with { ColumnSpacing = Gap },
-                cards).OnSizeChanged((_, args) =>
+                cards).OnSizeChanged((sender, args) =>
                 {
-                    setColumns(Math.Clamp((int)((args.NewSize.Width + Gap) / 200), 1, 3));
+                    var nextColumns = Math.Clamp((int)((args.NewSize.Width + Gap) / 200), 1, 3);
+                    if (nextColumns != columns && sender is FrameworkElement element)
+                        element.DispatcherQueue.TryEnqueue(() => setColumns(nextColumns));
                 });
         }
     }

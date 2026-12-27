@@ -2702,13 +2702,16 @@ internal sealed partial class VaultWindow : Component
             if (viewport.Children.FirstOrDefault() is not Grid work || width <= 0 || height <= 0) return;
             var logicalWidth = width / zoom;
             var logicalHeight = height / zoom;
-            work.Width = logicalWidth;
-            work.Height = logicalHeight;
+            if (Math.Abs(work.Width - logicalWidth) > 0.25) work.Width = logicalWidth;
+            if (Math.Abs(work.Height - logicalHeight) > 0.25) work.Height = logicalHeight;
             var shouldUseMinimal = logicalWidth < 680;
             if (shouldUseMinimal != minimalPane)
             {
-                setMinimalPane(shouldUseMinimal);
-                if (!shouldUseMinimal) setMinimalPaneOpen(false);
+                viewport.DispatcherQueue.TryEnqueue(() =>
+                {
+                    setMinimalPane(shouldUseMinimal);
+                    if (!shouldUseMinimal) setMinimalPaneOpen(false);
+                });
             }
             if (work.RenderTransform is not ScaleTransform scale) work.RenderTransform = scale = new ScaleTransform();
             scale.ScaleX = scale.ScaleY = zoom;

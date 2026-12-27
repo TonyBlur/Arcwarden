@@ -56,8 +56,13 @@ internal sealed partial class VaultWindow
             var (compactWorkspace, setCompactWorkspace) = UseState(false);
             var (listWidth, setListWidth) = UseState(0.0);
             var (toolbarWidth, setToolbarWidth) = UseState(0.0);
-            var columnScroll = UseMemo(() => new VaultColumnScroll(), []);
             var (folderPreviewRows, setFolderPreviewRows) = UseState(1);
+            var latestListWidth = UseRef(0.0);
+            var latestToolbarWidth = UseRef(0.0);
+            var latestCompactWorkspace = UseRef(false);
+            var latestFolderPreviewRows = UseRef(1);
+            var resizeDispatchPending = UseRef(false);
+            var columnScroll = UseMemo(() => new VaultColumnScroll(), []);
             var searchBox = this.UseElementRef<AutoSuggestBox>();
             var (selectedId, select) = UseState<Guid?>(null);
             var (draft, edit) = UseState<VaultEditDraft?>(null);
@@ -681,7 +686,11 @@ internal sealed partial class VaultWindow
             var hasDateColumns = wantsDateColumns && availableMiddleWidth >= minMiddleViewportWidth;
             var middleViewportWidth = hasDateColumns ? Math.Min(availableMiddleWidth, middleContentWidth) : 0d;
             var headerActionsWidth = hasDateColumns ? actionsWidthWithDates : VaultRowActionsWidth;
-            columnScroll.UpdateMetrics(middleViewportWidth, hasDateColumns ? middleContentWidth : 0d);
+            var effectiveMiddleContentWidth = hasDateColumns ? middleContentWidth : 0d;
+            UseEffect(() =>
+            {
+                columnScroll.UpdateMetrics(middleViewportWidth, effectiveMiddleContentWidth);
+            }, middleViewportWidth, effectiveMiddleContentWidth);
             var canScrollMiddleColumns = hasDateColumns && middleContentWidth - middleViewportWidth > 0.5;
             var itemList = searching
                 ? Surface(HStack(8, BusyRing(), Description(t.Get("Vault.Searching")))).VAlign(VerticalAlignment.Top)
@@ -790,7 +799,7 @@ internal sealed partial class VaultWindow
                     : null).Grid(row: 0, column: 1);
 
             Element? middleHeader = null;
-            if (hasDateColumns)
+            if (wantsDateColumns)
             {
                 var dateCols = new List<GridSize>(2);
                 var dateHeaderCells = new List<Element?>(2);
@@ -812,15 +821,16 @@ internal sealed partial class VaultWindow
                             .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 0),
                         Border(null).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0))
                     .Width(middleViewportWidth)
+                    .IsVisible(hasDateColumns)
                     .VAlign(VerticalAlignment.Stretch)
                     .Set(host => columnScroll.AttachViewport(host))
                     .Grid(row: 0, column: 2);
             }
 
-            GridSize[] headerColumns = hasDateColumns
+            GridSize[] headerColumns = wantsDateColumns
                 ? [GridSize.Auto, GridSize.Star(), GridSize.Px(middleViewportWidth), GridSize.Px(headerActionsWidth)]
                 : [GridSize.Auto, GridSize.Star(), GridSize.Px(headerActionsWidth)];
-            var headerActionCol = hasDateColumns ? 3 : 2;
+            var headerActionCol = wantsDateColumns ? 3 : 2;
             var headerRow = Grid(columns: headerColumns, rows: [GridSize.Auto],
                 VaultSelectionBox(ThreeStateCheckBox(allSelected, next =>
                 {
@@ -857,6 +867,29 @@ internal sealed partial class VaultWindow
                     Border(null).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 2))
                     .Padding(VaultRowPadding, 2, VaultRowPadding + VaultRowEndMargin, 0);
 
+            void QueueResizeFlush(FrameworkElement source)
+            {
+                if (resizeDispatchPending.Current) return;
+                resizeDispatchPending.Current = true;
+                source.DispatcherQueue.TryEnqueue(() =>
+                {
+                    resizeDispatchPending.Current = false;
+                    if (!active.Current) return;
+                    var nextListWidth = latestListWidth.Current;
+                    if (nextListWidth > 0 && Math.Abs(nextListWidth - listWidth) >= 2)
+                        setListWidth(nextListWidth);
+                    var nextToolbarWidth = latestToolbarWidth.Current;
+                    if (nextToolbarWidth > 0 && Math.Abs(nextToolbarWidth - toolbarWidth) >= 8)
+                        setToolbarWidth(nextToolbarWidth);
+                    var nextCompact = latestCompactWorkspace.Current;
+                    if (nextCompact != compactWorkspace)
+                        setCompactWorkspace(nextCompact);
+                    var nextRows = latestFolderPreviewRows.Current;
+                    if (nextRows != folderPreviewRows)
+                        setFolderPreviewRows(nextRows);
+                });
+            }
+
             var paneOnly = pane is not null && compactWorkspace;
             var splitPane = pane is not null && !paneOnly;
             var content = Grid(columns: splitPane ? [GridSize.Star(1.18), GridSize.Px(VaultPaneSplitter.Gutter), GridSize.Star()] : [GridSize.Star()],
@@ -867,10 +900,14 @@ internal sealed partial class VaultWindow
                     batchBar.Grid(row: 1, column: 0),
                     horizontalScrollBarRow?.Grid(row: 2, column: 0)).Grid(row: 0, column: 0)
                     .Set(host => columnScroll.AttachWheelHost(host))
-                    .IsVisible(!paneOnly).OnSizeChanged((_, args) =>
+                    .IsVisible(!paneOnly).OnSizeChanged((sender, args) =>
                     {
-                        if (Math.Abs(args.NewSize.Width - listWidth) >= 2)
-                            setListWidth(args.NewSize.Width);
+                        var rounded = Math.Round(args.NewSize.Width);
+                        if (Math.Abs(rounded - latestListWidth.Current) >= 2)
+                        {
+                            latestListWidth.Current = rounded;
+                            if (sender is FrameworkElement element) QueueResizeFlush(element);
+                        }
                     }),
                 !splitPane ? null : new XamlHostElement(
                     static () => new VaultPaneSplitter(), control => ((VaultPaneSplitter)control).Configure(
@@ -878,9 +915,14 @@ internal sealed partial class VaultWindow
                     .WithKey("vault-splitter").Grid(row: 0, column: 1),
                 pane is null ? null : Border(Border(pane).WithKey(paneKey!).OnMountAdd(element => PanelMotion.EnterWhenLoaded(element)))
                     .Ref(paneRef).WithKey("vault-pane").Grid(row: 0, column: splitPane ? 2 : 0))
-                .OnSizeChanged((_, args) =>
+                .OnSizeChanged((sender, args) =>
                 {
-                    setCompactWorkspace(args.NewSize.Width < VaultPaneSplitter.MinimumWorkspaceWidth);
+                    var nextCompact = args.NewSize.Width < VaultPaneSplitter.MinimumWorkspaceWidth;
+                    if (nextCompact != latestCompactWorkspace.Current)
+                    {
+                        latestCompactWorkspace.Current = nextCompact;
+                        if (sender is FrameworkElement element) QueueResizeFlush(element);
+                    }
                 });
 
             var folderNavigationEnabled = draft is null && !Props.Busy;
@@ -938,10 +980,14 @@ internal sealed partial class VaultWindow
                     sortButton.Grid(row: 0, column: 1)) with { ColumnSpacing = 8, RowSpacing = 8 };
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                 VStack(12, breadcrumbs, title,
-                    searchToolbar.OnSizeChanged((_, args) =>
+                    searchToolbar.OnSizeChanged((sender, args) =>
                     {
-                        if (Math.Abs(args.NewSize.Width - toolbarWidth) >= 8)
-                            setToolbarWidth(args.NewSize.Width);
+                        var rounded = Math.Round(args.NewSize.Width);
+                        if (Math.Abs(rounded - latestToolbarWidth.Current) >= 8)
+                        {
+                            latestToolbarWidth.Current = rounded;
+                            if (sender is FrameworkElement element) QueueResizeFlush(element);
+                        }
                     }),
                     vault.Unavailable > 0
                         ? Description(t.Format("Vault.UnavailableCount", vault.Unavailable))
@@ -982,10 +1028,17 @@ internal sealed partial class VaultWindow
                     showHistory(null); historyAccess.Current?.Dispose(); historyAccess.Current = null;
                 }))
                 .Padding(PagePadding)
-                .OnSizeChanged((_, args) =>
+                .OnSizeChanged((sender, args) =>
                 {
                     if (children.Count > 0)
-                        setFolderPreviewRows(args.NewSize.Height >= 720 ? 3 : args.NewSize.Height >= 580 ? 2 : 1);
+                    {
+                        var nextRows = args.NewSize.Height >= 720 ? 3 : args.NewSize.Height >= 580 ? 2 : 1;
+                        if (nextRows != latestFolderPreviewRows.Current)
+                        {
+                            latestFolderPreviewRows.Current = nextRows;
+                            if (sender is FrameworkElement element) QueueResizeFlush(element);
+                        }
+                    }
                 }).Set(control =>
                 {
                     if (Props.TakeShortcut() is { } shortcut)

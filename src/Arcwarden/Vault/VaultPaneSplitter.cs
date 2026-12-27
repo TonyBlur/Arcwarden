@@ -90,7 +90,18 @@ internal sealed partial class VaultPaneSplitter : UserControl
 
     private ColumnDefinition? Track => _grid?.ColumnDefinitions is { Count: 3 } columns ? columns[2] : null;
 
-    private void OnGridSizeChanged(object sender, SizeChangedEventArgs args) => Apply();
+    private bool _applyQueued;
+
+    private void OnGridSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (_applyQueued || _grid is null) return;
+        _applyQueued = true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _applyQueued = false;
+            if (_grid is not null) Apply();
+        });
+    }
 
     private void Apply()
     {

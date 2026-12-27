@@ -87,15 +87,26 @@ internal static class UiStyle
 
         void Arrange(Grid native, double width)
         {
-            if (native.Children.Count != columns.Length
+            if (width <= 0 || native.Children.Count != columns.Length
                 || native.Children[textColumn] is not FrameworkElement text
                 || native.Children[actionColumn] is not FrameworkElement trailing) return;
-            var compact = width > 0 && width < stackBelow;
-            Microsoft.UI.Xaml.Controls.Grid.SetColumnSpan(text, compact ? 2 : 1);
-            Microsoft.UI.Xaml.Controls.Grid.SetRow(trailing, compact ? 1 : 0);
-            Microsoft.UI.Xaml.Controls.Grid.SetColumn(trailing, compact ? 0 : actionColumn);
-            Microsoft.UI.Xaml.Controls.Grid.SetColumnSpan(trailing, compact ? columns.Length : 1);
-            native.RowSpacing = compact ? 8 : 0;
+            var wasCompact = Microsoft.UI.Xaml.Controls.Grid.GetRow(trailing) == 1;
+            var compact = wasCompact ? width < stackBelow + 4 : width < stackBelow;
+            var textSpan = compact ? 2 : 1;
+            var trailingRow = compact ? 1 : 0;
+            var trailingCol = compact ? 0 : actionColumn;
+            var trailingSpan = compact ? columns.Length : 1;
+            var spacing = compact ? 8d : 0d;
+            if (Microsoft.UI.Xaml.Controls.Grid.GetColumnSpan(text) != textSpan)
+                Microsoft.UI.Xaml.Controls.Grid.SetColumnSpan(text, textSpan);
+            if (Microsoft.UI.Xaml.Controls.Grid.GetRow(trailing) != trailingRow)
+                Microsoft.UI.Xaml.Controls.Grid.SetRow(trailing, trailingRow);
+            if (Microsoft.UI.Xaml.Controls.Grid.GetColumn(trailing) != trailingCol)
+                Microsoft.UI.Xaml.Controls.Grid.SetColumn(trailing, trailingCol);
+            if (Microsoft.UI.Xaml.Controls.Grid.GetColumnSpan(trailing) != trailingSpan)
+                Microsoft.UI.Xaml.Controls.Grid.SetColumnSpan(trailing, trailingSpan);
+            if (Math.Abs(native.RowSpacing - spacing) > 0.1)
+                native.RowSpacing = spacing;
         }
     }
 

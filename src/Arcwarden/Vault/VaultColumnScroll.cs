@@ -305,6 +305,7 @@ internal sealed class VaultColumnScroll
 
         private void OnUnloaded()
         {
+            _disposed = true;
             _controller?.Unregister(this);
             _left.Dispose();
             _right.Dispose();
@@ -363,6 +364,11 @@ internal sealed class VaultColumnScroll
             if (_clipHost is null) return;
             var width = Math.Max(_viewport.ActualWidth, 0);
             var height = Math.Max(_viewport.ActualHeight, 0);
+            if (width <= 0 || height <= 0)
+            {
+                if (ReferenceEquals(_clipHost.Clip, _clip)) _clipHost.Clip = null;
+                return;
+            }
             var left = _left.IsActive ? FadeWidth : 0;
             var right = _right.IsActive ? FadeWidth : 0;
             var rect = new Rect(left, 0, Math.Max(width - left - right, 0), height);
