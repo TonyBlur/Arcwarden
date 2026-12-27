@@ -18,7 +18,7 @@ internal static class PanelMotion
             ActiveTabTransitions.Remove(element);
         }
 
-        if (!new UISettings().AnimationsEnabled)
+        if (!SystemMotion.AnimationsEnabled)
         {
             element.RenderTransform = null;
             element.Opacity = 1;
@@ -79,7 +79,7 @@ internal static class PanelMotion
             return;
         }
 
-        if (new UISettings().AnimationsEnabled) element.Opacity = 0;
+        if (SystemMotion.AnimationsEnabled) element.Opacity = 0;
         element.Loaded += Enter;
         element.Unloaded += Cleanup;
         void Enter(object sender, RoutedEventArgs args)
@@ -98,7 +98,7 @@ internal static class PanelMotion
 
     public static Storyboard? Play(FrameworkElement element, bool showing, bool horizontal, Action? completed = null)
     {
-        if (!new UISettings().AnimationsEnabled)
+        if (!SystemMotion.AnimationsEnabled)
         {
             element.RenderTransform = null;
             element.Opacity = showing ? 1 : 0;

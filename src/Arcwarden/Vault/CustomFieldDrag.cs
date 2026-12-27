@@ -115,7 +115,6 @@ internal sealed class CustomFieldDrag
 
         var gap = container.Spacing;
         var transform = new TranslateTransform();
-        var ui = new UISettings();
         var drag = new ActiveDrag
         {
             Handle = handle,
@@ -141,7 +140,7 @@ internal sealed class CustomFieldDrag
         source.Background = new SolidColorBrush(source.ActualTheme == ElementTheme.Light
             ? Windows.UI.Color.FromArgb(255, 249, 249, 249)
             : Windows.UI.Color.FromArgb(255, 44, 44, 44));
-        source.BorderBrush = new SolidColorBrush(ui.GetColorValue(UIColorType.Accent));
+        source.BorderBrush = new SolidColorBrush(SystemMotion.AccentColor);
         source.BorderThickness = new Thickness(1.5);
         Canvas.SetZIndex(source, 100);
 
@@ -282,7 +281,7 @@ internal sealed class CustomFieldDrag
         if (target == drag.TargetIndex) return;
         drag.TargetIndex = target;
 
-        var animate = new UISettings().AnimationsEnabled;
+        var animate = SystemMotion.AnimationsEnabled;
         var shift = origin.Height + drag.Gap;
         for (var i = 0; i < drag.Slots.Count; i++)
         {

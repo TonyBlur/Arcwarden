@@ -140,7 +140,7 @@ internal sealed partial class VaultWindow
             var fraction = shownWidth <= actionWidth ? 1 : (actionWidth - compactWidth) / (shownWidth - compactWidth);
             var initial = buttons.Select(item => (item.Button.Width, item.Label.Width, item.Label.Opacity, item.Content.Spacing)).ToArray();
             Stop();
-            var transition = wasMeasured && new UISettings().AnimationsEnabled
+            var transition = wasMeasured && SystemMotion.AnimationsEnabled
                 ? new Storyboard { FillBehavior = FillBehavior.Stop } : null;
             for (var index = 0; index < buttons.Length; index++)
             {

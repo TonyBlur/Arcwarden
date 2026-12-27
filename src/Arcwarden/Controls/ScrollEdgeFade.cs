@@ -7,7 +7,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
-using Windows.UI.ViewManagement;
 
 namespace Arcwarden;
 
@@ -57,6 +56,8 @@ internal sealed class ScrollEdgeFade : IDisposable
     private readonly RectangleGeometry _clip = new();
     private ContainerVisual? _overlay;
     private long _extentToken;
+    private long _paneOpenToken;
+    private bool _layoutSubscribed;
     private bool _disposed;
 
     private ScrollEdgeFade(Border anchor, FrameworkElement root)
@@ -65,6 +66,7 @@ internal sealed class ScrollEdgeFade : IDisposable
         _root = root;
         _bottom = new Edge(this, top: false);
         _top = new Edge(this, top: true);
+        _layoutSubscribed = true;
         root.LayoutUpdated += Layout;
         Layout(null, EventArgs.Empty);
     }
@@ -80,14 +82,26 @@ internal sealed class ScrollEdgeFade : IDisposable
             if (_host is null) { _scroller = null; return; }
             _originalClip = _host.Clip;
             _scroller.ViewChanged += ViewChanged;
+            _scroller.SizeChanged += SizeChanged;
+            _anchor.SizeChanged += SizeChanged;
             _extentToken = _scroller.RegisterPropertyChangedCallback(ScrollViewer.ScrollableHeightProperty, (_, _) => Update());
-            if (_root is NavigationView navigation && Find<FrameworkElement>(navigation, "VisualItemsSeparator") is { } separator)
-            { separator.Opacity = 0; separator.Height = 0; separator.Margin = new Thickness(0); }
+            if (_root is NavigationView navigation)
+            {
+                _paneOpenToken = navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => Update());
+                if (Find<FrameworkElement>(navigation, "VisualItemsSeparator") is { } separator)
+                { separator.Opacity = 0; separator.Height = 0; separator.Margin = new Thickness(0); }
+            }
+            if (_layoutSubscribed)
+            {
+                _layoutSubscribed = false;
+                _root.LayoutUpdated -= Layout;
+            }
         }
         Update();
     }
 
     private void ViewChanged(object? sender, ScrollViewerViewChangedEventArgs args) => Update();
+    private void SizeChanged(object sender, SizeChangedEventArgs args) => Update();
 
     private void Update()
     {
@@ -142,12 +156,20 @@ internal sealed class ScrollEdgeFade : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _root.LayoutUpdated -= Layout;
+        if (_layoutSubscribed)
+        {
+            _layoutSubscribed = false;
+            _root.LayoutUpdated -= Layout;
+        }
         if (_scroller is not null)
         {
             _scroller.ViewChanged -= ViewChanged;
+            _scroller.SizeChanged -= SizeChanged;
+            _anchor.SizeChanged -= SizeChanged;
             _scroller.UnregisterPropertyChangedCallback(ScrollViewer.ScrollableHeightProperty, _extentToken);
         }
+        if (_paneOpenToken != 0 && _root is NavigationView navigation)
+            navigation.UnregisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, _paneOpenToken);
         _top.Dispose();
         _bottom.Dispose();
         UpdateClip();
@@ -188,7 +210,7 @@ internal sealed class ScrollEdgeFade : IDisposable
             IsActive = true;
             _visual.IsVisible = true;
             var color = wanted ? Colors.Transparent : Colors.White;
-            if (!new UISettings().AnimationsEnabled)
+            if (!SystemMotion.AnimationsEnabled)
             {
                 _edgeStop!.StopAnimation("Color");
                 _edgeStop.Color = color;

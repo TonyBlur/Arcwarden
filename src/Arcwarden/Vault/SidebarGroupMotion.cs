@@ -87,7 +87,7 @@ internal sealed class SidebarGroupMotion
         var fromHeight = wasAnimating ? children.Clip?.Rect.Height ?? 0 : expanding ? 0 : SlotHeight(children);
         var fromOpacity = wasAnimating ? children.Opacity : expanding ? 0 : 1;
         StopMotion();
-        if (!new UISettings().AnimationsEnabled || !InOpenPane(_item))
+        if (!SystemMotion.AnimationsEnabled || !InOpenPane(_item))
         {
             Reset();
             return;

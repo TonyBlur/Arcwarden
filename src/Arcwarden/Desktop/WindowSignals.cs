@@ -101,7 +101,8 @@ internal sealed partial class WindowSignals : IDisposable
             return true;
         }
         var next = _hotkey == FirstHotkey ? FirstHotkey + 1 : FirstHotkey;
-        if (!_attached || !shortcut.IsValid() || !RegisterHotKey(_window, next, shortcut.Modifiers | NoRepeat, shortcut.Key))
+        if (!_attached || !shortcut.IsValid() || shortcut == _paletteShortcut
+            || !RegisterHotKey(_window, next, shortcut.Modifiers | NoRepeat, shortcut.Key))
             return false;
         if (_hotkey != 0) _ = UnregisterHotKey(_window, _hotkey);
         _shortcut = shortcut;
@@ -156,8 +157,10 @@ internal sealed partial class WindowSignals : IDisposable
 
     private nint ProcessMessage(nint hwnd, uint message, nuint wparam, nint lparam, nuint id, nuint data)
     {
-        if (message == HotkeyMessage && _hotkey != 0 && wparam == (nuint)_hotkey) HotkeyPressed?.Invoke();
-        if (message == HotkeyMessage && _paletteHotkey != 0 && wparam == (nuint)_paletteHotkey) CommandPalettePressed?.Invoke();
+        if (message == HotkeyMessage && _hotkey != 0 && wparam == (nuint)_hotkey)
+            _dispatcher.TryEnqueue(() => { if (!_disposed) HotkeyPressed?.Invoke(); });
+        if (message == HotkeyMessage && _paletteHotkey != 0 && wparam == (nuint)_paletteHotkey)
+            _dispatcher.TryEnqueue(() => { if (!_disposed) CommandPalettePressed?.Invoke(); });
         if (message == SessionMessage && wparam == SessionLock) DeviceTimeout?.Invoke(SessionTimeoutSettings.WhenSystemLocks);
         if (message == PowerMessage) OnPowerMessage(wparam, lparam);
         return DefSubclassProc(hwnd, message, wparam, lparam);

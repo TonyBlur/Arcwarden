@@ -156,27 +156,89 @@ internal sealed partial class VaultWindow
     private sealed class CaptionInsets
     {
         private static readonly ConditionalWeakTable<Border, CaptionInsets> Guards = new();
+        private readonly Border _anchor;
         private AppWindow? _window;
+        private Grid? _layoutRoot;
+        private bool _waitingForLayout;
 
         public static void Attach(Border anchor, AppWindow? window) =>
-            Guards.GetValue(anchor, static element => new CaptionInsets(element))._window = window;
+            Guards.GetValue(anchor, static element => new CaptionInsets(element)).Bind(window);
 
         private CaptionInsets(Border anchor)
         {
-            anchor.LayoutUpdated += (_, _) =>
+            _anchor = anchor;
+            anchor.Loaded += (_, _) => EnsureApplied();
+            anchor.SizeChanged += (_, _) => Apply();
+            anchor.Unloaded += (_, _) => Detach();
+        }
+
+        private void Bind(AppWindow? window)
+        {
+            if (!ReferenceEquals(_window, window))
             {
-                // The template presenter can be projected as a base type in Native AOT.
-                if (_window is null || !anchor.IsLoaded || anchor.XamlRoot is not { } xaml
-                    || VisualTreeHelper.GetParent(anchor) is not { } header
+                if (_window is not null) _window.Changed -= OnWindowChanged;
+                _window = window;
+                if (_window is not null && _anchor.IsLoaded) _window.Changed += OnWindowChanged;
+            }
+            EnsureApplied();
+        }
+
+        private void EnsureApplied()
+        {
+            if (!_anchor.IsLoaded) return;
+            if (_window is not null)
+            {
+                _window.Changed -= OnWindowChanged;
+                _window.Changed += OnWindowChanged;
+            }
+            if (Apply() || _waitingForLayout) return;
+            _waitingForLayout = true;
+            _anchor.LayoutUpdated += OnFirstLayout;
+        }
+
+        private void OnFirstLayout(object? sender, object args)
+        {
+            if (!_anchor.IsLoaded || Apply())
+            {
+                _waitingForLayout = false;
+                _anchor.LayoutUpdated -= OnFirstLayout;
+            }
+        }
+
+        private void OnWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+        {
+            if (args.DidSizeChange || args.DidPresenterChange) Apply();
+        }
+
+        private bool Apply()
+        {
+            // The template presenter can be projected as a base type in Native AOT.
+            if (_window is null || !_anchor.IsLoaded || _anchor.XamlRoot is not { } xaml) return false;
+            if (_layoutRoot is null)
+            {
+                if (VisualTreeHelper.GetParent(_anchor) is not { } header
                     || VisualTreeHelper.GetParent(header) is not Grid { Name: "PART_LayoutRoot" } layout
-                    || layout.ColumnDefinitions.Count < 3) return;
-                var inset = _window.TitleBar.RightInset / xaml.RasterizationScale;
-                if (inset <= 0) inset = 144;
-                // AppWindow reports physical pixels; the TitleBar template measures in DIPs.
-                var padding = layout.ColumnDefinitions[^1];
-                if (!padding.Width.IsAbsolute || Math.Abs(padding.Width.Value - inset) > 0.5)
-                    padding.Width = new GridLength(inset);
-            };
+                    || layout.ColumnDefinitions.Count < 3) return false;
+                _layoutRoot = layout;
+            }
+            var inset = _window.TitleBar.RightInset / xaml.RasterizationScale;
+            if (inset <= 0) inset = 144;
+            // AppWindow reports physical pixels; the TitleBar template measures in DIPs.
+            var padding = _layoutRoot.ColumnDefinitions[^1];
+            if (!padding.Width.IsAbsolute || Math.Abs(padding.Width.Value - inset) > 0.5)
+                padding.Width = new GridLength(inset);
+            return true;
+        }
+
+        private void Detach()
+        {
+            if (_waitingForLayout)
+            {
+                _waitingForLayout = false;
+                _anchor.LayoutUpdated -= OnFirstLayout;
+            }
+            if (_window is not null) _window.Changed -= OnWindowChanged;
+            _layoutRoot = null;
         }
     }
 

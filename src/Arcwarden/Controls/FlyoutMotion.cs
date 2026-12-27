@@ -107,7 +107,7 @@ internal sealed partial class FlyoutMotion
             args.Cancel = true;
             return;
         }
-        if (!new UISettings().AnimationsEnabled) return;
+        if (!SystemMotion.AnimationsEnabled) return;
 
         var target = ResolveTarget();
         if (target is null || !target.IsLoaded || target.XamlRoot is null) return;

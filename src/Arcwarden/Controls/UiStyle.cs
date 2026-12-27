@@ -99,6 +99,20 @@ internal static class UiStyle
         }
     }
 
+    internal static GridElement FadeScrollList(Element content, double? maxHeight = null)
+    {
+        var scroller = (ScrollViewer(content) with
+        {
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        }).HorizontalContentAlignment(HorizontalAlignment.Stretch);
+        if (maxHeight is { } limit) scroller = scroller.MaxHeight(limit);
+        return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+            Border(scroller).Grid(row: 0, column: 0),
+            Border(null).Set(ScrollEdgeFade.AttachList).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0));
+    }
+
     internal static readonly Lazy<Style> CriticalActionStyle = new(() => (Style)XamlReader.Load("""
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button"
                BasedOn="{StaticResource DefaultButtonStyle}">

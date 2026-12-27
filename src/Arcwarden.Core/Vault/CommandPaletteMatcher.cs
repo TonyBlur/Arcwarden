@@ -6,41 +6,31 @@ public static class CommandPaletteMatcher
     {
         if (string.IsNullOrWhiteSpace(query)) return 1;
         var tokens = query.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (tokens.Length == 0) return 1;
-
-        var total = 0;
-        foreach (var token in tokens)
-        {
-            var tokenScore = ScoreToken(token, primary, secondary, keywords);
-            if (tokenScore == 0) return 0;
-            total += tokenScore;
-        }
-        return total / tokens.Length;
+        return tokens.Length == 0 ? 1 : ScoreTokens(tokens, primary, secondary, keywords, null);
     }
 
     public static VaultItem[] RankVaultItems(IReadOnlyList<VaultItem> items, string query, int maxResults = 10)
     {
         if (items.Count == 0 || maxResults <= 0) return [];
         var trimmed = query.Trim();
-        var ranked = new List<(VaultItem Item, int Score)>();
+        var tokens = trimmed.Length == 0
+            ? []
+            : trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var ranked = new List<(VaultItem Item, int Score)>(Math.Min(items.Count, maxResults * 2));
 
         foreach (var item in items)
         {
             if (item.IsDeleted) continue;
-            if (trimmed.Length == 0)
+            if (tokens.Length == 0)
             {
                 if (item.Favorite) ranked.Add((item, 100));
                 continue;
             }
-            var secondary = item.UserName;
-            var keywords = item.OrganizationName is { Length: > 0 } org
-                ? $"{item.Website} {org}"
-                : item.Website;
-            var score = MatchScore(trimmed, item.Name, secondary, keywords);
+            var score = ScoreTokens(tokens, item.Name, item.UserName, item.Website, item.OrganizationName);
             if (score > 0) ranked.Add((item, score + (item.Favorite ? 5 : 0)));
         }
 
-        if (trimmed.Length == 0 && ranked.Count < maxResults)
+        if (tokens.Length == 0 && ranked.Count < maxResults)
         {
             foreach (var item in items)
             {
@@ -65,7 +55,19 @@ public static class CommandPaletteMatcher
         return result;
     }
 
-    private static int ScoreToken(string token, string primary, string? secondary, string? keywords)
+    private static int ScoreTokens(string[] tokens, string primary, string? secondary, string? keywordA, string? keywordB)
+    {
+        var total = 0;
+        foreach (var token in tokens)
+        {
+            var tokenScore = ScoreToken(token, primary, secondary, keywordA, keywordB);
+            if (tokenScore == 0) return 0;
+            total += tokenScore;
+        }
+        return total / tokens.Length;
+    }
+
+    private static int ScoreToken(string token, string primary, string? secondary, string? keywordA, string? keywordB)
     {
         if (!string.IsNullOrEmpty(primary))
         {
@@ -81,11 +83,16 @@ public static class CommandPaletteMatcher
             if (idx >= 0) return 50;
             if (ChinesePinyin.ContainsInitials(secondary, token)) return 48;
         }
-        if (!string.IsNullOrEmpty(keywords))
-        {
-            if (keywords.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0) return 40;
-            if (ChinesePinyin.ContainsInitials(keywords, token)) return 38;
-        }
+        var kwScore = ScoreKeyword(token, keywordA);
+        if (kwScore > 0) return kwScore;
+        return ScoreKeyword(token, keywordB);
+    }
+
+    private static int ScoreKeyword(string token, string? keyword)
+    {
+        if (string.IsNullOrEmpty(keyword)) return 0;
+        if (keyword.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0) return 40;
+        if (ChinesePinyin.ContainsInitials(keyword, token)) return 38;
         return 0;
     }
 

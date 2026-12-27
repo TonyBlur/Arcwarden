@@ -147,7 +147,6 @@ internal sealed class SidebarDrag
         var minDeltaY = first.BaseTop - sourceSlot.BaseTop - 6;
         var maxDeltaY = (last.BaseTop + last.Height) - (sourceSlot.BaseTop + sourceSlot.Height) + 6;
 
-        var ui = new UISettings();
         var transform = new TranslateTransform();
         var drag = new ActiveDrag
         {
@@ -167,7 +166,7 @@ internal sealed class SidebarDrag
             PreviousBackground = source.Background,
             PreviousBrush = source.BorderBrush,
             PreviousThickness = source.BorderThickness,
-            AnimationsEnabled = ui.AnimationsEnabled,
+            AnimationsEnabled = SystemMotion.AnimationsEnabled,
             TargetIndex = originIndex,
             Position = origin,
         };
@@ -177,7 +176,7 @@ internal sealed class SidebarDrag
         source.Background = new SolidColorBrush(source.ActualTheme == ElementTheme.Light
             ? Windows.UI.Color.FromArgb(255, 249, 249, 249)
             : Windows.UI.Color.FromArgb(255, 44, 44, 44));
-        source.BorderBrush = new SolidColorBrush(ui.GetColorValue(UIColorType.Accent));
+        source.BorderBrush = new SolidColorBrush(SystemMotion.AccentColor);
         source.BorderThickness = new Thickness(1.5);
         Canvas.SetZIndex(source, 100);
 

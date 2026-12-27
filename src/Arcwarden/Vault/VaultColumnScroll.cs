@@ -119,7 +119,7 @@ internal sealed class VaultColumnScroll
         args.Handled = true;
         if (Math.Abs(desired - _offset) <= 0.1 && Math.Abs(desired - _targetOffset) <= 0.1) return true;
 
-        if (horizontalWheel || !new UISettings().AnimationsEnabled)
+        if (horizontalWheel || !SystemMotion.AnimationsEnabled)
         {
             SetOffsetImmediate(desired);
             return true;
@@ -414,7 +414,7 @@ internal sealed class VaultColumnScroll
                 IsActive = true;
                 _visual.IsVisible = true;
                 var color = wanted ? Colors.Transparent : Colors.White;
-                if (!new UISettings().AnimationsEnabled)
+                if (!SystemMotion.AnimationsEnabled)
                 {
                     _edgeStop!.StopAnimation("Color");
                     _edgeStop.Color = color;

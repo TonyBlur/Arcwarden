@@ -78,7 +78,11 @@ internal sealed partial class VaultWindow
             {
                 void OnChanged() => window?.NativeWindow.DispatcherQueue.TryEnqueue(() => setTick(++tickRef.Current));
                 hub.Changed += OnChanged;
-                return () => hub.Changed -= OnChanged;
+                return () =>
+                {
+                    hub.Changed -= OnChanged;
+                    rowElementsRef.Current.Clear();
+                };
             }, []);
 
             UseEffect(() =>
@@ -106,6 +110,34 @@ internal sealed partial class VaultWindow
             var resolvedVault = UseMemo(() =>
                 activeSession is null ? null : snap!.Vault ?? activeSession.ReadItemsForDisplay(),
                 snap?.Vault ?? (object)"on-demand", activeSession ?? (object)"locked", activeSession?.Revision ?? -1);
+
+            var trimmedStart = query.TrimStart();
+            var isCommandPrefix = trimmedStart.StartsWith('>');
+            var isCodesPrefix = trimmedStart.StartsWith('@');
+            var isSettingsPrefix = trimmedStart.StartsWith('/');
+            var filterText = (isCommandPrefix || isCodesPrefix || isSettingsPrefix)
+                ? trimmedStart[1..].Trim()
+                : query.Trim();
+
+            var hasCodes = UseMemo(() =>
+                resolvedVault?.Items.Any(item => item.HasTotp && !item.IsDeleted) == true,
+                resolvedVault ?? (object)"no-vault");
+
+            var matchedItems = UseMemo(() =>
+                resolvedVault is null || isCommandPrefix || isCodesPrefix || isSettingsPrefix
+                    ? []
+                    : CommandPaletteMatcher.RankVaultItems(resolvedVault.Items, filterText, maxResults: filterText.Length == 0 ? 6 : 12),
+                resolvedVault ?? (object)"no-vault", filterText, isCommandPrefix, isCodesPrefix, isSettingsPrefix);
+
+            var liveTotpItems = UseMemo(() =>
+                resolvedVault is null || !isCodesPrefix
+                    ? null
+                    : resolvedVault.Items
+                        .Where(item => item.HasTotp && !item.IsDeleted)
+                        .Where(item => string.IsNullOrEmpty(filterText)
+                            || CommandPaletteMatcher.MatchScore(filterText, item.Name, item.UserName, item.Website) > 0)
+                        .ToArray(),
+                resolvedVault ?? (object)"no-vault", filterText, isCodesPrefix);
 
             var alwaysOnTop = snap?.Preferences.CommandPaletteAlwaysOnTop ?? false;
             var autoClose = snap?.Preferences.CommandPaletteAutoClose ?? true;
@@ -319,18 +351,9 @@ internal sealed partial class VaultWindow
                 }
                 else
                 {
-                    var trimmedStart = query.TrimStart();
-                    var isCommandPrefix = trimmedStart.StartsWith('>');
-                    var isCodesPrefix = trimmedStart.StartsWith('@');
-                    var isSettingsPrefix = trimmedStart.StartsWith('/');
-                    var filterText = (isCommandPrefix || isCodesPrefix || isSettingsPrefix)
-                        ? trimmedStart[1..].Trim()
-                        : query.Trim();
-
                     var canCreateLogin = !snap.Busy && !session.IsOffline
                         && (session.CanWriteLegacyActions || session.CanCreatePersonalBlobItems
                             || vault.Collections.Any(folder => folder.CanAddItems));
-                    var hasCodes = vault.Items.Any(item => item.HasTotp && !item.IsDeleted);
 
                     var commands = new List<PaletteCommand>();
                     if (canCreateLogin)
@@ -375,15 +398,10 @@ internal sealed partial class VaultWindow
                     }));
 
                     var rows = new List<PaletteRow>(18);
-                    VaultItem[]? liveTotpItems = null;
 
                     if (isCodesPrefix)
                     {
-                        liveTotpItems = vault.Items
-                            .Where(item => item.HasTotp && !item.IsDeleted)
-                            .Where(item => string.IsNullOrEmpty(filterText)
-                                || CommandPaletteMatcher.MatchScore(filterText, item.Name, item.UserName, item.Website) > 0)
-                            .ToArray();
+                        // Rendered via liveTotpItems below.
                     }
                     else if (isSettingsPrefix)
                     {
@@ -448,8 +466,6 @@ internal sealed partial class VaultWindow
                             .Take(filterText.Length == 0 ? 7 : 5)
                             .ToArray();
 
-                        var matchedItems = CommandPaletteMatcher.RankVaultItems(vault.Items, filterText, maxResults: filterText.Length == 0 ? 6 : 12);
-
                         void AddItems()
                         {
                             foreach (var item in matchedItems)
@@ -477,6 +493,12 @@ internal sealed partial class VaultWindow
                     var activeArray = rows.ToArray();
                     activeRowsRef.Current = activeArray;
                     selectedRef.Current = safeIndex;
+                    if (rowElementsRef.Current.Count > activeArray.Length)
+                    {
+                        var liveKeys = activeArray.Select(r => r.Key).ToHashSet(StringComparer.Ordinal);
+                        foreach (var stale in rowElementsRef.Current.Keys.Where(k => !liveKeys.Contains(k)).ToArray())
+                            rowElementsRef.Current.Remove(stale);
+                    }
 
                     void ScrollSelectionIntoView(int targetIndex)
                     {
@@ -651,15 +673,17 @@ internal sealed partial class VaultWindow
                     {
                         listArea = liveTotpItems.Length == 0
                             ? EmptyState("\uE916", t.Get("VerificationCodes.EmptyTitle"), t.Get("VerificationCodes.Empty")).VAlign(VerticalAlignment.Top)
-                            : ScrollView(VStack(4, liveTotpItems.Select(item =>
+                            : FadeScrollList(VStack(4, liveTotpItems.Select(item =>
                                 VerificationCodeCard(t, session, item, CopyLocal, account,
-                                    open: () => snap.OpenItemPopout(item.Id, false)).WithKey($"totp:{item.Id:N}")).ToArray()).Padding(0, 0, 8, 0));
+                                    open: () => snap.OpenItemPopout(item.Id, false)).WithKey($"totp:{item.Id:N}")).ToArray())
+                                .Padding(0, 0, 8, 0)).WithKey("palette-codes-scroll");
                     }
                     else
                     {
                         listArea = rows.Count == 0
                             ? Surface(Description(t.Get("CommandPalette.NoResults")).HAlign(HorizontalAlignment.Center), 16)
-                            : ScrollView(VStack(3, rows.Select(RenderRow).ToArray()).Padding(0, 0, 8, 0));
+                            : FadeScrollList(VStack(3, rows.Select(RenderRow).ToArray())
+                                .Padding(0, 0, 8, 0)).WithKey("palette-rows-scroll");
                     }
 
                     mainContent = Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Auto, GridSize.Auto, GridSize.Star(), GridSize.Auto],

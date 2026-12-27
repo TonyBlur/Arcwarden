@@ -137,7 +137,7 @@ internal sealed partial class TrayContextMenu : IDisposable
             SetSolidBackground(menu);
         }
 
-        var animate = new UISettings().AnimationsEnabled;
+        var animate = SystemMotion.AnimationsEnabled;
         window.Title = t.Get("Tray.ArcwardenTrayMenu");
         window.Content = menu;
         var placement = MeasurePlacement(window, menu, cursor, moveToDisplay: true, applyPosition: !animate);
@@ -176,7 +176,7 @@ internal sealed partial class TrayContextMenu : IDisposable
         if (_state == MenuState.Hidden || _window is null) return;
         UnhookOutsideClicks();
         if (_window.Content is UIElement content) content.IsHitTestVisible = false;
-        if (immediate || !new UISettings().AnimationsEnabled)
+        if (immediate || !SystemMotion.AnimationsEnabled)
         {
             StopMotion();
             _state = MenuState.Hidden;
@@ -448,7 +448,7 @@ internal sealed partial class TrayContextMenu : IDisposable
     private static void SetSolidBackground(Panel menu)
     {
         var color = new AccessibilitySettings().HighContrast
-            ? new UISettings().GetColorValue(UIColorType.Background)
+            ? SystemMotion.BackgroundColor
             : menu.ActualTheme == ElementTheme.Dark ? Microsoft.UI.ColorHelper.FromArgb(255, 38, 38, 38)
             : Microsoft.UI.ColorHelper.FromArgb(255, 250, 250, 250);
         menu.Background = new SolidColorBrush(color);
