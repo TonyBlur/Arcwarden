@@ -47,14 +47,29 @@ internal sealed record Preferences
     public int SessionTimeoutMinutes { get; init; } = DefaultTimeout;
     public int CustomTimeoutMinutes { get; init; } = DefaultTimeout;
     public TimeoutAction SessionTimeoutAction { get; init; }
+    internal static readonly LockShortcut DefaultOpenWindowShortcut = new(Modifiers: 2 | 4, Key: 0x41);
     internal static readonly LockShortcut DefaultCommandPaletteShortcut = new(Modifiers: 2 | 4, Key: 0x20);
+    internal static readonly LockShortcut DefaultQuickLockShortcut = new(Modifiers: 2 | 4, Key: 0x4C);
 
-    public LockShortcut? QuickLockShortcut { get; init; }
+    public LockShortcut? OpenWindowShortcut { get; init; } = DefaultOpenWindowShortcut;
+    public bool OpenWindowShortcutDisabled { get; init; }
+    public LockShortcut? QuickLockShortcut { get; init; } = DefaultQuickLockShortcut;
+    public bool QuickLockShortcutDisabled { get; init; }
     public bool CommandPaletteEnabled { get; init; } = true;
     public LockShortcut? CommandPaletteShortcut { get; init; } = DefaultCommandPaletteShortcut;
     public bool CommandPaletteShortcutDisabled { get; init; }
     public bool CommandPaletteAlwaysOnTop { get; init; } = true;
     public bool CommandPaletteAutoClose { get; init; } = true;
+
+    [JsonIgnore]
+    internal LockShortcut? EffectiveOpenWindowShortcut =>
+        OpenWindowShortcutDisabled ? null
+        : OpenWindowShortcut?.IsValid() == true ? OpenWindowShortcut : DefaultOpenWindowShortcut;
+
+    [JsonIgnore]
+    internal LockShortcut? EffectiveQuickLockShortcut =>
+        QuickLockShortcutDisabled ? null
+        : QuickLockShortcut?.IsValid() == true ? QuickLockShortcut : DefaultQuickLockShortcut;
 
     [JsonIgnore]
     internal LockShortcut? EffectiveCommandPaletteShortcut =>
@@ -142,7 +157,12 @@ internal sealed record Preferences
                     SessionTimeoutMinutes = DefaultTimeout,
                     CustomTimeoutMinutes = DefaultTimeout,
                     SessionTimeoutAction = TimeoutAction.Lock,
-                    QuickLockShortcut = saved.QuickLockShortcut?.IsValid() == true ? saved.QuickLockShortcut : null,
+                    OpenWindowShortcut = saved.OpenWindowShortcutDisabled ? null
+                        : saved.OpenWindowShortcut?.IsValid() == true ? saved.OpenWindowShortcut : DefaultOpenWindowShortcut,
+                    OpenWindowShortcutDisabled = saved.OpenWindowShortcutDisabled,
+                    QuickLockShortcut = saved.QuickLockShortcutDisabled ? null
+                        : saved.QuickLockShortcut?.IsValid() == true ? saved.QuickLockShortcut : DefaultQuickLockShortcut,
+                    QuickLockShortcutDisabled = saved.QuickLockShortcutDisabled,
                     CommandPaletteEnabled = saved.CommandPaletteEnabled,
                     CommandPaletteShortcut = saved.CommandPaletteShortcutDisabled ? null
                         : saved.CommandPaletteShortcut?.IsValid() == true ? saved.CommandPaletteShortcut : DefaultCommandPaletteShortcut,

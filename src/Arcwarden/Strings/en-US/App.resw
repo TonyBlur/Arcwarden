@@ -3495,5 +3495,8 @@
   <data name="CommandPalette.StatusOn" xml:space="preserve"><value>On</value></data>
   <data name="Settings.CommandPaletteEnabled" xml:space="preserve"><value>Enable command palette</value></data>
   <data name="Settings.CommandPaletteEnabledHint" xml:space="preserve"><value>Turn off to disable the floating command palette, unregister its global hotkey, and reduce background resource usage.</value></data>
+  <data name="Settings.OpenWindowShortcut" xml:space="preserve"><value>Open Arcwarden shortcut</value></data>
+  <data name="Settings.OpenWindowShortcutHint" xml:space="preserve"><value>Bring Arcwarden to the foreground from any app, even while hidden in the tray.</value></data>
+  <data name="Shortcuts.AutoDisabledOnConflict" xml:space="preserve"><value>Disabled conflicting global shortcut: {0}. Choose another combination in Settings.</value></data>
   <data name="CommandPalette.StatusOff" xml:space="preserve"><value>Off</value></data>
 </root>

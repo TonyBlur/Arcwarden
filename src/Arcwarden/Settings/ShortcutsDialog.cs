@@ -26,9 +26,12 @@ internal sealed partial class VaultWindow
         return accent ? pill.AccentButton() : pill;
     }
 
-    private static ContentDialogElement ShortcutsDialog(UiText t, bool commandPaletteEnabled, string[]? globalPaletteKeyParts, ElementTheme theme, Action close)
+    private static ContentDialogElement ShortcutsDialog(UiText t, bool commandPaletteEnabled,
+        string[]? globalOpenKeyParts, string[]? globalPaletteKeyParts, string[]? globalLockKeyParts, ElementTheme theme, Action close)
     {
-        var items = new List<(string Label, string[][] Combos)>(14);
+        var items = new List<(string Label, string[][] Combos)>(15);
+        if (globalOpenKeyParts is { Length: > 0 })
+            items.Add((t.Get("Tray.OpenArcwarden"), [globalOpenKeyParts]));
         if (commandPaletteEnabled)
         {
             string[][] paletteCombos = globalPaletteKeyParts is { Length: > 0 }
@@ -36,12 +39,15 @@ internal sealed partial class VaultWindow
                 : [["Ctrl", "K"]];
             items.Add((t.Get("Shortcuts.CommandPalette"), paletteCombos));
         }
+        string[][] lockCombos = globalLockKeyParts is { Length: > 0 }
+            ? [["Ctrl", "L"], globalLockKeyParts]
+            : [["Ctrl", "L"]];
         (string Label, string[][] Combos)[] coreItems =
         [
             (t.Get("Shortcuts.SearchVault"), [["Ctrl", "F"]]),
             (t.Get("Shortcuts.NewLogin"), [["Ctrl", "N"]]),
             (t.Get("Shortcuts.SyncVault"), [["F5"], ["Ctrl", "Shift", "S"]]),
-            (t.Get("Shortcuts.LockVault"), [["Ctrl", "L"]]),
+            (t.Get("Shortcuts.LockVault"), lockCombos),
             (t.Get("Shortcuts.OpenGenerator"), [["Ctrl", "G"]]),
             (t.Get("Shortcuts.OpenSettings"), [["Ctrl", ","]]),
             (t.Get("Shortcuts.CopyCredentials"), [["Ctrl", "U"], ["Ctrl", "P"], ["Ctrl", "T"]]),

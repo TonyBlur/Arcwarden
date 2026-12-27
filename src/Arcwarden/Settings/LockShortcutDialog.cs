@@ -16,7 +16,7 @@ internal static partial class LockShortcutDialog
     private const uint NoRepeat = 0x4000;
 
     public static async Task<(bool Accepted, LockShortcut? Shortcut)> PromptAsync(Window window, UiText text, LockShortcut? current,
-        string? title = null, LockShortcut? defaultShortcut = null, LockShortcut? otherShortcut = null)
+        string? title = null, LockShortcut? defaultShortcut = null, LockShortcut?[]? otherShortcuts = null)
     {
         if (window.Content is not FrameworkElement root || root.XamlRoot is null) return (false, null);
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
@@ -65,7 +65,7 @@ internal static partial class LockShortcutDialog
         string? DetectConflict(LockShortcut? candidate)
         {
             if (candidate is null) return null;
-            if (otherShortcut is not null && candidate == otherShortcut)
+            if (otherShortcuts is not null && otherShortcuts.Any(other => other is not null && candidate == other))
                 return text.Get("Shortcuts.ConflictArcwarden");
             if (IsReservedSystemShortcut(candidate))
                 return text.Get("Shortcuts.ConflictSystem");

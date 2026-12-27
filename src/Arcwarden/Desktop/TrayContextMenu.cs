@@ -80,23 +80,24 @@ internal sealed partial class TrayContextMenu : IDisposable
         menu.AddHandler(UIElement.PointerWheelChangedEvent,
             new PointerEventHandler((_, args) => args.Handled = true), handledEventsToo: true);
         var commandList = new List<Button>(4);
-        var openItem = Item(t.Get("Tray.OpenArcwarden"), "\uE737", open);
+        var openItem = Item(t.Get("Tray.OpenArcwarden"), "\uE8A7", open,
+            FormatShortcut(preferences.EffectiveOpenWindowShortcut));
         commandList.Add(openItem);
         menu.Children.Add(openItem);
         if (preferences.CommandPaletteEnabled && openCommandPalette is not null)
         {
-            var paletteShortcut = FormatShortcut(preferences.EffectiveCommandPaletteShortcut) ?? "Ctrl+K";
-            var paletteItem = Item(t.Get("CommandPalette.Title"), "\uE945", openCommandPalette, paletteShortcut);
+            var paletteItem = Item(t.Get("CommandPalette.Title"), "\uE945", openCommandPalette,
+                FormatShortcut(preferences.EffectiveCommandPaletteShortcut));
             commandList.Add(paletteItem);
             menu.Children.Add(paletteItem);
         }
-        var lockShortcut = unlocked ? FormatShortcut(preferences.QuickLockShortcut) ?? "Ctrl+L" : null;
+        var lockShortcut = unlocked ? FormatShortcut(preferences.EffectiveQuickLockShortcut) : null;
         var vaultItem = Item(unlocked ? t.Get("Settings.LockVault") : t.Get("Unlock.UnlockVault"),
             unlocked ? "\uE72E" : "\uE785", vaultAction, lockShortcut);
         commandList.Add(vaultItem);
         menu.Children.Add(vaultItem);
         menu.Children.Add(new MenuFlyoutSeparator { IsHitTestVisible = false, IsTabStop = false, Margin = new Thickness(6, 0, 6, 0) });
-        var exitItem = Item(t.Get("Tray.ExitArcwarden"), "\uF3B1", exit, "Ctrl+Q", dismissImmediately: true);
+        var exitItem = Item(t.Get("Tray.ExitArcwarden"), "\uF3B1", exit, shortcut: null, dismissImmediately: true);
         commandList.Add(exitItem);
         menu.Children.Add(exitItem);
         var commands = commandList.ToArray();

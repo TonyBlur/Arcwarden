@@ -320,17 +320,28 @@ internal sealed partial class VaultWindow : Component
                 sshApproval?.Result.TrySetResult(null);
             }
             var paletteEnabledChanged = next.CommandPaletteEnabled != _preferences.CommandPaletteEnabled;
-            _preferences = next;
+            var paletteShortcutConflict = false;
             if (paletteEnabledChanged)
             {
-                if (!next.CommandPaletteEnabled) _auxWindows.ClosePaletteWindow();
-                _ = _signals?.SetCommandPaletteShortcut(next.EffectiveCommandPaletteShortcut);
+                if (!next.CommandPaletteEnabled)
+                {
+                    _auxWindows.ClosePaletteWindow();
+                    _ = _signals?.SetCommandPaletteShortcut(null);
+                }
+                else if (next.EffectiveCommandPaletteShortcut is { } desiredPalette
+                    && _signals is not null && !_signals.SetCommandPaletteShortcut(desiredPalette))
+                {
+                    next = next with { CommandPaletteShortcut = null, CommandPaletteShortcutDisabled = true };
+                    paletteShortcutConflict = true;
+                }
             }
+            _preferences = next;
             _activity.ActiveAccountId = next.ActiveAccountId;
             renderPreferences(next);
             var text = new UiText(next.Language);
             var saved = next.TrySave();
             if (!saved) Notify(text.Get("Vault.ChangeAppliedCouldNotSaveItToThisDevice"), InfoBarSeverity.Error);
+            else if (paletteShortcutConflict) Notify(text.Format("Shortcuts.AutoDisabledOnConflict", text.Get("Settings.CommandPaletteShortcut")), InfoBarSeverity.Warning);
             else if (!preserveNotice) Notify("");
             return saved;
         }
@@ -1560,12 +1571,35 @@ internal sealed partial class VaultWindow : Component
             window.Close();
         }
 
+        void ChangeOpenWindowShortcut() => CrashGuard.Run("VaultWindow.ChangeOpenWindowShortcut", async () =>
+        {
+            if (window is null || _signals is null || !CanChangeSecurity()) return;
+            var epoch = _securityEpoch;
+            var result = await LockShortcutDialog.PromptAsync(window.NativeWindow, t,
+                _preferences.EffectiveOpenWindowShortcut, t.Get("Settings.OpenWindowShortcut"),
+                Preferences.DefaultOpenWindowShortcut,
+                otherShortcuts: [_preferences.EffectiveCommandPaletteShortcut, _preferences.EffectiveQuickLockShortcut]);
+            if (!result.Accepted || epoch != _securityEpoch || !CanChangeSecurity() || _signals is not { } signals) return;
+            if (!signals.SetOpenWindowShortcut(result.Shortcut))
+            {
+                Notify(t.Get("Vault.QuickLockShortcutUnavailable"), InfoBarSeverity.Error);
+                return;
+            }
+            SavePreferences(_preferences with
+            {
+                OpenWindowShortcut = result.Shortcut,
+                OpenWindowShortcutDisabled = result.Shortcut is null,
+            });
+        });
+
         void ChangeShortcut() => CrashGuard.Run("VaultWindow.ChangeShortcut", async () =>
         {
             if (window is null || _signals is null || !CanChangeSecurity()) return;
             var epoch = _securityEpoch;
-            var result = await LockShortcutDialog.PromptAsync(window.NativeWindow, t, _preferences.QuickLockShortcut,
-                otherShortcut: _preferences.EffectiveCommandPaletteShortcut);
+            var result = await LockShortcutDialog.PromptAsync(window.NativeWindow, t,
+                _preferences.EffectiveQuickLockShortcut, t.Get("Settings.QuickLockVault"),
+                Preferences.DefaultQuickLockShortcut,
+                otherShortcuts: [_preferences.EffectiveOpenWindowShortcut, _preferences.EffectiveCommandPaletteShortcut]);
             if (!result.Accepted || epoch != _securityEpoch || !CanChangeSecurity() || _signals is not { } signals) return;
             if (!signals.SetShortcut(result.Shortcut))
             {
@@ -1573,7 +1607,11 @@ internal sealed partial class VaultWindow : Component
                     InfoBarSeverity.Error);
                 return;
             }
-            SavePreferences(_preferences with { QuickLockShortcut = result.Shortcut });
+            SavePreferences(_preferences with
+            {
+                QuickLockShortcut = result.Shortcut,
+                QuickLockShortcutDisabled = result.Shortcut is null,
+            });
         });
 
         void ChangeCommandPaletteShortcut() => CrashGuard.Run("VaultWindow.ChangeCommandPaletteShortcut", async () =>
@@ -1582,7 +1620,8 @@ internal sealed partial class VaultWindow : Component
             var epoch = _securityEpoch;
             var result = await LockShortcutDialog.PromptAsync(window.NativeWindow, t,
                 _preferences.EffectiveCommandPaletteShortcut, t.Get("Settings.CommandPaletteShortcut"),
-                Preferences.DefaultCommandPaletteShortcut, otherShortcut: _preferences.QuickLockShortcut);
+                Preferences.DefaultCommandPaletteShortcut,
+                otherShortcuts: [_preferences.EffectiveOpenWindowShortcut, _preferences.EffectiveQuickLockShortcut]);
             if (!result.Accepted || epoch != _securityEpoch || !CanChangeSecurity() || _signals is not { } signals) return;
             if (!signals.SetCommandPaletteShortcut(result.Shortcut))
             {
@@ -1776,12 +1815,42 @@ internal sealed partial class VaultWindow : Component
             _auxWindows.TrackPaletteWindow(palette);
         }
 
+        var openMainFromHotkey = UseRef<Action>(() => { });
+        openMainFromHotkey.Current = OpenWindow;
+        var togglePaletteFromHotkey = UseRef<Action>(() => { });
+        togglePaletteFromHotkey.Current = () => ToggleCommandPaletteWindow(toggleIfActive: true);
+
         UseEffect(() => window is null ? () => { } : BindWindowSignals(window.NativeWindow, RefreshVault, () =>
         {
             setCapturePolicy((true, capturePolicy.Revision));
             Notify(t.Get("Settings.ScreenCaptureSettingFailed"), InfoBarSeverity.Error);
-        }, () => Notify(t.Get("Vault.TheSavedQuickLockShortcutIsUnavailable"), InfoBarSeverity.Error),
-            LockAll, () => ToggleCommandPaletteWindow(toggleIfActive: true), trigger => CheckSessionTimeout(trigger), () => CheckSessionTimeout()), window ?? (object)"no-window");
+        }, (openWindowFailed, paletteFailed, quickLockFailed) =>
+        {
+            var updated = _preferences;
+            var disabledNames = new List<string>(3);
+            if (openWindowFailed)
+            {
+                updated = updated with { OpenWindowShortcut = null, OpenWindowShortcutDisabled = true };
+                disabledNames.Add(t.Get("Settings.OpenWindowShortcut"));
+            }
+            if (paletteFailed)
+            {
+                updated = updated with { CommandPaletteShortcut = null, CommandPaletteShortcutDisabled = true };
+                disabledNames.Add(t.Get("Settings.CommandPaletteShortcut"));
+            }
+            if (quickLockFailed)
+            {
+                updated = updated with { QuickLockShortcut = null, QuickLockShortcutDisabled = true };
+                disabledNames.Add(t.Get("Settings.QuickLockVault"));
+            }
+            if (updated != _preferences)
+            {
+                PersistPreferences(updated, preserveNotice: true);
+                var sep = t.Culture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "、" : ", ";
+                Notify(t.Format("Shortcuts.AutoDisabledOnConflict", string.Join(sep, disabledNames)), InfoBarSeverity.Warning);
+            }
+        }, () => openMainFromHotkey.Current(), LockAll, () => togglePaletteFromHotkey.Current(),
+            trigger => CheckSessionTimeout(trigger), () => CheckSessionTimeout()), window ?? (object)"no-window");
 
         void SignOutRevokedSession()
         {
@@ -2364,7 +2433,8 @@ internal sealed partial class VaultWindow : Component
                 enabled => { if (CanChangeSecurity()) SavePreferences(_preferences with { SshAgentEnabled = enabled }); },
                 mode => { if (CanChangeSecurity() && _preferences.SshAgentEnabled) SavePreferences(_preferences with { SshAgentPromptMode = mode }); },
                 new SecuritySettings(helloEnabled, helloRestartEnabled, pinEnabled, securityPolicy.BlocksNewPin,
-                    !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangeHelloRestart, ChangePin, ChangeShortcut, ChangeCommandPaletteShortcut,
+                    !vaultBusy, unlocked, _vaultRevision, ChangeHello, ChangeHelloRestart, ChangePin,
+                    ChangeOpenWindowShortcut, ChangeShortcut, ChangeCommandPaletteShortcut,
                     () => setShortcutsDialogOpen(true),
                     accountTimeout, timeoutPolicy, SaveSessionTimeout,
                     capturePolicy.Failed, capturePolicy.Revision, ChangeScreenCapture, () => Navigate(DeviceRequests),
@@ -2665,7 +2735,11 @@ internal sealed partial class VaultWindow : Component
                     }).Set((ContentDialog dialog) => dialog.RequestedTheme = preferences.Theme).WithKey("browser-host-switch")
                 : null,
             shortcutsDialogOpen && unlocked
-                ? ShortcutsDialog(t, preferences.CommandPaletteEnabled, preferences.EffectiveCommandPaletteShortcut?.KeyParts, preferences.Theme,
+                ? ShortcutsDialog(t, preferences.CommandPaletteEnabled,
+                    preferences.EffectiveOpenWindowShortcut?.KeyParts,
+                    preferences.EffectiveCommandPaletteShortcut?.KeyParts,
+                    preferences.EffectiveQuickLockShortcut?.KeyParts,
+                    preferences.Theme,
                     () => setShortcutsDialogOpen(false)).WithKey("shortcuts-dialog")
                 : null,
             confirmReload && unlocked ? (ContentDialog(t.Get("Vault.ReloadTitle"), Description(t.Get("Vault.ReloadConfirmation")),

@@ -35,6 +35,8 @@ Updated 2026-12-27. This is an implementation checklist, not a claim of full par
 
 ## Verification
 
+- On 2026-12-27, Arcwarden 0.50.4 added customizable global shortcuts with defaults for **Open Arcwarden** (`Ctrl+Shift+A`), **Command palette** (`Ctrl+Shift+Space`), and **Quick lock vault** (`Ctrl+Shift+L`), automatic conflict detection and auto-disable on startup or re-enable when a hotkey collides with Windows or another app, global-only shortcut display in the system tray context menu (hiding disabled/unset shortcuts), and restored the `\uE8A7` glyph on **Open Arcwarden** while keeping `\uEE49` on **Open in new window**.
+
 - On 2026-12-27, Arcwarden 0.50.3 deduplicated the **Open in new window** pop-out glyph (`\uEE49`), **Open website** glyph (`\uE8A7`), and **Open Arcwarden** glyph (`\uE737`); added a **Command palette** entry to the system tray context menu whenever the Command palette is enabled; and displayed right-aligned keyboard shortcut hints (`Ctrl+Shift+Space` / `Ctrl+K`, quick-lock / `Ctrl+L`, `Ctrl+Q`) in the tray menu.
 
 - On 2026-12-27, Arcwarden 0.50.2 added an **Enable command palette** toggle under **Settings → Keyboard shortcuts** (`Preferences.CommandPaletteEnabled`) that immediately closes any open Command palette window, unregisters its Win32 global hotkey, hides its TitleBar button and `Ctrl+K` shortcut, omits it from Built-in shortcuts, and avoids per-render `AuxWindowSnapshot` allocations when no auxiliary windows are open.

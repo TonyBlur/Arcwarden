@@ -42,6 +42,7 @@ internal sealed partial class WindowSignals : IDisposable
     private static readonly Guid PowerSavingStatus = new("E00958C0-C213-4ACE-AC77-FECCED2EEEA5");
     private const int FirstHotkey = 0x4257;
     private const int FirstPaletteHotkey = 0x4259;
+    private const int FirstOpenWindowHotkey = 0x425B;
     private const uint NoRepeat = 0x4000;
     private const uint CaptureAllowed = 0;
     private const uint ExcludeFromCapture = 0x11;
@@ -58,8 +59,11 @@ internal sealed partial class WindowSignals : IDisposable
     private LockShortcut? _shortcut;
     private int _paletteHotkey;
     private LockShortcut? _paletteShortcut;
+    private int _openWindowHotkey;
+    private LockShortcut? _openWindowShortcut;
     public event Action? HotkeyPressed;
     public event Action? CommandPalettePressed;
+    public event Action? OpenWindowPressed;
     public event Action<int>? DeviceTimeout;
     public event Action? Resumed;
     public event Action? PowerStateChanged;
@@ -101,7 +105,8 @@ internal sealed partial class WindowSignals : IDisposable
             return true;
         }
         var next = _hotkey == FirstHotkey ? FirstHotkey + 1 : FirstHotkey;
-        if (!_attached || !shortcut.IsValid() || shortcut == _paletteShortcut
+        if (!_attached || !shortcut.IsValid() || shortcut == _paletteShortcut || shortcut == _openWindowShortcut
+            || LockShortcutDialog.IsReservedSystemShortcut(shortcut)
             || !RegisterHotKey(_window, next, shortcut.Modifiers | NoRepeat, shortcut.Key))
             return false;
         if (_hotkey != 0) _ = UnregisterHotKey(_window, _hotkey);
@@ -121,12 +126,34 @@ internal sealed partial class WindowSignals : IDisposable
             return true;
         }
         var next = _paletteHotkey == FirstPaletteHotkey ? FirstPaletteHotkey + 1 : FirstPaletteHotkey;
-        if (!_attached || !shortcut.IsValid() || shortcut == _shortcut
+        if (!_attached || !shortcut.IsValid() || shortcut == _shortcut || shortcut == _openWindowShortcut
+            || LockShortcutDialog.IsReservedSystemShortcut(shortcut)
             || !RegisterHotKey(_window, next, shortcut.Modifiers | NoRepeat, shortcut.Key))
             return false;
         if (_paletteHotkey != 0) _ = UnregisterHotKey(_window, _paletteHotkey);
         _paletteShortcut = shortcut;
         _paletteHotkey = next;
+        return true;
+    }
+
+    public bool SetOpenWindowShortcut(LockShortcut? shortcut)
+    {
+        if (shortcut == _openWindowShortcut) return true;
+        if (shortcut is null)
+        {
+            if (_openWindowHotkey != 0) _ = UnregisterHotKey(_window, _openWindowHotkey);
+            _openWindowShortcut = null;
+            _openWindowHotkey = 0;
+            return true;
+        }
+        var next = _openWindowHotkey == FirstOpenWindowHotkey ? FirstOpenWindowHotkey + 1 : FirstOpenWindowHotkey;
+        if (!_attached || !shortcut.IsValid() || shortcut == _shortcut || shortcut == _paletteShortcut
+            || LockShortcutDialog.IsReservedSystemShortcut(shortcut)
+            || !RegisterHotKey(_window, next, shortcut.Modifiers | NoRepeat, shortcut.Key))
+            return false;
+        if (_openWindowHotkey != 0) _ = UnregisterHotKey(_window, _openWindowHotkey);
+        _openWindowShortcut = shortcut;
+        _openWindowHotkey = next;
         return true;
     }
 
@@ -161,6 +188,8 @@ internal sealed partial class WindowSignals : IDisposable
             _dispatcher.TryEnqueue(() => { if (!_disposed) HotkeyPressed?.Invoke(); });
         if (message == HotkeyMessage && _paletteHotkey != 0 && wparam == (nuint)_paletteHotkey)
             _dispatcher.TryEnqueue(() => { if (!_disposed) CommandPalettePressed?.Invoke(); });
+        if (message == HotkeyMessage && _openWindowHotkey != 0 && wparam == (nuint)_openWindowHotkey)
+            _dispatcher.TryEnqueue(() => { if (!_disposed) OpenWindowPressed?.Invoke(); });
         if (message == SessionMessage && wparam == SessionLock) DeviceTimeout?.Invoke(SessionTimeoutSettings.WhenSystemLocks);
         if (message == PowerMessage) OnPowerMessage(wparam, lparam);
         return DefSubclassProc(hwnd, message, wparam, lparam);
@@ -208,6 +237,7 @@ internal sealed partial class WindowSignals : IDisposable
         _disposed = true;
         SetShortcut(null);
         SetCommandPaletteShortcut(null);
+        SetOpenWindowShortcut(null);
         if (!_attached) return;
         if (HasSessionLockMonitor) _ = WTSUnRegisterSessionNotification(_window);
         if (_powerNotification != 0) _ = UnregisterPowerSettingNotification(_powerNotification);

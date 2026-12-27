@@ -10,17 +10,22 @@ internal sealed partial class VaultWindow
     private WindowEfficiencyMode? _windowEfficiency;
     private static readonly TimeSpan SystemIdleLimit = TimeSpan.FromMinutes(5);
 
-    private Action BindWindowSignals(Window window, Action refresh, Action captureFailed, Action shortcutFailed,
-        Action lockVault, Action openCommandPalette, Action<int> onDeviceTimeout, Action checkTimeout)
+    private Action BindWindowSignals(Window window, Action refresh, Action captureFailed,
+        Action<bool, bool, bool> shortcutConflicts,
+        Action openMainWindow, Action lockVault, Action openCommandPalette, Action<int> onDeviceTimeout, Action checkTimeout)
     {
         var signals = new WindowSignals(window);
         _signals = signals;
         if (!signals.HasSessionLockMonitor) refresh();
         if (!signals.TrySetScreenCaptureAllowed(_preferences.AllowScreenCapture)) captureFailed();
-        if (!signals.SetShortcut(_preferences.QuickLockShortcut)) shortcutFailed();
-        _ = signals.SetCommandPaletteShortcut(_preferences.EffectiveCommandPaletteShortcut);
+        var openWindowFailed = _preferences.EffectiveOpenWindowShortcut is { } openShortcut && !signals.SetOpenWindowShortcut(openShortcut);
+        var paletteFailed = _preferences.EffectiveCommandPaletteShortcut is { } paletteShortcut && !signals.SetCommandPaletteShortcut(paletteShortcut);
+        var quickLockFailed = _preferences.EffectiveQuickLockShortcut is { } lockShortcut && !signals.SetShortcut(lockShortcut);
+        if (openWindowFailed || paletteFailed || quickLockFailed)
+            shortcutConflicts(openWindowFailed, paletteFailed, quickLockFailed);
 
         void Resume() => window.DispatcherQueue.TryEnqueue(() => { if (ReferenceEquals(_signals, signals)) checkTimeout(); });
+        signals.OpenWindowPressed += openMainWindow;
         signals.HotkeyPressed += lockVault;
         signals.CommandPalettePressed += openCommandPalette;
         signals.DeviceTimeout += onDeviceTimeout;
@@ -31,6 +36,7 @@ internal sealed partial class VaultWindow
         {
             _windowEfficiency = null;
             _signals = null;
+            signals.OpenWindowPressed -= openMainWindow;
             signals.HotkeyPressed -= lockVault;
             signals.CommandPalettePressed -= openCommandPalette;
             signals.DeviceTimeout -= onDeviceTimeout;
