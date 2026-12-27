@@ -69,10 +69,16 @@ internal sealed partial class VaultWindow
             Changed?.Invoke();
         }
 
+        public bool HasOpenWindows => _itemWindows.Count > 0 || _paletteWindow is not null;
+
         public void TrackItemWindow(ReactorWindow window)
         {
             _itemWindows.Add(window);
-            window.Closed += (_, _) => _itemWindows.Remove(window);
+            window.Closed += (_, _) =>
+            {
+                _itemWindows.Remove(window);
+                if (!HasOpenWindows) Current = null;
+            };
         }
 
         public void TrackPaletteWindow(ReactorWindow window)
@@ -81,10 +87,20 @@ internal sealed partial class VaultWindow
             window.Closed += (_, _) =>
             {
                 if (ReferenceEquals(_paletteWindow, window)) _paletteWindow = null;
+                if (!HasOpenWindows) Current = null;
             };
         }
 
         public ReactorWindow? PaletteWindow => _paletteWindow;
+
+        public void ClosePaletteWindow()
+        {
+            if (_paletteWindow is not { } palette) return;
+            _paletteWindow = null;
+            try { palette.Close(); }
+            catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            if (!HasOpenWindows) Current = null;
+        }
 
         public void CloseAllItemWindows()
         {
@@ -94,17 +110,13 @@ internal sealed partial class VaultWindow
                 catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
             }
             _itemWindows.Clear();
+            if (!HasOpenWindows) Current = null;
         }
 
         public void CloseAll()
         {
             CloseAllItemWindows();
-            if (_paletteWindow is { } palette)
-            {
-                _paletteWindow = null;
-                try { palette.Close(); }
-                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
-            }
+            ClosePaletteWindow();
         }
     }
 

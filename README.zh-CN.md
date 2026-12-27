@@ -26,7 +26,7 @@ Arcwarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 - **密码健康** — 符合条件的 Bitwarden Premium 账户不仅会在登录详情中看到弱密码和重复密码提示及内联泄露检查按钮，还可在侧栏「工具 → 密码健康」中查看带有**密码库安全评分概览卡**的全局报告，覆盖弱密码、重复密码、不安全网址（`http://`）和已泄露密码；可直接打开网站或在**独立弹出窗口**中一键编辑修复问题项，不打断当前排查进度。支持对单个项目或整个密码库手动检查泄露，也可在设置中按账户开启单个项目的自动检查。发送给 Have I Been Pwned 的查询只包含密码 SHA-1 哈希的前五个十六进制字符。
 - **主密码** — 在「设置 → 安全」中更改受支持的 Bitwarden 或 Vaultwarden 账户主密码，提供本地实时密码强度提示、当前组织策略要求展示以及新主密码的可选泄露检查。现有项目继续使用原加密密钥。保存后，使用新密码联网重新登录。
 - **SSH 代理** — 在「设置 → 连接」中为 Windows OpenSSH 启用 SSH 代理。当前密码库解锁后，可运行 `ssh-add -L` 列出可用密钥。客户端请求 Ed25519 或 RSA SHA-2 签名时，Arcwarden 默认弹窗确认。可在「SSH 授权」中记住指定密钥和范围的授权直到锁定，也可自动允许已验证的请求。启用主密码复验的项目始终要求验证。
-- **密码库搜索、独立命令面板与独立弹出窗口** — 在当前分类内按名称、ID、用户名、主机名、备注或**中文拼音首字母**搜索。以 `>` 开头可使用高级语法，例如 `>login.uris:9443` 或 `>+name:work -name:old`，支持通配符和模糊匹配。通过全局快捷键（默认 `Ctrl+Shift+Space`，可在设置中自定义，即使主窗口隐藏在系统托盘也可呼出）或标题栏快捷按钮打开**独立命令面板窗口**，支持始终置顶，并在面板内直接完成搜索查看/复制凭据、一键生成密码、内嵌生成器、实时验证码、同步、切换账户等操作，无需跳转打断主窗口；查看与编辑面板支持一键弹出为**独立窗口**（含单窗口置顶与锁定时自动关闭）。
+- **密码库搜索、独立命令面板与独立弹出窗口** — 在当前分类内按名称、ID、用户名、主机名、备注或**中文拼音首字母**搜索。以 `>` 开头可使用高级语法，例如 `>login.uris:9443` 或 `>+name:work -name:old`，支持通配符和模糊匹配。通过全局快捷键（默认 `Ctrl+Shift+Space`，可在设置中使用 PowerToys 风格键帽录制器自定义并自动检测系统/应用快捷键冲突，即使主窗口隐藏在系统托盘也可呼出）或标题栏快捷按钮打开**独立命令面板窗口**，支持始终置顶、未置顶失焦自动关闭以及 `>` 指令 / `@` 实时验证码 / `/` 快捷设置等前缀模式，无需跳转主窗口即可完成搜索复制、一键生成密码、内嵌生成器、同步、切换账户等操作；查看与编辑面板支持一键弹出为**独立窗口**（支持单窗口置顶、跟随命令面板置顶层级与锁定时自动关闭）。追求极致轻量的用户也可以在「设置 → 快捷键」中彻底停用命令面板以注销全局热键并减少前后台资源占用。
 - **Windows 集成** — 支持云母、亚克力和纯色背景。保存窗口位置和大小，支持最小 `420×500` DIPs 的 Windows 11 贴靠布局（含 `< 680` DIPs 自动浮层侧栏与 `Ctrl+Shift+C` **紧凑窄栏模式**），支持开机自启动、后台运行、系统托盘菜单以及 Windows 11 任务栏跳转列表（新建登录 / 打开生成器 / 打开设置 / 锁定全部密码库）。侧栏的密码库与工具为同级独立折叠分组，可在设置中选择显示的分类和工具并直接拖拽排序；记住折叠状态，并区分可滚动菜单与固定的账户和设置入口。
 - **安全** — 自定义会话超时条件和锁定或退出登录动作。PIN 和 Windows Hello 按账户保存。应用重启后默认需要主密码解锁；也可在设置中按需开启**重启后直接用 Windows Hello 解锁**（通过 Windows Hello 硬件 `KeyCredentialManager` TPM/NGC 签名 + HKDF-SHA256 + AES-256-GCM + DPAPI 双层保护解锁密钥）。项目可开启再次验证主密码，在查看、编辑或复制前进行验证，关闭访问范围或锁定后撤销授权。
 - **离线访问** — 无需连接服务器，即可用主密码（或已启用的硬件保护 Windows Hello）解锁上次同步的密码库。本地主密码、PIN 或 Windows Hello 解锁后均会立即尝试同步一次，不受定时同步开关影响。连接失败时仍可用只读副本查看、搜索、复制和生成验证码，联网后通过同步恢复连接。本地密码库和会话令牌采用认证加密，密码解锁元数据由 Windows 保护。注销时删除本地缓存。
@@ -100,7 +100,7 @@ Windows CI 会在拉取请求和推送到 main 时构建 x64 解决方案、运�
 
 | 路径 | 内容 |
 | --- | --- |
-| [src/Arcwarden](src/Arcwarden) | 按功能组织的 WinUI 页面。共享样式及弹窗标题在 [Controls](src/Arcwarden/Controls)，Windows API 集成在 [Desktop](src/Arcwarden/Desktop)，翻译资源在 [Strings](src/Arcwarden/Strings)。 |
+| [src/Arcwarden](src/Arcwarden) | 按功能组织的 WinUI 页面。独立次级窗口位于 [Windows](src/Arcwarden/Windows)，共享样式及弹窗标题在 [Controls](src/Arcwarden/Controls)，Windows API 集成在 [Desktop](src/Arcwarden/Desktop)，翻译资源在 [Strings](src/Arcwarden/Strings)。 |
 | [src/Arcwarden.Core](src/Arcwarden.Core) | 协议、加密、密码库操作与存储。[Transfer](src/Arcwarden.Core/Transfer) 管理导入、导出及备份格式。新的文件解析器放在 [Transfer/Importers](src/Arcwarden.Core/Transfer/Importers)。 |
 | [tests/Arcwarden.Core.Tests](tests/Arcwarden.Core.Tests) | 按功能归类的回归测试。合成数据位于 [Fixtures](tests/Arcwarden.Core.Tests/Fixtures)。 |
 | [docs](docs) 和 [scripts](scripts) | 功能覆盖、本地化指南、界面截图及资源检查脚本。 |
@@ -119,6 +119,6 @@ Windows CI 会在拉取请求和推送到 main 时构建 x64 解决方案、运�
 
 ## 许可证与致谢
 
-Arcwarden 采用 [MIT 许可证](LICENSE)，完整第三方许可署名见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md)、[LunrCore](licenses/LunrCore.txt)、[zxcvbn-core](licenses/zxcvbn-core.txt)、[SSH.NET](licenses/SSH.NET.txt)、[System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor) 和 [ASP.NET Core SignalR](https://github.com/dotnet/aspnetcore)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+Arcwarden 采用 [MIT 许可证](LICENSE)，完整第三方许可署名见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md)、[zxcvbn-core](licenses/zxcvbn-core.txt)、[SSH.NET](licenses/SSH.NET.txt)、[System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor) 和 [ASP.NET Core SignalR](https://github.com/dotnet/aspnetcore)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 
 协议和设计参考了 [Bitwarden 桌面客户端](https://github.com/bitwarden/clients)和 [Bitwarden Android](https://github.com/bitwarden/android)。

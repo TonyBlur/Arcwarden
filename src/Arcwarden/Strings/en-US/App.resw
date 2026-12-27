@@ -3493,5 +3493,7 @@
   <data name="CommandPalette.SettingAutoSync" xml:space="preserve"><value>Automatic sync</value></data>
   <data name="CommandPalette.SettingTheme" xml:space="preserve"><value>App theme</value></data>
   <data name="CommandPalette.StatusOn" xml:space="preserve"><value>On</value></data>
+  <data name="Settings.CommandPaletteEnabled" xml:space="preserve"><value>Enable command palette</value></data>
+  <data name="Settings.CommandPaletteEnabledHint" xml:space="preserve"><value>Turn off to disable the floating command palette, unregister its global hotkey, and reduce background resource usage.</value></data>
   <data name="CommandPalette.StatusOff" xml:space="preserve"><value>Off</value></data>
 </root>

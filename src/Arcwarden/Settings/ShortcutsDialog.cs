@@ -26,14 +26,18 @@ internal sealed partial class VaultWindow
         return accent ? pill.AccentButton() : pill;
     }
 
-    private static ContentDialogElement ShortcutsDialog(UiText t, string[]? globalPaletteKeyParts, ElementTheme theme, Action close)
+    private static ContentDialogElement ShortcutsDialog(UiText t, bool commandPaletteEnabled, string[]? globalPaletteKeyParts, ElementTheme theme, Action close)
     {
-        string[][] paletteCombos = globalPaletteKeyParts is { Length: > 0 }
-            ? [["Ctrl", "K"], globalPaletteKeyParts]
-            : [["Ctrl", "K"]];
-        (string Label, string[][] Combos)[] items =
+        var items = new List<(string Label, string[][] Combos)>(14);
+        if (commandPaletteEnabled)
+        {
+            string[][] paletteCombos = globalPaletteKeyParts is { Length: > 0 }
+                ? [["Ctrl", "K"], globalPaletteKeyParts]
+                : [["Ctrl", "K"]];
+            items.Add((t.Get("Shortcuts.CommandPalette"), paletteCombos));
+        }
+        (string Label, string[][] Combos)[] coreItems =
         [
-            (t.Get("Shortcuts.CommandPalette"), paletteCombos),
             (t.Get("Shortcuts.SearchVault"), [["Ctrl", "F"]]),
             (t.Get("Shortcuts.NewLogin"), [["Ctrl", "N"]]),
             (t.Get("Shortcuts.SyncVault"), [["F5"], ["Ctrl", "Shift", "S"]]),
@@ -48,6 +52,7 @@ internal sealed partial class VaultWindow
             (t.Get("Shortcuts.MinimizeOrHide"), [["Ctrl", "M"], ["Ctrl", "Shift", "M"]]),
             (t.Get("Shortcuts.QuitApp"), [["Ctrl", "Q"]]),
         ];
+        items.AddRange(coreItems);
 
         Element RenderCombos(string[][] combos)
         {

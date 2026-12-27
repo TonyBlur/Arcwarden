@@ -3453,5 +3453,7 @@
   <data name="CommandPalette.SettingAutoSync" xml:space="preserve"><value>自动同步</value></data>
   <data name="CommandPalette.SettingTheme" xml:space="preserve"><value>应用主题</value></data>
   <data name="CommandPalette.StatusOn" xml:space="preserve"><value>开启</value></data>
+  <data name="Settings.CommandPaletteEnabled" xml:space="preserve"><value>启用命令面板</value></data>
+  <data name="Settings.CommandPaletteEnabledHint" xml:space="preserve"><value>关闭后将停用悬浮命令面板并注销其全局快捷键，以减少前后台 CPU、GPU 与内存占用。</value></data>
   <data name="CommandPalette.StatusOff" xml:space="preserve"><value>关闭</value></data>
 </root>
