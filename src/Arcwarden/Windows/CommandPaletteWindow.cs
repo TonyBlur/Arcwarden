@@ -18,7 +18,7 @@ internal sealed partial class VaultWindow
 {
     private enum PaletteViewMode { Search, Generator }
 
-    private sealed class CommandPaletteWindow(AuxWindowHub hub) : Component
+    private sealed class CommandPaletteWindow(AuxWindowHub hub, int initialWidth, int initialHeight) : Component
     {
         private const double PaletteRowHeight = 52;
 
@@ -86,6 +86,13 @@ internal sealed partial class VaultWindow
                     rowElementsRef.Current.Clear();
                 };
             }, []);
+
+            UseEffect(() =>
+            {
+                if (window is null) return () => { };
+                return AttachWindowSizeMemory(window, 440, 380, initialWidth, initialHeight,
+                    () => hub.Current?.SaveCommandPaletteWindowSize);
+            }, window ?? (object)"no-window");
 
             UseEffect(() =>
             {

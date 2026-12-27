@@ -43,6 +43,8 @@ internal sealed partial class VaultWindow
         Action<Guid, bool> OpenItemPopout,
         Action<VaultEditDraft> OpenDraftPopout,
         Action<int> OpenNewItemPopout,
+        Action<int, int> SavePopoutWindowSize,
+        Action<int, int> SaveCommandPaletteWindowSize,
         Func<GeneratorProps?> CreateGeneratorProps,
         Func<Task<string?>> GeneratePasswordAsync);
 
@@ -127,7 +129,9 @@ internal sealed partial class VaultWindow
         Guid? initialItemId,
         VaultEditDraft? initialDraft,
         bool startInEdit,
-        bool startAlwaysOnTop) : Component
+        bool startAlwaysOnTop,
+        int initialWidth,
+        int initialHeight) : Component
     {
         public override Element Render()
         {
@@ -141,13 +145,19 @@ internal sealed partial class VaultWindow
             noticeRef.Current = notice;
             var noticeId = UseRef(0L);
             var (attachments, setAttachments) = UseState<VaultItem?>(null);
+            var (share, setShare) = UseState<VaultItem?>(null);
             var (authorization, setAuthorization) = UseState<ItemAuthorizationRequest?>(null);
             var (history, setHistory) = UseState<IReadOnlyList<VaultPasswordHistoryEntry>?>(null);
             var (confirmDelete, setConfirmDelete) = UseState<VaultItem?>(null);
+            var (confirmArchive, setConfirmArchive) = UseState<VaultItem?>(null);
+            var (cloneConfirmation, setCloneConfirmation) = UseState<CloneConfirmation?>(null);
+            var pendingClone = UseRef<CloneConfirmation?>(null);
             var viewAccess = UseRef<VaultItemAccess?>(null);
             var editAccess = UseRef<VaultItemAccess?>(null);
             var attachmentAccess = UseRef<VaultItemAccess?>(null);
+            var shareAccess = UseRef<VaultItemAccess?>(null);
             var historyAccess = UseRef<VaultItemAccess?>(null);
+            var active = UseRef(true);
             var startedAutoEdit = UseRef(false);
             var committedDraft = UseRef<VaultEditDraft?>(null);
 
@@ -163,14 +173,24 @@ internal sealed partial class VaultWindow
                 hub.PinRequested += OnPinRequested;
                 return () =>
                 {
+                    active.Current = false;
                     hub.Changed -= OnChanged;
                     hub.PinRequested -= OnPinRequested;
                     viewAccess.Current?.Dispose(); viewAccess.Current = null;
                     editAccess.Current?.Dispose(); editAccess.Current = null;
+                    pendingClone.Current?.Access.Dispose(); pendingClone.Current = null;
                     attachmentAccess.Current?.Dispose(); attachmentAccess.Current = null;
+                    shareAccess.Current?.Dispose(); shareAccess.Current = null;
                     historyAccess.Current?.Dispose(); historyAccess.Current = null;
                 };
             }, []);
+
+            UseEffect(() =>
+            {
+                if (window is null) return () => { };
+                return AttachWindowSizeMemory(window, 420, 480, initialWidth, initialHeight,
+                    () => hub.Current?.SavePopoutWindowSize);
+            }, window ?? (object)"no-window");
 
             var snap = hub.Current;
             var validSession = snap is not null && snap.Unlocked && snap.Session is { IsUnlocked: true }
@@ -258,42 +278,77 @@ internal sealed partial class VaultWindow
                 }
             }
 
+            void OpenClone(VaultClonePreview preview, VaultItemAccess access)
+            {
+                try
+                {
+                    if (BuildCloneDraft(t, session, preview) is { } cloneDraft)
+                    {
+                        editAccess.Current?.Dispose();
+                        editAccess.Current = access;
+                        setDraft(cloneDraft);
+                        return;
+                    }
+                }
+                catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException or VaultInputException) { }
+                access.Dispose();
+                NotifyLocal(t.Get("Vault.CloneSourceChanged"), InfoBarSeverity.Warning);
+            }
+
             void BeginEdit(VaultItem item, bool clone = false)
             {
-                if (!item.Editable && !clone) return;
+                if ((!item.Editable && !clone) || pendingClone.Current is not null) return;
                 WithAccess([item.Id], item.Name, access =>
                 {
                     try
                     {
-                        VaultEditDraft? editable = null;
-                        if (clone && session.ReadClonePreview(item.Id) is { } preview
-                            && session.ReadCloneDraft(preview) is { } cloneDraft)
+                        if (clone && session.ReadClonePreview(item.Id) is { } preview)
                         {
-                            var fields = new Dictionary<string, string>(cloneDraft.Fields, StringComparer.Ordinal);
-                            var originalName = fields.GetValueOrDefault("name") ?? item.Name;
-                            fields["name"] = t.Format("Vault.CloneName", originalName);
-                            editable = cloneDraft with { Fields = fields };
-                        }
-                        else if (!clone)
-                        {
-                            editable = session.ReadEditDraft(item.Id);
-                        }
-                        if (editable is null)
-                        {
-                            access.Dispose();
-                            NotifyLocal(t.Get("Vault.ThisItemCannotBeEdited"), InfoBarSeverity.Error);
+                            if (preview.HasPasskeys)
+                            {
+                                var confirmation = new CloneConfirmation(Guid.NewGuid(), preview, access);
+                                pendingClone.Current = confirmation;
+                                setCloneConfirmation(confirmation);
+                            }
+                            else OpenClone(preview, access);
                             return;
                         }
-                        editAccess.Current?.Dispose();
-                        editAccess.Current = access;
-                        setDraft(editable);
+                        if (!clone && session.ReadEditDraft(item.Id) is { } editable)
+                        {
+                            editAccess.Current?.Dispose();
+                            editAccess.Current = access;
+                            setDraft(editable);
+                            return;
+                        }
                     }
-                    catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException or VaultInputException)
-                    {
-                        access.Dispose();
-                        NotifyLocal(t.Get("Vault.ThisItemCannotBeEdited"), InfoBarSeverity.Error);
-                    }
+                    catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException or VaultInputException) { }
+                    access.Dispose();
+                    NotifyLocal(t.Get("Vault.ThisItemCannotBeEdited"), InfoBarSeverity.Error);
                 });
+            }
+
+            void OpenShare(VaultItem item) => WithAccess([item.Id], item.Name, access =>
+            {
+                shareAccess.Current?.Dispose();
+                shareAccess.Current = access;
+                setShare(item);
+            });
+
+            void CloseShare()
+            {
+                shareAccess.Current?.Dispose();
+                shareAccess.Current = null;
+                setShare(null);
+            }
+
+            void MutateItem(VaultItem item, VaultMutation mutation)
+            {
+                if (mutation == VaultMutation.Archive)
+                {
+                    setConfirmArchive(item);
+                    return;
+                }
+                WithAccess([item.Id], item.Name, access => snap.Mutate(item.Id, mutation, access.Dispose));
             }
 
             void CloseWindow()
@@ -366,8 +421,8 @@ internal sealed partial class VaultWindow
                 var attachmentTarget = draft.Id != Guid.Empty
                     ? vault.Items.FirstOrDefault(item => item.Id == draft.Id && item.CanRead && item.CanEditAttachments)
                     : null;
-                body = new ComponentElement(typeof(VaultEditor), new EditorProps(
-                    t, draft, vault.Folders, snap.Busy, snap.RunEditorSave,
+                body = BuildItemEditor(
+                    t, draft, vault, session, account, snap.Busy, snap.RunEditorSave,
                     () =>
                     {
                         editAccess.Current?.Dispose(); editAccess.Current = null;
@@ -378,35 +433,35 @@ internal sealed partial class VaultWindow
                     },
                     generator,
                     attachmentTarget is null ? null : () => OpenAttachments(attachmentTarget),
-                    session.HasMasterPassword,
-                    session.AccountSecurityVersion == 0 ? vault : vault with { Organizations = [], Collections = [] },
-                    session.AllowsPersonalOwnership, session.IsOffline, snap.Sync, session, NotifyLocal,
+                    snap.Sync, NotifyLocal,
                     () =>
                     {
                         committedDraft.Current = draft;
                         if (initialItemId is null) CloseWindow();
-                    }, account.DefaultUriMatch))
-                    .WithKey($"popout-editor:{draft.Id:N}:{draft.Type}");
+                    },
+                    popOut: null,
+                    key: $"popout-editor:{draft.Id:N}:{draft.Type}");
             }
             else if (currentItem is not null)
             {
-                body = new ComponentElement(typeof(VaultItemDetailsPane), new VaultItemDetailsProps(
+                body = BuildItemDetails(
                     t, currentItem, vault, session, account, snap.Busy, CopyLocal, NotifyLocal,
-                    Close: null,
-                    Edit: () => BeginEdit(currentItem),
-                    CloneItem: () => BeginEdit(currentItem, clone: true),
-                    Delete: () => setConfirmDelete(currentItem),
-                    History: () => OpenHistory(currentItem),
-                    Authorize: () => WithAccess([currentItem.Id], currentItem.Name, access =>
+                    close: null,
+                    edit: () => BeginEdit(currentItem),
+                    cloneItem: () => BeginEdit(currentItem, clone: true),
+                    delete: () => setConfirmDelete(currentItem),
+                    history: () => OpenHistory(currentItem),
+                    authorize: () => WithAccess([currentItem.Id], currentItem.Name, access =>
                     {
                         viewAccess.Current?.Dispose();
                         viewAccess.Current = access;
                         setTick(++tickRef.Current);
                     }),
-                    Share: null,
-                    Mutate: mutation => snap.Mutate(currentItem.Id, mutation, null),
-                    Theme: preferences.Theme))
-                    .WithKey($"popout-view:{currentItem.Id:N}");
+                    share: () => OpenShare(currentItem),
+                    mutate: mutation => MutateItem(currentItem, mutation),
+                    theme: preferences.Theme,
+                    popOut: null,
+                    key: $"popout-view:{currentItem.Id:N}");
             }
             else
             {
@@ -452,32 +507,40 @@ internal sealed partial class VaultWindow
                         setAttachments(null);
                         attachmentAccess.Current?.Dispose(); attachmentAccess.Current = null;
                     }, NotifyLocal, preferences.Theme)).WithKey("popout-attachments"),
+                share is null ? null : new ComponentElement(typeof(ItemShareDialog),
+                    new ItemShareProps(t, session, share, CopyLocal, NotifyLocal, preferences.Theme, CloseShare))
+                    .WithKey("popout-share:" + share.Id),
                 authorization is null ? null : new ComponentElement(typeof(ItemAuthorizationDialog),
                     new ItemAuthorizationProps(t, session, authorization, preferences.Theme, () => setAuthorization(null)))
                     .WithKey("popout-authorization"),
-                history is null ? null : DialogChrome.Create(t, t.Get("Vault.PasswordHistory"),
-                    ScrollView(VStack(12, history.Select((entry, index) =>
-                        new ComponentElement(typeof(DetailSecretField), new DetailSecretProps(t,
-                            entry.LastUsed?.ToLocalTime().ToString("g") ?? "—", () => entry.Password, CopyLocal, NotifyLocal))
-                            .WithKey(index.ToString())).ToArray())).MaxHeight(360), preferences.Theme).Closed(_ =>
+                authorization is null && cloneConfirmation is { } confirmation
+                    ? ConfirmClonePasskeysDialog(t, confirmation.Key, preferences.Theme, approved =>
                     {
-                        setHistory(null);
-                        historyAccess.Current?.Dispose(); historyAccess.Current = null;
-                    }).WithKey("popout-history"),
-                confirmDelete is not { } deleting ? null : (ContentDialog(
-                    deleting.IsDeleted ? t.Get("Vault.PermanentlyDelete") : t.Get("Common.Delete"),
-                    Description(deleting.IsDeleted ? t.Format("Vault.ConfirmPermanentDeleteItem", deleting.Name) : t.Format("Vault.ConfirmTrashItem", deleting.Name)),
-                    deleting.IsDeleted ? t.Get("Vault.PermanentlyDelete") : t.Get("Common.Delete")).Closed(result =>
+                        if (!ReferenceEquals(pendingClone.Current, confirmation)) return;
+                        pendingClone.Current = null;
+                        if (!active.Current) { confirmation.Access.Dispose(); return; }
+                        setCloneConfirmation(null);
+                        if (approved && !snap.Busy && session.IsUnlocked)
+                            OpenClone(confirmation.Source, confirmation.Access);
+                        else confirmation.Access.Dispose();
+                    }) : null,
+                history is null ? null : PasswordHistoryDialog(t, history, preferences.Theme, CopyLocal, NotifyLocal, () =>
+                {
+                    setHistory(null);
+                    historyAccess.Current?.Dispose(); historyAccess.Current = null;
+                }, key: "popout-history"),
+                confirmArchive is not { } archiving ? null : ConfirmArchiveDialog(t, [archiving], preferences.Theme,
+                    () => setConfirmArchive(null),
+                    () => WithAccess([archiving.Id], archiving.Name, access => snap.Mutate(archiving.Id, VaultMutation.Archive, access.Dispose)),
+                    key: "popout-archive"),
+                confirmDelete is not { } deleting ? null : ConfirmDeletionDialog(t, [deleting], preferences.Theme,
+                    () => setConfirmDelete(null),
+                    mutation => WithAccess([deleting.Id], deleting.Name, access => snap.Mutate(deleting.Id, mutation, () =>
                     {
-                        setConfirmDelete(null);
-                        if (result != ContentDialogResult.Primary) return;
-                        snap.Mutate(deleting.Id, deleting.IsDeleted ? VaultMutation.PermanentDelete : VaultMutation.Trash, CloseWindow);
-                    }) with
-                    {
-                        IsOpen = true,
-                        CloseButtonText = t.Get("Common.Cancel"),
-                        DefaultButton = ContentDialogButton.Close,
-                    }).Set((ContentDialog dialog) => dialog.RequestedTheme = preferences.Theme).WithKey("popout-delete")))
+                        access.Dispose();
+                        CloseWindow();
+                    })),
+                    key: "popout-delete")))
                 .RequestedTheme(preferences.Theme)
                 .Set(control => DesktopAccelerators.Update(control,
                 [

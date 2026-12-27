@@ -43,6 +43,11 @@ internal sealed record Preferences
     public bool ShowVaultQuickCopy { get; init; }
     public bool ShowVaultModifiedColumn { get; init; }
     public bool ShowVaultCreatedColumn { get; init; }
+    public bool OpenItemsInNewWindow { get; init; }
+    public int? PopoutWindowWidth { get; init; }
+    public int? PopoutWindowHeight { get; init; }
+    public int? CommandPaletteWindowWidth { get; init; }
+    public int? CommandPaletteWindowHeight { get; init; }
     // Older profiles store one timeout for all accounts. Load copies it to each existing account.
     public int SessionTimeoutMinutes { get; init; } = DefaultTimeout;
     public int CustomTimeoutMinutes { get; init; } = DefaultTimeout;
@@ -159,6 +164,10 @@ internal sealed record Preferences
                         .ToDictionary(pair => pair.Key, pair => pair.Value.Where(id => id != Guid.Empty).Distinct().ToArray()),
                     CollapsedSidebarGroups = NormalizeSidebarKeys(saved.CollapsedSidebarGroups),
                     VaultPaneWidth = saved.VaultPaneWidth is > 0 and <= 8192 ? saved.VaultPaneWidth : null,
+                    PopoutWindowWidth = saved.PopoutWindowWidth is >= 420 and <= 3840 ? saved.PopoutWindowWidth : null,
+                    PopoutWindowHeight = saved.PopoutWindowHeight is >= 480 and <= 2160 ? saved.PopoutWindowHeight : null,
+                    CommandPaletteWindowWidth = saved.CommandPaletteWindowWidth is >= 440 and <= 3840 ? saved.CommandPaletteWindowWidth : null,
+                    CommandPaletteWindowHeight = saved.CommandPaletteWindowHeight is >= 380 and <= 2160 ? saved.CommandPaletteWindowHeight : null,
                     VaultSortField = Enum.IsDefined(saved.VaultSortField) ? saved.VaultSortField : VaultSortField.Name,
                     VaultSortDescending = Enum.IsDefined(saved.VaultSortField) && saved.VaultSortDescending,
                     ZoomPercent = ZoomOptions.Contains(saved.ZoomPercent) ? saved.ZoomPercent : DefaultZoom,

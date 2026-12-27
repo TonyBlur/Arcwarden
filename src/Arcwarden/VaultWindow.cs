@@ -1712,6 +1712,16 @@ internal sealed partial class VaultWindow : Component
             appearance => PersistPreferences(_preferences with { Appearance = appearance }, preserveNotice: true),
             autoSync => PersistPreferences(_preferences with { AutomaticSync = autoSync }, preserveNotice: true),
             OpenItemPopout, OpenDraftPopout, OpenNewItemPopout,
+            (w, h) =>
+            {
+                if (_preferences.PopoutWindowWidth != w || _preferences.PopoutWindowHeight != h)
+                    PersistPreferences(_preferences with { PopoutWindowWidth = w, PopoutWindowHeight = h }, preserveNotice: true);
+            },
+            (w, h) =>
+            {
+                if (_preferences.CommandPaletteWindowWidth != w || _preferences.CommandPaletteWindowHeight != h)
+                    PersistPreferences(_preferences with { CommandPaletteWindowWidth = w, CommandPaletteWindowHeight = h }, preserveNotice: true);
+            },
             () => unlocked && session is not null
                 ? new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, session,
                     () => session.IsUnlocked && _securityEpoch == renderSecurityEpoch, session.GeneratorPolicy,
@@ -1741,11 +1751,13 @@ internal sealed partial class VaultWindow : Component
                 try { old.Close(); }
                 catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
             }
+            var popoutWidth = _preferences.PopoutWindowWidth ?? 520;
+            var popoutHeight = _preferences.PopoutWindowHeight ?? 680;
             var popout = ReactorApp.OpenWindow(new WindowSpec
             {
                 Title = "Arcwarden",
-                Width = 520,
-                Height = 680,
+                Width = popoutWidth,
+                Height = popoutHeight,
                 MinWidth = 420,
                 MinHeight = 480,
                 StartPosition = WindowStartPosition.CenterOnCurrent,
@@ -1754,7 +1766,7 @@ internal sealed partial class VaultWindow : Component
                 Backdrop = BackdropChoice.Of(_preferences.WindowBackdrop),
                 Icon = TrayIcon,
                 Key = key,
-            }, () => new ItemPopoutWindow(_auxWindows, key, _securityEpoch, itemId, null, startInEdit, paletteTopmost));
+            }, () => new ItemPopoutWindow(_auxWindows, key, _securityEpoch, itemId, null, startInEdit, paletteTopmost, popoutWidth, popoutHeight));
             _auxWindows.TrackItemWindow(popout);
             popout.Activate();
         }
@@ -1772,11 +1784,13 @@ internal sealed partial class VaultWindow : Component
                 try { old.Close(); }
                 catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
             }
+            var popoutWidth = _preferences.PopoutWindowWidth ?? 520;
+            var popoutHeight = _preferences.PopoutWindowHeight ?? 680;
             var popout = ReactorApp.OpenWindow(new WindowSpec
             {
                 Title = "Arcwarden",
-                Width = 520,
-                Height = 680,
+                Width = popoutWidth,
+                Height = popoutHeight,
                 MinWidth = 420,
                 MinHeight = 480,
                 StartPosition = WindowStartPosition.CenterOnCurrent,
@@ -1786,7 +1800,7 @@ internal sealed partial class VaultWindow : Component
                 Icon = TrayIcon,
                 Key = key,
             }, () => new ItemPopoutWindow(_auxWindows, key, _securityEpoch,
-                editDraft.Id == Guid.Empty ? null : editDraft.Id, editDraft, startInEdit: true, paletteTopmost));
+                editDraft.Id == Guid.Empty ? null : editDraft.Id, editDraft, startInEdit: true, paletteTopmost, popoutWidth, popoutHeight));
             _auxWindows.TrackItemWindow(popout);
             popout.Activate();
         }
@@ -1813,11 +1827,13 @@ internal sealed partial class VaultWindow : Component
                 return;
             }
             PublishAuxSnapshot();
+            var paletteWidth = _preferences.CommandPaletteWindowWidth ?? 580;
+            var paletteHeight = _preferences.CommandPaletteWindowHeight ?? 540;
             var palette = ReactorApp.OpenWindow(new WindowSpec
             {
                 Title = t.Get("CommandPalette.Title"),
-                Width = 580,
-                Height = 540,
+                Width = paletteWidth,
+                Height = paletteHeight,
                 MinWidth = 440,
                 MinHeight = 380,
                 StartPosition = WindowStartPosition.CenterOnCurrent,
@@ -1828,7 +1844,7 @@ internal sealed partial class VaultWindow : Component
                 Backdrop = BackdropChoice.Of(_preferences.WindowBackdrop),
                 Icon = TrayIcon,
                 Key = WindowKey.Of("arcwarden-command-palette"),
-            }, () => new CommandPaletteWindow(_auxWindows));
+            }, () => new CommandPaletteWindow(_auxWindows, paletteWidth, paletteHeight));
             if (palette.AppWindow.Presenter is OverlappedPresenter palettePresenter)
             {
                 palettePresenter.IsMinimizable = false;
@@ -2589,6 +2605,7 @@ internal sealed partial class VaultWindow : Component
                     preferences.VaultPaneWidth,
                     width => SavePreferences(_preferences with { VaultPaneWidth = width }),
                     retain => retainVaultView.Current = retain,
+                    preferences.OpenItemsInNewWindow,
                     OpenItemPopout, OpenDraftPopout))
                 .WithKey($"{session!.AccountId:N}:{contentPage}"),
             _ when account is not null && (canUnlockWithPassword || canUnlockPasskey || canUnlockHelloRestart) =>

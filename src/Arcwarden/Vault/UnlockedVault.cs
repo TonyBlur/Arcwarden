@@ -37,13 +37,12 @@ internal sealed partial class VaultWindow
         VaultItemSort Sort, Action<VaultItemSort> SetSort, GeneratorProps Generator,
         Material Material, bool ShowQuickCopy, bool ShowModifiedColumn, bool ShowCreatedColumn, Action<bool, bool> SetDateColumns,
         double? PaneWidth, Action<double> SavePaneWidth, Action<Func<bool>?> RetainInBackground,
-        Action<Guid, bool> PopOutItem, Action<VaultEditDraft> PopOutDraft);
+        bool OpenItemsInNewWindow, Action<Guid, bool> PopOutItem, Action<VaultEditDraft> PopOutDraft);
 
     private sealed class UnlockedVault : Component<VaultProps>
     {
         private const double QuickCopyMinimumListWidth = 620;
         private static readonly TimeSpan SearchDebounce = TimeSpan.FromMilliseconds(100);
-        private sealed record CloneConfirmation(Guid Key, VaultClonePreview Source, VaultItemAccess Access);
 
         public override Element Render()
         {
@@ -166,6 +165,16 @@ internal sealed partial class VaultWindow
                 select(item.Id);
             });
 
+            void OpenItemDefault(VaultItem item)
+            {
+                if (Props.OpenItemsInNewWindow)
+                {
+                    Props.PopOutItem(item.Id, false);
+                    return;
+                }
+                View(item);
+            }
+
             void Attachments(VaultItem item) => WithAccess([item.Id], item.Name, access =>
             {
                 attachmentAccess.Current?.Dispose();
@@ -263,7 +272,9 @@ internal sealed partial class VaultWindow
                     && vault.Items.FirstOrDefault(item => item.Id == request.ItemId) is { } item)
                 {
                     handledOpenItem.Current = request;
-                    if (request.StartEdit && item.Editable)
+                    if (Props.OpenItemsInNewWindow)
+                        Props.PopOutItem(item.Id, request.StartEdit && item.Editable);
+                    else if (request.StartEdit && item.Editable)
                         OpenEditor(item);
                     else
                         View(item);
@@ -375,7 +386,7 @@ internal sealed partial class VaultWindow
                 }
                 if (searching) return;
                 pendingSearchSubmit.Current = null;
-                if (filtered is [var first, ..] && session.IsCurrentSearchView(vault)) View(first);
+                if (filtered is [var first, ..] && session.IsCurrentSearchView(vault)) OpenItemDefault(first);
             }, scoped, term, searching, filtered, Props.Busy, draft is not null);
 
             void ClearSelectionForFilter()
@@ -416,7 +427,7 @@ internal sealed partial class VaultWindow
                         waiting.Submit.TrySetResult();
                     return;
                 }
-                if (filtered is [var first, ..] && session.IsCurrentSearchView(vault)) View(first);
+                if (filtered is [var first, ..] && session.IsCurrentSearchView(vault)) OpenItemDefault(first);
             }
             var selected = (selectedId is { } id && Props.OpenItem?.ItemId == id ? vault.Items : filtered)
                 .FirstOrDefault(item => item.Id == selectedId);
@@ -527,29 +538,27 @@ internal sealed partial class VaultWindow
             }
 
             Element? pane = draft is not null && !editPermissionLost
-                ? new ComponentElement(typeof(VaultEditor), new EditorProps(t, draft, vault.Folders, Props.Busy,
+                ? BuildItemEditor(t, draft, vault, Props.Session, Props.Account, Props.Busy,
                     Props.RunEditorSave, () => ClosePane(() => edit(null)), Props.Generator,
-                    attachmentTarget is null ? null : () => Attachments(attachmentTarget), Props.Session.HasMasterPassword,
-                    Props.Session.AccountSecurityVersion == 0 ? vault : vault with { Organizations = [], Collections = [] },
-                    Props.Session.AllowsPersonalOwnership, Props.Session.IsOffline, Props.Sync, Props.Session, Props.Notify,
-                    () => committedDraft.Current = draft, Props.Account.DefaultUriMatch,
+                    attachmentTarget is null ? null : () => Attachments(attachmentTarget),
+                    Props.Sync, Props.Notify, () => committedDraft.Current = draft,
                     currentDraft =>
                     {
                         Props.PopOutDraft(currentDraft);
                         ClosePane(() => edit(null));
-                    }))
-                    .WithKey(paneKey!)
-                : selected is null ? null : new ComponentElement(typeof(VaultItemDetailsPane),
-                    new VaultItemDetailsProps(t, selected, vault, Props.Session, Props.Account, Props.Busy, Props.Copy, Props.Notify,
-                        () => ClosePane(() => { select(null); ReleasePane(); }),
-                        () => OpenEditor(selected), () => OpenEditor(selected, clone: true), () => Delete([selected]), () => OpenHistory(selected.Id),
-                        () => View(selected), () => Share(selected), change => RequestMutation([selected], change), Props.Generator.Theme,
-                        () =>
-                        {
-                            var targetId = selected.Id;
-                            Props.PopOutItem(targetId, false);
-                            ClosePane(() => { select(null); ReleasePane(); });
-                        }));
+                    }, paneKey!)
+                : selected is null ? null : BuildItemDetails(t, selected, vault, Props.Session, Props.Account, Props.Busy,
+                    Props.Copy, Props.Notify,
+                    () => ClosePane(() => { select(null); ReleasePane(); }),
+                    () => OpenEditor(selected), () => OpenEditor(selected, clone: true), () => Delete([selected]),
+                    () => OpenHistory(selected.Id), () => View(selected), () => Share(selected),
+                    change => RequestMutation([selected], change), Props.Generator.Theme,
+                    () =>
+                    {
+                        var targetId = selected.Id;
+                        Props.PopOutItem(targetId, false);
+                        ClosePane(() => { select(null); ReleasePane(); });
+                    }, paneKey!);
 
             var syncLabel = Props.Syncing ? t.Get("Vault.Syncing") : t.Get("Common.Sync");
             var lastSync = Props.Session.LastSynced.ToLocalTime().ToString("HH:mm");
@@ -560,11 +569,17 @@ internal sealed partial class VaultWindow
             void CreateItem(int type)
             {
                 if (!canCreateItem || Props.Busy || draft is not null || !Props.Session.IsUnlocked) return;
-                CancelPaneClose();
-                ReleasePane(); select(null);
                 var collection = currentCollection;
                 var owner = organizationId;
-                edit(VaultSession.NewDraft(type, currentFolder?.Id, owner, collection?.CanAddItems == true ? (Guid[])[collection.Id] : null));
+                var nextDraft = VaultSession.NewDraft(type, currentFolder?.Id, owner, collection?.CanAddItems == true ? (Guid[])[collection.Id] : null);
+                if (Props.OpenItemsInNewWindow)
+                {
+                    Props.PopOutDraft(nextDraft);
+                    return;
+                }
+                CancelPaneClose();
+                ReleasePane(); select(null);
+                edit(nextDraft);
             }
 
             void FocusSearch()
@@ -676,8 +691,9 @@ internal sealed partial class VaultWindow
                     (item, _) => item is null ? Border(null).Height(BatchBarHeight + 2 * BatchBarBottomInset).IsHitTestVisible(false).AccessibilityHidden()
                         : new ComponentElement(typeof(VaultRow), new VaultRowProps(Props, item,
                         item.Id == selectedId, draft is not null, marked.Contains(item.Id), quickCopyVisible,
-                        showModifiedColumn, showCreatedColumn, middleViewportWidth, columnScroll, () => View(item),
-                        () => OpenEditor(item), () => OpenEditor(item, clone: true), () => Delete([item]),
+                        showModifiedColumn, showCreatedColumn, middleViewportWidth, columnScroll, () => OpenItemDefault(item),
+                        () => { if (Props.OpenItemsInNewWindow) Props.PopOutItem(item.Id, true); else OpenEditor(item); },
+                        () => OpenEditor(item, clone: true), () => Delete([item]),
                         () => Attachments(item), () => ChangeOwnership([item]), () => Share(item),
                         (check, extend) => ToggleCheck(item.Id, check, extend), change => RequestMutation([item], change),
                         () => CopySecret(item, false), () => CopySecret(item, true), value => CopyField(item, value), field => CopyItemField(item, field)))),
@@ -953,20 +969,17 @@ internal sealed partial class VaultWindow
                         showAttachments(null);
                         attachmentAccess.Current?.Dispose(); attachmentAccess.Current = null;
                     }, Props.Notify, Props.Generator.Theme)),
-                share is null ? null : new ComponentElement(typeof(ItemShareDialog), new ItemShareProps(Props, share, CloseShare))
+                share is null ? null : new ComponentElement(typeof(ItemShareDialog),
+                    new ItemShareProps(t, Props.Session, share, Props.Copy, Props.Notify, Props.Generator.Theme, CloseShare))
                     .WithKey("item-share:" + share.Id),
                 authorization is null ? null : new ComponentElement(typeof(ItemAuthorizationDialog),
                     new ItemAuthorizationProps(t, Props.Session, authorization, Props.Generator.Theme, () => setAuthorization(null)))
                     .WithKey("item-authorization"),
                 authorization is null && cloneConfirmation is { } confirmation ? ConfirmClone(confirmation) : null,
-                history is null ? null : DialogChrome.Create(t, t.Get("Vault.PasswordHistory"),
-                    ScrollView(VStack(12, history.Select((entry, index) =>
-                        new ComponentElement(typeof(DetailSecretField), new DetailSecretProps(t,
-                            entry.LastUsed?.ToLocalTime().ToString("g") ?? "—", () => entry.Password, Props.Copy, Props.Notify))
-                            .WithKey(index.ToString())).ToArray())).MaxHeight(360), Props.Generator.Theme).Closed(_ =>
-                    {
-                        showHistory(null); historyAccess.Current?.Dispose(); historyAccess.Current = null;
-                    }))
+                history is null ? null : PasswordHistoryDialog(t, history, Props.Generator.Theme, Props.Copy, Props.Notify, () =>
+                {
+                    showHistory(null); historyAccess.Current?.Dispose(); historyAccess.Current = null;
+                }))
                 .Padding(PagePadding)
                 .OnSizeChanged((_, args) =>
                 {
@@ -1008,34 +1021,9 @@ internal sealed partial class VaultWindow
                     ]);
                 });
 
-            Element ConfirmDeletion(VaultItem[] items)
-            {
-                var permanent = items[0].IsDeleted;
-                var label = DeleteLabel(t, permanent);
-                var message = permanent
-                    ? items.Length == 1
-                        ? t.Format("Vault.ConfirmPermanentDeleteItem", items[0].Name)
-                        : t.Format("Vault.ConfirmPermanentDeleteItems", items.Length)
-                    : items.Length == 1
-                        ? t.Format("Vault.ConfirmTrashItem", items[0].Name)
-                        : t.Format("Vault.ConfirmTrashItems", items.Length);
-                return (ContentDialog(label, Description(message), label).Closed(result =>
-                {
-                    setConfirmDelete(null);
-                    if (result != ContentDialogResult.Primary) return;
-                    var mutation = permanent ? VaultMutation.PermanentDelete : VaultMutation.Trash;
-                    Mutate(items.Select(item => item.Id).ToArray(), mutation);
-                }) with
-                {
-                    IsOpen = true,
-                    CloseButtonText = t.Get("Common.Cancel"),
-                    DefaultButton = ContentDialogButton.Close,
-                }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) =>
-                {
-                    dialog.RequestedTheme = Props.Generator.Theme;
-                    dialog.PrimaryButtonStyle = CriticalActionStyle.Value;
-                }).WithKey("item-delete");
-            }
+            Element ConfirmDeletion(VaultItem[] items) =>
+                ConfirmDeletionDialog(t, items, Props.Generator.Theme, () => setConfirmDelete(null),
+                    mutation => Mutate(items.Select(item => item.Id).ToArray(), mutation));
 
             void OpenHistory(Guid id)
                 => WithAccess([id], vault.Items.FirstOrDefault(item => item.Id == id)?.Name ?? "", access =>
@@ -1056,27 +1044,9 @@ internal sealed partial class VaultWindow
                 }
             });
 
-            Element ConfirmArchive(VaultItem[] items)
-            {
-                var label = t.Get("Settings.Archive");
-                var prompt = items.Length == 1
-                    ? t.Format("Vault.ConfirmArchiveItem", items[0].Name)
-                    : t.Format("Vault.ConfirmArchiveItems", items.Length);
-                var content = VStack(8, Description(prompt), items.Any(item => item.OrganizationId is not null)
-                    ? Description(t.Get("Vault.SharedArchiveScope")) : null);
-                return (ContentDialog(label, content, label).Closed(result =>
-                {
-                    setConfirmArchive(null);
-                    if (result == ContentDialogResult.Primary)
-                        Mutate(items.Select(item => item.Id).ToArray(), VaultMutation.Archive);
-                }) with
-                {
-                    IsOpen = true,
-                    CloseButtonText = t.Get("Common.Cancel"),
-                    DefaultButton = ContentDialogButton.Close,
-                }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Generator.Theme)
-                    .WithKey("item-archive");
-            }
+            Element ConfirmArchive(VaultItem[] items) =>
+                ConfirmArchiveDialog(t, items, Props.Generator.Theme, () => setConfirmArchive(null),
+                    () => Mutate(items.Select(item => item.Id).ToArray(), VaultMutation.Archive));
 
             Element MoveToFolderDialog(VaultItem[] items)
             {
@@ -1144,36 +1114,30 @@ internal sealed partial class VaultWindow
             }
 
             Element ConfirmClone(CloneConfirmation request) =>
-                (ContentDialog(t.Get("Vault.ClonePasskeysTitle"),
-                    Description(t.Get("Vault.ClonePasskeysPrompt")).TextWrapping(), t.Get("Common.Continue"))
-                    .Closed(result =>
-                    {
-                        if (!ReferenceEquals(pendingClone.Current, request)) return;
-                        pendingClone.Current = null;
-                        if (!active.Current) { request.Access.Dispose(); return; }
-                        setCloneConfirmation(null);
-                        if (result == ContentDialogResult.Primary && !Props.Busy && Props.Session.IsUnlocked)
-                            OpenClone(request.Source, request.Access);
-                        else request.Access.Dispose();
-                    }) with
+                ConfirmClonePasskeysDialog(t, request.Key, Props.Generator.Theme, approved =>
                 {
-                    IsOpen = true,
-                    CloseButtonText = t.Get("Common.Cancel"),
-                    DefaultButton = ContentDialogButton.Close,
-                }).Set((Microsoft.UI.Xaml.Controls.ContentDialog dialog) => dialog.RequestedTheme = Props.Generator.Theme)
-                    .WithKey($"clone-passkeys:{request.Key:N}");
+                    if (!ReferenceEquals(pendingClone.Current, request)) return;
+                    pendingClone.Current = null;
+                    if (!active.Current) { request.Access.Dispose(); return; }
+                    setCloneConfirmation(null);
+                    if (approved && !Props.Busy && Props.Session.IsUnlocked)
+                        OpenClone(request.Source, request.Access);
+                    else request.Access.Dispose();
+                });
 
             void OpenClone(VaultClonePreview preview, VaultItemAccess access)
             {
                 try
                 {
-                    if (Props.Session.ReadCloneDraft(preview) is { } clone)
+                    if (BuildCloneDraft(t, Props.Session, preview) is { } cloneDraft)
                     {
-                        var fields = new Dictionary<string, string>(clone.Fields)
+                        if (Props.OpenItemsInNewWindow)
                         {
-                            ["name"] = t.Format("Vault.CloneName", clone.Fields["name"]),
-                        };
-                        ShowEditor(preview.Id, clone with { Fields = fields }, access);
+                            access.Dispose();
+                            Props.PopOutDraft(cloneDraft);
+                            return;
+                        }
+                        ShowEditor(preview.Id, cloneDraft, access);
                         return;
                     }
                 }
