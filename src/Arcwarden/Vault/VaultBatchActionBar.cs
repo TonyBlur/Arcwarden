@@ -32,7 +32,11 @@ internal sealed partial class VaultWindow
             {
                 if (barRef.Current is not { } bar || (!visible && bar.Visibility == Visibility.Collapsed)) return () => { };
 
-                if (visible) bar.Visibility = Visibility.Visible;
+                if (visible)
+                {
+                    bar.Visibility = Visibility.Visible;
+                    layout.Update(bar, bar.ActualWidth);
+                }
                 var animation = PanelMotion.Play(bar, showing: visible, horizontal: false, completed: () =>
                 {
                     if (!visible) bar.Visibility = Visibility.Collapsed;
@@ -97,6 +101,7 @@ internal sealed partial class VaultWindow
         private static readonly TimeSpan TransitionDuration = TimeSpan.FromMilliseconds(150);
         private double _availableWidth = -1;
         private Storyboard? _transition;
+        private readonly Dictionary<(string Text, double FontSize), double> _labelWidthCache = [];
 
         public void Stop()
         {
@@ -106,20 +111,26 @@ internal sealed partial class VaultWindow
 
         public void Update(Border bar, double availableWidth)
         {
-            if (availableWidth <= 0 || bar.Child is not Grid surface
+            if (availableWidth <= 0 || bar.Visibility != Visibility.Visible || bar.Child is not Grid surface
                 || surface.Children[1] is not StackPanel actions) return;
 
             var buttons = actions.Children.Cast<Button>().Select(button =>
             {
                 var content = (StackPanel)button.Content;
                 var label = (TextBlock)content.Children[1];
-                var measure = new TextBlock
+                var cacheKey = (label.Text ?? "", label.FontSize);
+                if (!_labelWidthCache.TryGetValue(cacheKey, out var labelWidth))
                 {
-                    Text = label.Text, FontFamily = label.FontFamily, FontSize = label.FontSize,
-                    FontWeight = label.FontWeight, IsTextScaleFactorEnabled = label.IsTextScaleFactorEnabled,
-                };
-                measure.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                var labelWidth = Math.Ceiling(measure.DesiredSize.Width);
+                    var measure = new TextBlock
+                    {
+                        Text = label.Text, FontFamily = label.FontFamily, FontSize = label.FontSize,
+                        FontWeight = label.FontWeight, IsTextScaleFactorEnabled = label.IsTextScaleFactorEnabled,
+                    };
+                    measure.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    labelWidth = Math.Ceiling(measure.DesiredSize.Width);
+                    if (_labelWidthCache.Count > 32) _labelWidthCache.Clear();
+                    _labelWidthCache[cacheKey] = labelWidth;
+                }
                 var fullWidth = Math.Max(BatchIconButtonWidth, BatchIconSize + labelWidth + BatchLabelGap
                     + 2 * BatchLabelButtonPadding + ButtonBorderAllowance);
                 return (Button: button, Content: content, Label: label, LabelWidth: labelWidth, FullWidth: fullWidth);

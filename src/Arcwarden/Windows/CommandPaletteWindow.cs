@@ -58,16 +58,18 @@ internal sealed partial class VaultWindow
             var pendingSyncRef = UseRef(false);
             var sawSyncingRef = UseRef(false);
             var openedAtTickRef = UseRef(Stopwatch.GetTimestamp());
+            var active = UseRef(true);
 
             void FocusSearchBox(bool moveCaretToEnd = false)
             {
-                if (inputRef.Current is { } box)
-                    box.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-                    {
-                        box.Focus(FocusState.Programmatic);
-                        if (moveCaretToEnd)
-                            box.SelectionStart = box.Text?.Length ?? 0;
-                    });
+                if (!active.Current || inputRef.Current is not { } box) return;
+                box.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                {
+                    if (!active.Current || !box.IsLoaded) return;
+                    box.Focus(FocusState.Programmatic);
+                    if (moveCaretToEnd)
+                        box.SelectionStart = box.Text?.Length ?? 0;
+                });
             }
 
             void CloseWindow()
@@ -78,10 +80,23 @@ internal sealed partial class VaultWindow
 
             UseEffect(() =>
             {
-                void OnChanged() => window?.NativeWindow.DispatcherQueue.TryEnqueue(() => setTick(++tickRef.Current));
+                void OnChanged()
+                {
+                    if (!active.Current) return;
+                    try
+                    {
+                        window?.NativeWindow.DispatcherQueue.TryEnqueue(() =>
+                        {
+                            if (active.Current) setTick(++tickRef.Current);
+                        });
+                    }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                        or System.Runtime.InteropServices.COMException) { }
+                }
                 hub.Changed += OnChanged;
                 return () =>
                 {
+                    active.Current = false;
                     hub.Changed -= OnChanged;
                     rowElementsRef.Current.Clear();
                 };
@@ -184,7 +199,7 @@ internal sealed partial class VaultWindow
                     var dispatcher = window?.NativeWindow.DispatcherQueue;
                     _ = Task.Delay(2800).ContinueWith(_ => dispatcher?.TryEnqueue(() =>
                     {
-                        if (noticeRef.Current?.Id == nextId) setNotice(null);
+                        if (active.Current && noticeRef.Current?.Id == nextId) setNotice(null);
                     }), TaskScheduler.Default);
                 }
             }

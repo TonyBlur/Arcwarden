@@ -147,21 +147,26 @@ internal sealed partial class VaultWindow
         void OnChanged(AppWindow sender, AppWindowChangedEventArgs args)
         {
             if (!args.DidSizeChange) return;
-            if (sender.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized or OverlappedPresenterState.Maximized })
-                return;
-            var scale = window.NativeWindow.Content?.XamlRoot?.RasterizationScale is > 0 and var s ? s : 1.0;
-            var w = Math.Clamp((int)Math.Round(sender.Size.Width / scale), minW, 3840);
-            var h = Math.Clamp((int)Math.Round(sender.Size.Height / scale), minH, 2160);
-            if (w == lastSavedW && h == lastSavedH)
+            try
             {
-                pendingW = null;
-                pendingH = null;
-                timer.Stop();
-                return;
+                if (sender.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized or OverlappedPresenterState.Maximized })
+                    return;
+                var scale = window.NativeWindow.Content?.XamlRoot?.RasterizationScale is > 0 and var s ? s : 1.0;
+                var w = Math.Clamp((int)Math.Round(sender.Size.Width / scale), minW, 3840);
+                var h = Math.Clamp((int)Math.Round(sender.Size.Height / scale), minH, 2160);
+                if (w == lastSavedW && h == lastSavedH)
+                {
+                    pendingW = null;
+                    pendingH = null;
+                    timer.Stop();
+                    return;
+                }
+                pendingW = w;
+                pendingH = h;
+                timer.Start();
             }
-            pendingW = w;
-            pendingH = h;
-            timer.Start();
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                or System.Runtime.InteropServices.COMException) { }
         }
 
         void OnClosed(object? sender, EventArgs args) => Flush();
@@ -173,7 +178,9 @@ internal sealed partial class VaultWindow
         {
             Flush();
             timer.Tick -= OnTick;
-            window.AppWindow.Changed -= OnChanged;
+            try { window.AppWindow.Changed -= OnChanged; }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                or System.Runtime.InteropServices.COMException) { }
             window.Closed -= OnClosed;
         };
     }

@@ -18,6 +18,7 @@ internal sealed partial class VaultWindow
 {
     private void CancelTrayReclaim()
     {
+        TrayMemory.CancelBackgroundTrim();
         var pending = Interlocked.Exchange(ref _trayReclaim, null);
         if (pending is null) return;
         pending.Cancel();
@@ -49,7 +50,7 @@ internal sealed partial class VaultWindow
     private static async Task ReclaimAfterLargeCacheWriteAsync(CancellationToken cancellation)
     {
         // A completed cache write can leave large temporary buffers on an otherwise idle heap.
-        const long LargeHeap = 128L * 1024 * 1024;
+        const long LargeHeap = 64L * 1024 * 1024;
         if (GC.GetTotalMemory(forceFullCollection: false) < LargeHeap) return;
         var generation = GC.MaxGeneration;
         var collections = GC.CollectionCount(generation);
@@ -160,6 +161,7 @@ internal sealed partial class VaultWindow
         private AppWindow? _window;
         private Grid? _layoutRoot;
         private bool _waitingForLayout;
+        private bool _applyQueued;
 
         public static void Attach(Border anchor, AppWindow? window) =>
             Guards.GetValue(anchor, static element => new CaptionInsets(element)).Bind(window);
@@ -168,8 +170,19 @@ internal sealed partial class VaultWindow
         {
             _anchor = anchor;
             anchor.Loaded += (_, _) => EnsureApplied();
-            anchor.SizeChanged += (_, _) => Apply();
+            anchor.SizeChanged += (_, _) => QueueApply();
             anchor.Unloaded += (_, _) => Detach();
+        }
+
+        private void QueueApply()
+        {
+            if (_applyQueued || !_anchor.IsLoaded) return;
+            _applyQueued = true;
+            _anchor.DispatcherQueue.TryEnqueue(() =>
+            {
+                _applyQueued = false;
+                if (_anchor.IsLoaded) Apply();
+            });
         }
 
         private void Bind(AppWindow? window)
@@ -207,7 +220,7 @@ internal sealed partial class VaultWindow
 
         private void OnWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
         {
-            if (args.DidSizeChange || args.DidPresenterChange) Apply();
+            if (args.DidSizeChange || args.DidPresenterChange) QueueApply();
         }
 
         private bool Apply()

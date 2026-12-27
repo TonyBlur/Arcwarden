@@ -39,10 +39,12 @@ public sealed record VerificationCode(string Value, int? Provider)
 
 public sealed partial class BitwardenClient
 {
-    private static readonly HttpClient DefaultHttp = new(new HttpClientHandler
+    private static readonly HttpClient DefaultHttp = new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
         UseCookies = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+        PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
     }) { Timeout = TimeSpan.FromSeconds(45), MaxResponseContentBufferSize = 64 * 1024 * 1024 };
     private readonly HttpClient _http;
 

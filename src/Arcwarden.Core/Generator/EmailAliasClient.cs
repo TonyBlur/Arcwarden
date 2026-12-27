@@ -17,7 +17,13 @@ public sealed class EmailAliasException(AliasProblem problem) : Exception
 public sealed class EmailAliasClient
 {
     private const string FastmailCapability = "https://www.fastmail.com/dev/maskedemail";
-    private static readonly HttpClient DefaultHttp = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+    private static readonly HttpClient DefaultHttp = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+        PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1),
+    });
     private readonly HttpClient _http;
 
     public EmailAliasClient() : this(DefaultHttp) { }

@@ -1,10 +1,12 @@
+using System.Collections.Frozen;
+
 namespace Arcwarden.Core;
 
 // Zero-reflection, allocation-free Pinyin initial matcher for GB2312 Level-1 Hanzi
 // plus high-frequency polyphone overrides (e.g., 银行 -> yh/yx, 重要 -> zy/cy).
 internal static class ChinesePinyin
 {
-    private static readonly Dictionary<char, string> Initials = BuildTable();
+    private static readonly Lazy<FrozenDictionary<char, string>> Initials = new(BuildTable);
 
     public static bool ContainsInitials(string? text, string asciiTerm)
     {
@@ -41,7 +43,7 @@ internal static class ChinesePinyin
             var wanted = char.ToLowerInvariant(term[ti]);
             if (ch is >= '\u4E00' and <= '\u9FFF')
             {
-                if (!Initials.TryGetValue(ch, out var options) || options.IndexOf(wanted) < 0) return false;
+                if (!Initials.Value.TryGetValue(ch, out var options) || options.IndexOf(wanted) < 0) return false;
                 matchedCjk = true;
             }
             else if (char.IsAsciiLetter(ch))
@@ -53,7 +55,7 @@ internal static class ChinesePinyin
         return matchedCjk;
     }
 
-    private static Dictionary<char, string> BuildTable()
+    private static FrozenDictionary<char, string> BuildTable()
     {
         var map = new Dictionary<char, string>(3840);
         void Add(string initial, string chars)
@@ -100,6 +102,6 @@ internal static class ChinesePinyin
         AddExtra('弹', "dt"); AddExtra('率', "ls"); AddExtra('省', "sx"); AddExtra('曾', "zc");
         AddExtra('哔', "b"); AddExtra('哩', "l"); AddExtra('讯', "x"); AddExtra('腾', "t");
         AddExtra('呗', "b"); AddExtra('喵', "m"); AddExtra('哒', "d"); AddExtra('酷', "k");
-        return map;
+        return map.ToFrozenDictionary();
     }
 }

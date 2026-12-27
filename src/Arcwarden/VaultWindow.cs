@@ -662,8 +662,10 @@ internal sealed partial class VaultWindow : Component
             _sidebarDrag.Clear();
 
             WebsiteIconCache.Clear();
+            AccountAvatar.Clear();
             deviceLoginNotifications.Current?.Clear();
             _generatorHistory.Clear();
+            if (!closing) TrayMemory.ScheduleBackgroundTrim(aggressive: false);
             if (window?.NativeWindow.Content is FrameworkElement { XamlRoot: { } root })
             {
                 var dialogs = VisualTreeHelper.GetOpenPopupsForXamlRoot(root)
@@ -1733,6 +1735,8 @@ internal sealed partial class VaultWindow : Component
         void OpenItemPopout(Guid itemId, bool startInEdit)
         {
             if (_exitRequested || !unlocked || session is not { IsUnlocked: true }) return;
+            CancelTrayReclaim();
+            _windowEfficiency?.PrepareForInteraction();
             PublishAuxSnapshot();
             var paletteTopmost = _auxWindows.PaletteWindow is not null && _preferences.CommandPaletteAlwaysOnTop;
             var key = WindowKey.Of($"item-popout:{itemId:N}");
@@ -1775,6 +1779,8 @@ internal sealed partial class VaultWindow : Component
         void OpenDraftPopout(VaultEditDraft editDraft)
         {
             if (_exitRequested || !unlocked || session is not { IsUnlocked: true }) return;
+            CancelTrayReclaim();
+            _windowEfficiency?.PrepareForInteraction();
             PublishAuxSnapshot();
             var paletteTopmost = _auxWindows.PaletteWindow is not null && _preferences.CommandPaletteAlwaysOnTop;
             var key = editDraft.Id != Guid.Empty
@@ -1815,6 +1821,8 @@ internal sealed partial class VaultWindow : Component
         void ToggleCommandPaletteWindow(bool toggleIfActive)
         {
             if (_exitRequested || !_preferences.CommandPaletteEnabled) return;
+            CancelTrayReclaim();
+            _windowEfficiency?.PrepareForInteraction();
             if (_auxWindows.PaletteWindow is { } existing)
             {
                 if (toggleIfActive && existing.IsActive)
@@ -2395,11 +2403,33 @@ internal sealed partial class VaultWindow : Component
         }, sidebarItems, footerItems, preferences.CollapsedSidebarGroups, trayViewReleased);
         UseEffect(() =>
         {
+            void OnAllAuxWindowsClosed()
+            {
+                if (_exitRequested) return;
+                if (workspaceReleased.Current)
+                {
+                    WebsiteIconCache.Clear();
+                    AccountAvatar.Clear();
+                    foreach (var active in _sessions.Values) active.ReleaseTrayViewCaches();
+                    ScheduleTrayReclaim();
+                }
+                else
+                {
+                    TrayMemory.ScheduleIdleReclaim();
+                }
+            }
+            _auxWindows.AllWindowsClosed += OnAllAuxWindowsClosed;
+            return () => _auxWindows.AllWindowsClosed -= OnAllAuxWindowsClosed;
+        }, []);
+
+        UseEffect(() =>
+        {
             if (!trayViewReleased) return () => { };
             invokingFolder.Current = null;
             _activity.Dispose();
             _sidebarDrag.Clear();
             WebsiteIconCache.Clear();
+            AccountAvatar.Clear();
             foreach (var active in _sessions.Values) active.ReleaseTrayViewCaches();
             ScheduleTrayReclaim();
             return CancelTrayReclaim;

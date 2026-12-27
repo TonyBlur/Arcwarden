@@ -122,7 +122,10 @@ internal sealed class ScrollEdgeFade : IDisposable
         if (!showTop && !showBottom && !_top.IsActive && !_bottom.IsActive) return;
 
         var size = new Vector2((float)Math.Max(scroller.ActualWidth, 1), FadeHeight);
-        var origin = scroller.TransformToVisual(_anchor).TransformPoint(default);
+        Point origin;
+        try { origin = scroller.TransformToVisual(_anchor).TransformPoint(default); }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        { return; }
         _top.Update(showTop, size, origin, offset: 0);
         _bottom.Update(showBottom, size, origin, height - FadeHeight);
         UpdateClip();
@@ -262,21 +265,26 @@ internal sealed class ScrollEdgeFade : IDisposable
 
         public void Reset()
         {
-            if (!IsActive) return;
             ++_generation;
             _wanted = false;
             IsActive = false;
-            _visual!.IsVisible = false;
-            _edgeStop!.StopAnimation("Color");
-            _edgeStop.Color = Colors.White;
+            ReleaseVisual();
         }
 
-        public void Dispose()
+        private void ReleaseVisual()
         {
-            Reset();
-            if (_visual is not null) owner._overlay!.Children.Remove(_visual);
-            _visual?.Dispose(); _mask?.Dispose(); _gradient?.Dispose(); _edgeStop?.Dispose(); _source?.Dispose(); _surface?.Dispose();
+            if (_visual is null) return;
+            _edgeStop?.StopAnimation("Color");
+            owner._overlay?.Children.Remove(_visual);
+            _visual.Dispose(); _visual = null;
+            _mask?.Dispose(); _mask = null;
+            _gradient?.Dispose(); _gradient = null;
+            _edgeStop?.Dispose(); _edgeStop = null;
+            _source?.Dispose(); _source = null;
+            _surface?.Dispose(); _surface = null;
         }
+
+        public void Dispose() => Reset();
     }
 
     private static T? Find<T>(DependencyObject root, string? name) where T : FrameworkElement

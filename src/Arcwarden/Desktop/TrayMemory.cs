@@ -6,11 +6,13 @@ namespace Arcwarden;
 internal static partial class TrayMemory
 {
     private static readonly object IdleGate = new();
+    private static readonly object TrimGate = new();
     private static CancellationTokenSource? _idleReclaim;
+    private static CancellationTokenSource? _backgroundTrim;
 
     internal static void ScheduleIdleReclaim()
     {
-        const long Threshold = 48L * 1024 * 1024;
+        const long Threshold = 24L * 1024 * 1024;
         if (GC.GetTotalMemory(forceFullCollection: false) < Threshold) return;
         CancellationTokenSource next;
         lock (IdleGate)
@@ -29,8 +31,50 @@ internal static partial class TrayMemory
         });
     }
 
+    internal static void CancelBackgroundTrim()
+    {
+        lock (TrimGate)
+        {
+            _backgroundTrim?.Cancel();
+            _backgroundTrim?.Dispose();
+            _backgroundTrim = null;
+        }
+    }
+
+    internal static void ScheduleBackgroundTrim(bool aggressive = false)
+    {
+        CancellationTokenSource next;
+        lock (TrimGate)
+        {
+            _backgroundTrim?.Cancel();
+            _backgroundTrim?.Dispose();
+            _backgroundTrim = next = new();
+        }
+        var token = next.Token;
+        _ = Task.Run(async () =>
+        {
+            var delay = aggressive ? TimeSpan.FromSeconds(3.5) : TimeSpan.FromSeconds(6);
+            try { await Task.Delay(delay, token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+            if (token.IsCancellationRequested) return;
+            var heapThreshold = aggressive ? 6L * 1024 * 1024 : 8L * 1024 * 1024;
+            if (GC.GetTotalMemory(forceFullCollection: false) >= heapThreshold)
+            {
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(GC.MaxGeneration,
+                    aggressive ? GCCollectionMode.Aggressive : GCCollectionMode.Optimized,
+                    blocking: aggressive,
+                    compacting: true);
+            }
+            var workingSetThreshold = aggressive ? 24L * 1024 * 1024 : 36L * 1024 * 1024;
+            if (!token.IsCancellationRequested && Environment.WorkingSet >= workingSetThreshold)
+                _ = K32EmptyWorkingSet(GetCurrentProcess());
+        });
+    }
+
     internal static async Task ReclaimAsync(CancellationToken cancellation)
     {
+        CancelBackgroundTrim();
         // Give a quick reopen a chance to reuse the resident pages.
         try { await Task.Delay(TimeSpan.FromSeconds(4), cancellation).ConfigureAwait(false); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }

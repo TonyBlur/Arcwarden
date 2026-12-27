@@ -576,7 +576,13 @@ public sealed partial class VaultSession
 
 public sealed partial class BitwardenClient
 {
-    private static readonly HttpClient SendUploads = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    private static readonly HttpClient SendUploads = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+        PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1),
+    })
     {
         Timeout = TimeSpan.FromMinutes(15),
     };

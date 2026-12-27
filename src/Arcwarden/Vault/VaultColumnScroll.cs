@@ -472,22 +472,22 @@ internal sealed class VaultColumnScroll
 
             public void Reset()
             {
-                if (!IsActive) return;
                 ++_generation;
                 _wanted = false;
                 IsActive = false;
-                _visual!.IsVisible = false;
-                _edgeStop!.StopAnimation("Color");
-                _edgeStop.Color = Colors.White;
+                ReleaseVisual();
             }
 
-            public void Dispose()
+            private void ReleaseVisual()
             {
-                Reset();
-                if (_visual is not null && owner._overlay is not null) owner._overlay.Children.Remove(_visual);
-                _visual?.Dispose(); _mask?.Dispose(); _gradient?.Dispose(); _edgeStop?.Dispose(); _source?.Dispose(); _surface?.Dispose();
+                if (_visual is null) return;
+                _edgeStop?.StopAnimation("Color");
+                if (owner._overlay is not null) owner._overlay.Children.Remove(_visual);
+                _visual.Dispose(); _mask?.Dispose(); _gradient?.Dispose(); _edgeStop?.Dispose(); _source?.Dispose(); _surface?.Dispose();
                 _visual = null; _mask = null; _gradient = null; _edgeStop = null; _source = null; _surface = null;
             }
+
+            public void Dispose() => Reset();
         }
     }
 }

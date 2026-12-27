@@ -13,6 +13,7 @@ internal sealed class WindowEfficiencyMode : IDisposable
     private readonly DispatcherQueueTimer _timer;
     private readonly ProcessEfficiencyMode _process = new();
     private int _interactiveOperations;
+    private bool _wasInBackground;
     private bool _disposed;
 
     internal WindowEfficiencyMode(Window window, SessionActivity activity, TimeSpan idleAfter)
@@ -34,6 +35,7 @@ internal sealed class WindowEfficiencyMode : IDisposable
 
     internal void PrepareForInteraction()
     {
+        TrayMemory.CancelBackgroundTrim();
         _process.SetEnabled(false);
         _activity.Mark();
     }
@@ -90,7 +92,14 @@ internal sealed class WindowEfficiencyMode : IDisposable
             return;
         }
         var remaining = _idleAfter - _activity.Inactivity;
-        var efficient = InBackground || remaining <= TimeSpan.Zero;
+        var inBackground = InBackground;
+        if (inBackground != _wasInBackground)
+        {
+            _wasInBackground = inBackground;
+            if (inBackground) TrayMemory.ScheduleBackgroundTrim(aggressive: false);
+            else TrayMemory.CancelBackgroundTrim();
+        }
+        var efficient = inBackground || remaining <= TimeSpan.Zero;
         _process.SetEnabled(efficient);
         if (efficient) return;
         _timer.Interval = remaining;

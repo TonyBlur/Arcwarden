@@ -49,12 +49,43 @@ internal static class AccountAvatar
         return id;
     }
 
-    public static BitmapImage? Open(Guid? id) =>
-        id is { } key && File.Exists(AvatarPath(key)) ? new BitmapImage(new Uri(AvatarPath(key))) : null;
+    private const int SharedDecodeWidth = 64;
+
+    [ThreadStatic]
+    private static Dictionary<Guid, BitmapImage?>? _cache;
+
+    public static BitmapImage? Open(Guid? id)
+    {
+        if (id is not { } key) return null;
+        var cache = _cache ??= [];
+        if (cache.TryGetValue(key, out var cached)) return cached;
+        var path = AvatarPath(key);
+        if (!File.Exists(path))
+        {
+            cache[key] = null;
+            return null;
+        }
+        var bitmap = new BitmapImage
+        {
+            DecodePixelType = DecodePixelType.Logical,
+            DecodePixelWidth = SharedDecodeWidth,
+            UriSource = new Uri(path),
+        };
+        cache[key] = bitmap;
+        return bitmap;
+    }
+
+    public static void Invalidate(Guid? id)
+    {
+        if (id is { } key) _cache?.Remove(key);
+    }
+
+    public static void Clear() => _cache?.Clear();
 
     public static void Remove(Guid? id)
     {
         if (id is not { } key) return;
+        _cache?.Remove(key);
         try { File.Delete(AvatarPath(key)); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }

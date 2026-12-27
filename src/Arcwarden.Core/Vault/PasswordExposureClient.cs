@@ -9,10 +9,12 @@ namespace Arcwarden.Core;
 internal sealed class PasswordExposureClient(HttpClient? transport = null)
 {
     private const int MaxResponseBytes = 128 * 1024;
-    private static readonly HttpClient DefaultHttp = new(new HttpClientHandler
+    private static readonly HttpClient DefaultHttp = new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
         UseCookies = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+        PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1),
     });
     private readonly HttpClient _http = transport ?? DefaultHttp;
 

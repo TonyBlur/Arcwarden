@@ -240,84 +240,91 @@ internal sealed partial class WindowSignals : IDisposable
 
     private nint OnKeyboardInput(int code, nuint wparam, nint lparam)
     {
-        if (code == 0 && !_disposed)
+        try
         {
-            if (wparam == WmKeyUp || wparam == WmSysKeyUp)
+            if (code == 0 && !_disposed)
             {
-                if (_heldHotkeyVk != 0 && (uint)Marshal.ReadInt32(lparam) == _heldHotkeyVk)
-                    _heldHotkeyVk = 0;
-            }
-            else if (Volatile.Read(ref _suppressHooks) == 0 && (wparam == WmKeyDown || wparam == WmSysKeyDown))
-            {
-                var flags = (uint)Marshal.ReadInt32(lparam, 8);
-                if ((flags & LlkhfInjected) == 0)
+                if (wparam == WmKeyUp || wparam == WmSysKeyUp)
                 {
-                    var vk = (uint)Marshal.ReadInt32(lparam);
-                    // Fast reject 99.9% of keystrokes before querying modifier state.
-                    if (vk == _paletteShortcut?.Key || vk == _shortcut?.Key
-                        || vk == _openWindowShortcut?.Key || vk == _exitAppShortcut?.Key)
+                    if (_heldHotkeyVk != 0 && (uint)Marshal.ReadInt32(lparam) == _heldHotkeyVk)
+                        _heldHotkeyVk = 0;
+                }
+                else if (Volatile.Read(ref _suppressHooks) == 0 && (wparam == WmKeyDown || wparam == WmSysKeyDown))
+                {
+                    var flags = (uint)Marshal.ReadInt32(lparam, 8);
+                    if ((flags & LlkhfInjected) == 0)
                     {
-                        var modifiers = (GetAsyncKeyState(0x12) < 0 ? 1u : 0)
-                            | (GetAsyncKeyState(0x11) < 0 ? 2u : 0)
-                            | (GetAsyncKeyState(0x10) < 0 ? 4u : 0)
-                            | ((GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0) ? 8u : 0);
-                        if (modifiers != 0)
+                        var vk = (uint)Marshal.ReadInt32(lparam);
+                        // Fast reject 99.9% of keystrokes before querying modifier state.
+                        if (vk == _paletteShortcut?.Key || vk == _shortcut?.Key
+                            || vk == _openWindowShortcut?.Key || vk == _exitAppShortcut?.Key)
                         {
-                            if (_paletteShortcut is { } p && p.Key == vk && p.Modifiers == modifiers)
+                            var modifiers = (GetAsyncKeyState(0x12) < 0 ? 1u : 0)
+                                | (GetAsyncKeyState(0x11) < 0 ? 2u : 0)
+                                | (GetAsyncKeyState(0x10) < 0 ? 4u : 0)
+                                | ((GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0) ? 8u : 0);
+                            if (modifiers != 0)
                             {
-                                if (_heldHotkeyVk != vk)
+                                if (_paletteShortcut is { } p && p.Key == vk && p.Modifiers == modifiers)
                                 {
-                                    _heldHotkeyVk = vk;
-                                    if (TryClaimTrigger(ref _lastPaletteTick))
+                                    if (_heldHotkeyVk != vk)
                                     {
-                                        ForegroundWindowHelper.AllowForegroundActivation();
-                                        _dispatcher.TryEnqueue(() => { if (!_disposed) CommandPalettePressed?.Invoke(); });
+                                        _heldHotkeyVk = vk;
+                                        if (TryClaimTrigger(ref _lastPaletteTick))
+                                        {
+                                            ForegroundWindowHelper.AllowForegroundActivation();
+                                            _dispatcher.TryEnqueue(() => { if (!_disposed) CommandPalettePressed?.Invoke(); });
+                                        }
                                     }
+                                    return 1;
                                 }
-                                return 1;
-                            }
-                            if (_shortcut is { } l && l.Key == vk && l.Modifiers == modifiers)
-                            {
-                                if (_heldHotkeyVk != vk)
+                                if (_shortcut is { } l && l.Key == vk && l.Modifiers == modifiers)
                                 {
-                                    _heldHotkeyVk = vk;
-                                    if (TryClaimTrigger(ref _lastLockTick))
+                                    if (_heldHotkeyVk != vk)
                                     {
-                                        ForegroundWindowHelper.AllowForegroundActivation();
-                                        _dispatcher.TryEnqueue(() => { if (!_disposed) HotkeyPressed?.Invoke(); });
+                                        _heldHotkeyVk = vk;
+                                        if (TryClaimTrigger(ref _lastLockTick))
+                                        {
+                                            ForegroundWindowHelper.AllowForegroundActivation();
+                                            _dispatcher.TryEnqueue(() => { if (!_disposed) HotkeyPressed?.Invoke(); });
+                                        }
                                     }
+                                    return 1;
                                 }
-                                return 1;
-                            }
-                            if (_openWindowShortcut is { } o && o.Key == vk && o.Modifiers == modifiers)
-                            {
-                                if (_heldHotkeyVk != vk)
+                                if (_openWindowShortcut is { } o && o.Key == vk && o.Modifiers == modifiers)
                                 {
-                                    _heldHotkeyVk = vk;
-                                    if (TryClaimTrigger(ref _lastOpenTick))
+                                    if (_heldHotkeyVk != vk)
                                     {
-                                        ForegroundWindowHelper.AllowForegroundActivation();
-                                        _dispatcher.TryEnqueue(() => { if (!_disposed) OpenWindowPressed?.Invoke(); });
+                                        _heldHotkeyVk = vk;
+                                        if (TryClaimTrigger(ref _lastOpenTick))
+                                        {
+                                            ForegroundWindowHelper.AllowForegroundActivation();
+                                            _dispatcher.TryEnqueue(() => { if (!_disposed) OpenWindowPressed?.Invoke(); });
+                                        }
                                     }
+                                    return 1;
                                 }
-                                return 1;
-                            }
-                            if (_exitAppShortcut is { } e && e.Key == vk && e.Modifiers == modifiers)
-                            {
-                                if (_heldHotkeyVk != vk)
+                                if (_exitAppShortcut is { } e && e.Key == vk && e.Modifiers == modifiers)
                                 {
-                                    _heldHotkeyVk = vk;
-                                    if (TryClaimTrigger(ref _lastExitTick))
+                                    if (_heldHotkeyVk != vk)
                                     {
-                                        _dispatcher.TryEnqueue(() => { if (!_disposed) ExitAppPressed?.Invoke(); });
+                                        _heldHotkeyVk = vk;
+                                        if (TryClaimTrigger(ref _lastExitTick))
+                                        {
+                                            _dispatcher.TryEnqueue(() => { if (!_disposed) ExitAppPressed?.Invoke(); });
+                                        }
                                     }
+                                    return 1;
                                 }
-                                return 1;
                             }
                         }
                     }
                 }
             }
+        }
+        catch (Exception error)
+        {
+            CrashGuard.Record(error, "WindowSignals.OnKeyboardInput");
         }
         return CallNextHookEx(0, code, wparam, lparam);
     }
@@ -349,25 +356,32 @@ internal sealed partial class WindowSignals : IDisposable
 
     private nint ProcessMessage(nint hwnd, uint message, nuint wparam, nint lparam, nuint id, nuint data)
     {
-        if (message == HotkeyMessage && _hotkey != 0 && wparam == (nuint)_hotkey && TryClaimTrigger(ref _lastLockTick))
+        try
         {
-            ForegroundWindowHelper.AllowForegroundActivation();
-            _dispatcher.TryEnqueue(() => { if (!_disposed) HotkeyPressed?.Invoke(); });
+            if (message == HotkeyMessage && _hotkey != 0 && wparam == (nuint)_hotkey && TryClaimTrigger(ref _lastLockTick))
+            {
+                ForegroundWindowHelper.AllowForegroundActivation();
+                _dispatcher.TryEnqueue(() => { if (!_disposed) HotkeyPressed?.Invoke(); });
+            }
+            if (message == HotkeyMessage && _paletteHotkey != 0 && wparam == (nuint)_paletteHotkey && TryClaimTrigger(ref _lastPaletteTick))
+            {
+                ForegroundWindowHelper.AllowForegroundActivation();
+                _dispatcher.TryEnqueue(() => { if (!_disposed) CommandPalettePressed?.Invoke(); });
+            }
+            if (message == HotkeyMessage && _openWindowHotkey != 0 && wparam == (nuint)_openWindowHotkey && TryClaimTrigger(ref _lastOpenTick))
+            {
+                ForegroundWindowHelper.AllowForegroundActivation();
+                _dispatcher.TryEnqueue(() => { if (!_disposed) OpenWindowPressed?.Invoke(); });
+            }
+            if (message == HotkeyMessage && _exitAppHotkey != 0 && wparam == (nuint)_exitAppHotkey && TryClaimTrigger(ref _lastExitTick))
+                _dispatcher.TryEnqueue(() => { if (!_disposed) ExitAppPressed?.Invoke(); });
+            if (message == SessionMessage && wparam == SessionLock) DeviceTimeout?.Invoke(SessionTimeoutSettings.WhenSystemLocks);
+            if (message == PowerMessage) OnPowerMessage(wparam, lparam);
         }
-        if (message == HotkeyMessage && _paletteHotkey != 0 && wparam == (nuint)_paletteHotkey && TryClaimTrigger(ref _lastPaletteTick))
+        catch (Exception error)
         {
-            ForegroundWindowHelper.AllowForegroundActivation();
-            _dispatcher.TryEnqueue(() => { if (!_disposed) CommandPalettePressed?.Invoke(); });
+            CrashGuard.Record(error, "WindowSignals.ProcessMessage");
         }
-        if (message == HotkeyMessage && _openWindowHotkey != 0 && wparam == (nuint)_openWindowHotkey && TryClaimTrigger(ref _lastOpenTick))
-        {
-            ForegroundWindowHelper.AllowForegroundActivation();
-            _dispatcher.TryEnqueue(() => { if (!_disposed) OpenWindowPressed?.Invoke(); });
-        }
-        if (message == HotkeyMessage && _exitAppHotkey != 0 && wparam == (nuint)_exitAppHotkey && TryClaimTrigger(ref _lastExitTick))
-            _dispatcher.TryEnqueue(() => { if (!_disposed) ExitAppPressed?.Invoke(); });
-        if (message == SessionMessage && wparam == SessionLock) DeviceTimeout?.Invoke(SessionTimeoutSettings.WhenSystemLocks);
-        if (message == PowerMessage) OnPowerMessage(wparam, lparam);
         return DefSubclassProc(hwnd, message, wparam, lparam);
     }
 

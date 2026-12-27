@@ -194,7 +194,9 @@ internal sealed partial class TrayContextMenu : IDisposable
         {
             StopMotion();
             _state = MenuState.Hidden;
-            _window.AppWindow.Hide();
+            try { _window.AppWindow.Hide(); }
+            catch (Exception error) when (error is InvalidOperationException or COMException) { }
+            _window.Content = null;
             SetWindowAlpha(255);
             return;
         }
@@ -294,7 +296,9 @@ internal sealed partial class TrayContextMenu : IDisposable
                 {
                     StopMotion();
                     _state = MenuState.Hidden;
-                    _window.AppWindow.Hide();
+                    try { _window.AppWindow.Hide(); }
+                    catch (Exception error) when (error is InvalidOperationException or COMException) { }
+                    _window.Content = null;
                     SetWindowAlpha(255);
                 }
             }
@@ -305,19 +309,26 @@ internal sealed partial class TrayContextMenu : IDisposable
 
     private nint OnMouseInput(int code, nuint message, nint data)
     {
-        if (code == 0 && message is LeftButtonDown or RightButtonDown or MiddleButtonDown or ExtraButtonDown
-            && _window is { } window && GetWindowRect(_handle, out var bounds))
+        try
         {
-            // The native hook structure begins with the screen point. Forward every click to Windows.
-            var point = Marshal.PtrToStructure<CursorPoint>(data);
-            if (point.X < bounds.Left || point.X >= bounds.Right || point.Y < bounds.Top || point.Y >= bounds.Bottom)
+            if (code == 0 && message is LeftButtonDown or RightButtonDown or MiddleButtonDown or ExtraButtonDown
+                && _window is { } window && _handle != 0 && GetWindowRect(_handle, out var bounds))
             {
-                var menu = window.Content;
-                window.DispatcherQueue.TryEnqueue(() =>
+                // The native hook structure begins with the screen point. Forward every click to Windows.
+                var point = Marshal.PtrToStructure<CursorPoint>(data);
+                if (point.X < bounds.Left || point.X >= bounds.Right || point.Y < bounds.Top || point.Y >= bounds.Bottom)
                 {
-                    if (ReferenceEquals(window.Content, menu)) Dismiss();
-                });
+                    var menu = window.Content;
+                    window.DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (ReferenceEquals(window.Content, menu)) Dismiss();
+                    });
+                }
             }
+        }
+        catch (Exception error)
+        {
+            CrashGuard.Record(error, "TrayContextMenu.OnMouseInput");
         }
         return CallNextHookEx(0, code, message, data);
     }

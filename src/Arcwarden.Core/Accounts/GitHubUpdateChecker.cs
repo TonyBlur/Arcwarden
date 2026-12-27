@@ -13,6 +13,16 @@ public static class GitHubUpdateChecker
     private const int MaxResponseBytes = 256 * 1024;
     private static readonly Uri ReleasesEndpoint = new("https://api.github.com/repos/TonyBlur/Arcwarden/releases?per_page=10");
     private const string ExpectedReleasePrefix = "https://github.com/TonyBlur/Arcwarden/releases/tag/";
+    private static readonly HttpClient SharedHttp = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+        PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(10),
+    };
 
     public static async Task<UpdateCheckResult> CheckAsync(string currentVersion, CancellationToken cancellation,
         HttpMessageHandler? handler = null)
@@ -20,13 +30,11 @@ public static class GitHubUpdateChecker
         if (!TryParseSemVer(currentVersion, out var current))
             return new(UpdateCheckStatus.Failed);
 
-        using var ownedHandler = handler is null
-            ? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }
-            : null;
-        using var client = new HttpClient(handler ?? ownedHandler!, disposeHandler: false)
+        using var customClient = handler is null ? null : new HttpClient(handler, disposeHandler: false)
         {
             Timeout = TimeSpan.FromSeconds(10),
         };
+        var client = customClient ?? SharedHttp;
         using var request = new HttpRequestMessage(HttpMethod.Get, ReleasesEndpoint);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");

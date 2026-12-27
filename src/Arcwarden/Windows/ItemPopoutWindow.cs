@@ -55,6 +55,7 @@ internal sealed partial class VaultWindow
         public AuxWindowSnapshot? Current { get; private set; }
         public event Action? Changed;
         public event Action<WindowKey>? PinRequested;
+        public event Action? AllWindowsClosed;
 
         public void RequestPin(WindowKey key) => PinRequested?.Invoke(key);
 
@@ -79,7 +80,11 @@ internal sealed partial class VaultWindow
             window.Closed += (_, _) =>
             {
                 _itemWindows.Remove(window);
-                if (!HasOpenWindows) Current = null;
+                if (!HasOpenWindows)
+                {
+                    Current = null;
+                    AllWindowsClosed?.Invoke();
+                }
             };
         }
 
@@ -89,7 +94,11 @@ internal sealed partial class VaultWindow
             window.Closed += (_, _) =>
             {
                 if (ReferenceEquals(_paletteWindow, window)) _paletteWindow = null;
-                if (!HasOpenWindows) Current = null;
+                if (!HasOpenWindows)
+                {
+                    Current = null;
+                    AllWindowsClosed?.Invoke();
+                }
             };
         }
 
@@ -163,11 +172,31 @@ internal sealed partial class VaultWindow
 
             UseEffect(() =>
             {
-                void OnChanged() => window?.NativeWindow.DispatcherQueue.TryEnqueue(() => setTick(++tickRef.Current));
+                void OnChanged()
+                {
+                    if (!active.Current) return;
+                    try
+                    {
+                        window?.NativeWindow.DispatcherQueue.TryEnqueue(() =>
+                        {
+                            if (active.Current) setTick(++tickRef.Current);
+                        });
+                    }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                        or System.Runtime.InteropServices.COMException) { }
+                }
                 void OnPinRequested(WindowKey targetKey)
                 {
-                    if (targetKey == windowKey)
-                        window?.NativeWindow.DispatcherQueue.TryEnqueue(() => setAlwaysOnTop(true));
+                    if (!active.Current || targetKey != windowKey) return;
+                    try
+                    {
+                        window?.NativeWindow.DispatcherQueue.TryEnqueue(() =>
+                        {
+                            if (active.Current) setAlwaysOnTop(true);
+                        });
+                    }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                        or System.Runtime.InteropServices.COMException) { }
                 }
                 hub.Changed += OnChanged;
                 hub.PinRequested += OnPinRequested;
@@ -246,7 +275,7 @@ internal sealed partial class VaultWindow
                     var dispatcher = window?.NativeWindow.DispatcherQueue;
                     _ = Task.Delay(3000).ContinueWith(_ => dispatcher?.TryEnqueue(() =>
                     {
-                        if (noticeRef.Current?.Id == nextId) setNotice(null);
+                        if (active.Current && noticeRef.Current?.Id == nextId) setNotice(null);
                     }), TaskScheduler.Default);
                 }
             }
