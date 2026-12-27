@@ -151,7 +151,7 @@ internal sealed partial class VaultWindow
                         : null,
                     item.CanShare && Props.Share is not null ? ActionGlyph(t.Get("Sharing.ShareViaLink"), "\uE72D", Props.Share)
                         .IsEnabled(!Props.Busy) : null,
-                    Props.PopOut is not null ? ActionGlyph(t.Get("Window.OpenInNewWindow"), "\uE8A7", Props.PopOut)
+                    Props.PopOut is not null ? ActionGlyph(t.Get("Window.OpenInNewWindow"), "\uEE49", Props.PopOut)
                         .IsEnabled(!Props.Busy) : null,
                     Props.Close is not null ? ActionGlyph(t.Get("Vault.CloseDetails"), "\uE711", Props.Close) : null),
                 !item.CanModify && !item.CanRead ? null : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],

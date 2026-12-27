@@ -15,8 +15,8 @@ namespace Arcwarden;
 
 internal sealed partial class TrayContextMenu : IDisposable
 {
-    private const int MinimumWidth = 216;
-    private const int MaximumWidth = 320;
+    private const int MinimumWidth = 248;
+    private const int MaximumWidth = 360;
     private const int ScreenGap = 4;
     private const int CornerPreferenceAttribute = 33;
     private const int BorderColorAttribute = 34;
@@ -54,13 +54,15 @@ internal sealed partial class TrayContextMenu : IDisposable
     private int _currentY;
     private Material? _material;
 
-    public void Show(Preferences preferences, Action open, bool unlocked, Action vaultAction, Action exit)
+    public void Show(Preferences preferences, Action open, bool unlocked, Action vaultAction, Action exit,
+        Action? openCommandPalette = null)
     {
         if (GetCursorPos(out var point))
-            ShowAt(new PointInt32(point.X, point.Y), preferences, open, unlocked, vaultAction, exit);
+            ShowAt(new PointInt32(point.X, point.Y), preferences, open, unlocked, vaultAction, exit, openCommandPalette);
     }
 
-    internal void ShowAt(PointInt32 cursor, Preferences preferences, Action open, bool unlocked, Action vaultAction, Action exit)
+    internal void ShowAt(PointInt32 cursor, Preferences preferences, Action open, bool unlocked, Action vaultAction, Action exit,
+        Action? openCommandPalette = null)
     {
         if (_state == MenuState.Showing) return;
         if (_state == MenuState.Closing) StopMotion();
@@ -77,17 +79,27 @@ internal sealed partial class TrayContextMenu : IDisposable
         AutomationProperties.SetName(menu, t.Get("Tray.TrayMenu"));
         menu.AddHandler(UIElement.PointerWheelChangedEvent,
             new PointerEventHandler((_, args) => args.Handled = true), handledEventsToo: true);
-        Button[] commands =
-        [
-            Item(t.Get("Tray.OpenArcwarden"), "\uE8A7", open),
-            Item(unlocked ? t.Get("Settings.LockVault") : t.Get("Unlock.UnlockVault"),
-                unlocked ? "\uE72E" : "\uE785", vaultAction),
-            Item(t.Get("Tray.ExitArcwarden"), "\uF3B1", exit, dismissImmediately: true),
-        ];
-        menu.Children.Add(commands[0]);
-        menu.Children.Add(commands[1]);
+        var commandList = new List<Button>(4);
+        var openItem = Item(t.Get("Tray.OpenArcwarden"), "\uE737", open);
+        commandList.Add(openItem);
+        menu.Children.Add(openItem);
+        if (preferences.CommandPaletteEnabled && openCommandPalette is not null)
+        {
+            var paletteShortcut = FormatShortcut(preferences.EffectiveCommandPaletteShortcut) ?? "Ctrl+K";
+            var paletteItem = Item(t.Get("CommandPalette.Title"), "\uE945", openCommandPalette, paletteShortcut);
+            commandList.Add(paletteItem);
+            menu.Children.Add(paletteItem);
+        }
+        var lockShortcut = unlocked ? FormatShortcut(preferences.QuickLockShortcut) ?? "Ctrl+L" : null;
+        var vaultItem = Item(unlocked ? t.Get("Settings.LockVault") : t.Get("Unlock.UnlockVault"),
+            unlocked ? "\uE72E" : "\uE785", vaultAction, lockShortcut);
+        commandList.Add(vaultItem);
+        menu.Children.Add(vaultItem);
         menu.Children.Add(new MenuFlyoutSeparator { IsHitTestVisible = false, IsTabStop = false, Margin = new Thickness(6, 0, 6, 0) });
-        menu.Children.Add(commands[2]);
+        var exitItem = Item(t.Get("Tray.ExitArcwarden"), "\uF3B1", exit, "Ctrl+Q", dismissImmediately: true);
+        commandList.Add(exitItem);
+        menu.Children.Add(exitItem);
+        var commands = commandList.ToArray();
         menu.KeyDown += (_, args) =>
         {
             var count = commands.Length;
@@ -413,30 +425,50 @@ internal sealed partial class TrayContextMenu : IDisposable
         return new RectInt32(Math.Clamp(x, area.X, right - width), Math.Clamp(y, area.Y, bottom - height), width, height);
     }
 
-    private Button Item(string title, string glyph, Action action, bool dismissImmediately = false)
+    private static string? FormatShortcut(LockShortcut? shortcut) =>
+        shortcut is null ? null : string.Join("+", shortcut.KeyParts);
+
+    private Button Item(string title, string glyph, Action action, string? shortcut = null, bool dismissImmediately = false)
     {
         var content = new Grid { ColumnSpacing = 10 };
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var icon = WindowsIcons.Create(glyph);
         AutomationProperties.SetAccessibilityView(icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         content.Children.Add(icon);
-        var label = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        var label = new TextBlock { Text = title, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(label, 1);
         content.Children.Add(label);
+        if (!string.IsNullOrEmpty(shortcut))
+        {
+            var hint = new TextBlock
+            {
+                Text = shortcut,
+                FontSize = 12,
+                TextWrapping = TextWrapping.NoWrap,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(16, 0, 0, 0),
+                Opacity = 0.65,
+            };
+            Grid.SetColumn(hint, 2);
+            content.Children.Add(hint);
+        }
         var item = new Button
         {
             Content = content,
             MinHeight = 34,
             Padding = new Thickness(10, 5, 10, 5),
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
             BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(4),
         };
         if (Application.Current.Resources.TryGetValue("SubtleButtonStyle", out var resource) && resource is Style style)
             item.Style = style;
         AutomationProperties.SetName(item, title);
+        if (!string.IsNullOrEmpty(shortcut))
+            AutomationProperties.SetAcceleratorKey(item, shortcut);
         item.Click += (_, _) =>
         {
             Dismiss(immediate: dismissImmediately);

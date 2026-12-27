@@ -1981,6 +1981,9 @@ internal sealed partial class VaultWindow : Component
                 window.NativeWindow.DispatcherQueue.TryEnqueue(() => jumpActionHandler.Current(action));
         }, window ?? (object)"no-window");
 
+        var openPaletteFromTray = UseRef<Action>(() => { });
+        openPaletteFromTray.Current = () => ToggleCommandPaletteWindow(toggleIfActive: false);
+
         UseEffect(() =>
         {
             if (window is null) return () => { };
@@ -1995,7 +1998,7 @@ internal sealed partial class VaultWindow : Component
                 {
                     if (unlockedNow) Lock();
                     else { setPage(Vault); OpenWindow(); }
-                }, Exit);
+                }, Exit, _preferences.CommandPaletteEnabled ? () => openPaletteFromTray.Current() : null);
             }
 
             void OnClick(object? sender, EventArgs args) => OpenWindow();

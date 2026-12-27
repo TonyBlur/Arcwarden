@@ -685,7 +685,7 @@ internal sealed partial class VaultWindow
                 ? HStack(4,
                     busy ? BusyRing().VAlign(VerticalAlignment.Center) : null,
                     Props.PopOut is not null && !busy && savedId is null && !uncertain
-                        ? ActionGlyph(t.Get("Window.OpenInNewWindow"), "\uE8A7", () => Props.PopOut(CurrentDraft()))
+                        ? ActionGlyph(t.Get("Window.OpenInNewWindow"), "\uEE49", () => Props.PopOut(CurrentDraft()))
                         : null)
                 : null;
             var pane = ItemPane(title, content, headerAction,

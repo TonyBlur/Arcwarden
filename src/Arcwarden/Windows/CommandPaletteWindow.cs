@@ -391,7 +391,7 @@ internal sealed partial class VaultWindow
                         commands.Add(new($"switch:{targetId:N}", t.Format("CommandPalette.SwitchToAccount", ProfileName(profile)),
                             ServerLabel(t, profile), "\uE77B", null, () => snap.SelectAccount(targetId)));
                     }
-                    commands.Add(new("open-main", t.Get("Tray.OpenArcwarden"), null, "\uE8A7", null, () =>
+                    commands.Add(new("open-main", t.Get("Tray.OpenArcwarden"), null, "\uE737", null, () =>
                     {
                         snap.OpenMainWindow();
                         CloseWindow();
