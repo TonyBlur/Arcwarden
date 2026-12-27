@@ -97,7 +97,8 @@ internal sealed partial class TrayContextMenu : IDisposable
         commandList.Add(vaultItem);
         menu.Children.Add(vaultItem);
         menu.Children.Add(new MenuFlyoutSeparator { IsHitTestVisible = false, IsTabStop = false, Margin = new Thickness(6, 0, 6, 0) });
-        var exitItem = Item(t.Get("Tray.ExitArcwarden"), "\uF3B1", exit, shortcut: null, dismissImmediately: true);
+        var exitItem = Item(t.Get("Tray.ExitArcwarden"), "\uF3B1", exit,
+            FormatShortcut(preferences.EffectiveExitAppShortcut), dismissImmediately: true);
         commandList.Add(exitItem);
         menu.Children.Add(exitItem);
         var commands = commandList.ToArray();

@@ -50,11 +50,14 @@ internal sealed record Preferences
     internal static readonly LockShortcut DefaultOpenWindowShortcut = new(Modifiers: 2 | 4, Key: 0x41);
     internal static readonly LockShortcut DefaultCommandPaletteShortcut = new(Modifiers: 2 | 4, Key: 0x20);
     internal static readonly LockShortcut DefaultQuickLockShortcut = new(Modifiers: 2 | 4, Key: 0x4C);
+    internal static readonly LockShortcut DefaultExitAppShortcut = new(Modifiers: 1 | 2 | 4, Key: 0x51);
 
     public LockShortcut? OpenWindowShortcut { get; init; } = DefaultOpenWindowShortcut;
     public bool OpenWindowShortcutDisabled { get; init; }
     public LockShortcut? QuickLockShortcut { get; init; } = DefaultQuickLockShortcut;
     public bool QuickLockShortcutDisabled { get; init; }
+    public LockShortcut? ExitAppShortcut { get; init; } = DefaultExitAppShortcut;
+    public bool ExitAppShortcutDisabled { get; init; }
     public bool CommandPaletteEnabled { get; init; } = true;
     public LockShortcut? CommandPaletteShortcut { get; init; } = DefaultCommandPaletteShortcut;
     public bool CommandPaletteShortcutDisabled { get; init; }
@@ -70,6 +73,11 @@ internal sealed record Preferences
     internal LockShortcut? EffectiveQuickLockShortcut =>
         QuickLockShortcutDisabled ? null
         : QuickLockShortcut?.IsValid() == true ? QuickLockShortcut : DefaultQuickLockShortcut;
+
+    [JsonIgnore]
+    internal LockShortcut? EffectiveExitAppShortcut =>
+        ExitAppShortcutDisabled ? null
+        : ExitAppShortcut?.IsValid() == true ? ExitAppShortcut : DefaultExitAppShortcut;
 
     [JsonIgnore]
     internal LockShortcut? EffectiveCommandPaletteShortcut =>
@@ -163,6 +171,9 @@ internal sealed record Preferences
                     QuickLockShortcut = saved.QuickLockShortcutDisabled ? null
                         : saved.QuickLockShortcut?.IsValid() == true ? saved.QuickLockShortcut : DefaultQuickLockShortcut,
                     QuickLockShortcutDisabled = saved.QuickLockShortcutDisabled,
+                    ExitAppShortcut = saved.ExitAppShortcutDisabled ? null
+                        : saved.ExitAppShortcut?.IsValid() == true ? saved.ExitAppShortcut : DefaultExitAppShortcut,
+                    ExitAppShortcutDisabled = saved.ExitAppShortcutDisabled,
                     CommandPaletteEnabled = saved.CommandPaletteEnabled,
                     CommandPaletteShortcut = saved.CommandPaletteShortcutDisabled ? null
                         : saved.CommandPaletteShortcut?.IsValid() == true ? saved.CommandPaletteShortcut : DefaultCommandPaletteShortcut,

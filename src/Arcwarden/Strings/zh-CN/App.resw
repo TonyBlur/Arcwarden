@@ -3458,5 +3458,7 @@
   <data name="Settings.OpenWindowShortcut" xml:space="preserve"><value>打开 Arcwarden 全局快捷键</value></data>
   <data name="Settings.OpenWindowShortcutHint" xml:space="preserve"><value>在任意应用中呼出并聚焦 Arcwarden 主窗口，即使已隐藏在系统托盘中也可用。</value></data>
   <data name="Shortcuts.AutoDisabledOnConflict" xml:space="preserve"><value>检测到与系统或其他应用冲突，已自动停用全局快捷键：{0}。可在设置中重新指定。</value></data>
+  <data name="Settings.ExitAppShortcut" xml:space="preserve"><value>退出 Arcwarden 全局快捷键</value></data>
+  <data name="Settings.ExitAppShortcutHint" xml:space="preserve"><value>在任意应用中锁定并完全退出 Arcwarden，即使正在托盘后台运行也可使用。</value></data>
   <data name="CommandPalette.StatusOff" xml:space="preserve"><value>关闭</value></data>
 </root>

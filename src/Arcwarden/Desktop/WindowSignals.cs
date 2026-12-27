@@ -43,6 +43,7 @@ internal sealed partial class WindowSignals : IDisposable
     private const int FirstHotkey = 0x4257;
     private const int FirstPaletteHotkey = 0x4259;
     private const int FirstOpenWindowHotkey = 0x425B;
+    private const int FirstExitAppHotkey = 0x425D;
     private const uint NoRepeat = 0x4000;
     private const uint CaptureAllowed = 0;
     private const uint ExcludeFromCapture = 0x11;
@@ -61,9 +62,12 @@ internal sealed partial class WindowSignals : IDisposable
     private LockShortcut? _paletteShortcut;
     private int _openWindowHotkey;
     private LockShortcut? _openWindowShortcut;
+    private int _exitAppHotkey;
+    private LockShortcut? _exitAppShortcut;
     public event Action? HotkeyPressed;
     public event Action? CommandPalettePressed;
     public event Action? OpenWindowPressed;
+    public event Action? ExitAppPressed;
     public event Action<int>? DeviceTimeout;
     public event Action? Resumed;
     public event Action? PowerStateChanged;
@@ -105,7 +109,7 @@ internal sealed partial class WindowSignals : IDisposable
             return true;
         }
         var next = _hotkey == FirstHotkey ? FirstHotkey + 1 : FirstHotkey;
-        if (!_attached || !shortcut.IsValid() || shortcut == _paletteShortcut || shortcut == _openWindowShortcut
+        if (!_attached || !shortcut.IsValid() || shortcut == _paletteShortcut || shortcut == _openWindowShortcut || shortcut == _exitAppShortcut
             || LockShortcutDialog.IsReservedSystemShortcut(shortcut)
             || !RegisterHotKey(_window, next, shortcut.Modifiers | NoRepeat, shortcut.Key))
             return false;
@@ -126,7 +130,7 @@ internal sealed partial class WindowSignals : IDisposable
             return true;
         }
         var next = _paletteHotkey == FirstPaletteHotkey ? FirstPaletteHotkey + 1 : FirstPaletteHotkey;
-        if (!_attached || !shortcut.IsValid() || shortcut == _shortcut || shortcut == _openWindowShortcut
+        if (!_attached || !shortcut.IsValid() || shortcut == _shortcut || shortcut == _openWindowShortcut || shortcut == _exitAppShortcut
             || LockShortcutDialog.IsReservedSystemShortcut(shortcut)
             || !RegisterHotKey(_window, next, shortcut.Modifiers | NoRepeat, shortcut.Key))
             return false;
@@ -147,13 +151,34 @@ internal sealed partial class WindowSignals : IDisposable
             return true;
         }
         var next = _openWindowHotkey == FirstOpenWindowHotkey ? FirstOpenWindowHotkey + 1 : FirstOpenWindowHotkey;
-        if (!_attached || !shortcut.IsValid() || shortcut == _shortcut || shortcut == _paletteShortcut
+        if (!_attached || !shortcut.IsValid() || shortcut == _shortcut || shortcut == _paletteShortcut || shortcut == _exitAppShortcut
             || LockShortcutDialog.IsReservedSystemShortcut(shortcut)
             || !RegisterHotKey(_window, next, shortcut.Modifiers | NoRepeat, shortcut.Key))
             return false;
         if (_openWindowHotkey != 0) _ = UnregisterHotKey(_window, _openWindowHotkey);
         _openWindowShortcut = shortcut;
         _openWindowHotkey = next;
+        return true;
+    }
+
+    public bool SetExitAppShortcut(LockShortcut? shortcut)
+    {
+        if (shortcut == _exitAppShortcut) return true;
+        if (shortcut is null)
+        {
+            if (_exitAppHotkey != 0) _ = UnregisterHotKey(_window, _exitAppHotkey);
+            _exitAppShortcut = null;
+            _exitAppHotkey = 0;
+            return true;
+        }
+        var next = _exitAppHotkey == FirstExitAppHotkey ? FirstExitAppHotkey + 1 : FirstExitAppHotkey;
+        if (!_attached || !shortcut.IsValid() || shortcut == _shortcut || shortcut == _paletteShortcut || shortcut == _openWindowShortcut
+            || LockShortcutDialog.IsReservedSystemShortcut(shortcut)
+            || !RegisterHotKey(_window, next, shortcut.Modifiers | NoRepeat, shortcut.Key))
+            return false;
+        if (_exitAppHotkey != 0) _ = UnregisterHotKey(_window, _exitAppHotkey);
+        _exitAppShortcut = shortcut;
+        _exitAppHotkey = next;
         return true;
     }
 
@@ -190,6 +215,8 @@ internal sealed partial class WindowSignals : IDisposable
             _dispatcher.TryEnqueue(() => { if (!_disposed) CommandPalettePressed?.Invoke(); });
         if (message == HotkeyMessage && _openWindowHotkey != 0 && wparam == (nuint)_openWindowHotkey)
             _dispatcher.TryEnqueue(() => { if (!_disposed) OpenWindowPressed?.Invoke(); });
+        if (message == HotkeyMessage && _exitAppHotkey != 0 && wparam == (nuint)_exitAppHotkey)
+            _dispatcher.TryEnqueue(() => { if (!_disposed) ExitAppPressed?.Invoke(); });
         if (message == SessionMessage && wparam == SessionLock) DeviceTimeout?.Invoke(SessionTimeoutSettings.WhenSystemLocks);
         if (message == PowerMessage) OnPowerMessage(wparam, lparam);
         return DefSubclassProc(hwnd, message, wparam, lparam);
@@ -238,6 +265,7 @@ internal sealed partial class WindowSignals : IDisposable
         SetShortcut(null);
         SetCommandPaletteShortcut(null);
         SetOpenWindowShortcut(null);
+        SetExitAppShortcut(null);
         if (!_attached) return;
         if (HasSessionLockMonitor) _ = WTSUnRegisterSessionNotification(_window);
         if (_powerNotification != 0) _ = UnregisterPowerSettingNotification(_powerNotification);

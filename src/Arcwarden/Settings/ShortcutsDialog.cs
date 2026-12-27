@@ -27,7 +27,8 @@ internal sealed partial class VaultWindow
     }
 
     private static ContentDialogElement ShortcutsDialog(UiText t, bool commandPaletteEnabled,
-        string[]? globalOpenKeyParts, string[]? globalPaletteKeyParts, string[]? globalLockKeyParts, ElementTheme theme, Action close)
+        string[]? globalOpenKeyParts, string[]? globalPaletteKeyParts, string[]? globalLockKeyParts, string[]? globalExitKeyParts,
+        ElementTheme theme, Action close)
     {
         var items = new List<(string Label, string[][] Combos)>(15);
         if (globalOpenKeyParts is { Length: > 0 })
@@ -42,6 +43,9 @@ internal sealed partial class VaultWindow
         string[][] lockCombos = globalLockKeyParts is { Length: > 0 }
             ? [["Ctrl", "L"], globalLockKeyParts]
             : [["Ctrl", "L"]];
+        string[][] exitCombos = globalExitKeyParts is { Length: > 0 }
+            ? [["Ctrl", "Q"], globalExitKeyParts]
+            : [["Ctrl", "Q"]];
         (string Label, string[][] Combos)[] coreItems =
         [
             (t.Get("Shortcuts.SearchVault"), [["Ctrl", "F"]]),
@@ -56,7 +60,7 @@ internal sealed partial class VaultWindow
             (t.Get("Shortcuts.CompactMode"), [["Ctrl", "Shift", "C"]]),
             (t.Get("Shortcuts.FullScreen"), [["F11"]]),
             (t.Get("Shortcuts.MinimizeOrHide"), [["Ctrl", "M"], ["Ctrl", "Shift", "M"]]),
-            (t.Get("Shortcuts.QuitApp"), [["Ctrl", "Q"]]),
+            (t.Get("Shortcuts.QuitApp"), exitCombos),
         ];
         items.AddRange(coreItems);
 

@@ -3498,5 +3498,7 @@
   <data name="Settings.OpenWindowShortcut" xml:space="preserve"><value>Open Arcwarden shortcut</value></data>
   <data name="Settings.OpenWindowShortcutHint" xml:space="preserve"><value>Bring Arcwarden to the foreground from any app, even while hidden in the tray.</value></data>
   <data name="Shortcuts.AutoDisabledOnConflict" xml:space="preserve"><value>Disabled conflicting global shortcut: {0}. Choose another combination in Settings.</value></data>
+  <data name="Settings.ExitAppShortcut" xml:space="preserve"><value>Exit Arcwarden shortcut</value></data>
+  <data name="Settings.ExitAppShortcutHint" xml:space="preserve"><value>Lock and completely exit Arcwarden from any app, even while running in the tray.</value></data>
   <data name="CommandPalette.StatusOff" xml:space="preserve"><value>Off</value></data>
 </root>

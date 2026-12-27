@@ -11,8 +11,8 @@ internal sealed partial class VaultWindow
     private static readonly TimeSpan SystemIdleLimit = TimeSpan.FromMinutes(5);
 
     private Action BindWindowSignals(Window window, Action refresh, Action captureFailed,
-        Action<bool, bool, bool> shortcutConflicts,
-        Action openMainWindow, Action lockVault, Action openCommandPalette, Action<int> onDeviceTimeout, Action checkTimeout)
+        Action<bool, bool, bool, bool> shortcutConflicts,
+        Action openMainWindow, Action lockVault, Action openCommandPalette, Action exitApp, Action<int> onDeviceTimeout, Action checkTimeout)
     {
         var signals = new WindowSignals(window);
         _signals = signals;
@@ -21,13 +21,15 @@ internal sealed partial class VaultWindow
         var openWindowFailed = _preferences.EffectiveOpenWindowShortcut is { } openShortcut && !signals.SetOpenWindowShortcut(openShortcut);
         var paletteFailed = _preferences.EffectiveCommandPaletteShortcut is { } paletteShortcut && !signals.SetCommandPaletteShortcut(paletteShortcut);
         var quickLockFailed = _preferences.EffectiveQuickLockShortcut is { } lockShortcut && !signals.SetShortcut(lockShortcut);
-        if (openWindowFailed || paletteFailed || quickLockFailed)
-            shortcutConflicts(openWindowFailed, paletteFailed, quickLockFailed);
+        var exitAppFailed = _preferences.EffectiveExitAppShortcut is { } exitShortcut && !signals.SetExitAppShortcut(exitShortcut);
+        if (openWindowFailed || paletteFailed || quickLockFailed || exitAppFailed)
+            shortcutConflicts(openWindowFailed, paletteFailed, quickLockFailed, exitAppFailed);
 
         void Resume() => window.DispatcherQueue.TryEnqueue(() => { if (ReferenceEquals(_signals, signals)) checkTimeout(); });
         signals.OpenWindowPressed += openMainWindow;
         signals.HotkeyPressed += lockVault;
         signals.CommandPalettePressed += openCommandPalette;
+        signals.ExitAppPressed += exitApp;
         signals.DeviceTimeout += onDeviceTimeout;
         signals.Resumed += Resume;
         var efficiency = new WindowEfficiencyMode(window, _activity, SystemIdleLimit);
@@ -39,6 +41,7 @@ internal sealed partial class VaultWindow
             signals.OpenWindowPressed -= openMainWindow;
             signals.HotkeyPressed -= lockVault;
             signals.CommandPalettePressed -= openCommandPalette;
+            signals.ExitAppPressed -= exitApp;
             signals.DeviceTimeout -= onDeviceTimeout;
             signals.Resumed -= Resume;
             efficiency.Dispose();
