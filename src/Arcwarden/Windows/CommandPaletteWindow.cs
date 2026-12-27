@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using Arcwarden.Core;
 using Microsoft.UI.Reactor;
@@ -56,6 +57,7 @@ internal sealed partial class VaultWindow
             var autoCloseRef = UseRef(true);
             var pendingSyncRef = UseRef(false);
             var sawSyncingRef = UseRef(false);
+            var openedAtTickRef = UseRef(Stopwatch.GetTimestamp());
 
             void FocusSearchBox(bool moveCaretToEnd = false)
             {
@@ -92,11 +94,13 @@ internal sealed partial class VaultWindow
                 {
                     if (args.WindowActivationState == WindowActivationState.Deactivated)
                     {
-                        if (!alwaysOnTopRef.Current && autoCloseRef.Current)
+                        if (!alwaysOnTopRef.Current && autoCloseRef.Current
+                            && Stopwatch.GetElapsedTime(openedAtTickRef.Current).TotalMilliseconds >= 350)
                             CloseWindow();
                     }
                     else
                     {
+                        openedAtTickRef.Current = Stopwatch.GetTimestamp();
                         FocusSearchBox();
                     }
                 }

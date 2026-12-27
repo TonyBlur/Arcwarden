@@ -91,7 +91,7 @@ internal sealed partial class TrayContextMenu : IDisposable
             commandList.Add(paletteItem);
             menu.Children.Add(paletteItem);
         }
-        var lockShortcut = unlocked ? FormatShortcut(preferences.EffectiveQuickLockShortcut) : null;
+        var lockShortcut = FormatShortcut(preferences.EffectiveQuickLockShortcut);
         var vaultItem = Item(unlocked ? t.Get("Settings.LockVault") : t.Get("Unlock.UnlockVault"),
             unlocked ? "\uE72E" : "\uE785", vaultAction, lockShortcut);
         commandList.Add(vaultItem);

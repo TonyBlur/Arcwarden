@@ -1808,7 +1808,7 @@ internal sealed partial class VaultWindow : Component
                     return;
                 }
                 existing.Show();
-                existing.Activate();
+                ForegroundWindowHelper.ForceActivate(existing.NativeWindow, _preferences.CommandPaletteAlwaysOnTop);
                 return;
             }
             PublishAuxSnapshot();
@@ -1834,10 +1834,23 @@ internal sealed partial class VaultWindow : Component
                 palettePresenter.IsMaximizable = false;
             }
             _auxWindows.TrackPaletteWindow(palette);
+            ForegroundWindowHelper.ForceActivate(palette.NativeWindow, _preferences.CommandPaletteAlwaysOnTop);
         }
 
         var openMainFromHotkey = UseRef<Action>(() => { });
         openMainFromHotkey.Current = OpenWindow;
+        var toggleLockFromHotkey = UseRef<Action>(() => { });
+        toggleLockFromHotkey.Current = () =>
+        {
+            if (_exitRequested) return;
+            if (_sessions.Values.Any(active => active.IsUnlocked))
+                LockAll();
+            else
+            {
+                setPage(Vault);
+                OpenWindow();
+            }
+        };
         var togglePaletteFromHotkey = UseRef<Action>(() => { });
         togglePaletteFromHotkey.Current = () => ToggleCommandPaletteWindow(toggleIfActive: true);
         var exitFromHotkey = UseRef<Action>(() => { });
@@ -1877,7 +1890,7 @@ internal sealed partial class VaultWindow : Component
                 var sep = t.Culture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "、" : ", ";
                 Notify(t.Format("Shortcuts.AutoDisabledOnConflict", string.Join(sep, disabledNames)), InfoBarSeverity.Warning);
             }
-        }, () => openMainFromHotkey.Current(), LockAll, () => togglePaletteFromHotkey.Current(), () => exitFromHotkey.Current(),
+        }, () => openMainFromHotkey.Current(), () => toggleLockFromHotkey.Current(), () => togglePaletteFromHotkey.Current(), () => exitFromHotkey.Current(),
             trigger => CheckSessionTimeout(trigger), () => CheckSessionTimeout()), window ?? (object)"no-window");
 
         void SignOutRevokedSession()
@@ -2012,9 +2025,13 @@ internal sealed partial class VaultWindow : Component
             CancelTrayReclaim();
             _windowEfficiency?.PrepareForInteraction();
             window.Show();
-            if (window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
-                presenter.Restore();
-            window.Activate();
+            var keepTopmost = false;
+            if (window.AppWindow.Presenter is OverlappedPresenter presenter)
+            {
+                keepTopmost = presenter.IsAlwaysOnTop;
+                if (presenter.State == OverlappedPresenterState.Minimized) presenter.Restore();
+            }
+            ForegroundWindowHelper.ForceActivate(window.NativeWindow, keepTopmost);
         }
 
         UseEffect(() =>

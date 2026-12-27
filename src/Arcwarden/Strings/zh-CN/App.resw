@@ -1671,10 +1671,10 @@
     <value>6–12 位数字。失败 5 次后须用主密码。</value>
   </data>
   <data name="Settings.QuickLockHint" xml:space="preserve">
-    <value>后台也可使用。</value>
+    <value>在任意应用中锁定已解锁的密码库；密码库已锁定时呼出解锁界面。</value>
   </data>
   <data name="Settings.QuickLockVault" xml:space="preserve">
-    <value>快速锁定密码库</value>
+    <value>锁定 / 解锁密码库</value>
   </data>
   <data name="Settings.ResetSidebarDefaults" xml:space="preserve">
     <value>恢复侧栏默认设置</value>
@@ -1719,7 +1719,7 @@
     <value>会话超时时间</value>
   </data>
   <data name="Settings.SetQuickLockShortcut" xml:space="preserve">
-    <value>设置快速锁定快捷键</value>
+    <value>设置锁定 / 解锁快捷键</value>
   </data>
   <data name="Settings.SetShortcut" xml:space="preserve">
     <value>设置快捷键</value>

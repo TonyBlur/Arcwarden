@@ -35,6 +35,8 @@ Updated 2026-12-27. This is an implementation checklist, not a claim of full par
 
 ## Verification
 
+- On 2026-12-27, Arcwarden 0.50.6 fixed global hotkey reliability in the Windows 11 Start Menu and browser/IME text inputs by pairing `RegisterHotKey` with a lightweight active-only `WH_KEYBOARD_LL` keyboard hook (with 220 ms dedup, trigger-key swallowing, and automatic suppression during shortcut recording), added `ForegroundWindowHelper.ForceActivate` (`AllowSetForegroundWindow` + `AttachThreadInput` + topmost punch + Alt-key foreground-lock fallback) plus a 350 ms `CommandPaletteAutoClose` handoff grace window, and upgraded the global lock shortcut to also summon the unlock screen when locked (displayed in the tray menu in both locked and unlocked states).
+
 - On 2026-12-27, Arcwarden 0.50.5 added a customizable **Exit Arcwarden** global shortcut (`Ctrl+Alt+Shift+Q` default, with full 4-way internal + OS conflict detection, auto-disable on startup conflict, and tray context menu display when active).
 
 - On 2026-12-27, Arcwarden 0.50.4 added customizable global shortcuts with defaults for **Open Arcwarden** (`Ctrl+Shift+A`), **Command palette** (`Ctrl+Shift+Space`), and **Quick lock vault** (`Ctrl+Shift+L`), automatic conflict detection and auto-disable on startup or re-enable when a hotkey collides with Windows or another app, global-only shortcut display in the system tray context menu (hiding disabled/unset shortcuts), and restored the `\uE8A7` glyph on **Open Arcwarden** while keeping `\uEE49` on **Open in new window**.

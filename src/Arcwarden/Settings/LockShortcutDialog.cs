@@ -179,6 +179,7 @@ internal static partial class LockShortcutDialog
         }
 
         captureSurface.PreviewKeyDown += Capture;
+        WindowSignals.BeginSuppressHooks();
         try
         {
 #pragma warning disable REACTOR_DIALOG_001 // The native dialog captures a key chord.
@@ -186,7 +187,11 @@ internal static partial class LockShortcutDialog
             return outcome == ContentDialogResult.Primary ? (true, result) : (false, null);
 #pragma warning restore REACTOR_DIALOG_001
         }
-        finally { captureSurface.PreviewKeyDown -= Capture; }
+        finally
+        {
+            WindowSignals.EndSuppressHooks();
+            captureSurface.PreviewKeyDown -= Capture;
+        }
     }
 
     internal static bool IsReservedSystemShortcut(LockShortcut shortcut)

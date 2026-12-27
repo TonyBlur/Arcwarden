@@ -1685,10 +1685,10 @@
     <value>6–12 digits. Five failures require the master password.</value>
   </data>
   <data name="Settings.QuickLockHint" xml:space="preserve">
-    <value>Works even in the background.</value>
+    <value>Lock unlocked vaults from any app, or open the unlock screen when locked.</value>
   </data>
   <data name="Settings.QuickLockVault" xml:space="preserve">
-    <value>Quick lock vault</value>
+    <value>Lock or unlock vault</value>
   </data>
   <data name="Settings.ResetSidebarDefaults" xml:space="preserve">
     <value>Reset sidebar defaults</value>
@@ -1733,7 +1733,7 @@
     <value>Session timeout</value>
   </data>
   <data name="Settings.SetQuickLockShortcut" xml:space="preserve">
-    <value>Set quick lock shortcut</value>
+    <value>Lock or unlock vault shortcut</value>
   </data>
   <data name="Settings.SetShortcut" xml:space="preserve">
     <value>Set shortcut</value>
