@@ -18,7 +18,9 @@ internal static class VaultSyncScheduler
         TimeSpan UntilNextSync()
         {
             var background = !window.IsVisible || window.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
-            var interval = TimeSpan.FromMinutes(background && signals.EnergySaverOn ? 30 : 15);
+            var interval = session.HasPendingChanges || session.IsOffline
+                ? TimeSpan.FromMinutes(background && signals.EnergySaverOn ? 3 : 1)
+                : TimeSpan.FromMinutes(background && signals.EnergySaverOn ? 30 : 15);
             var last = session.LastSynced;
             var attempted = lastAttempt();
             if (attempted > last) last = attempted;
@@ -82,7 +84,7 @@ internal static class VaultSyncScheduler
         void ObserveNetwork(bool available)
         {
             if (!IsCurrent()) return;
-            if (!reconnect.ObserveNetwork(available, session.IsOffline, session.LastSynced) || signals.IsSuspended)
+            if (!reconnect.ObserveNetwork(available, session.IsOffline, session.LastSynced, session.HasPendingChanges) || signals.IsSuspended)
                 timer.Stop();
             else if (!timer.IsRunning)
                 timer.Start();
@@ -103,7 +105,7 @@ internal static class VaultSyncScheduler
         void OnTick(DispatcherQueueTimer sender, object args)
         {
             if (!IsCurrent()) return;
-            switch (reconnect.OnTimer(signals.IsSuspended, isBusy(), session.IsOffline, session.LastSynced))
+            switch (reconnect.OnTimer(signals.IsSuspended, isBusy(), session.IsOffline, session.LastSynced, session.HasPendingChanges))
             {
                 case ReconnectSyncAction.Wait:
                     timer.Start();

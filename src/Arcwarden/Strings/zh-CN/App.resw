@@ -756,7 +756,7 @@
     <value>未指定</value>
   </data>
   <data name="Editor.OfflineEditsHint" xml:space="preserve">
-    <value>离线期间保留未保存的编辑内容，重新连接后可保存。</value>
+    <value>当前处于离线状态。更改将加密保存在本地，恢复网络后自动同步。</value>
   </data>
   <data name="Editor.Organization" xml:space="preserve">
     <value>组织方式</value>
@@ -2523,11 +2523,26 @@
   <data name="Vault.OfflineMode" xml:space="preserve">
     <value>离线模式</value>
   </data>
+  <data name="Vault.OfflineLocalEditing" xml:space="preserve">
+    <value>离线模式 · 更改将加密保存在本地</value>
+  </data>
+  <data name="Vault.OfflinePendingSync" xml:space="preserve">
+    <value>离线模式 · {0} 项更改待同步</value>
+  </data>
   <data name="Vault.OfflineReadOnly" xml:space="preserve">
     <value>离线 · 只读</value>
   </data>
   <data name="Vault.OfflineUnlockNotice" xml:space="preserve">
-    <value>无法连接服务器，已解锁本地只读密码库。</value>
+    <value>无法连接服务器，已解锁本地密码库。更改将加密保存在本地，恢复网络后自动同步。</value>
+  </data>
+  <data name="Vault.PendingChangesSynced" xml:space="preserve">
+    <value>本地更改已同步到服务器。</value>
+  </data>
+  <data name="Vault.PendingSyncCount" xml:space="preserve">
+    <value>{0} 项更改待同步</value>
+  </data>
+  <data name="Vault.SavedLocallyPendingSync" xml:space="preserve">
+    <value>已加密保存到本地，恢复网络后将自动同步。</value>
   </data>
   <data name="Vault.OfflineUnlockRequiresSignIn" xml:space="preserve">
     <value>无法解锁本地密码库。请重新登录以获取服务器副本。</value>

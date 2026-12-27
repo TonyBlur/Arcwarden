@@ -142,7 +142,7 @@ internal sealed partial class VaultWindow
 
             async void Save()
             {
-                if (busy || Props.ReadOnly || uncertain || pending.Current is not null) return;
+                if (busy || uncertain || pending.Current is not null) return;
                 if (savedId is null && (!validDestination || !VaultSession.AreItemFieldsValid(itemType, latestValues.Current)
                     || string.IsNullOrWhiteSpace(latestValues.Current.GetValueOrDefault("name")))) return;
                 using var request = new CancellationTokenSource();
@@ -153,7 +153,8 @@ internal sealed partial class VaultWindow
                 {
                     await Props.RunSave(async () =>
                     {
-                        foreach (var file in attachments) file.Validate();
+                        if (!Props.ReadOnly)
+                            foreach (var file in attachments) file.Validate();
                         if (writtenId is null)
                         {
                             if (creating) writtenId = await Props.Session.CreateItemWithIdAsync(CurrentDraft(), request.Token);
@@ -166,7 +167,23 @@ internal sealed partial class VaultWindow
                             setSavedId(writtenId);
                             Props.Committed();
                         }
-                        await Props.Session.SyncAsync(request.Token);
+                        if (Props.Session.IsOffline)
+                        {
+                            Props.Notify(t.Get("Vault.SavedLocallyPendingSync"), InfoBarSeverity.Success);
+                            Props.Cancel();
+                            return;
+                        }
+                        try
+                        {
+                            await Props.Session.SyncAsync(request.Token);
+                        }
+                        catch (Exception error) when (attachments.Length == 0
+                            && (error is HttpRequestException { StatusCode: null } || error is OperationCanceledException && !request.Token.IsCancellationRequested))
+                        {
+                            Props.Notify(t.Get("Editor.Saved"), InfoBarSeverity.Success);
+                            Props.Cancel();
+                            return;
+                        }
                         var remaining = attachments.ToList();
                         foreach (var file in attachments)
                         {
@@ -580,7 +597,7 @@ internal sealed partial class VaultWindow
                         ActionGlyph(remove, "\uE74D", () => SetFields(RemoveRow(latestFields.Current, row.Id)))
                             .IsEnabled(!inputBusy).VAlign(VerticalAlignment.Bottom).Grid(row: 0, column: 1)) with { ColumnSpacing = 8 },
                     editor), 12)).CornerRadius(Radius).BorderThickness(1)
-                    .Set(control => fieldDrag.BindTarget(control, row.Id, grip is not null && !inputBusy && !Props.ReadOnly,
+                    .Set(control => fieldDrag.BindTarget(control, row.Id, grip is not null && !inputBusy,
                         source => MoveField(source, 0, row.Id, keepFocus: false))).WithKey(row.Id.ToString("N"));
             }
 
@@ -694,7 +711,7 @@ internal sealed partial class VaultWindow
                         .AutomationName(savedId is not null || uncertain ? t.Get("Common.Close") : t.Get("Common.Cancel"))
                         .CornerRadius(Radius).IsEnabled(!busy),
                     IconButton(saveLabel, "\uE74E", Save).AccentButton()
-                    .IsEnabled(!busy && !Props.ReadOnly && !uncertain && (savedId is not null || validDestination
+                    .IsEnabled(!busy && !uncertain && (savedId is not null || validDestination
                         && VaultSession.AreItemFieldsValid(itemType, values) && !string.IsNullOrWhiteSpace(values.GetValueOrDefault("name")))))
                     .HAlign(HorizontalAlignment.Right));
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()], pane,

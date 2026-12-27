@@ -19,13 +19,16 @@ internal sealed partial class VaultWindow
 
         UseEffect(() =>
         {
-            if (window is null || _signals is not { } signals || session is null || !unlocked || !_preferences.AutomaticSync)
+            if (window is null || _signals is not { } signals || session is null || !unlocked
+                || (!_preferences.AutomaticSync && !session.IsOffline && !session.HasPendingChanges))
                 return () => { };
 
             return VaultSyncScheduler.SchedulePeriodic(window.DispatcherQueue, window.AppWindow, signals, session,
-                () => IsCurrent() && _preferences.AutomaticSync, isBusy, () => _vaultOperations.LastAttemptFor(session),
+                () => IsCurrent() && (_preferences.AutomaticSync || session.IsOffline || session.HasPendingChanges),
+                isBusy, () => _vaultOperations.LastAttemptFor(session),
                 () => Sync(SyncTrigger.Periodic));
-        }, windowKey, sessionKey, unlocked, session?.LastSynced ?? default, _preferences.AutomaticSync, epoch);
+        }, windowKey, sessionKey, unlocked, session?.LastSynced ?? default, session?.IsOffline ?? false,
+            session?.HasPendingChanges ?? false, _preferences.AutomaticSync, epoch);
 
         UseEffect(() =>
         {

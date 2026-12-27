@@ -97,7 +97,7 @@ internal sealed partial class TrayContextMenu : IDisposable
         commandList.Add(vaultItem);
         menu.Children.Add(vaultItem);
         menu.Children.Add(new MenuFlyoutSeparator { IsHitTestVisible = false, IsTabStop = false, Margin = new Thickness(6, 0, 6, 0) });
-        var exitItem = Item(t.Get("Tray.ExitArcwarden"), "\uF3B1", exit,
+        var exitItem = Item(t.Get("Tray.ExitArcwarden"), WindowsIcons.CreateExit(), exit,
             FormatShortcut(preferences.EffectiveExitAppShortcut), dismissImmediately: true);
         commandList.Add(exitItem);
         menu.Children.Add(exitItem);
@@ -430,13 +430,15 @@ internal sealed partial class TrayContextMenu : IDisposable
     private static string? FormatShortcut(LockShortcut? shortcut) =>
         shortcut is null ? null : string.Join("+", shortcut.KeyParts);
 
-    private Button Item(string title, string glyph, Action action, string? shortcut = null, bool dismissImmediately = false)
+    private Button Item(string title, string glyph, Action action, string? shortcut = null, bool dismissImmediately = false) =>
+        Item(title, WindowsIcons.Create(glyph), action, shortcut, dismissImmediately);
+
+    private Button Item(string title, UIElement icon, Action action, string? shortcut = null, bool dismissImmediately = false)
     {
         var content = new Grid { ColumnSpacing = 10 };
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var icon = WindowsIcons.Create(glyph);
         AutomationProperties.SetAccessibilityView(icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         content.Children.Add(icon);
         var label = new TextBlock { Text = title, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };

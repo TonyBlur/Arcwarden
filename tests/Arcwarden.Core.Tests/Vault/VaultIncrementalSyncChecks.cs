@@ -353,8 +353,8 @@ internal static class VaultIncrementalSyncChecks
             }
             catch (HttpRequestException) { }
             var offlineView = session.ReadItemsForDisplay();
-            Check(offlineView.Items.Count == 3 && offlineView.Items.All(item => !item.CanModify && !item.Editable),
-                "The cached display cannot preserve write permissions after the session goes offline.");
+            Check(offlineView.Items.Count == 3 && offlineView.Items.All(item => !item.CanEditAttachments && !item.CanShare),
+                "The cached display cannot preserve online-only permissions after the session goes offline.");
             session.Lock();
             Check(session.ReadItemsForDisplay().Items.Count == 0, "Lock drops the display list.");
             Check(session.Unlock(key) && !ReferenceEquals(offlineView, session.ReadItemsForDisplay()),

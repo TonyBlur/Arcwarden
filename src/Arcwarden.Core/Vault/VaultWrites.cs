@@ -250,11 +250,12 @@ public sealed partial class VaultSession
             CryptographicOperations.ZeroMemory(vaultKey);
         }
         return SendCreatedItemAsync(draft, payload, cancellation, requireId, allowV2: draft.OrganizationId is not null,
-            accessEpoch: accessEpoch, expectedOrganizationKey: organizationEnvelope);
+            accessEpoch: accessEpoch, expectedOrganizationKey: organizationEnvelope, allowOffline: sitePasskey is null);
     }
 
-    private Task<Guid> SendCreatedItemAsync(VaultEditDraft draft, JsonObject payload, CancellationToken cancellation,
-        bool requireId, bool allowV2 = false, long? accessEpoch = null, string? expectedOrganizationKey = null)
+    private async Task<Guid> SendCreatedItemAsync(VaultEditDraft draft, JsonObject payload, CancellationToken cancellation,
+        bool requireId, bool allowV2 = false, long? accessEpoch = null, string? expectedOrganizationKey = null,
+        bool allowOffline = true)
     {
         var request = draft.OrganizationId is null ? payload : new JsonObject
             {
@@ -262,42 +263,52 @@ public sealed partial class VaultSession
                 ["collectionIds"] = new JsonArray(draft.CollectionIds!.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()),
             };
         var path = draft.OrganizationId is null ? "ciphers" : "ciphers/create";
-        return WithAccessAsync(async token =>
+        if (allowOffline && IsOffline)
+            return CommitOfflineCreate(draft, payload, request, path, allowV2, accessEpoch);
+        try
         {
-            cancellation.ThrowIfCancellationRequested();
-            lock (_state)
+            return await WithAccessAsync(async token =>
             {
-                if (draft.CloneSource is { } source && (accessEpoch != _itemAccessEpoch
-                    || !CloneSourceMatches(FindCipher(source), draft.Type, draft.Revision, draft.ContentFingerprint)))
-                    throw new VaultInputException();
-                if (draft.OrganizationId is { } organization)
+                cancellation.ThrowIfCancellationRequested();
+                lock (_state)
                 {
-                    var userKey = RequireVaultKey();
-                    try
+                    if (draft.CloneSource is { } source && (accessEpoch != _itemAccessEpoch
+                        || !CloneSourceMatches(FindCipher(source), draft.Type, draft.Revision, draft.ContentFingerprint)))
+                        throw new VaultInputException();
+                    if (draft.OrganizationId is { } organization)
                     {
-                        var currentKey = OrganizationDestinationKey(organization, draft.CollectionIds, userKey);
-                        CryptographicOperations.ZeroMemory(currentKey);
-                        if (expectedOrganizationKey is null || _organizations[organization].Text("key") != expectedOrganizationKey)
-                            throw new VaultInputException();
+                        var userKey = RequireVaultKey();
+                        try
+                        {
+                            var currentKey = OrganizationDestinationKey(organization, draft.CollectionIds, userKey);
+                            CryptographicOperations.ZeroMemory(currentKey);
+                            if (expectedOrganizationKey is null || _organizations[organization].Text("key") != expectedOrganizationKey)
+                                throw new VaultInputException();
+                        }
+                        finally { CryptographicOperations.ZeroMemory(userKey); }
                     }
-                    finally { CryptographicOperations.ZeroMemory(userKey); }
                 }
-            }
-            JsonElement response;
-            try { response = await _client.SendAsync(_account, token, HttpMethod.Post, path, request, cancellation, expectJson: requireId).ConfigureAwait(false); }
-            catch (Exception error) when (requireId && (error is OperationCanceledException
-                or BitwardenException { Problem: BitwardenProblem.InvalidServerResponse }
-                || error is HttpRequestException network && (network.StatusCode is null || (int)network.StatusCode >= 500)))
-            { throw new VaultCreationUnconfirmedException(error); }
-            if (!requireId) return Guid.Empty;
-            if (!Guid.TryParse(response.Text("id"), out var id) || id == Guid.Empty
-                || response.Text("key") is { } responseKey && responseKey != payload["key"]?.GetValue<string>()
-                || response.Field("type").ValueKind != JsonValueKind.Undefined && response.Number("type") != draft.Type)
-                throw new VaultCreationUnconfirmedException();
-            lock (_state)
-                if (FindCipher(id).ValueKind == JsonValueKind.Object) throw new VaultCreationUnconfirmedException();
-            return id;
-        }, cancellation, allowV2: allowV2, accessEpoch: accessEpoch);
+                JsonElement response;
+                try { response = await _client.SendAsync(_account, token, HttpMethod.Post, path, request, cancellation, expectJson: requireId).ConfigureAwait(false); }
+                catch (HttpRequestException error) when (allowOffline && IsPreConnectFailure(error)) { throw; }
+                catch (Exception error) when (requireId && (error is OperationCanceledException
+                    or BitwardenException { Problem: BitwardenProblem.InvalidServerResponse }
+                    || error is HttpRequestException network && (network.StatusCode is null || (int)network.StatusCode >= 500)))
+                { throw new VaultCreationUnconfirmedException(error); }
+                if (!requireId) return Guid.Empty;
+                if (!Guid.TryParse(response.Text("id"), out var id) || id == Guid.Empty
+                    || response.Text("key") is { } responseKey && responseKey != payload["key"]?.GetValue<string>()
+                    || response.Field("type").ValueKind != JsonValueKind.Undefined && response.Number("type") != draft.Type)
+                    throw new VaultCreationUnconfirmedException();
+                lock (_state)
+                    if (FindCipher(id).ValueKind == JsonValueKind.Object) throw new VaultCreationUnconfirmedException();
+                return id;
+            }, cancellation, allowV2: allowV2, accessEpoch: accessEpoch).ConfigureAwait(false);
+        }
+        catch (Exception error) when (allowOffline && (error is BitwardenException { Problem: BitwardenProblem.Offline } || IsPreConnectFailure(error)))
+        {
+            return CommitOfflineCreate(draft, payload, request, path, allowV2, accessEpoch);
+        }
     }
 
     public async Task ModifyItemsAsync(IReadOnlyCollection<Guid> ids, VaultMutation mutation, CancellationToken cancellation)
@@ -317,11 +328,18 @@ public sealed partial class VaultSession
             _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
         long epoch;
+        bool offline;
         lock (_state)
         {
             if (_key is null || ids.Any(id => !CanMutate(FindCipher(id), mutation)))
                 throw new VaultInputException();
             epoch = _itemAccessEpoch;
+            offline = _offline;
+        }
+        if (offline)
+        {
+            foreach (var id in ids) CommitOfflineMutation(id, mutation, epoch);
+            return;
         }
         try
         {
@@ -335,6 +353,10 @@ public sealed partial class VaultSession
             // Older servers may expose only the individual unarchive route.
             foreach (var id in ids) await ModifyItemAsync(id, mutation, cancellation, epoch).ConfigureAwait(false);
         }
+        catch (Exception error) when (IsNetworkFailure(error, cancellation))
+        {
+            foreach (var id in ids) CommitOfflineMutation(id, mutation, epoch);
+        }
     }
 
     internal int CountConfirmedArchiveAndRestore(IReadOnlyCollection<Guid> ids, VaultMutation change)
@@ -343,7 +365,7 @@ public sealed partial class VaultSession
             throw new ArgumentOutOfRangeException(nameof(change));
         lock (_state)
         {
-            if (_key is null || _offline) throw new VaultInputException();
+            if (_key is null) throw new VaultInputException();
             return ids.Count(id =>
             {
                 var cipher = FindCipher(id);
@@ -470,7 +492,7 @@ public sealed partial class VaultSession
         }
     }
 
-    private bool CanCloneSource(JsonElement cipher, int type) => !_offline && cipher.Number("type") == type
+    private bool CanCloneSource(JsonElement cipher, int type) => cipher.Number("type") == type
         && cipher.Field("deletedDate").ValueKind is JsonValueKind.Undefined or JsonValueKind.Null
         && CanReadSecrets(cipher) && CanEditVaultItem(cipher, type);
 
@@ -601,17 +623,19 @@ public sealed partial class VaultSession
         change == VaultMutation.PermanentDelete ? DeletePermanentlyAsync([id], cancellation)
             : ModifyItemAsync(id, change, cancellation, null);
 
-    private Task ModifyItemAsync(Guid id, VaultMutation change, CancellationToken cancellation, long? batchEpoch)
+    private async Task ModifyItemAsync(Guid id, VaultMutation change, CancellationToken cancellation, long? batchEpoch)
     {
         JsonObject? payload = null;
         string action;
         long epoch;
+        bool offline;
         lock (_state)
         {
             var cipher = FindCipher(id);
             if (_key is null || (batchEpoch is { } expected && expected != _itemAccessEpoch) || !CanMutate(cipher, change))
                 throw new VaultInputException();
             epoch = _itemAccessEpoch;
+            offline = _offline;
             action = change switch
             {
                 VaultMutation.Favorite => "partial",
@@ -628,8 +652,20 @@ public sealed partial class VaultSession
                     ["favorite"] = cipher.Field("favorite").ValueKind != JsonValueKind.True,
                 };
         }
-        return WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{id}/{action}", payload, cancellation,
-            allowV2: true, accessEpoch: epoch);
+        if (offline)
+        {
+            CommitOfflineMutation(id, change, epoch);
+            return;
+        }
+        try
+        {
+            await WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{id}/{action}", payload, cancellation,
+                allowV2: true, accessEpoch: epoch).ConfigureAwait(false);
+        }
+        catch (Exception error) when (IsNetworkFailure(error, cancellation))
+        {
+            CommitOfflineMutation(id, change, epoch);
+        }
     }
 
     private bool SupportsItemManagement(JsonElement cipher) =>
@@ -645,7 +681,19 @@ public sealed partial class VaultSession
     private async Task DeletePermanentlyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellation)
     {
         long epoch;
-        lock (_state) epoch = _itemAccessEpoch;
+        bool offline;
+        lock (_state)
+        {
+            epoch = _itemAccessEpoch;
+            offline = _offline;
+            if (offline && (_key is null || ids.Any(id => !CanMutate(FindCipher(id), VaultMutation.PermanentDelete))))
+                throw new VaultInputException();
+        }
+        if (offline)
+        {
+            foreach (var id in ids) CommitOfflineMutation(id, VaultMutation.PermanentDelete, epoch);
+            return;
+        }
         // Refresh before sending an irreversible request in case another client restored an item.
         await SyncAsync(cancellation).ConfigureAwait(false);
         lock (_state)
@@ -782,19 +830,39 @@ public sealed partial class VaultSession
             if (itemKey is not null) CryptographicOperations.ZeroMemory(itemKey);
             CryptographicOperations.ZeroMemory(vaultKey);
         }
-        return WithAccessAsync(token =>
+        return SendUpdatedItemAsync(draft, payload, revision, preparedCipher, organizationEnvelope, accessEpoch,
+            cancellation, allowOffline: sitePasskey is null, CanUpdate);
+    }
+
+    private async Task SendUpdatedItemAsync(VaultEditDraft draft, JsonObject payload, string? revision,
+        JsonElement preparedCipher, string? organizationEnvelope, long accessEpoch, CancellationToken cancellation,
+        bool allowOffline, Func<JsonElement, bool> canUpdate)
+    {
+        if (allowOffline && IsOffline)
         {
-            lock (_state)
+            CommitOfflineUpdate(draft.Id, payload, allowV2: draft.OrganizationId is not null, accessEpoch, isPersonalBlob: false);
+            return;
+        }
+        try
+        {
+            await WithAccessAsync(token =>
             {
-                var current = FindCipher(draft.Id);
-                if (_key is null || _itemAccessEpoch != accessEpoch || !CanUpdate(current) || current.Text("revisionDate") != revision
-                    || (!current.Equals(preparedCipher) && EditFingerprint(current) != EditFingerprint(preparedCipher))
-                    || draft.OrganizationId is { } owner && _organizations.GetValueOrDefault(owner).Text("key") != organizationEnvelope)
-                    throw new VaultInputException();
-            }
-            cancellation.ThrowIfCancellationRequested();
-            return _client.SendAsync(_account, token, HttpMethod.Put, $"ciphers/{draft.Id}", payload, cancellation, expectJson: false);
-        }, cancellation, allowV2: draft.OrganizationId is not null, accessEpoch: accessEpoch);
+                lock (_state)
+                {
+                    var current = FindCipher(draft.Id);
+                    if (_key is null || _itemAccessEpoch != accessEpoch || !canUpdate(current) || current.Text("revisionDate") != revision
+                        || (!current.Equals(preparedCipher) && EditFingerprint(current) != EditFingerprint(preparedCipher))
+                        || draft.OrganizationId is { } owner && _organizations.GetValueOrDefault(owner).Text("key") != organizationEnvelope)
+                        throw new VaultInputException();
+                }
+                cancellation.ThrowIfCancellationRequested();
+                return _client.SendAsync(_account, token, HttpMethod.Put, $"ciphers/{draft.Id}", payload, cancellation, expectJson: false);
+            }, cancellation, allowV2: draft.OrganizationId is not null, accessEpoch: accessEpoch).ConfigureAwait(false);
+        }
+        catch (Exception error) when (allowOffline && IsNetworkFailure(error, cancellation))
+        {
+            CommitOfflineUpdate(draft.Id, payload, allowV2: draft.OrganizationId is not null, accessEpoch, isPersonalBlob: false);
+        }
     }
 
     private bool CanEditDraft(JsonElement cipher, int type) => CanEditVaultItem(cipher, type)

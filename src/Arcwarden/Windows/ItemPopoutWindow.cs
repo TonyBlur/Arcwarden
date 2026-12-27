@@ -260,7 +260,7 @@ internal sealed partial class VaultWindow
 
             void BeginEdit(VaultItem item, bool clone = false)
             {
-                if (session.IsOffline || (!item.Editable && !clone)) return;
+                if (!item.Editable && !clone) return;
                 WithAccess([item.Id], item.Name, access =>
                 {
                     try
@@ -307,7 +307,7 @@ internal sealed partial class VaultWindow
                 if (startInEdit && !startedAutoEdit.Current && draft is null && currentItem is not null)
                 {
                     startedAutoEdit.Current = true;
-                    if (!session.IsOffline && currentItem.Editable)
+                    if (currentItem.Editable)
                         BeginEdit(currentItem);
                 }
             }, currentItem?.Id ?? Guid.Empty, startInEdit);

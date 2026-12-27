@@ -254,6 +254,7 @@ public sealed partial class VaultSession
         string? refresh;
         VaultSnapshot snapshot;
         JsonElement[]? ciphers, folders;
+        PendingVaultChange[]? pendingChanges;
         V2AccountKeys? v2Keys;
         DateTimeOffset lastSynced;
         bool preservePin;
@@ -266,6 +267,7 @@ public sealed partial class VaultSession
             snapshot = _snapshot; v2Keys = _v2Keys; lastSynced = _lastSynced; epoch = _itemAccessEpoch;
             ciphers = SnapshotCipherChanges();
             folders = _updatedFolders;
+            pendingChanges = SnapshotPendingChanges();
             preservePin = _sessionSecurityPolicy.PreservesExistingPin;
         }
         byte[]? cacheKey = null;
@@ -281,6 +283,11 @@ public sealed partial class VaultSession
                 writer.WriteString("accessToken", access); writer.WriteString("refreshToken", refresh);
                 writer.WritePropertyName("snapshot");
                 WriteCacheSnapshot(writer, snapshot.Body, ciphers, folders);
+                if (pendingChanges is not null)
+                {
+                    writer.WritePropertyName("pendingChanges");
+                    WritePendingChanges(writer, pendingChanges);
+                }
                 if (preservePin) writer.WriteBoolean("preserveConfiguredPin", true);
                 if (v2Keys is not null)
                 {
@@ -444,10 +451,17 @@ public sealed partial class VaultSession
                 v2Keys = V2AccountKeys.Parse(body.Object("v2Keys"));
             }
             cancellation.ThrowIfCancellationRequested();
-            return new VaultSession(client, account, token, body.Text("refreshToken"),
+            var session = new VaultSession(client, account, token, body.Text("refreshToken"),
                 new VaultSnapshot(user, snapshot.Clone()), userKey, wrapped, kdf, v2Keys,
                 preserveConfiguredPin: body.Field("preserveConfiguredPin").ValueKind == JsonValueKind.True)
                 { _offline = true, _lastSynced = synced };
+            var pendingChanges = ReadPendingChanges(body);
+            if (pendingChanges.Length > 0)
+            {
+                session._pendingChanges.AddRange(pendingChanges);
+                session._hasLocalCacheChanges = true;
+            }
+            return session;
         }
         finally
         {

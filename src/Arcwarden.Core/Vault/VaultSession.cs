@@ -85,7 +85,7 @@ public sealed partial class VaultSession : IDisposable
     public bool IsUnlocked { get { lock (_state) return _key is not null; } }
     internal bool HasUnlockedSession { get { lock (_state) return _key is not null || _inactiveKey is not null; } }
     public bool IsOffline { get { lock (_state) return _offline; } }
-    public bool CanWriteLegacyActions { get { lock (_state) return !_offline && _v2Keys is null; } }
+    public bool CanWriteLegacyActions { get { lock (_state) return _v2Keys is null; } }
     public bool CanWriteFolders { get { lock (_state) return !_offline && (_v2Keys is null || WritesPersonalBlobs); } }
     public ulong AccountSecurityVersion { get { lock (_state) return _accountSecurityVersion; } }
 
@@ -277,6 +277,8 @@ public sealed partial class VaultSession : IDisposable
             _refreshToken = null;
             _snapshot = new VaultSnapshot(_snapshot.UserId, default);
             _cipherIndex.Clear();
+            _pendingChanges.Clear();
+            _hasLocalCacheChanges = false;
             _updatedFolders = null;
             _unindexedCiphers = [];
             _wrappedKey = "";
@@ -295,6 +297,7 @@ public sealed partial class VaultSession : IDisposable
         lock (_state) epoch = _itemAccessEpoch;
         try
         {
+            await FlushPendingChangesAsync(epoch, cancellation).ConfigureAwait(false);
             await WithAccessAsync(token => _client.FetchAuthenticatedVaultAsync(_account, token, _v2Keys is not null, cancellation),
                 cancellation, result => ApplySnapshot(result.Snapshot, result.Keys, epoch, cancellation),
                 allowOffline: true, allowV2: true).ConfigureAwait(false);
@@ -365,6 +368,7 @@ public sealed partial class VaultSession : IDisposable
             ClearAdvancedSearchIndexLocked();
             _lastSynced = DateTimeOffset.UtcNow;
             _offline = false;
+            _hasLocalCacheChanges = false;
             _revision++;
         }
     }

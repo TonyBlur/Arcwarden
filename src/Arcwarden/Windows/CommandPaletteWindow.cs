@@ -355,7 +355,7 @@ internal sealed partial class VaultWindow
                 }
                 else
                 {
-                    var canCreateLogin = !snap.Busy && !session.IsOffline
+                    var canCreateLogin = !snap.Busy
                         && (session.CanWriteLegacyActions || session.CanCreatePersonalBlobItems
                             || vault.Collections.Any(folder => folder.CanAddItems));
 

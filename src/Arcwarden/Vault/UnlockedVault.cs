@@ -263,7 +263,7 @@ internal sealed partial class VaultWindow
                     && vault.Items.FirstOrDefault(item => item.Id == request.ItemId) is { } item)
                 {
                     handledOpenItem.Current = request;
-                    if (request.StartEdit && !Props.Session.IsOffline && item.Editable)
+                    if (request.StartEdit && item.Editable)
                         OpenEditor(item);
                     else
                         View(item);
@@ -553,7 +553,7 @@ internal sealed partial class VaultWindow
 
             var syncLabel = Props.Syncing ? t.Get("Vault.Syncing") : t.Get("Common.Sync");
             var lastSync = Props.Session.LastSynced.ToLocalTime().ToString("HH:mm");
-            var canCreateOrganizationItem = !Props.Session.IsOffline && vault.Collections.Any(folder =>
+            var canCreateOrganizationItem = vault.Collections.Any(folder =>
                 folder.CanAddItems && (organizationId is null || folder.OrganizationId == organizationId));
             var canCreateBlob = Props.Session.CanCreatePersonalBlobItems && currentCollection is null && organizationId is null;
             var canCreateItem = !unassigned && (Props.Session.CanWriteLegacyActions || canCreateBlob || canCreateOrganizationItem);
@@ -621,11 +621,14 @@ internal sealed partial class VaultWindow
                 : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                     name.Grid(row: 0, column: 0),
                     folderAction.Grid(row: 0, column: 1)) with { ColumnSpacing = 6 };
+            var pendingCount = Props.Session.PendingChangeCount;
+            var statusCaption = pendingCount > 0
+                ? t.Format(Props.Session.IsOffline ? "Vault.OfflinePendingSync" : "Vault.PendingSyncCount", pendingCount)
+                : Props.Session.IsOffline ? t.Get("Vault.OfflineLocalEditing")
+                : !Props.Session.CanWriteLegacyActions ? t.Get("Vault.V2Encryption") : null;
             var title = TrailingActionRow(null,
                 VStack(3, heading.HAlign(HorizontalAlignment.Left),
-                    Props.Syncing || Props.Session.CanWriteLegacyActions ? null : Caption(Props.Session.IsOffline
-                        ? t.Get("Vault.OfflineReadOnly")
-                        : t.Get("Vault.V2Encryption")).Foreground(Theme.SecondaryText)),
+                    statusCaption is null ? null : Caption(statusCaption).Foreground(Theme.SecondaryText)),
                 WrapActions(
                     filter == Trash
                         ? IconButton(t.Get("Vault.EmptyTrash"), "\uE74D", () =>
@@ -636,7 +639,7 @@ internal sealed partial class VaultWindow
                         : unassigned ? null : ActionMenu(IconButton(t.Get("Vault.New"), "\uE710").AccentButton()
                             .IsEnabled(!Props.Busy && newActions.Count != 0 && draft is null), newActions),
                     Button(HStack(7, Props.Syncing ? BusyRing() : Glyph("\uE895"), Body(syncLabel)), Props.Sync)
-                        .AutomationName(syncLabel).CornerRadius(Radius).IsEnabled(!Props.Busy && draft is null)
+                        .AutomationName(syncLabel).CornerRadius(Radius).IsEnabled(!Props.Busy && !Props.Syncing && draft is null)
                         .ToolTip(t.Format("Vault.LastSynced", lastSync)),
                     IconButton(t.Get("Vault.Lock"), "\uE72E", Props.Lock)), stackBelow: 440);
             var listOrderKey = advancedSearch && effectiveSort is null
@@ -688,7 +691,7 @@ internal sealed partial class VaultWindow
                 new VaultBatchCommand(t.Get("Vault.InvertSelection"), "\uE8AB",
                     () => Mark(selectableIds.Where(id => !latestSelection.Current.Contains(id)).ToHashSet()), batchEnabled),
             };
-            if (filter != Trash && !unassigned)
+            if (filter != Trash && !unassigned && !Props.Session.IsOffline)
                 actions.Add(new VaultBatchCommand(t.Get("Vault.MoveToFolder"), "\uE8B7", () =>
                 {
                     var items = SelectedItems(latestSelection.Current);

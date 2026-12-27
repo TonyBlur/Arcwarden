@@ -11,7 +11,7 @@ public sealed partial class VaultSession
 
     public bool CanCreatePersonalBlobItems
     {
-        get { lock (_state) return WritesPersonalBlobs && !_offline && AllowsPersonalOwnership; }
+        get { lock (_state) return WritesPersonalBlobs && AllowsPersonalOwnership; }
     }
 
     private bool CanEditVaultItem(JsonElement cipher, int type)
@@ -67,7 +67,8 @@ public sealed partial class VaultSession
             CryptographicOperations.ZeroMemory(itemKey);
             CryptographicOperations.ZeroMemory(vaultKey);
         }
-        return SendCreatedItemAsync(draft, payload, cancellation, requireId, allowV2: true, accessEpoch: accessEpoch);
+        return SendCreatedItemAsync(draft, payload, cancellation, requireId, allowV2: true, accessEpoch: accessEpoch,
+            allowOffline: sitePasskey is null);
     }
 
     private Task UpdatePersonalBlobAsync(VaultEditDraft draft, string name, CancellationToken cancellation, SitePasskeyWrite? sitePasskey)
@@ -154,7 +155,24 @@ public sealed partial class VaultSession
             }, cancellation, allowV2: true, accessEpoch: accessEpoch);
         }
 
-        return WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{draft.Id}", payload, cancellation, allowV2: true, accessEpoch: accessEpoch);
+        return SendPersonalBlobUpdateAsync(draft.Id, payload, cancellation, accessEpoch);
+    }
+
+    private async Task SendPersonalBlobUpdateAsync(Guid id, JsonObject payload, CancellationToken cancellation, long accessEpoch)
+    {
+        if (IsOffline)
+        {
+            CommitOfflineUpdate(id, payload, allowV2: true, accessEpoch, isPersonalBlob: true);
+            return;
+        }
+        try
+        {
+            await WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{id}", payload, cancellation, allowV2: true, accessEpoch: accessEpoch).ConfigureAwait(false);
+        }
+        catch (Exception error) when (IsNetworkFailure(error, cancellation))
+        {
+            CommitOfflineUpdate(id, payload, allowV2: true, accessEpoch, isPersonalBlob: true);
+        }
     }
 
     private static JsonDocument SnapshotMigrationContent(JsonObject content, ArrayBufferWriter<byte> buffer)

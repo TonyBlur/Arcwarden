@@ -762,7 +762,7 @@
     <value>Not specified</value>
   </data>
   <data name="Editor.OfflineEditsHint" xml:space="preserve">
-    <value>Your unsaved edits are retained while offline. Reconnect to save them.</value>
+    <value>You are offline. Changes are saved locally (encrypted) and will sync automatically when connected.</value>
   </data>
   <data name="Editor.Organization" xml:space="preserve">
     <value>Organization</value>
@@ -2556,11 +2556,26 @@
   <data name="Vault.OfflineMode" xml:space="preserve">
     <value>Offline mode</value>
   </data>
+  <data name="Vault.OfflineLocalEditing" xml:space="preserve">
+    <value>Offline · Changes saved locally</value>
+  </data>
+  <data name="Vault.OfflinePendingSync" xml:space="preserve">
+    <value>Offline · {0} pending sync</value>
+  </data>
   <data name="Vault.OfflineReadOnly" xml:space="preserve">
     <value>Offline · Read only</value>
   </data>
   <data name="Vault.OfflineUnlockNotice" xml:space="preserve">
-    <value>Could not reach the server. The local vault is unlocked in read-only mode.</value>
+    <value>Could not reach the server. Unlocked local vault — changes will be encrypted locally and synced when connected.</value>
+  </data>
+  <data name="Vault.PendingChangesSynced" xml:space="preserve">
+    <value>Local changes synced to server.</value>
+  </data>
+  <data name="Vault.PendingSyncCount" xml:space="preserve">
+    <value>{0} pending sync</value>
+  </data>
+  <data name="Vault.SavedLocallyPendingSync" xml:space="preserve">
+    <value>Saved locally (encrypted). Will sync automatically when connected.</value>
   </data>
   <data name="Vault.OfflineUnlockRequiresSignIn" xml:space="preserve">
     <value>Could not unlock the local vault. Sign in again to fetch the server copy.</value>

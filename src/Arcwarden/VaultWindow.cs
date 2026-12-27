@@ -118,10 +118,10 @@ internal sealed partial class VaultWindow : Component
         var (vaultRevision, renderVault) = UseState(0);
         var (authenticationBusy, setVaultBusy) = UseState(false);
         var (_, renderOperationStatus) = UseState(VaultOperationStatus.Idle);
-        var vaultBusy = authenticationBusy || _vaultOperations.IsPending;
+        var vaultBusy = authenticationBusy || _vaultOperations.IsWriting;
         var busyNow = UseRef(false);
         busyNow.Current = vaultBusy;
-        var syncing = _vaultOperations.Status == VaultOperationStatus.Syncing;
+        var syncing = _vaultOperations.IsSyncing;
         var (sendRevision, setSendRevision) = UseState(0);
         var remoteSendRevision = UseRef(0);
         var (deviceLoginRevision, setDeviceLoginRevision) = UseState(0);
@@ -396,7 +396,7 @@ internal sealed partial class VaultWindow : Component
         void RouteVaultShortcut(VaultShortcut command)
         {
             if (!canRouteVaultShortcut || !IsCurrentUnlockedView() || session is null) return;
-            if (command == VaultShortcut.NewLogin && (busyNow.Current || _vaultOperations.IsPending
+            if (command == VaultShortcut.NewLogin && (busyNow.Current
                 || !(session.CanWriteLegacyActions || session.CanCreatePersonalBlobItems || vault?.Collections.Any(folder => folder.CanAddItems) == true))) return;
 
             routedShortcut.Current = (session, _securityEpoch, command);
@@ -604,7 +604,7 @@ internal sealed partial class VaultWindow : Component
         UseEffect(() =>
         {
             if (account is null || _exitRequested) return () => { };
-            if (!accountTimeout.SignsOut && (!unlocked || session is null || session.IsOffline)) return () => { };
+            if (!accountTimeout.SignsOut && (!unlocked || session is null || (session.IsOffline && !session.HasLocalCacheChanges))) return () => { };
             var pending = new CancellationTokenSource();
             var epoch = _securityEpoch;
             async Task SaveCache()
@@ -628,7 +628,8 @@ internal sealed partial class VaultWindow : Component
             }
             _ = SaveCache();
             return () => { pending.Cancel(); };
-        }, account?.Id ?? Guid.Empty, (object?)session ?? "no-session", unlocked, session?.Revision ?? 0, accountTimeout.SignsOut);
+        }, account?.Id ?? Guid.Empty, (object?)session ?? "no-session", unlocked, session?.Revision ?? 0,
+            session?.PendingChangeCount ?? 0, accountTimeout.SignsOut);
 
         UseEffect(() =>
         {
@@ -1337,7 +1338,7 @@ internal sealed partial class VaultWindow : Component
             finally
             {
                 if (key is not null) CryptographicOperations.ZeroMemory(key);
-                busyNow.Current = _vaultOperations.IsPending;
+                busyNow.Current = _vaultOperations.IsWriting;
                 setVaultBusy(false);
                 RefreshVault();
             }
@@ -1792,7 +1793,7 @@ internal sealed partial class VaultWindow : Component
 
         void OpenNewItemPopout(int type)
         {
-            if (_exitRequested || !unlocked || session is not { IsUnlocked: true } || session.IsOffline) return;
+            if (_exitRequested || !unlocked || session is not { IsUnlocked: true }) return;
             OpenDraftPopout(VaultSession.NewDraft(type, null, null, null));
         }
 

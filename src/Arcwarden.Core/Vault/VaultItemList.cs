@@ -184,7 +184,7 @@ public sealed partial class VaultSession
                 ? login.Array("uris").Select(entry => content.ReadUri(entry, requireChecksum: true)).FirstOrDefault(uri => uri is not null)
                 : content.Read(login.Array("uris").FirstOrDefault().Text("uri") ?? login.Text("uri"));
             var canLoadIcon = !requireUriChecksum || website is not null;
-            var canWrite = !_offline && SupportsItemManagement(cipher);
+            var canWrite = SupportsItemManagement(cipher);
             var canWriteContent = _v2Keys is null || content.IsBlob || content.HasAuthenticatedFieldKey;
             var canRead = HasReadPermission(cipher);
             var canViewSecrets = canRead && CanViewPasswords(cipher);
@@ -198,15 +198,15 @@ public sealed partial class VaultSession
                 Guid.TryParse(cipher.Text("folderId"), out var folderId) ? folderId : null,
                 cipher.Field("archivedDate").ValueKind == JsonValueKind.String,
                 cipher.Field("deletedDate").ValueKind == JsonValueKind.String,
-                !_offline && canRead && canWriteContent && CanEditDraft(cipher, type), canWrite && canRead,
+                canRead && canWriteContent && CanEditDraft(cipher, type), canWrite && canRead,
                 ItemDate(cipher.Text("revisionDate")), ItemDate(cipher.Text("creationDate")), canRead,
                 canViewSecrets && content.Properties.Array("passwordHistory").Any(), ItemReprompt(cipher) == 1,
                 organization, organization is { } owner ? _organizations.GetValueOrDefault(owner).Text("name") : null,
-                CollectionIds(cipher), new(canWrite && canRead, !_offline && AllowsMutation(cipher, VaultMutation.Archive),
-                    canWrite && canDelete, canWrite && canRestore, canWrite && canViewSecrets && canWriteContent && SupportsAttachmentWrites(cipher), canViewSecrets),
+                CollectionIds(cipher), new(canWrite && canRead, AllowsMutation(cipher, VaultMutation.Archive),
+                    canWrite && canDelete, canWrite && canRestore, !_offline && canWrite && canViewSecrets && canWriteContent && SupportsAttachmentWrites(cipher), canViewSecrets),
                 IsSupportedItemType(type) ? QuickCopyFields[type - 1].Where(field => canRead && (canViewSecrets || !IsSensitiveField(field))
                     && content.Text(field == "notes" ? content.Properties : content.TypeData(type), field) is { Length: > 0 }).ToArray() : [],
-                CanLoadWebsiteIcon: canLoadIcon, CanShare: canShareItems && CanShareCipher(cipher),
+                CanLoadWebsiteIcon: canLoadIcon, CanShare: !_offline && canShareItems && CanShareCipher(cipher),
                 IsUnassignedOrganizationItem: unassignedOwner.HasValue);
         }
         catch (Exception error) when (error is CryptographicException or FormatException or BitwardenException or VaultInputException)

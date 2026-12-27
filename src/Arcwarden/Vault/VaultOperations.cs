@@ -19,55 +19,64 @@ internal sealed partial class VaultWindow
     private sealed class VaultOperations
     {
         private (VaultSession? Session, DateTimeOffset Time) _lastAttempt;
-        public VaultOperationStatus Status { get; private set; }
-        public bool IsPending => Status != VaultOperationStatus.Idle;
+        private CancellationTokenSource? _activeSyncCts;
+        public bool IsSyncing { get; private set; }
+        public bool IsWriting { get; private set; }
+        public VaultOperationStatus Status => IsWriting ? VaultOperationStatus.Writing
+            : IsSyncing ? VaultOperationStatus.Syncing : VaultOperationStatus.Idle;
+        public bool IsPending => IsSyncing || IsWriting;
 
         public DateTimeOffset LastAttemptFor(VaultSession session) =>
             ReferenceEquals(_lastAttempt.Session, session) ? _lastAttempt.Time : default;
 
-        private bool CanStart(VaultOperationScope scope) =>
-            !IsPending && scope.Session is { IsUnlocked: true } session
+        private bool CanStartSync(VaultOperationScope scope) =>
+            !IsSyncing && !IsWriting && scope.Session is { IsUnlocked: true } session
             && scope.IsCurrent() && scope.IsActiveSession(session);
 
-        private void SetStatus(VaultOperationScope scope, VaultOperationStatus status)
+        private bool CanStartWrite(VaultOperationScope scope) =>
+            !IsWriting && scope.Session is { IsUnlocked: true } session
+            && scope.IsCurrent() && scope.IsActiveSession(session);
+
+        private void CancelActiveSync()
         {
-            Status = status;
-            scope.RenderStatus(status);
+            try { _activeSyncCts?.Cancel(); }
+            catch (ObjectDisposedException) { }
         }
 
-        private void Finish(VaultOperationScope scope, Action? settled = null)
-        {
-            SetStatus(scope, VaultOperationStatus.Idle);
-            try { settled?.Invoke(); }
-            finally { scope.Refresh(); }
-        }
+        private void NotifyStatus(VaultOperationScope scope) => scope.RenderStatus(Status);
 
         public async void Sync(VaultOperationScope scope, SyncTrigger trigger, CancellationToken cancellation,
             VaultIncrementalChanges? changes)
         {
-            if (!CanStart(scope) || cancellation.IsCancellationRequested) return;
+            if (!CanStartSync(scope) || cancellation.IsCancellationRequested) return;
             var session = scope.Session!;
             var t = scope.Text;
-            SetStatus(scope, VaultOperationStatus.Syncing);
+            var hadPendingChanges = session.HasPendingChanges;
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            _activeSyncCts = linked;
+            IsSyncing = true;
+            NotifyStatus(scope);
             try
             {
-                if (changes is not null && await session.TrySyncIncrementalChangesAsync(changes, cancellation))
+                if (changes is not null && !hadPendingChanges && await session.TrySyncIncrementalChangesAsync(changes, linked.Token))
                     return;
-                if (!scope.IsCurrent() || cancellation.IsCancellationRequested) return;
+                if (!scope.IsCurrent() || linked.Token.IsCancellationRequested) return;
                 _lastAttempt = (session, DateTimeOffset.UtcNow);
-                await session.SyncAsync(cancellation);
-                if (!scope.IsCurrent() || cancellation.IsCancellationRequested) return;
-                if (scope.PersistSecurityVersion(session) && trigger is not (SyncTrigger.Periodic or SyncTrigger.ServerNotification))
-                    scope.Notify(trigger switch
-                    {
-                        SyncTrigger.Unlock => t.Get("Vault.VaultUnlocked"),
-                        SyncTrigger.Reconnect => t.Get("Vault.ConnectionRestoredVaultSynced"),
-                        _ => t.Get("Vault.VaultSynced"),
-                    }, InfoBarSeverity.Success);
+                await session.SyncAsync(linked.Token);
+                if (!scope.IsCurrent() || linked.Token.IsCancellationRequested) return;
+                if (scope.PersistSecurityVersion(session) && (hadPendingChanges || trigger is not (SyncTrigger.Periodic or SyncTrigger.ServerNotification)))
+                    scope.Notify(hadPendingChanges
+                        ? t.Get("Vault.PendingChangesSynced")
+                        : trigger switch
+                        {
+                            SyncTrigger.Unlock => t.Get("Vault.VaultUnlocked"),
+                            SyncTrigger.Reconnect => t.Get("Vault.ConnectionRestoredVaultSynced"),
+                            _ => t.Get("Vault.VaultSynced"),
+                        }, InfoBarSeverity.Success);
             }
             catch (Exception error) when (error is BitwardenException or HttpRequestException or OperationCanceledException)
             {
-                if (!scope.IsCurrent() || cancellation.IsCancellationRequested) return;
+                if (!scope.IsCurrent() || linked.Token.IsCancellationRequested) return;
                 if (error is BitwardenException { Problem: BitwardenProblem.SessionExpired })
                     await scope.ExpireSession(session);
                 if (!scope.IsCurrent()) return;
@@ -81,16 +90,24 @@ internal sealed partial class VaultWindow
             catch (Exception error)
             {
                 CrashGuard.Record(error, "VaultOperations.Sync");
-                if (scope.IsCurrent() && !cancellation.IsCancellationRequested && trigger is SyncTrigger.Unlock or SyncTrigger.Manual)
+                if (scope.IsCurrent() && !linked.Token.IsCancellationRequested && trigger is SyncTrigger.Unlock or SyncTrigger.Manual)
                     scope.Notify(t.Get("Vault.VaultSyncFailed"), InfoBarSeverity.Error);
             }
-            finally { Finish(scope); }
+            finally
+            {
+                if (ReferenceEquals(_activeSyncCts, linked)) _activeSyncCts = null;
+                IsSyncing = false;
+                NotifyStatus(scope);
+                scope.Refresh();
+            }
         }
 
         public async Task SaveEditorAsync(VaultOperationScope scope, Func<Task> save, CancellationToken cancellation)
         {
-            if (!CanStart(scope)) throw new VaultInputException();
-            SetStatus(scope, VaultOperationStatus.Writing);
+            if (!CanStartWrite(scope)) throw new VaultInputException();
+            CancelActiveSync();
+            IsWriting = true;
+            NotifyStatus(scope);
             try
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -101,23 +118,35 @@ internal sealed partial class VaultWindow
                 if (scope.IsCurrent()) await scope.ExpireSession(scope.Session!);
                 throw;
             }
-            finally { Finish(scope); }
+            finally
+            {
+                IsWriting = false;
+                NotifyStatus(scope);
+                scope.Refresh();
+            }
         }
 
         public async void Write(VaultOperationScope scope, Func<VaultSession, Task> write, string success, Action? completed,
             Action? settled, bool synchronize, Func<VaultSession, string?>? unconfirmed)
         {
-            if (!CanStart(scope)) { settled?.Invoke(); return; }
+            if (!CanStartWrite(scope)) { settled?.Invoke(); return; }
             var session = scope.Session!;
             var t = scope.Text;
             var saved = false;
-            SetStatus(scope, VaultOperationStatus.Writing);
+            CancelActiveSync();
+            IsWriting = true;
+            NotifyStatus(scope);
             try
             {
                 await write(session);
                 saved = true;
                 if (!scope.IsCurrent()) return;
                 completed?.Invoke();
+                if (session.IsOffline)
+                {
+                    scope.Notify(t.Get("Vault.SavedLocallyPendingSync"), InfoBarSeverity.Success);
+                    return;
+                }
                 if (synchronize) await session.SyncAsync(CancellationToken.None);
                 if (!scope.IsCurrent()) return;
                 var warning = unconfirmed?.Invoke(session);
@@ -184,7 +213,13 @@ internal sealed partial class VaultWindow
                 if (scope.IsCurrent())
                     scope.Notify(t.Get("Vault.VaultOperationFailed"), InfoBarSeverity.Error);
             }
-            finally { Finish(scope, settled); }
+            finally
+            {
+                IsWriting = false;
+                NotifyStatus(scope);
+                try { settled?.Invoke(); }
+                finally { scope.Refresh(); }
+            }
         }
 
         private static async Task<bool> TryRefreshAfterWriteAsync(VaultOperationScope scope, VaultSession session)

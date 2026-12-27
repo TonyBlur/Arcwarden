@@ -330,7 +330,7 @@ internal sealed partial class VaultWindow
             var item = row.Item;
             var icon = IconFor(props.Account, item, 32).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0);
             var tooltip = item.UserName is { Length: > 0 } user ? $"{item.Name}\n{user}" : item.Name;
-            var canQuickEdit = !props.Session.IsOffline && item.Editable;
+            var canQuickEdit = item.Editable;
             var name = BodyStrong(item.Name).TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(tooltip);
             var title = RowLabel(Button(name, () => props.OpenPopout(item.Id, canQuickEdit))
                 .CornerRadius(Radius).Padding(4, 3).AutomationName(item.Name).HAlign(HorizontalAlignment.Stretch)

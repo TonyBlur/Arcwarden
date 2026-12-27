@@ -29,7 +29,6 @@ internal static class OfflineCacheChecks
                 Check(!Directory.Exists(missingDirectory), "Signing out without a prior cache is successful and creates no directory.");
                 var freeBytes = long.MaxValue;
                 var store = new VaultCacheStore(directory, _ => freeBytes);
-                var draft = online.ReadEditDraft(server.Editable)!;
                 var initial = online.ReadItems();
                 await store.SaveAsync(online, token);
                 Check(store.Exists(account), "Saving a synchronized vault must create its encrypted cache");
@@ -57,15 +56,39 @@ internal static class OfflineCacheChecks
                     "Cached personal/org keys, last-sync time, passwords and TOTP must survive a process-style restore");
                 var restored = offline.ReadItems();
                 Check(restored.Items.Count == initial.Items.Count && restored.Organizations.Count == initial.Organizations.Count
-                    && restored.Collections.Count == initial.Collections.Count && restored.Items.All(item =>
-                        !item.Editable && !item.CanModify && !item.CanFavorite && !item.CanDelete && !item.CanEditAttachments),
-                    "Offline lists must retain content and organization metadata while disabling mutations");
+                    && restored.Collections.Count == initial.Collections.Count
+                    && restored.Items.Any(item => item.Editable && item.CanModify)
+                    && restored.Items.All(item => !item.CanEditAttachments && !item.CanShare),
+                    "Offline lists must retain content, organization metadata, and local editing while keeping online-only actions gated");
                 Check(await offline.VerifyMasterPasswordAsync(Password, token)
                     && !await offline.VerifyMasterPasswordAsync("Wrong synthetic password", token), "Offline re-prompt must verify the same master password");
-                await Offline(() => offline.UpdateItemAsync(draft, token));
-                await Offline(() => offline.ModifyItemAsync(server.Legacy, VaultMutation.Favorite, token));
+                var offlineDraft = offline.ReadEditDraft(server.Editable)!;
+                var editedFields = new Dictionary<string, string>(offlineDraft.Fields, StringComparer.Ordinal)
+                {
+                    ["password"] = "offline-edited-secret-pass",
+                };
+                await offline.UpdateItemAsync(offlineDraft with { Fields = editedFields }, token);
+                await offline.ModifyItemAsync(server.Legacy, VaultMutation.Favorite, token);
+                var offlineNewDraft = VaultSession.NewDraft(1);
+                var newFields = new Dictionary<string, string>(offlineNewDraft.Fields, StringComparer.Ordinal)
+                {
+                    ["name"] = "Offline Created Entry",
+                    ["username"] = "offline-user",
+                    ["password"] = "offline-created-secret-pass",
+                };
+                var offlineLocalId = await offline.CreateItemWithIdAsync(offlineNewDraft with { Fields = newFields }, token);
+                Check(offlineLocalId != Guid.Empty && offline.PendingChangeCount == 3
+                    && offline.ReadPassword(server.Editable) == "offline-edited-secret-pass"
+                    && offline.ReadPassword(offlineLocalId) == "offline-created-secret-pass"
+                    && offline.ReadItems().Items.Single(item => item.Id == server.Legacy).Favorite,
+                    "Offline item updates, creations, and favorites must apply locally without HTTP");
                 await Offline(() => offline.DeleteSendAsync(Guid.NewGuid(), token));
-                Check(connection.Requests == requests, "Offline mutations must be rejected before HTTP");
+                Check(connection.Requests == requests, "Offline local edits and blocked online-only actions must not perform HTTP");
+                await store.SaveAsync(offline, token);
+                var offlineBytes = await File.ReadAllBytesAsync(file, token);
+                var offlineText = Encoding.UTF8.GetString(offlineBytes);
+                foreach (var sentinel in new[] { "offline-edited-secret-pass", "offline-created-secret-pass", "Offline Created Entry" })
+                    Check(!offlineText.Contains(sentinel, StringComparison.Ordinal), "Pending offline edits in cache must remain encrypted");
                 using (var exported = new MemoryStream())
                 {
                     await offline.ExportVaultAsync(VaultExportFormat.PasswordProtectedJson, "SyntheticBackup!", exported, token);
@@ -84,23 +107,31 @@ internal static class OfflineCacheChecks
                     Check(!offline.IsUnlocked, "A cancelled unlock must keep the session locked");
                 }
                 Check(await offline.UnlockWithMasterPasswordAsync(Password, token) && offline.IsOffline
-                    && offline.ReadPassword(server.Editable) == "fixture org password" && connection.Requests == requests,
+                    && offline.ReadPassword(server.Editable) == "offline-edited-secret-pass" && connection.Requests == requests,
                     "An already logged-in vault unlocks in memory without a cache read or server request");
                 using var reopened = await store.UnlockAsync(new BitwardenClient(http), account, Password, token)
                     ?? throw new Exception("Offline cache must survive locking");
+                Check(reopened.PendingChangeCount == 3
+                    && reopened.ReadPassword(server.Editable) == "offline-edited-secret-pass"
+                    && reopened.ReadPassword(offlineLocalId) == "offline-created-secret-pass",
+                    "Pending offline edits must survive reopening from the encrypted cache");
                 connection.Offline = false;
                 connection.RequireRefresh = true;
                 connection.RefreshStatus = HttpStatusCode.TooManyRequests;
                 await Reject<HttpRequestException>(() => reopened.SyncAsync(token));
-                Check(reopened.IsUnlocked && reopened.IsOffline && store.Exists(account),
-                    "A temporarily throttled refresh must keep the local session and cache intact.");
+                Check(reopened.IsUnlocked && reopened.IsOffline && reopened.PendingChangeCount == 3 && store.Exists(account),
+                    "A temporarily throttled refresh must keep the local session, pending edits, and cache intact.");
                 connection.RefreshStatus = HttpStatusCode.BadRequest;
                 await Reject<BitwardenException>(() => reopened.SyncAsync(token), BitwardenProblem.SessionExpired);
                 connection.RefreshStatus = HttpStatusCode.OK;
                 connection.Refreshes = 0;
                 await reopened.SyncAsync(token);
-                Check(!reopened.IsOffline && connection.Refreshes == 1 && reopened.ReadItems().Items.Any(item => item.Editable),
-                    "Reconnection must refresh cached tokens, synchronize and restore editing permissions");
+                Check(!reopened.IsOffline && reopened.PendingChangeCount == 0 && connection.Refreshes == 1
+                    && reopened.ReadPassword(server.Editable) == "offline-edited-secret-pass"
+                    && reopened.ReadItems().Items.Any(item => item.Name == "Offline Created Entry")
+                    && reopened.ReadItems().Items.Single(item => item.Id == server.Legacy).Favorite
+                    && reopened.ReadItems().Items.Any(item => item.Editable),
+                    "Reconnection must refresh cached tokens, flush queued offline edits, synchronize, and preserve editing permissions");
                 await store.SaveAsync(reopened, token);
                 using (var refreshed = await store.UnlockAsync(new BitwardenClient(http), account, Password, token))
                 {
@@ -193,7 +224,7 @@ internal static class OfflineCacheChecks
             foreach (var file in Directory.GetFiles(directory)) File.Delete(file);
             Directory.Delete(directory);
         }
-        Console.WriteLine("PASS: authenticated offline vault cache; 32/64-byte user keys, PBKDF2/Argon2id, local password/re-prompt, organizations/TOTP, read-only guards, token refresh/reconnection, rotated-token persistence, tamper/profile binding, cancellation, low-space preservation, throttled refresh, durable revocation, and fresh sign-in recovery.");
+        Console.WriteLine("PASS: authenticated offline vault cache; 32/64-byte user keys, PBKDF2/Argon2id, local password/re-prompt, organizations/TOTP, offline encrypted edits/creates/favorites, pending-queue persistence and reconnect flush, online-only Send/attachment guards, token refresh/reconnection, rotated-token persistence, tamper/profile binding, cancellation, low-space preservation, throttled refresh, durable revocation, and fresh sign-in recovery.");
     }
 
     private sealed class Connection(HttpMessageHandler inner) : DelegatingHandler(inner)

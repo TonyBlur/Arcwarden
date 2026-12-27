@@ -766,6 +766,11 @@ internal static partial class OrganizationChecks
                 var original = _ciphers.Single(c => c!["id"]!.GetValue<string>() == id.ToString())!.AsObject();
                 if (path.EndsWith("/delete", StringComparison.Ordinal)) original["deletedDate"] = DateTimeOffset.UtcNow;
                 if (path.EndsWith("/restore", StringComparison.Ordinal)) original["deletedDate"] = null;
+                if (path.EndsWith("/partial", StringComparison.Ordinal) && LastWrite is not null)
+                {
+                    original["favorite"] = LastWrite["favorite"]?.DeepClone();
+                    original["folderId"] = LastWrite["folderId"]?.DeepClone();
+                }
             }
             return new(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
         }

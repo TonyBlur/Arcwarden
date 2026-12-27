@@ -104,8 +104,6 @@ internal sealed partial class VaultWindow
                     ApplyFilterChipStyle(button, filters.Type is not null);
                     VaultActionMenu.Bind(button, typeActions);
                 }),
-            ToggleChip(t.Get("Settings.Favorites"), filters.Favorites ? "\uE735" : FavoriteGlyph, filters.Favorites,
-                selected => change(browse.Filters with { Favorites = selected })),
             choices.Vaults.Length <= 1 && filters.Vaults.Length == 0 ? null
                 : Picker(t.Get("Common.Vault"), filters.Vaults, choices.Vaults,
                     (id, selected) => change(browse.Filters with { Vaults = VaultListFilters.SetSelection(browse.Filters.Vaults, id, selected) }),
