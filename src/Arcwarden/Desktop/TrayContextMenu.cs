@@ -20,6 +20,9 @@ internal sealed partial class TrayContextMenu : IDisposable
     private const int ScreenGap = 4;
     private const int TouchScreenGap = 12;
     private const double TouchActivationGraceMs = 220;
+    private const double RawTouchOpenGraceMs = 120;
+    private const double RawTouchVerifyDelayMs = 45;
+    private const double MenuPointerMatchWindowMs = 35;
     private const uint PenOrTouchSignatureMask = 0xFFFFFF00;
     private const uint PenOrTouchSignature = 0xFF515700;
     private const int CornerPreferenceAttribute = 33;
@@ -41,9 +44,28 @@ internal sealed partial class TrayContextMenu : IDisposable
     private const nint HwndMessage = -3;
     private const uint WmTrayCallback = 0x8001; // WM_APP + 1 (Reactor TrayHiddenWindow)
     private const uint WmContextMenu = 0x007B;
+    private const uint WmInput = 0x00FF;
     private const uint WmRButtonDown = 0x0204;
     private const uint WmRButtonUp = 0x0205;
     private const nuint TraySubclassId = 0x4258;
+    private const nuint MenuSubclassId = 0x4259;
+    private const uint RimTypeHid = 2;
+    private const uint RidInput = 0x10000003;
+    private const uint RidiPreparsedData = 0x20000005;
+    private const uint RidevRemove = 0x00000001;
+    private const uint RidevInputSink = 0x00000100;
+    private const ushort HidUsagePageDigitizer = 0x0D;
+    private const ushort HidUsagePen = 0x02;
+    private const ushort HidUsageTouchScreen = 0x04;
+    private const ushort HidUsageTipSwitch = 0x42;
+    private const ushort HidUsageContactCount = 0x54;
+    private const int HidpStatusSuccess = 0x00110000;
+    private const uint EventSystemForeground = 0x0003;
+    private const uint EventSystemMenuPopupStart = 0x0006;
+    private const uint EventObjectHide = 0x8003;
+    private const uint WinEventOutOfContext = 0x0000;
+    private const uint WinEventSkipOwnProcess = 0x0002;
+    private const int ObjIdWindow = 0;
     private const int VkF10 = 0x79;
     private const int VkApps = 0x5D;
     private const int ImdtKeyboard = 0x00000001;
@@ -65,6 +87,19 @@ internal sealed partial class TrayContextMenu : IDisposable
     private nint _handle;
     private nint _trayHwnd;
     private TraySubclassCallback? _traySubclassCallback;
+    private TraySubclassCallback? _menuSubclassCallback;
+    private bool _menuSubclassAttached;
+    private bool _rawInputRegistered;
+    private bool _rawTouchActive;
+    private bool _menuPointerDown;
+    private long _lastMenuPointerTick;
+    private DispatcherQueueTimer? _pendingTouchDismissTimer;
+    private Dictionary<nint, byte[]>? _hidPreparsedCache;
+    private WinEventCallback? _winEventCallback;
+    private nint _winEventHookForeground;
+    private nint _winEventHookOverflow;
+    private nint _initialForeground;
+    private nint _overflowHwnd;
     private PointInt32 _lastTrayPoint;
     private uint _lastTrayIconId;
     private long _lastTrayTick;
@@ -281,6 +316,23 @@ internal sealed partial class TrayContextMenu : IDisposable
         AutomationProperties.SetName(menu, t.Get("Tray.TrayMenu"));
         menu.AddHandler(UIElement.PointerWheelChangedEvent,
             new PointerEventHandler((_, args) => args.Handled = true), handledEventsToo: true);
+        menu.AddHandler(UIElement.PointerPressedEvent,
+            new PointerEventHandler((_, _) =>
+            {
+                _menuPointerDown = true;
+                _lastMenuPointerTick = Stopwatch.GetTimestamp();
+                StopPendingTouchDismiss();
+            }), handledEventsToo: true);
+        menu.AddHandler(UIElement.PointerReleasedEvent,
+            new PointerEventHandler((_, _) =>
+            {
+                _menuPointerDown = false;
+                _lastMenuPointerTick = Stopwatch.GetTimestamp();
+            }), handledEventsToo: true);
+        menu.AddHandler(UIElement.PointerCanceledEvent,
+            new PointerEventHandler((_, _) => _menuPointerDown = false), handledEventsToo: true);
+        menu.AddHandler(UIElement.PointerCaptureLostEvent,
+            new PointerEventHandler((_, _) => _menuPointerDown = false), handledEventsToo: true);
         var commandList = new List<Button>(4);
         var openItem = Item(t.Get("Tray.OpenArcwarden"), "\uE8A7", open,
             FormatShortcut(preferences.EffectiveOpenWindowShortcut), touchInput: touchInput);
@@ -357,6 +409,11 @@ internal sealed partial class TrayContextMenu : IDisposable
             menu.ActualThemeChanged += (_, _) => SetSolidBackground(menu);
             SetSolidBackground(menu);
         }
+        else
+        {
+            // Keep menu padding and separator gaps hit-testable so inside-menu touch taps always fire PointerPressed.
+            menu.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        }
 
         var animate = SystemMotion.AnimationsEnabled;
         window.Title = t.Get("Tray.ArcwardenTrayMenu");
@@ -382,11 +439,17 @@ internal sealed partial class TrayContextMenu : IDisposable
         }
 
         _state = MenuState.Showing;
+        _rawTouchActive = false;
+        _menuPointerDown = false;
+        _lastMenuPointerTick = 0;
         UnhookOutsideClicks();
         // Keep light dismissal working when the shell cannot give this window foreground focus.
         _mouseHook ??= OnMouseInput;
         _outsideClickHook = SetWindowsHookEx(LowLevelMouse, Marshal.GetFunctionPointerForDelegate(_mouseHook),
             GetModuleHandle(0), 0);
+        RegisterRawTouchDismiss();
+        if (touchInput)
+            HookTouchShellEvents();
         SetNoActivateStyle(touchInput);
         if (touchInput)
         {
@@ -427,6 +490,7 @@ internal sealed partial class TrayContextMenu : IDisposable
     {
         DetachTrayMonitor();
         Dismiss(immediate: true);
+        DetachMenuSubclass();
         var window = _window;
         _window = null;
         _handle = 0;
@@ -466,9 +530,267 @@ internal sealed partial class TrayContextMenu : IDisposable
 
     private void UnhookOutsideClicks()
     {
+        StopPendingTouchDismiss();
+        UnregisterRawTouchDismiss();
+        UnhookTouchShellEvents();
+        _hidPreparsedCache = null;
         if (_outsideClickHook == 0) return;
         _ = UnhookWindowsHookEx(_outsideClickHook);
         _outsideClickHook = 0;
+    }
+
+    private void AttachMenuSubclass()
+    {
+        if (_menuSubclassAttached || _handle == 0) return;
+        _menuSubclassCallback ??= OnMenuMessage;
+        _menuSubclassAttached = SetWindowSubclass(_handle, _menuSubclassCallback, MenuSubclassId, 0);
+    }
+
+    private void DetachMenuSubclass()
+    {
+        if (!_menuSubclassAttached || _handle == 0) return;
+        if (_menuSubclassCallback is not null)
+            _ = RemoveWindowSubclass(_handle, _menuSubclassCallback, MenuSubclassId);
+        _menuSubclassAttached = false;
+    }
+
+    private unsafe void RegisterRawTouchDismiss()
+    {
+        if (_handle == 0 || _rawInputRegistered) return;
+        AttachMenuSubclass();
+        if (!_menuSubclassAttached) return;
+        var devices = stackalloc RawInputDevice[2];
+        devices[0] = new RawInputDevice { UsagePage = HidUsagePageDigitizer, Usage = HidUsageTouchScreen, Flags = RidevInputSink, Target = _handle };
+        devices[1] = new RawInputDevice { UsagePage = HidUsagePageDigitizer, Usage = HidUsagePen, Flags = RidevInputSink, Target = _handle };
+        _rawInputRegistered = RegisterRawInputDevices((nint)devices, 2, (uint)sizeof(RawInputDevice));
+    }
+
+    private unsafe void UnregisterRawTouchDismiss()
+    {
+        if (!_rawInputRegistered) return;
+        var devices = stackalloc RawInputDevice[2];
+        devices[0] = new RawInputDevice { UsagePage = HidUsagePageDigitizer, Usage = HidUsageTouchScreen, Flags = RidevRemove, Target = 0 };
+        devices[1] = new RawInputDevice { UsagePage = HidUsagePageDigitizer, Usage = HidUsagePen, Flags = RidevRemove, Target = 0 };
+        _ = RegisterRawInputDevices((nint)devices, 2, (uint)sizeof(RawInputDevice));
+        _rawInputRegistered = false;
+        _rawTouchActive = false;
+    }
+
+    private void HookTouchShellEvents()
+    {
+        _initialForeground = GetForegroundWindow();
+        var overflow = FindWindow("TopLevelWindowForOverflowXamlIsland", null);
+        _overflowHwnd = overflow != 0 && IsWindowVisible(overflow) ? overflow : 0;
+        _winEventCallback ??= OnWinEvent;
+        var callbackPtr = Marshal.GetFunctionPointerForDelegate(_winEventCallback);
+        _winEventHookForeground = SetWinEventHook(EventSystemForeground, EventSystemMenuPopupStart, 0,
+            callbackPtr, 0, 0, WinEventOutOfContext | WinEventSkipOwnProcess);
+        if (_overflowHwnd != 0)
+        {
+            var threadId = GetWindowThreadProcessId(_overflowHwnd, out var processId);
+            if (processId != 0 && threadId != 0)
+            {
+                _winEventHookOverflow = SetWinEventHook(EventObjectHide, EventObjectHide, 0,
+                    callbackPtr, processId, threadId, WinEventOutOfContext);
+            }
+        }
+    }
+
+    private void UnhookTouchShellEvents()
+    {
+        if (_winEventHookForeground != 0)
+        {
+            _ = UnhookWinEvent(_winEventHookForeground);
+            _winEventHookForeground = 0;
+        }
+        if (_winEventHookOverflow != 0)
+        {
+            _ = UnhookWinEvent(_winEventHookOverflow);
+            _winEventHookOverflow = 0;
+        }
+        _initialForeground = 0;
+        _overflowHwnd = 0;
+    }
+
+    private void OnWinEvent(nint hook, uint eventType, nint hwnd, int idObject, int idChild, uint eventThread, uint eventTime)
+    {
+        try
+        {
+            if (_state != MenuState.Showing || _window is null) return;
+            if (eventType == EventObjectHide)
+            {
+                if (_overflowHwnd != 0 && hwnd == _overflowHwnd && idObject == ObjIdWindow)
+                    Dismiss();
+                return;
+            }
+            if (eventType == EventSystemMenuPopupStart)
+            {
+                if (hwnd != 0 && hwnd != _handle)
+                    Dismiss();
+                return;
+            }
+            if (eventType == EventSystemForeground)
+            {
+                if (hwnd == 0 || hwnd == _handle || hwnd == _initialForeground) return;
+                if (hwnd == _overflowHwnd && Stopwatch.GetElapsedTime(_openedAtTick).TotalMilliseconds < RawTouchOpenGraceMs)
+                    return;
+                Dismiss();
+            }
+        }
+        catch (Exception error)
+        {
+            CrashGuard.Record(error, "TrayContextMenu.OnWinEvent");
+        }
+    }
+
+    private nint OnMenuMessage(nint hwnd, uint message, nuint wparam, nint lparam, nuint id, nuint data)
+    {
+        try
+        {
+            if (message == WmInput && _state == MenuState.Showing)
+                HandleRawInput(lparam);
+        }
+        catch (Exception error)
+        {
+            CrashGuard.Record(error, "TrayContextMenu.OnMenuMessage");
+        }
+        return DefSubclassProc(hwnd, message, wparam, lparam);
+    }
+
+    private unsafe void HandleRawInput(nint rawInputHandle)
+    {
+        var headerSize = (uint)Marshal.SizeOf<RawInputHeader>();
+        uint size = 0;
+        if (GetRawInputData(rawInputHandle, RidInput, 0, ref size, headerSize) != 0 || size < headerSize + 8 || size > 4096)
+            return;
+        Span<byte> buffer = stackalloc byte[(int)size];
+        fixed (byte* bufferPtr = buffer)
+        {
+            if (GetRawInputData(rawInputHandle, RidInput, (nint)bufferPtr, ref size, headerSize) != size)
+                return;
+            var header = *(RawInputHeader*)bufferPtr;
+            if (header.Type != RimTypeHid) return;
+
+            var reportSize = *(uint*)(bufferPtr + headerSize);
+            var reportCount = *(uint*)(bufferPtr + headerSize + 4);
+            if (reportSize == 0 || reportCount == 0) return;
+            var rawDataOffset = (int)headerSize + 8;
+            if ((long)rawDataOffset + (long)reportSize * reportCount > size) return;
+
+            if (TryReadRawTouchContact(header.Device, bufferPtr + rawDataOffset, reportSize, reportCount, out var isTouching))
+            {
+                var wasTouching = _rawTouchActive;
+                _rawTouchActive = isTouching;
+                if (!wasTouching && isTouching && Stopwatch.GetElapsedTime(_openedAtTick).TotalMilliseconds >= RawTouchOpenGraceMs)
+                    ScheduleRawTouchDismissCheck(Stopwatch.GetTimestamp());
+            }
+            else if (Stopwatch.GetElapsedTime(_openedAtTick).TotalMilliseconds >= RawTouchOpenGraceMs)
+            {
+                ScheduleRawTouchDismissCheck(Stopwatch.GetTimestamp());
+            }
+        }
+    }
+
+    private unsafe bool TryReadRawTouchContact(nint device, byte* reports, uint reportSize, uint reportCount, out bool isTouching)
+    {
+        isTouching = false;
+        var preparsed = GetHidPreparsedData(device);
+        if (preparsed is null || preparsed.Length == 0) return false;
+
+        fixed (byte* preparsedPtr = preparsed)
+        {
+            Span<ushort> usages = stackalloc ushort[32];
+            fixed (ushort* usagesPtr = usages)
+            {
+                var parsedAny = false;
+                for (uint i = 0; i < reportCount; i++)
+                {
+                    var reportPtr = (nint)(reports + i * reportSize);
+                    uint usageCount = (uint)usages.Length;
+                    var usageStatus = HidP_GetUsages(0, HidUsagePageDigitizer, 0, (nint)usagesPtr, ref usageCount,
+                        (nint)preparsedPtr, reportPtr, reportSize);
+                    if (usageStatus == HidpStatusSuccess)
+                    {
+                        parsedAny = true;
+                        for (uint u = 0; u < usageCount; u++)
+                        {
+                            if (usagesPtr[u] == HidUsageTipSwitch)
+                            {
+                                isTouching = true;
+                                return true;
+                            }
+                        }
+                    }
+
+                    if (HidP_GetUsageValue(0, HidUsagePageDigitizer, 0, HidUsageContactCount, out var contactCount,
+                        (nint)preparsedPtr, reportPtr, reportSize) == HidpStatusSuccess)
+                    {
+                        parsedAny = true;
+                        if (contactCount > 0)
+                        {
+                            isTouching = true;
+                            return true;
+                        }
+                    }
+                }
+                return parsedAny;
+            }
+        }
+    }
+
+    private byte[]? GetHidPreparsedData(nint device)
+    {
+        if (device == 0) return null;
+        _hidPreparsedCache ??= new Dictionary<nint, byte[]>(2);
+        if (_hidPreparsedCache.TryGetValue(device, out var cached)) return cached;
+
+        uint size = 0;
+        if (GetRawInputDeviceInfo(device, RidiPreparsedData, 0, ref size) != 0 || size == 0 || size > 65536)
+            return null;
+        var data = new byte[size];
+        unsafe
+        {
+            fixed (byte* ptr = data)
+            {
+                if (GetRawInputDeviceInfo(device, RidiPreparsedData, (nint)ptr, ref size) == uint.MaxValue)
+                    return null;
+            }
+        }
+        _hidPreparsedCache[device] = data;
+        return data;
+    }
+
+    private void ScheduleRawTouchDismissCheck(long tapTick)
+    {
+        if (_state != MenuState.Showing || _window is not { } window) return;
+        if (_menuPointerDown) return;
+        if (_lastMenuPointerTick != 0
+            && Math.Abs(Stopwatch.GetElapsedTime(_lastMenuPointerTick, tapTick).TotalMilliseconds) <= MenuPointerMatchWindowMs)
+            return;
+        if (_pendingTouchDismissTimer is not null) return;
+
+        var timer = window.DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(RawTouchVerifyDelayMs);
+        timer.IsRepeating = false;
+        timer.Tick += (sender, _) =>
+        {
+            if (ReferenceEquals(_pendingTouchDismissTimer, sender))
+                _pendingTouchDismissTimer = null;
+            if (_state != MenuState.Showing || _menuPointerDown) return;
+            if (_lastMenuPointerTick != 0
+                && Stopwatch.GetElapsedTime(tapTick, _lastMenuPointerTick).TotalMilliseconds >= -MenuPointerMatchWindowMs)
+                return;
+            Dismiss();
+        };
+        _pendingTouchDismissTimer = timer;
+        timer.Start();
+    }
+
+    private void StopPendingTouchDismiss()
+    {
+        if (_pendingTouchDismissTimer is not { } timer) return;
+        _pendingTouchDismissTimer = null;
+        timer.Stop();
     }
 
     private void StopMotion()
@@ -774,11 +1096,32 @@ internal sealed partial class TrayContextMenu : IDisposable
         public Guid GuidItem;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RawInputDevice
+    {
+        public ushort UsagePage;
+        public ushort Usage;
+        public uint Flags;
+        public nint Target;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RawInputHeader
+    {
+        public uint Type;
+        public uint Size;
+        public nint Device;
+        public nuint WParam;
+    }
+
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate nint MouseHook(int code, nuint message, nint data);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate nint TraySubclassCallback(nint hwnd, uint message, nuint wparam, nint lparam, nuint id, nuint data);
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate void WinEventCallback(nint hook, uint eventType, nint hwnd, int idObject, int idChild, uint eventThread, uint eventTime);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -847,8 +1190,44 @@ internal sealed partial class TrayContextMenu : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool IsWindow(nint window);
 
+    [LibraryImport("user32.dll", EntryPoint = "FindWindowW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint FindWindow(string? className, string? windowName);
+
     [LibraryImport("user32.dll", EntryPoint = "FindWindowExW", StringMarshalling = StringMarshalling.Utf16)]
     private static partial nint FindWindowEx(nint parent, nint childAfter, string? className, string? windowName);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindowVisible(nint window);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint SetWinEventHook(uint eventMin, uint eventMax, nint module, nint callback,
+        uint processId, uint threadId, uint flags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool UnhookWinEvent(nint hook);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool RegisterRawInputDevices(nint devices, uint numDevices, uint size);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetRawInputData(nint rawInput, uint command, nint data, ref uint size, uint headerSize);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetRawInputDeviceInfoW")]
+    private static partial uint GetRawInputDeviceInfo(nint device, uint command, nint data, ref uint size);
+
+    [LibraryImport("hid.dll")]
+    private static partial int HidP_GetUsages(int reportType, ushort usagePage, ushort linkCollection,
+        nint usageList, ref uint usageLength, nint preparsedData, nint report, uint reportLength);
+
+    [LibraryImport("hid.dll")]
+    private static partial int HidP_GetUsageValue(int reportType, ushort usagePage, ushort linkCollection,
+        ushort usage, out uint usageValue, nint preparsedData, nint report, uint reportLength);
 
     [LibraryImport("user32.dll")]
     private static partial uint GetWindowThreadProcessId(nint window, out uint processId);
