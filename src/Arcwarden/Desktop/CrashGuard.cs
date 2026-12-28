@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using Arcwarden.Core;
 using Microsoft.UI.Xaml;
@@ -13,6 +14,54 @@ internal static class CrashGuard
     private static string _version = "0.0.0";
 
     public static string CurrentVersion => ResolveVersion();
+
+    public static string? LogFilePath
+    {
+        get
+        {
+            lock (SyncRoot)
+                return string.IsNullOrEmpty(_directory) ? null : Path.Combine(_directory, CrashDiagnostics.LogFileName);
+        }
+    }
+
+    public static bool HasCrashLog() => LogFilePath is { } path && File.Exists(path);
+
+    public static bool TryClearLog()
+    {
+        if (LogFilePath is not { } path) return false;
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    public static void OpenLogLocation()
+    {
+        string dir;
+        lock (SyncRoot) dir = _directory;
+        if (string.IsNullOrEmpty(dir)) return;
+        try
+        {
+            var logPath = Path.Combine(dir, CrashDiagnostics.LogFileName);
+            if (File.Exists(logPath))
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{logPath}\"") { UseShellExecute = true });
+            }
+            else
+            {
+                Directory.CreateDirectory(dir);
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+        }
+    }
 
     public static void Install(string directory)
     {

@@ -3482,4 +3482,8 @@
   <data name="Settings.ExitAppShortcut" xml:space="preserve"><value>退出 Arcwarden 全局快捷键</value></data>
   <data name="Settings.ExitAppShortcutHint" xml:space="preserve"><value>在任意应用中锁定并完全退出 Arcwarden，即使正在托盘后台运行也可使用。</value></data>
   <data name="CommandPalette.StatusOff" xml:space="preserve"><value>关闭</value></data>
+  <data name="Settings.OpenCrashLog" xml:space="preserve"><value>查看崩溃日志</value></data>
+  <data name="Settings.OpenDataFolder" xml:space="preserve"><value>打开诊断目录</value></data>
+  <data name="Settings.ClearCrashLog" xml:space="preserve"><value>清除崩溃日志</value></data>
+  <data name="Settings.CrashLogPrivacyHint" xml:space="preserve"><value>崩溃日志仅记录错误类型与调用栈，不包含任何密码、密钥或密码库数据。</value></data>
 </root>

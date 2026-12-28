@@ -24,6 +24,7 @@ internal sealed partial class VaultWindow
         Action? ChangeMasterPassword, Action? ManagePasskeys);
 
     private sealed record UpdateCheckUiState(bool Checking, UpdateCheckResult? Result, Action Check);
+    private sealed record DiagnosticsUiState(bool HasCrashLog, Action OpenLogLocation, Action ClearCrashLog);
     private sealed record BrowserLockSyncUiState(bool Connected, bool Checking, int Revision, Action<bool> Change);
 
     private static Element SettingsPage(UiText t, Preferences preferences, Action<Preferences> save,
@@ -32,7 +33,7 @@ internal sealed partial class VaultWindow
         bool sshAgentUnavailable, Action<bool> changeSshAgent, Action<SshAgentPrompt> changeSshPrompt,
         SecuritySettings security, Action? manageSitePasskeys, AccountProfile account, PageScrollPosition scrollPosition, HashSet<string> expandedSections,
         SidebarDrag sidebarDrag, Action<Func<Preferences, Preferences>> saveSidebar, Action<Func<AccountProfile, AccountProfile>> saveAccount,
-        UpdateCheckUiState? updateCheck = null)
+        UpdateCheckUiState? updateCheck = null, DiagnosticsUiState? diagnostics = null)
     {
         var canEditSecurity = security.Unlocked && security.Idle;
         var timeout = security.Timeout;
@@ -235,7 +236,7 @@ internal sealed partial class VaultWindow
                     Choice(t.Get("SshAgent.Prompt"), [t.Get("SshAgent.Always"), t.Get("SshAgent.UntilLocked"), t.Get("SshAgent.Never")],
                         (int)preferences.SshAgentPromptMode, index => changeSshPrompt((SshAgentPrompt)index))
                         .Width(225).IsEnabled(canEditSecurity && preferences.SshAgentEnabled))),
-            Section(t.Get("Settings.About"), RememberExpansion(AboutCard(t, updateCheck), expandedSections, "about"))))
+            Section(t.Get("Settings.About"), RememberExpansion(AboutCard(t, updateCheck, diagnostics), expandedSections, "about"))))
             .Set(control => scrollPosition.Attach(control));
     }
 
@@ -248,7 +249,7 @@ internal sealed partial class VaultWindow
             index => save(preferences with { Language = tags[index] }));
     }
 
-    private static ExpanderElement AboutCard(UiText t, UpdateCheckUiState? updateCheck)
+    private static ExpanderElement AboutCard(UiText t, UpdateCheckUiState? updateCheck, DiagnosticsUiState? diagnostics = null)
     {
         var assembly = typeof(VaultWindow).Assembly;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
@@ -294,10 +295,25 @@ internal sealed partial class VaultWindow
             updateActions?.VAlign(VerticalAlignment.Center).Margin(0, 0, 4, 0).Grid(row: 0, column: 2))
             .HAlign(HorizontalAlignment.Stretch).Margin(0, 10) with { ColumnSpacing = 12 };
 
+        Element? diagnosticsBlock = diagnostics is null ? null : VStack(6,
+            HStack(8,
+                Button(HStack(6, Glyph("\uE8B7", 14), Body(t.Get(diagnostics.HasCrashLog ? "Settings.OpenCrashLog" : "Settings.OpenDataFolder"))),
+                    diagnostics.OpenLogLocation)
+                    .AutomationName(t.Get(diagnostics.HasCrashLog ? "Settings.OpenCrashLog" : "Settings.OpenDataFolder"))
+                    .CornerRadius(Radius),
+                diagnostics.HasCrashLog
+                    ? Button(HStack(6, Glyph("\uE74D", 14), Body(t.Get("Settings.ClearCrashLog"))), diagnostics.ClearCrashLog)
+                        .AutomationName(t.Get("Settings.ClearCrashLog")).SubtleButton().CornerRadius(Radius)
+                    : null),
+            Caption(t.Get("Settings.CrashLogPrivacyHint")).Foreground(Theme.SecondaryText)
+                .TextWrapping().TextTrimming(TextTrimming.None)).Margin(0, 6, 0, 0);
+
         return Expander("Arcwarden", VStack(6,
                 SettingsDescription(t.Get("Settings.Copyright")),
-                Link(t.Get("Settings.SourceCode"), "https://github.com/TonyBlur/Arcwarden"),
-                Link(t.Get("Settings.MITLicense"), "https://github.com/TonyBlur/Arcwarden/blob/main/LICENSE"))
+                HStack(16,
+                    Link(t.Get("Settings.SourceCode"), "https://github.com/TonyBlur/Arcwarden"),
+                    Link(t.Get("Settings.MITLicense"), "https://github.com/TonyBlur/Arcwarden/blob/main/LICENSE")),
+                diagnosticsBlock)
                 .HAlign(HorizontalAlignment.Left).Margin(48, 0, 0, 0))
             .HeaderContent(header).CornerRadius(Radius).MinHeight(SettingsRowHeight).HAlign(HorizontalAlignment.Stretch)
             .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);

@@ -45,6 +45,7 @@ internal sealed partial class VaultWindow
         Action<int> OpenNewItemPopout,
         Action<int, int> SavePopoutWindowSize,
         Action<int, int> SaveCommandPaletteWindowSize,
+        Action<int> ChangeZoom,
         Func<GeneratorProps?> CreateGeneratorProps,
         Func<Task<string?>> GeneratePasswordAsync);
 
@@ -556,17 +557,19 @@ internal sealed partial class VaultWindow
                 .RightHeader(Border(pinButton).IsDragRegion(false).HAlign(HorizontalAlignment.Right)
                     .Set(anchor => CaptionInsets.Attach(anchor, window?.AppWindow)));
 
+            var popoutBody = Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+                body.Padding(14, 6, 14, 14).Grid(row: 0, column: 0).WithKey("popout-body"),
+                notice is null ? null : Border((InfoBar(message: notice.Value.Message).Closed(() => setNotice(null)) with
+                    { IsOpen = true, IsClosable = true, Severity = notice.Value.Severity })
+                    .CornerRadius(Radius)
+                    .Set(control => control.IsIconVisible = notice.Value.Severity != InfoBarSeverity.Informational))
+                    .CornerRadius(Radius).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"))
+                    .MaxWidth(420).HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Bottom)
+                    .Margin(16).Grid(row: 0, column: 0).WithKey($"popout-notice:{notice.Value.Id}"));
+
             var root = Border(Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                 titleBar.Grid(row: 0, column: 0).WithKey("popout-titlebar"),
-                Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
-                    body.Padding(14, 6, 14, 14).Grid(row: 0, column: 0).WithKey("popout-body"),
-                    notice is null ? null : Border((InfoBar(message: notice.Value.Message).Closed(() => setNotice(null)) with
-                        { IsOpen = true, IsClosable = true, Severity = notice.Value.Severity })
-                        .CornerRadius(Radius)
-                        .Set(control => control.IsIconVisible = notice.Value.Severity != InfoBarSeverity.Informational))
-                        .CornerRadius(Radius).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"))
-                        .MaxWidth(420).HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Bottom)
-                        .Margin(16).Grid(row: 0, column: 0).WithKey($"popout-notice:{notice.Value.Id}"))
+                ZoomViewport(popoutBody, preferences.ZoomPercent / 100d)
                     .Grid(row: 1, column: 0).WithKey("popout-content"),
                 attachments is null ? null : new ComponentElement(typeof(AttachmentDialog),
                     new AttachmentProps(t, session, attachments, () =>
@@ -613,6 +616,13 @@ internal sealed partial class VaultWindow
                 [
                     new(VirtualKey.W, CloseWindow),
                     new(VirtualKey.T, () => setAlwaysOnTop(!alwaysOnTop), Shift: true),
+                    new(DesktopAccelerators.Plus, () => snap.ChangeZoom(preferences.ZoomPercent + Preferences.ZoomStep)),
+                    new(DesktopAccelerators.Plus, () => snap.ChangeZoom(preferences.ZoomPercent + Preferences.ZoomStep), Shift: true),
+                    new(VirtualKey.Add, () => snap.ChangeZoom(preferences.ZoomPercent + Preferences.ZoomStep)),
+                    new(DesktopAccelerators.Minus, () => snap.ChangeZoom(preferences.ZoomPercent - Preferences.ZoomStep)),
+                    new(VirtualKey.Subtract, () => snap.ChangeZoom(preferences.ZoomPercent - Preferences.ZoomStep)),
+                    new(VirtualKey.Number0, () => snap.ChangeZoom(Preferences.DefaultZoom)),
+                    new(VirtualKey.NumberPad0, () => snap.ChangeZoom(Preferences.DefaultZoom)),
                 ]));
 
             return root.Backdrop(preferences.WindowBackdrop).Background(Theme.Ref(preferences.Material == Material.Solid

@@ -825,17 +825,19 @@ internal sealed partial class VaultWindow
                 }
             }
 
+            var paletteContent = Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+                mainContent.Grid(row: 0, column: 0).WithKey("palette-body"),
+                notice is null ? null : Border((InfoBar(message: notice.Value.Message).Closed(() => setNotice(null)) with
+                    { IsOpen = true, IsClosable = true, Severity = notice.Value.Severity })
+                    .CornerRadius(Radius)
+                    .Set(control => control.IsIconVisible = notice.Value.Severity != InfoBarSeverity.Informational))
+                    .CornerRadius(Radius).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"))
+                    .MaxWidth(420).HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Bottom)
+                    .Margin(14).Grid(row: 0, column: 0).WithKey($"palette-notice:{notice.Value.Id}"));
+
             var root = Border(Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                 titleBar.Grid(row: 0, column: 0).WithKey("palette-titlebar"),
-                Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
-                    mainContent.Grid(row: 0, column: 0).WithKey("palette-body"),
-                    notice is null ? null : Border((InfoBar(message: notice.Value.Message).Closed(() => setNotice(null)) with
-                        { IsOpen = true, IsClosable = true, Severity = notice.Value.Severity })
-                        .CornerRadius(Radius)
-                        .Set(control => control.IsIconVisible = notice.Value.Severity != InfoBarSeverity.Informational))
-                        .CornerRadius(Radius).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"))
-                        .MaxWidth(420).HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Bottom)
-                        .Margin(14).Grid(row: 0, column: 0).WithKey($"palette-notice:{notice.Value.Id}"))
+                ZoomViewport(paletteContent, preferences.ZoomPercent / 100d)
                     .Grid(row: 1, column: 0).WithKey("palette-content")))
                 .RequestedTheme(preferences.Theme)
                 .Set(control => DesktopAccelerators.Update(control,
@@ -843,6 +845,13 @@ internal sealed partial class VaultWindow
                     new(VirtualKey.Escape, HandleEscape, Control: false),
                     new(VirtualKey.W, CloseWindow),
                     new(VirtualKey.T, () => snap.SetCommandPaletteAlwaysOnTop(!alwaysOnTop), Shift: true),
+                    new(DesktopAccelerators.Plus, () => snap.ChangeZoom(preferences.ZoomPercent + Preferences.ZoomStep)),
+                    new(DesktopAccelerators.Plus, () => snap.ChangeZoom(preferences.ZoomPercent + Preferences.ZoomStep), Shift: true),
+                    new(VirtualKey.Add, () => snap.ChangeZoom(preferences.ZoomPercent + Preferences.ZoomStep)),
+                    new(DesktopAccelerators.Minus, () => snap.ChangeZoom(preferences.ZoomPercent - Preferences.ZoomStep)),
+                    new(VirtualKey.Subtract, () => snap.ChangeZoom(preferences.ZoomPercent - Preferences.ZoomStep)),
+                    new(VirtualKey.Number0, () => snap.ChangeZoom(Preferences.DefaultZoom)),
+                    new(VirtualKey.NumberPad0, () => snap.ChangeZoom(Preferences.DefaultZoom)),
                 ]));
 
             return root.Backdrop(preferences.WindowBackdrop).Background(Theme.Ref(preferences.Material == Material.Solid

@@ -6,6 +6,7 @@ using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using static Arcwarden.UiStyle;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -13,6 +14,34 @@ namespace Arcwarden;
 
 internal sealed partial class VaultWindow
 {
+    private static Element ZoomViewport(Element content, double zoom)
+    {
+        void Layout(Canvas viewport, double width, double height)
+        {
+            if (viewport.Children.FirstOrDefault() is not FrameworkElement child || width <= 0 || height <= 0) return;
+            var safeZoom = zoom is > 0.5 and <= 2.0 ? zoom : 1.0;
+            var logicalWidth = width / safeZoom;
+            var logicalHeight = height / safeZoom;
+            if (double.IsNaN(child.Width) || Math.Abs(child.Width - logicalWidth) > 0.25) child.Width = logicalWidth;
+            if (double.IsNaN(child.Height) || Math.Abs(child.Height - logicalHeight) > 0.25) child.Height = logicalHeight;
+            if (Math.Abs(safeZoom - 1.0) > 0.001)
+            {
+                if (child.RenderTransform is not ScaleTransform scale) child.RenderTransform = scale = new ScaleTransform();
+                scale.ScaleX = scale.ScaleY = safeZoom;
+            }
+            else if (child.RenderTransform is ScaleTransform existing)
+            {
+                existing.ScaleX = existing.ScaleY = 1.0;
+            }
+            if (viewport.Clip is not RectangleGeometry clip) viewport.Clip = clip = new RectangleGeometry();
+            clip.Rect = new Windows.Foundation.Rect(0, 0, width, height);
+        }
+
+        return new CanvasElement([content])
+            .Set(control => Layout(control, control.ActualWidth, control.ActualHeight))
+            .OnSizeChanged((control, args) => Layout((Canvas)control, args.NewSize.Width, args.NewSize.Height));
+    }
+
     private sealed record CloneConfirmation(Guid Key, VaultClonePreview Source, VaultItemAccess Access);
 
     private static VaultEditDraft? BuildCloneDraft(UiText t, VaultSession session, VaultClonePreview preview)

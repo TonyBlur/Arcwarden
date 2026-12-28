@@ -332,7 +332,7 @@ internal sealed partial class VaultWindow
             {
                 if (advancedSearch)
                 {
-                    Props.Browse.AdvancedSort = sort;
+                    Props.Browse.SetAdvancedSort(sort);
                     setAdvancedSort(sort);
                 }
                 else if (sort is { } regularSort) Props.SetSort(regularSort);
@@ -402,8 +402,7 @@ internal sealed partial class VaultWindow
             void ChangeSearch(string value)
             {
                 if (!active.Current || !session.IsUnlocked || Props.Browse.Search == value) return;
-                Props.Browse.ResetFilteredScroll();
-                Props.Browse.Search = value;
+                Props.Browse.SetSearch(value);
                 setSearch(value);
                 ClearSelectionForFilter();
             }
@@ -411,8 +410,7 @@ internal sealed partial class VaultWindow
             void ChangeFilters(VaultListFilters next)
             {
                 if (!active.Current || !session.IsUnlocked || Props.Busy || draft is not null || Props.Browse.Filters == next) return;
-                Props.Browse.ResetFilteredScroll();
-                Props.Browse.Filters = next;
+                Props.Browse.SetFilters(next);
                 setFilters(next);
                 ClearSelectionForFilter();
             }

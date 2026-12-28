@@ -1,6 +1,6 @@
 # Feature coverage
 
-Updated 2026-12-27. This is an implementation checklist, not a claim of full parity or a security audit.
+Updated 2026-12-29. This is an implementation checklist, not a claim of full parity or a security audit.
 
 | Area | Current implementation | Remaining work |
 | --- | --- | --- |
@@ -34,6 +34,22 @@ Updated 2026-12-27. This is an implementation checklist, not a claim of full par
 | Performance | Virtualized lists, indexed encrypted-cipher lookup, on-demand search fields, bounded streaming sync, unchanged row reuse across consecutive incremental revisions, with binary insertion of changed rows into the existing name order, and a shared TOTP clock paused when hidden or minimized. Windows power notifications adjust one-shot sync deadlines and pause automatic sync during suspension. The encrypted offline cache is written in buffered chunks. Non-blocking idle Gen2 reclaim runs after large-vault unlocks (500+ items) and password-health scans. Closing to the tray releases idle vault (including read-only item detail panes) and settings views, icon resources, and disposable session display/search/health caches while keeping encryption keys, push notifications, browser unlock, and SSH agent ready, and always schedules delayed LOH-compacting GC reclaim and working-set trim. Windows EcoQoS and reduced CPU priority apply while hidden, minimized, or inactive for five minutes. A device-login notification or approval and a browser Hello request temporarily restore normal scheduling | Profile idle memory across release builds and hardware, and measure power on a real battery and sleep cycle |
 
 ## Verification
+
+- On 2026-12-29, Arcwarden 0.51.0 upgraded `Microsoft.UI.Reactor` to `0.1.0-preview.19` (targeted single-component re-rendering, list-removal row unmount leak fix, reduced reconciliation/modifier allocations, and zero `REACTOR_STATE_002`–`_008` analyzer warnings), synchronized workspace display zoom (80–140% + `Ctrl++` / `Ctrl+-` / `Ctrl+0`) into both `CommandPaletteWindow` and `ItemPopoutWindow` via a shared zero-cycle `ZoomViewport`, upgraded the system tray icon tooltip to display live account and offline/pending-sync status, added a silent once-per-session startup GitHub update check (hidden on Microsoft Store builds) with a native WinUI `InfoBadge` on the Settings footer item when an update is available, and exposed zero-secret crash diagnostics folder/log controls under **Settings → About**.
+
+- On 2026-12-28, Arcwarden 0.50.14 added a runtime memory and stability hardening pass: switched `CommandPaletteWindow` to lazy single-instance Standby View-Release (eliminating ~29 Kernel handles, ~22 GDI objects, and ~1.5–2 MB private bytes leaked per WinUI secondary-window open/close cycle, dropping active palette Working Set by ~11–14 MB, and holding tray Working Set at 0.2 MB across repeated opens), added UI-thread avatar `BitmapImage` caching, released idle GPU `CompositionVisualSurface` fade textures in `ScrollEdgeFade` and `VaultColumnScroll`, cleared `TrayContextMenu` visual trees on hide, cached `VaultBatchActionBar` label measurements, enabled automatic background GC compaction and working-set trimming on minimize / lock / aux-window close (verified 167.5 MB → 0.4 MB Working Set on minimize), wrapped Win32 hook/subclass callbacks in `CrashGuard`, deferred `CaptionInsets` updates off `SizeChanged`, tuned Core `SocketsHttpHandler` pools, and made `ChinesePinyin` lazily load as a `FrozenDictionary`.
+
+- On 2026-12-27, Arcwarden 0.50.13 unified workspace width and split-pane layout into a single `workspaceWidth` source of truth with a stable 3-column grid to eliminate vault list flashing when opening the side detail pane, disabled conflicting built-in `NavigationView` adaptive thresholds so the minimal sidebar toggle responds on the first click, and resized all 8 theme-aware Jump List task icons to native Windows 11 optical fill.
+
+- On 2026-12-27, Arcwarden 0.50.12 added theme-aware Segoe Fluent Icons (`theme-dark` / `theme-light`) to taskbar and Start Menu Jump List tasks, hid the idle offline banner when no pending changes exist, and fixed the `double.IsNaN` width bug on the unlock workspace.
+
+- On 2026-12-27, Arcwarden 0.50.11 fixed the WinUI `AG_E_LAYOUT_CYCLE` (`0x800F1000`) crash during rapid window resizing by deferring `SizeChanged` state updates via `DispatcherQueue.TryEnqueue`, keeping the 4-column date-row grid topology stable, and adding width hysteresis in `TrailingActionRow`.
+
+- On 2026-12-27, Arcwarden 0.50.10 collapsed optional date columns at narrow widths so item icons and names never clip, and added full-row click handling (`VaultRowTapHandler`) so clicking date columns opens item details.
+
+- On 2026-12-27, Arcwarden 0.50.9 added DPI-aware debounced window size memory for pop-out and Command palette windows, added **Settings → Open items in a new window by default**, added GPU scroll edge fades to Details/Editor/dialogs, and extracted `ItemPanelShared` so pop-out windows have full Share-via-link and dialog parity with the side pane.
+
+- On 2026-12-27, Arcwarden 0.50.7–0.50.8 implemented offline-first encrypted local editing (`VaultPendingWrites`) with non-blocking background sync and automatic reconnect flush, removed the duplicate Favorites filter chip, and replaced the tray exit icon with a WinUI-native vector glyph matched to Segoe Fluent Icons optical size.
 
 - On 2026-12-27, Arcwarden 0.50.6 fixed global hotkey reliability in the Windows 11 Start Menu and browser/IME text inputs by pairing `RegisterHotKey` with a lightweight active-only `WH_KEYBOARD_LL` keyboard hook (with 220 ms dedup, trigger-key swallowing, and automatic suppression during shortcut recording), added `ForegroundWindowHelper.ForceActivate` (`AllowSetForegroundWindow` + `AttachThreadInput` + topmost punch + Alt-key foreground-lock fallback) plus a 350 ms `CommandPaletteAutoClose` handoff grace window, and upgraded the global lock shortcut to also summon the unlock screen when locked (displayed in the tray menu in both locked and unlocked states).
 

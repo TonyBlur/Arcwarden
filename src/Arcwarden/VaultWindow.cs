@@ -228,10 +228,15 @@ internal sealed partial class VaultWindow : Component
             && session?.AccountId == _preferences.ActiveAccountId;
 
         static bool CanOpenPage(string target, bool isUnlocked) => isUnlocked || target is Vault or Login;
+        var trayStatusText = unlocked
+            ? (session?.PendingChangeCount is > 0 and var pendingCount
+                ? $"Arcwarden · {t.Format(session.IsOffline ? "Vault.OfflinePendingSync" : "Vault.PendingSyncCount", pendingCount)}"
+                : t.Get("Vault.ArcwardenVaultUnlocked"))
+            : t.Get("Vault.ArcwardenVaultLocked");
+        var trayTooltip = account is not null ? $"{trayStatusText} ({ProfileName(account)})" : trayStatusText;
+        if (trayTooltip.Length > 120) trayTooltip = trayTooltip[..119] + "…";
         var tray = UseTrayIcon(new TrayIconSpec(unlocked ? TrayIcon : LockedTrayIcon,
-            unlocked ? t.Get("Vault.ArcwardenVaultUnlocked")
-                : t.Get("Vault.ArcwardenVaultLocked"),
-            WindowKey.Of("arcwarden-tray"), IsVisible: !preferences.HideTrayIcon));
+            trayTooltip, WindowKey.Of("arcwarden-tray"), IsVisible: !preferences.HideTrayIcon));
 
         void RefreshVault()
         {
@@ -1725,6 +1730,11 @@ internal sealed partial class VaultWindow : Component
                 if (_preferences.CommandPaletteWindowWidth != w || _preferences.CommandPaletteWindowHeight != h)
                     PersistPreferences(_preferences with { CommandPaletteWindowWidth = w, CommandPaletteWindowHeight = h }, preserveNotice: true);
             },
+            percent =>
+            {
+                var next = Math.Clamp(percent, Preferences.ZoomOptions[0], Preferences.ZoomOptions[^1]);
+                if (next != _preferences.ZoomPercent) SavePreferences(_preferences with { ZoomPercent = next });
+            },
             () => unlocked && session is not null
                 ? new GeneratorProps(t, CopyField, Notify, _generatorHistory, preferences.Theme, session,
                     () => session.IsUnlocked && _securityEpoch == renderSecurityEpoch, session.GeneratorPolicy,
@@ -2404,9 +2414,39 @@ internal sealed partial class VaultWindow : Component
             if (navigationRef.Current is not { } control) return;
             RestoreSidebarExpansion(control.MenuItems, new HashSet<string>(preferences.CollapsedSidebarGroups, StringComparer.Ordinal));
             if (control.FooterMenuItems.OfType<NavigationViewItem>().FirstOrDefault(item => Equals(item.Tag, Settings))
-                is { Icon: not Microsoft.UI.Xaml.Controls.AnimatedIcon } settings)
-                settings.Icon = WindowsIcons.CreateSettings();
-        }, sidebarItems, footerItems, preferences.CollapsedSidebarGroups, trayViewReleased);
+                is { } settings)
+            {
+                if (settings.Icon is not Microsoft.UI.Xaml.Controls.AnimatedIcon)
+                    settings.Icon = WindowsIcons.CreateSettings();
+                var hasUpdate = updateResult?.Status == UpdateCheckStatus.UpdateAvailable;
+                if (hasUpdate && settings.InfoBadge is null)
+                    settings.InfoBadge = new Microsoft.UI.Xaml.Controls.InfoBadge();
+                else if (!hasUpdate && settings.InfoBadge is not null)
+                    settings.InfoBadge = null;
+            }
+        }, sidebarItems, footerItems, preferences.CollapsedSidebarGroups, trayViewReleased, updateResult?.Status ?? (object)"no-update");
+        UseEffect(() =>
+        {
+            if (AppStorage.IsPackaged && !AppStorage.IsGitHubPackage) return () => { };
+            var cts = new CancellationTokenSource();
+            var dispatcher = window?.NativeWindow.DispatcherQueue;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(15), cts.Token).ConfigureAwait(false);
+                    var result = await GitHubUpdateChecker.CheckAsync(CrashGuard.CurrentVersion, cts.Token).ConfigureAwait(false);
+                    if (!cts.IsCancellationRequested && result.Status == UpdateCheckStatus.UpdateAvailable)
+                        dispatcher?.TryEnqueue(() =>
+                        {
+                            if (!cts.IsCancellationRequested) setUpdateResult(result);
+                        });
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception error) { CrashGuard.Record(error, "VaultWindow.AutoUpdateCheck"); }
+            });
+            return () => { cts.Cancel(); cts.Dispose(); };
+        }, []);
         UseEffect(() =>
         {
             void OnAllAuxWindowsClosed()
@@ -2555,7 +2595,11 @@ internal sealed partial class VaultWindow : Component
                         Accounts = _preferences.Accounts.Select(profile => profile.Id == session!.AccountId ? change(profile) : profile).ToArray(),
                     });
                 }, (!AppStorage.IsPackaged || AppStorage.IsGitHubPackage)
-                    ? new UpdateCheckUiState(updateChecking, updateResult, CheckForUpdates) : null),
+                    ? new UpdateCheckUiState(updateChecking, updateResult, CheckForUpdates) : null,
+                new DiagnosticsUiState(CrashGuard.HasCrashLog(), CrashGuard.OpenLogLocation, () =>
+                {
+                    if (CrashGuard.TryClearLog()) RefreshVault();
+                })),
             DeviceRequests when unlocked => new ComponentElement(typeof(DeviceLoginPage),
                 new DeviceLoginProps(t, account!, session!, preferences.DeviceId, deviceLoginRevision, pageScroll,
                     () => Navigate(deviceBackPage.Current), IsCurrentUnlockedView, Notify,

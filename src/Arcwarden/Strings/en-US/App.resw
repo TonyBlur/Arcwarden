@@ -3522,4 +3522,8 @@
   <data name="Settings.ExitAppShortcut" xml:space="preserve"><value>Exit Arcwarden shortcut</value></data>
   <data name="Settings.ExitAppShortcutHint" xml:space="preserve"><value>Lock and completely exit Arcwarden from any app, even while running in the tray.</value></data>
   <data name="CommandPalette.StatusOff" xml:space="preserve"><value>Off</value></data>
+  <data name="Settings.OpenCrashLog" xml:space="preserve"><value>View crash log</value></data>
+  <data name="Settings.OpenDataFolder" xml:space="preserve"><value>Open diagnostics folder</value></data>
+  <data name="Settings.ClearCrashLog" xml:space="preserve"><value>Clear crash log</value></data>
+  <data name="Settings.CrashLogPrivacyHint" xml:space="preserve"><value>Crash logs record only error types and stack frames—never passwords, keys, or vault data.</value></data>
 </root>
