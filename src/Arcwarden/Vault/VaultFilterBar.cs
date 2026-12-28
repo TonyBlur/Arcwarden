@@ -155,7 +155,10 @@ internal sealed partial class VaultWindow
         private Guid[] _selected = [];
         private Action<Guid, bool>? _change;
         private Action? _clear;
-        private bool _touchMode;
+        private long _lastTouchPressTick;
+
+        private bool IsTouchActive() =>
+            _lastTouchPressTick != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(_lastTouchPressTick).TotalMilliseconds < 800;
 
         public static void Bind(Button button, string label, string clearLabel, IReadOnlyList<FilterChoice> options,
             Guid[] selected, Action<Guid, bool> change, Action clear)
@@ -220,17 +223,23 @@ internal sealed partial class VaultWindow
                 _flyout.Hide();
             };
             button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
-                _touchMode = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch), handledEventsToo: true);
+                _lastTouchPressTick = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch
+                    ? System.Diagnostics.Stopwatch.GetTimestamp() : 0), handledEventsToo: true);
+            button.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, args) =>
+            {
+                if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+                    _lastTouchPressTick = 0;
+            }), handledEventsToo: true);
             button.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, args) =>
             {
                 if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
-                    _touchMode = false;
+                    _lastTouchPressTick = 0;
             }), handledEventsToo: true);
-            button.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => _touchMode = false), handledEventsToo: true);
+            button.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => _lastTouchPressTick = 0), handledEventsToo: true);
             _flyout.Opening += (_, _) => Populate();
             _flyout.Closed += (_, _) =>
             {
-                _touchMode = false;
+                _lastTouchPressTick = 0;
                 _content.Children.Clear();
             };
             button.Unloaded += (_, _) =>
@@ -246,6 +255,7 @@ internal sealed partial class VaultWindow
 
         private void Populate()
         {
+            var touchMode = IsTouchActive();
             _content.Children.Clear();
             _clearButton.Visibility = _selected.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             string? previousGroup = null;
@@ -264,8 +274,8 @@ internal sealed partial class VaultWindow
                     Content = label,
                     IsChecked = _selected.Contains(option.Id),
                     MinWidth = 0,
-                    MinHeight = _touchMode ? 42 : 32,
-                    Padding = _touchMode ? new Thickness(8, 8, 8, 8) : new Thickness(8, 4, 8, 4),
+                    MinHeight = touchMode ? 42 : 32,
+                    Padding = touchMode ? new Thickness(8, 8, 8, 8) : new Thickness(8, 4, 8, 4),
                 };
                 AutomationProperties.SetName(check, option.Label);
                 check.Checked += (_, _) => _change?.Invoke(option.Id, true);

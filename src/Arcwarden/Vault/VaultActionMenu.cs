@@ -123,7 +123,10 @@ internal sealed partial class VaultWindow
         private IReadOnlyList<VaultAction> _actions = [];
         private Flyout? _contextMenu;
         private int _lastInvokedIndex = -1;
-        private bool _touchMode;
+        private long _lastTouchPressTick;
+
+        private bool IsTouchActive() =>
+            _lastTouchPressTick != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(_lastTouchPressTick).TotalMilliseconds < 800;
 
         public static void Bind(Button button, IReadOnlyList<VaultAction> actions)
         {
@@ -136,7 +139,7 @@ internal sealed partial class VaultWindow
         public static bool ShowContext(Button button, UIElement target, Windows.Foundation.Point position, bool touchInput = false)
         {
             if (!Menus.TryGetValue(button, out var binding)) return false;
-            binding._touchMode = touchInput;
+            binding._lastTouchPressTick = touchInput ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             var context = binding._contextMenu ??= binding.CreateMenu(button);
             context.ShowAt(target, new FlyoutShowOptions
             {
@@ -149,13 +152,19 @@ internal sealed partial class VaultWindow
         private VaultActionMenu(Button button)
         {
             button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
-                _touchMode = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch), handledEventsToo: true);
+                _lastTouchPressTick = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch
+                    ? System.Diagnostics.Stopwatch.GetTimestamp() : 0), handledEventsToo: true);
+            button.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, args) =>
+            {
+                if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+                    _lastTouchPressTick = 0;
+            }), handledEventsToo: true);
             button.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, args) =>
             {
                 if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
-                    _touchMode = false;
+                    _lastTouchPressTick = 0;
             }), handledEventsToo: true);
-            button.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => _touchMode = false), handledEventsToo: true);
+            button.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => _lastTouchPressTick = 0), handledEventsToo: true);
             _menu = CreateMenu(button, _content);
         }
 
@@ -179,11 +188,11 @@ internal sealed partial class VaultWindow
             menu.Closed += (_, _) =>
             {
                 _lastInvokedIndex = -1;
-                _touchMode = false;
+                _lastTouchPressTick = 0;
             };
             menu.Opened += (_, _) =>
             {
-                if (!_touchMode && content.Children.FirstOrDefault() is Button first) first.Focus(FocusState.Programmatic);
+                if (!IsTouchActive() && content.Children.FirstOrDefault() is Button first) first.Focus(FocusState.Programmatic);
             };
             return menu;
         }
@@ -191,6 +200,7 @@ internal sealed partial class VaultWindow
         private void Populate(Flyout menu, StackPanel content, Button button, int focusIndex = -1)
         {
             content.Children.Clear();
+            var touchMode = IsTouchActive();
             var highContrast = new AccessibilitySettings().HighContrast;
             var anySelectable = _actions.Any(action => action.Selected);
             Button? focusedButton = null;
@@ -267,7 +277,7 @@ internal sealed partial class VaultWindow
                     row.Children.Add(trailingIcon);
                 }
                 var item = new Button { Content = row, Style = action.Selected ? SelectedItemStyle.Value : ItemStyle.Value };
-                if (_touchMode)
+                if (touchMode)
                 {
                     item.MinHeight = 44;
                     item.Padding = new Thickness(12, 9, 12, 9);

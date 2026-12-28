@@ -68,7 +68,7 @@ internal sealed partial class TrayContextMenu : IDisposable
     private PointInt32 _lastTrayPoint;
     private uint _lastTrayIconId;
     private long _lastTrayTick;
-    private long _lastRightButtonDownTick;
+    private long _lastRightButtonTick;
     private bool _lastTrayTouch;
     private nint _outsideClickHook;
     private MouseHook? _mouseHook;
@@ -118,22 +118,23 @@ internal sealed partial class TrayContextMenu : IDisposable
             {
                 var notification = (uint)((ulong)lparam & 0xFFFF);
                 var iconId = (uint)(((ulong)lparam >> 16) & 0xFFFF);
-                if (notification == WmRButtonDown)
+                if (notification is WmRButtonDown or WmRButtonUp)
                 {
-                    _lastRightButtonDownTick = Stopwatch.GetTimestamp();
+                    _lastRightButtonTick = Stopwatch.GetTimestamp();
                 }
-                else if (notification is WmContextMenu or WmRButtonUp)
+                if (notification is WmContextMenu or WmRButtonUp)
                 {
                     var x = unchecked((short)((ulong)wparam & 0xFFFF));
                     var y = unchecked((short)(((ulong)wparam >> 16) & 0xFFFF));
-                    _lastTrayPoint = new PointInt32(x, y);
+                    if (notification == WmContextMenu || x != 0 || y != 0)
+                        _lastTrayPoint = new PointInt32(x, y);
                     if (iconId != 0) _lastTrayIconId = iconId;
                     _lastTrayTick = Stopwatch.GetTimestamp();
 
                     if (notification == WmContextMenu)
                     {
                         _lastTrayTouch = DetectTrayTouch(new PointInt32(x, y));
-                        _lastRightButtonDownTick = 0;
+                        _lastRightButtonTick = 0;
                     }
                 }
             }
@@ -155,22 +156,29 @@ internal sealed partial class TrayContextMenu : IDisposable
         var extra = (ulong)GetMessageExtraInfo();
         if ((extra & PenOrTouchSignatureMask) == PenOrTouchSignature) return true;
 
-        if (_lastRightButtonDownTick != 0
-            && Stopwatch.GetElapsedTime(_lastRightButtonDownTick).TotalMilliseconds < 1500)
-            return false;
-
         if (GetAsyncKeyState(VkF10) < 0 || GetAsyncKeyState(VkApps) < 0)
             return false;
 
-        if ((trayPoint.X != 0 || trayPoint.Y != 0) && GetCursorPos(out var cursor))
+        var hasCursor = GetCursorPos(out var cursor);
+        if (hasCursor)
         {
-            if (Math.Abs(cursor.X - trayPoint.X) > 24 || Math.Abs(cursor.Y - trayPoint.Y) > 24)
+            // On Windows 11 touchscreens, long-pressing a tray icon delivers the touch point in wParam
+            // while GetCursorPos() remains at the last mouse position elsewhere on screen.
+            if ((trayPoint.X != 0 || trayPoint.Y != 0)
+                && (Math.Abs(cursor.X - trayPoint.X) > 16 || Math.Abs(cursor.Y - trayPoint.Y) > 16))
+                return true;
+            if (TryGetTrayIconRect(out var iconRect)
+                && (cursor.X < iconRect.Left - 16 || cursor.X > iconRect.Right + 16
+                    || cursor.Y < iconRect.Top - 16 || cursor.Y > iconRect.Bottom + 16))
                 return true;
         }
 
-        // In NOTIFYICON_VERSION_4, Explorer sends WM_RBUTTONDOWN before WM_CONTEXTMENU for mouse clicks,
-        // whereas touch long-press sends WM_CONTEXTMENU without WM_RBUTTONDOWN.
-        return true;
+        if (_lastRightButtonTick != 0
+            && Stopwatch.GetElapsedTime(_lastRightButtonTick).TotalMilliseconds < 600)
+            return false;
+
+        // Default to mouse when the cursor is directly on the tray icon so mouse usage never gets stuck in touch style.
+        return false;
     }
 
     private bool TryGetTrayIconRect(out WindowRect rect)
