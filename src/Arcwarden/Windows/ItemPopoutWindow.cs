@@ -562,7 +562,11 @@ internal sealed partial class VaultWindow
                 notice is null ? null : Border((InfoBar(message: notice.Value.Message).Closed(() => setNotice(null)) with
                     { IsOpen = true, IsClosable = true, Severity = notice.Value.Severity })
                     .CornerRadius(Radius)
-                    .Set(control => control.IsIconVisible = notice.Value.Severity != InfoBarSeverity.Informational))
+                    .Set(control =>
+                    {
+                        control.IsIconVisible = notice.Value.Severity != InfoBarSeverity.Informational;
+                        UiStyle.AnnounceLive(control, notice.Value.Message, assertive: notice.Value.Severity == InfoBarSeverity.Error);
+                    }))
                     .CornerRadius(Radius).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"))
                     .MaxWidth(420).HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Bottom)
                     .Margin(16).Grid(row: 0, column: 0).WithKey($"popout-notice:{notice.Value.Id}"));

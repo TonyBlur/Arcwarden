@@ -25,7 +25,13 @@ internal sealed partial class VaultPaneSplitter : UserControl
         """));
 
     private Grid? _grid;
-    private readonly Thumb _thumb = new() { Template = GripTemplate.Value, IsTabStop = true, UseSystemFocusVisuals = true };
+    private readonly Thumb _thumb = new()
+    {
+        Template = GripTemplate.Value,
+        IsTabStop = true,
+        UseSystemFocusVisuals = true,
+        ManipulationMode = Microsoft.UI.Xaml.Input.ManipulationModes.TranslateX,
+    };
     private double? _preferred;
     private double? _dragWidth;
     private double? _dragStartWidth;

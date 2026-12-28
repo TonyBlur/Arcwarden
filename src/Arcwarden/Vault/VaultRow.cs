@@ -56,6 +56,10 @@ internal sealed partial class VaultWindow
             var item = p.Item;
             var more = this.UseElementRef<Button>();
             var website = WebsiteUri(item.Website);
+            var subtitle = item.UserName ?? ItemType(t, item.Type);
+            var accessibleLabel = item.RequiresMasterPassword
+                ? $"{item.Name}, {subtitle}, {t.Get("Editor.MasterPasswordRePrompt")}"
+                : $"{item.Name}, {subtitle}";
             var name = RowLabel(Button(Grid(columns: [GridSize.Px(VaultRowIconSize), GridSize.Star()], rows: [GridSize.Auto],
                     IconFor(vault.Account, item, VaultRowIconSize).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                     VStack(3, Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
@@ -63,12 +67,12 @@ internal sealed partial class VaultWindow
                         item.RequiresMasterPassword ? Glyph("\uE72E", 12).Margin(6, 0, 0, 0).VAlign(VerticalAlignment.Center)
                             .ToolTip(t.Get("Editor.MasterPasswordRePrompt")).Grid(row: 0, column: 1) : null)
                         .HAlign(HorizontalAlignment.Left),
-                        Caption(item.UserName ?? ItemType(t, item.Type)).Foreground(Theme.SecondaryText)
+                        Caption(subtitle).Foreground(Theme.SecondaryText)
                             .TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis),
                         item.OrganizationName is null ? null : Caption(item.OrganizationName).Foreground(Theme.SecondaryText)
                             .TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis)).Margin(VaultRowIconGap, 0, 0, 0).Grid(row: 0, column: 1)), p.View)
                 .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(HorizontalAlignment.Stretch)
-                .AutomationName(item.Name).CornerRadius(Radius).Padding(VaultRowNamePadding)
+                .AutomationName(accessibleLabel).CornerRadius(Radius).Padding(VaultRowNamePadding)
                 .BorderThickness(VaultRowNameBorder).IsEnabled(!p.Editing)
                 .Set(button => button.Tag = VaultListKeyboard.Target.Open));
 
@@ -239,7 +243,8 @@ internal sealed partial class VaultWindow
                 .OnRightTapped((sender, args) =>
                 {
                     if (!p.Editing && more.Current is { IsEnabled: true } button && sender is UIElement target)
-                        args.Handled = VaultActionMenu.ShowContext(button, target, args.GetPosition(target));
+                        args.Handled = VaultActionMenu.ShowContext(button, target, args.GetPosition(target),
+                            touchInput: args.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch);
                 });
         }
     }
@@ -259,7 +264,11 @@ internal sealed partial class VaultWindow
         private VaultRowHighlight(Border row)
         {
             _row = row;
-            row.PointerEntered += (_, _) => SetHovered(true);
+            row.PointerEntered += (_, args) =>
+            {
+                if (args.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Touch)
+                    SetHovered(true);
+            };
             row.PointerExited += (_, _) => SetHovered(false);
             row.Unloaded += (_, _) => SetHovered(false);
         }

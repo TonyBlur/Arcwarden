@@ -2,6 +2,8 @@ using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Layout;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using static Microsoft.UI.Reactor.Factories;
@@ -13,6 +15,16 @@ internal static class UiStyle
     internal const double Radius = 8;
     internal const double ActionGlyphSize = 32;
     internal const double ActionGlyphIconSize = 16;
+
+    internal static void AnnounceLive(FrameworkElement element, string message, bool assertive = false)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+        AutomationProperties.SetLiveSetting(element, assertive ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
+        if (AutomationProperties.GetName(element) == message) return;
+        AutomationProperties.SetName(element, message);
+        if (element.IsLoaded)
+            FrameworkElementAutomationPeer.FromElement(element)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
 
     internal static Element Glyph(string glyph, double size = 16) => Icon(FontIcon(glyph, WindowsIcons.Family, size));
 

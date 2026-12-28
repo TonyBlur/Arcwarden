@@ -830,10 +830,19 @@ internal sealed partial class VaultWindow
                 notice is null ? null : Border((InfoBar(message: notice.Value.Message).Closed(() => setNotice(null)) with
                     { IsOpen = true, IsClosable = true, Severity = notice.Value.Severity })
                     .CornerRadius(Radius)
-                    .Set(control => control.IsIconVisible = notice.Value.Severity != InfoBarSeverity.Informational))
+                    .Set(control =>
+                    {
+                        control.IsIconVisible = notice.Value.Severity != InfoBarSeverity.Informational;
+                        UiStyle.AnnounceLive(control, notice.Value.Message, assertive: notice.Value.Severity == InfoBarSeverity.Error);
+                    }))
                     .CornerRadius(Radius).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"))
                     .MaxWidth(420).HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Bottom)
                     .Margin(14).Grid(row: 0, column: 0).WithKey($"palette-notice:{notice.Value.Id}"));
+
+            var unlockedNow = snap.Unlocked && snap.Session is { IsUnlocked: true } unlockedSession && resolvedVault is not null;
+            var canNewLogin = unlockedNow && !snap.Busy
+                && (snap.Session!.CanWriteLegacyActions || snap.Session.CanCreatePersonalBlobItems
+                    || resolvedVault!.Collections.Any(folder => folder.CanAddItems));
 
             var root = Border(Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                 titleBar.Grid(row: 0, column: 0).WithKey("palette-titlebar"),
@@ -845,6 +854,16 @@ internal sealed partial class VaultWindow
                     new(VirtualKey.Escape, HandleEscape, Control: false),
                     new(VirtualKey.W, CloseWindow),
                     new(VirtualKey.T, () => snap.SetCommandPaletteAlwaysOnTop(!alwaysOnTop), Shift: true),
+                    new(VirtualKey.N, () => snap.OpenNewItemPopout(1), Enabled: canNewLogin),
+                    new(VirtualKey.G, () => setMode(PaletteViewMode.Generator), Enabled: unlockedNow && mode != PaletteViewMode.Generator),
+                    new(VirtualKey.F5, () =>
+                    {
+                        pendingSyncRef.Current = true;
+                        sawSyncingRef.Current = snap.Syncing;
+                        snap.Sync();
+                        NotifyLocal(t.Get("Vault.Syncing"), InfoBarSeverity.Informational);
+                    }, Control: false, Enabled: unlockedNow && !snap.Busy),
+                    new(VirtualKey.L, () => { snap.Lock(); CloseWindow(); }, Enabled: unlockedNow),
                     new(DesktopAccelerators.Plus, () => snap.ChangeZoom(preferences.ZoomPercent + Preferences.ZoomStep)),
                     new(DesktopAccelerators.Plus, () => snap.ChangeZoom(preferences.ZoomPercent + Preferences.ZoomStep), Shift: true),
                     new(VirtualKey.Add, () => snap.ChangeZoom(preferences.ZoomPercent + Preferences.ZoomStep)),

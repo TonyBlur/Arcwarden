@@ -18,6 +18,12 @@ internal sealed partial class TrayContextMenu : IDisposable
     private const int MinimumWidth = 248;
     private const int MaximumWidth = 360;
     private const int ScreenGap = 4;
+    private const int TouchScreenGap = 12;
+    private const double TouchActivationGraceMs = 220;
+    private const uint PenOrTouchSignatureMask = 0xFFFFFF00;
+    private const uint PenOrTouchSignature = 0xFF515700;
+    private const int SystemMetricConvertibleSlateMode = 0x2003;
+    private const int SystemMetricMaximumTouches = 95;
     private const int CornerPreferenceAttribute = 33;
     private const int BorderColorAttribute = 34;
     private const int NoBorderColor = unchecked((int)0xFFFFFFFE);
@@ -50,6 +56,8 @@ internal sealed partial class TrayContextMenu : IDisposable
     private RectInt32 _targetBounds;
     private double _scale = 1;
     private bool _opensUpward = true;
+    private bool _touchMode;
+    private long _openedAtTick;
     private byte _currentAlpha = 255;
     private int _currentY;
     private Material? _material;
@@ -58,47 +66,56 @@ internal sealed partial class TrayContextMenu : IDisposable
         Action? openCommandPalette = null)
     {
         if (GetCursorPos(out var point))
-            ShowAt(new PointInt32(point.X, point.Y), preferences, open, unlocked, vaultAction, exit, openCommandPalette);
+            ShowAt(new PointInt32(point.X, point.Y), preferences, open, unlocked, vaultAction, exit, openCommandPalette,
+                touchInput: IsTouchOrPenInput());
     }
 
     internal void ShowAt(PointInt32 cursor, Preferences preferences, Action open, bool unlocked, Action vaultAction, Action exit,
-        Action? openCommandPalette = null)
+        Action? openCommandPalette = null, bool touchInput = false)
     {
         if (_state == MenuState.Showing) return;
         if (_state == MenuState.Closing) StopMotion();
+        _touchMode = touchInput;
+        _openedAtTick = Stopwatch.GetTimestamp();
         var window = _window ??= CreateWindow();
         var t = new UiText(preferences.Language);
         var menu = new StackPanel
         {
             RequestedTheme = preferences.Theme,
-            Padding = new Thickness(8),
-            Spacing = 2,
+            Padding = new Thickness(touchInput ? 10 : 8),
+            Spacing = touchInput ? 4 : 2,
             TabFocusNavigation = KeyboardNavigationMode.Cycle,
             KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden,
+            ManipulationMode = ManipulationModes.None,
         };
         AutomationProperties.SetName(menu, t.Get("Tray.TrayMenu"));
         menu.AddHandler(UIElement.PointerWheelChangedEvent,
             new PointerEventHandler((_, args) => args.Handled = true), handledEventsToo: true);
         var commandList = new List<Button>(4);
         var openItem = Item(t.Get("Tray.OpenArcwarden"), "\uE8A7", open,
-            FormatShortcut(preferences.EffectiveOpenWindowShortcut));
+            FormatShortcut(preferences.EffectiveOpenWindowShortcut), touchInput: touchInput);
         commandList.Add(openItem);
         menu.Children.Add(openItem);
         if (preferences.CommandPaletteEnabled && openCommandPalette is not null)
         {
             var paletteItem = Item(t.Get("CommandPalette.Title"), "\uE945", openCommandPalette,
-                FormatShortcut(preferences.EffectiveCommandPaletteShortcut));
+                FormatShortcut(preferences.EffectiveCommandPaletteShortcut), touchInput: touchInput);
             commandList.Add(paletteItem);
             menu.Children.Add(paletteItem);
         }
         var lockShortcut = FormatShortcut(preferences.EffectiveQuickLockShortcut);
         var vaultItem = Item(unlocked ? t.Get("Settings.LockVault") : t.Get("Unlock.UnlockVault"),
-            unlocked ? "\uE72E" : "\uE785", vaultAction, lockShortcut);
+            unlocked ? "\uE72E" : "\uE785", vaultAction, lockShortcut, touchInput: touchInput);
         commandList.Add(vaultItem);
         menu.Children.Add(vaultItem);
-        menu.Children.Add(new MenuFlyoutSeparator { IsHitTestVisible = false, IsTabStop = false, Margin = new Thickness(6, 0, 6, 0) });
+        menu.Children.Add(new MenuFlyoutSeparator
+        {
+            IsHitTestVisible = false,
+            IsTabStop = false,
+            Margin = new Thickness(touchInput ? 8 : 6, touchInput ? 2 : 0, touchInput ? 8 : 6, touchInput ? 2 : 0),
+        });
         var exitItem = Item(t.Get("Tray.ExitArcwarden"), WindowsIcons.CreateExit(), exit,
-            FormatShortcut(preferences.EffectiveExitAppShortcut), dismissImmediately: true);
+            FormatShortcut(preferences.EffectiveExitAppShortcut), dismissImmediately: true, touchInput: touchInput);
         commandList.Add(exitItem);
         menu.Children.Add(exitItem);
         var commands = commandList.ToArray();
@@ -130,12 +147,12 @@ internal sealed partial class TrayContextMenu : IDisposable
         {
             // The menu separator and theme resources can change the desired size on first layout.
             menu.InvalidateMeasure();
-            var layout = MeasurePlacement(window, menu, cursor, moveToDisplay: false, applyPosition: _motionTimer is null);
+            var layout = MeasurePlacement(window, menu, cursor, moveToDisplay: false, applyPosition: _motionTimer is null, touchInput: touchInput);
             _targetBounds = layout.Bounds;
             _scale = layout.Scale;
             _opensUpward = layout.OpensUpward;
             ClipWindowEdge();
-            commands[0].Focus(FocusState.Pointer);
+            if (!touchInput) commands[0].Focus(FocusState.Pointer);
         };
         menu.SizeChanged += (_, _) => ClipWindowEdge();
 
@@ -154,7 +171,7 @@ internal sealed partial class TrayContextMenu : IDisposable
         var animate = SystemMotion.AnimationsEnabled;
         window.Title = t.Get("Tray.ArcwardenTrayMenu");
         window.Content = menu;
-        var placement = MeasurePlacement(window, menu, cursor, moveToDisplay: true, applyPosition: !animate);
+        var placement = MeasurePlacement(window, menu, cursor, moveToDisplay: true, applyPosition: !animate, touchInput: touchInput);
         _targetBounds = placement.Bounds;
         _scale = placement.Scale;
         _opensUpward = placement.OpensUpward;
@@ -180,6 +197,7 @@ internal sealed partial class TrayContextMenu : IDisposable
         _mouseHook ??= OnMouseInput;
         _outsideClickHook = SetWindowsHookEx(LowLevelMouse, Marshal.GetFunctionPointerForDelegate(_mouseHook),
             GetModuleHandle(0), 0);
+        ForegroundWindowHelper.AllowForegroundActivation();
         window.Activate();
         _ = SetForegroundWindow(_handle);
         if (animate) StartMotion(opening: true);
@@ -353,7 +371,13 @@ internal sealed partial class TrayContextMenu : IDisposable
         RemoveNativeFrame();
         window.Activated += (_, args) =>
         {
-            if (args.WindowActivationState == WindowActivationState.Deactivated) Dismiss();
+            if (args.WindowActivationState == WindowActivationState.Deactivated)
+            {
+                if ((_touchMode || GetSystemMetrics(SystemMetricMaximumTouches) > 0)
+                    && Stopwatch.GetElapsedTime(_openedAtTick).TotalMilliseconds < TouchActivationGraceMs)
+                    return;
+                Dismiss();
+            }
         };
         return window;
     }
@@ -393,19 +417,21 @@ internal sealed partial class TrayContextMenu : IDisposable
     }
 
     private static (RectInt32 Bounds, double Scale, bool OpensUpward) MeasurePlacement(
-        Window window, FrameworkElement menu, PointInt32 cursor, bool moveToDisplay, bool applyPosition)
+        Window window, FrameworkElement menu, PointInt32 cursor, bool moveToDisplay, bool applyPosition, bool touchInput = false)
     {
         var area = DisplayArea.GetFromPoint(cursor, DisplayAreaFallback.Nearest).WorkArea;
         var appWindow = window.AppWindow;
         // Move the hidden window first so its DPI matches the cursor's monitor.
         if (moveToDisplay) appWindow.Move(cursor);
-        var scale = Math.Max(96u, GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(window))) / 96.0;
+        var scale = menu.XamlRoot?.RasterizationScale is > 0 and var xamlScale
+            ? xamlScale
+            : Math.Max(96u, GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(window))) / 96.0;
         var availableWidth = Math.Min(MaximumWidth, area.Width / scale);
         menu.MinWidth = Math.Min(MinimumWidth, availableWidth);
         menu.Measure(new Windows.Foundation.Size(availableWidth, double.PositiveInfinity));
         var width = (int)Math.Ceiling(menu.DesiredSize.Width * scale);
         var height = (int)Math.Ceiling(menu.DesiredSize.Height * scale);
-        var gap = (int)Math.Ceiling(ScreenGap * scale);
+        var gap = (int)Math.Ceiling((touchInput ? TouchScreenGap : ScreenGap) * scale);
         var clientSize = new SizeInt32(Math.Min(width, area.Width), Math.Min(height, area.Height));
         var currentClient = appWindow.ClientSize;
         if (currentClient.Width != clientSize.Width || currentClient.Height != clientSize.Height)
@@ -441,18 +467,32 @@ internal sealed partial class TrayContextMenu : IDisposable
     private static string? FormatShortcut(LockShortcut? shortcut) =>
         shortcut is null ? null : string.Join("+", shortcut.KeyParts);
 
-    private Button Item(string title, string glyph, Action action, string? shortcut = null, bool dismissImmediately = false) =>
-        Item(title, WindowsIcons.Create(glyph), action, shortcut, dismissImmediately);
-
-    private Button Item(string title, UIElement icon, Action action, string? shortcut = null, bool dismissImmediately = false)
+    private static bool IsTouchOrPenInput()
     {
-        var content = new Grid { ColumnSpacing = 10 };
+        var extra = (ulong)GetMessageExtraInfo();
+        if ((extra & PenOrTouchSignatureMask) == PenOrTouchSignature) return true;
+        return GetSystemMetrics(SystemMetricMaximumTouches) > 0
+            && GetSystemMetrics(SystemMetricConvertibleSlateMode) == 0;
+    }
+
+    private Button Item(string title, string glyph, Action action, string? shortcut = null, bool dismissImmediately = false, bool touchInput = false) =>
+        Item(title, WindowsIcons.Create(glyph), action, shortcut, dismissImmediately, touchInput);
+
+    private Button Item(string title, UIElement icon, Action action, string? shortcut = null, bool dismissImmediately = false, bool touchInput = false)
+    {
+        var content = new Grid { ColumnSpacing = touchInput ? 12 : 10 };
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         AutomationProperties.SetAccessibilityView(icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         content.Children.Add(icon);
-        var label = new TextBlock { Text = title, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
+        var label = new TextBlock
+        {
+            Text = title,
+            FontSize = touchInput ? 15 : 14,
+            TextWrapping = TextWrapping.NoWrap,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
         Grid.SetColumn(label, 1);
         content.Children.Add(label);
         if (!string.IsNullOrEmpty(shortcut))
@@ -472,12 +512,12 @@ internal sealed partial class TrayContextMenu : IDisposable
         var item = new Button
         {
             Content = content,
-            MinHeight = 34,
-            Padding = new Thickness(10, 5, 10, 5),
+            MinHeight = touchInput ? 44 : 36,
+            Padding = touchInput ? new Thickness(12, 9, 12, 9) : new Thickness(10, 6, 10, 6),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(touchInput ? 6 : 4),
         };
         if (Application.Current.Resources.TryGetValue("SubtleButtonStyle", out var resource) && resource is Style style)
             item.Style = style;
@@ -572,6 +612,12 @@ internal sealed partial class TrayContextMenu : IDisposable
 
     [LibraryImport("user32.dll")]
     private static partial nint CallNextHookEx(nint hook, int code, nuint message, nint data);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetMessageExtraInfo();
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetSystemMetrics(int index);
 
     [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW")]
     private static partial nint GetModuleHandle(nint moduleName);

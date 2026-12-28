@@ -261,6 +261,15 @@ internal sealed class VaultColumnScroll
             _viewport = viewport;
             _left = new HorizontalEdge(this, left: true);
             _right = new HorizontalEdge(this, left: false);
+            viewport.ManipulationMode = ManipulationModes.TranslateX | ManipulationModes.System;
+            viewport.ManipulationDelta += (_, args) =>
+            {
+                if (_controller is not { CanScroll: true } controller) return;
+                var dx = args.Delta.Translation.X;
+                if (Math.Abs(dx) <= 0.1) return;
+                controller.SetOffsetImmediate(controller.Offset - dx);
+                args.Handled = true;
+            };
             viewport.Loaded += (_, _) => OnLoaded();
             viewport.Unloaded += (_, _) => OnUnloaded();
             viewport.SizeChanged += (_, _) => RefreshVisuals();

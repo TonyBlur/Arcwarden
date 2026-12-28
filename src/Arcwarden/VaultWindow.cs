@@ -233,7 +233,7 @@ internal sealed partial class VaultWindow : Component
                 ? $"Arcwarden · {t.Format(session.IsOffline ? "Vault.OfflinePendingSync" : "Vault.PendingSyncCount", pendingCount)}"
                 : t.Get("Vault.ArcwardenVaultUnlocked"))
             : t.Get("Vault.ArcwardenVaultLocked");
-        var trayTooltip = account is not null ? $"{trayStatusText} ({ProfileName(account)})" : trayStatusText;
+        var trayTooltip = account is not null ? $"{trayStatusText}\n{ProfileName(account)}" : trayStatusText;
         if (trayTooltip.Length > 120) trayTooltip = trayTooltip[..119] + "…";
         var tray = UseTrayIcon(new TrayIconSpec(unlocked ? TrayIcon : LockedTrayIcon,
             trayTooltip, WindowKey.Of("arcwarden-tray"), IsVisible: !preferences.HideTrayIcon));
@@ -2778,7 +2778,11 @@ internal sealed partial class VaultWindow : Component
             notice is null ? null : Border((InfoBar(message: notice.Message).Closed(() => DismissNotice(notice.Id)) with
                 { IsOpen = true, IsClosable = true, Severity = notice.Severity })
                 .Ref(noticeRef).CornerRadius(Radius)
-                .Set(control => control.IsIconVisible = notice.Severity != InfoBarSeverity.Informational))
+                .Set(control =>
+                {
+                    control.IsIconVisible = notice.Severity != InfoBarSeverity.Informational;
+                    UiStyle.AnnounceLive(control, notice.Message, assertive: notice.Severity == InfoBarSeverity.Error);
+                }))
                 .Ref(noticeSurface).OnMountAdd(surface => { if (SystemMotion.AnimationsEnabled) surface.Opacity = 0; })
                 .CornerRadius(Radius).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"))
                 .WithKey(notice.Id.ToString()).MaxWidth(460).HAlign(HorizontalAlignment.Right)

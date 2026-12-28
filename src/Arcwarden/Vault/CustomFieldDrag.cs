@@ -380,18 +380,25 @@ internal sealed class CustomFieldDrag
 
         public HandleEvents(Button source)
         {
+            source.ManipulationMode = ManipulationModes.None;
             // The button already captures the pointer for clicks. Keep the drag in the editor.
             source.AddHandler(UIElement.PointerPressedEvent, (PointerEventHandler)((_, args) =>
             {
                 if (!Enabled) return;
                 var point = args.GetCurrentPoint(null);
-                if (point.Properties.IsLeftButtonPressed) _pressed = (point.PointerId, point.Position);
+                var isTouch = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch && point.IsInContact;
+                if (point.Properties.IsLeftButtonPressed || isTouch)
+                {
+                    if (isTouch) source.CapturePointer(args.Pointer);
+                    _pressed = (point.PointerId, point.Position);
+                }
             }), handledEventsToo: true);
             source.AddHandler(UIElement.PointerMovedEvent, (PointerEventHandler)((_, args) =>
             {
                 if (!Enabled || Owner is not { } owner || _pressed is not { } press || press.Pointer != args.Pointer.PointerId) return;
                 var point = args.GetCurrentPoint(null);
-                if (!point.Properties.IsLeftButtonPressed) { Cancel(); return; }
+                var isTouch = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch && point.IsInContact;
+                if (!point.Properties.IsLeftButtonPressed && !isTouch) { Cancel(); return; }
                 if (!_dragging && Math.Abs(point.Position.X - press.Origin.X) < DragThreshold &&
                     Math.Abs(point.Position.Y - press.Origin.Y) < DragThreshold) return;
 

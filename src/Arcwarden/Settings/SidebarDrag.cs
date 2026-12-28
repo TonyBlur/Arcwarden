@@ -432,10 +432,10 @@ internal sealed class SidebarDrag
         public RowBinding(Border row)
         {
             Row = row;
-            row.ManipulationMode = ManipulationModes.None;
             row.AddHandler(UIElement.PointerPressedEvent, (PointerEventHandler)((_, args) =>
             {
                 if (Owner is null || Group is null || Tag is null) return;
+                if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch) return;
                 if (IsInteractiveChild(args.OriginalSource as DependencyObject, row)) return;
                 var point = args.GetCurrentPoint(null);
                 if (!point.Properties.IsLeftButtonPressed) return;
@@ -511,18 +511,25 @@ internal sealed class SidebarDrag
 
         public GripBinding(Button grip)
         {
+            grip.ManipulationMode = ManipulationModes.None;
             grip.AddHandler(UIElement.PointerPressedEvent, (PointerEventHandler)((_, args) =>
             {
                 if (Owner is null || Group is null || Tag is null) return;
                 var point = args.GetCurrentPoint(null);
-                if (point.Properties.IsLeftButtonPressed) _pressed = (point.PointerId, point.Position);
+                var isTouch = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch && point.IsInContact;
+                if (point.Properties.IsLeftButtonPressed || isTouch)
+                {
+                    if (isTouch) grip.CapturePointer(args.Pointer);
+                    _pressed = (point.PointerId, point.Position);
+                }
             }), handledEventsToo: true);
             grip.AddHandler(UIElement.PointerMovedEvent, (PointerEventHandler)((_, args) =>
             {
                 if (Owner is not { } owner || Group is null || Tag is null || _pressed is not { } press
                     || press.Pointer != args.Pointer.PointerId) return;
                 var point = args.GetCurrentPoint(null);
-                if (!point.Properties.IsLeftButtonPressed) { Cancel(); return; }
+                var isTouch = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch && point.IsInContact;
+                if (!point.Properties.IsLeftButtonPressed && !isTouch) { Cancel(); return; }
                 if (!_dragging && Math.Abs(point.Position.X - press.Origin.X) < DragThreshold
                     && Math.Abs(point.Position.Y - press.Origin.Y) < DragThreshold) return;
                 if (owner.FindRow(Group, Tag) is not { } row) return;

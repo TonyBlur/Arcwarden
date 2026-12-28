@@ -90,8 +90,8 @@ internal sealed partial class VaultWindow
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="CornerRadius" Value="4" />
-                <Setter Property="Padding" Value="10,4" />
-                <Setter Property="MinHeight" Value="30" />
+                <Setter Property="Padding" Value="10,6" />
+                <Setter Property="MinHeight" Value="34" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             </Style>
@@ -102,8 +102,8 @@ internal sealed partial class VaultWindow
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="CornerRadius" Value="4" />
-                <Setter Property="Padding" Value="10,4" />
-                <Setter Property="MinHeight" Value="30" />
+                <Setter Property="Padding" Value="10,6" />
+                <Setter Property="MinHeight" Value="34" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             </Style>
@@ -123,6 +123,7 @@ internal sealed partial class VaultWindow
         private IReadOnlyList<VaultAction> _actions = [];
         private Flyout? _contextMenu;
         private int _lastInvokedIndex = -1;
+        private bool _touchMode;
 
         public static void Bind(Button button, IReadOnlyList<VaultAction> actions)
         {
@@ -132,9 +133,10 @@ internal sealed partial class VaultWindow
             if (menu._menu.IsOpen) menu.Populate(menu._menu, menu._content, button, menu._lastInvokedIndex);
         }
 
-        public static bool ShowContext(Button button, UIElement target, Windows.Foundation.Point position)
+        public static bool ShowContext(Button button, UIElement target, Windows.Foundation.Point position, bool touchInput = false)
         {
             if (!Menus.TryGetValue(button, out var binding)) return false;
+            binding._touchMode = touchInput;
             var context = binding._contextMenu ??= binding.CreateMenu(button);
             context.ShowAt(target, new FlyoutShowOptions
             {
@@ -144,7 +146,12 @@ internal sealed partial class VaultWindow
             return true;
         }
 
-        private VaultActionMenu(Button button) => _menu = CreateMenu(button, _content);
+        private VaultActionMenu(Button button)
+        {
+            button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
+                _touchMode = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch), handledEventsToo: true);
+            _menu = CreateMenu(button, _content);
+        }
 
         private Flyout CreateMenu(Button button, StackPanel? existingContent = null)
         {
@@ -166,7 +173,7 @@ internal sealed partial class VaultWindow
             menu.Closed += (_, _) => _lastInvokedIndex = -1;
             menu.Opened += (_, _) =>
             {
-                if (content.Children.FirstOrDefault() is Button first) first.Focus(FocusState.Programmatic);
+                if (!_touchMode && content.Children.FirstOrDefault() is Button first) first.Focus(FocusState.Programmatic);
             };
             return menu;
         }
@@ -250,6 +257,11 @@ internal sealed partial class VaultWindow
                     row.Children.Add(trailingIcon);
                 }
                 var item = new Button { Content = row, Style = action.Selected ? SelectedItemStyle.Value : ItemStyle.Value };
+                if (_touchMode)
+                {
+                    item.MinHeight = 44;
+                    item.Padding = new Thickness(12, 9, 12, 9);
+                }
                 AutomationProperties.SetName(item, action.AccessibleName ?? action.Text);
                 var index = i;
                 item.Click += (_, _) =>

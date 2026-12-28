@@ -32,7 +32,7 @@ internal static class DialogChrome
                 dialog.Title = null;
                 dialog.RequestedTheme = theme;
                 AutomationProperties.SetName(dialog, title);
-                ApplyZoom(dialog);
+                AttachZoom(dialog);
                 configure?.Invoke(dialog);
             }).Opened(() =>
             {
@@ -74,8 +74,23 @@ internal static class DialogChrome
         body.Children.Add(content);
         dialog.Content = body;
         dialog.KeyDown += CloseDialogWithEscape;
-        ApplyZoom(dialog);
+        AttachZoom(dialog);
         dialog.Opened += (_, _) => ApplyZoom(dialog);
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ContentDialog, object> ZoomListeners = new();
+
+    private static void AttachZoom(ContentDialog dialog)
+    {
+        if (!ZoomListeners.TryGetValue(dialog, out _))
+        {
+            ZoomListeners.Add(dialog, new object());
+            dialog.SizeChanged += (sender, _) =>
+            {
+                if (sender is ContentDialog d) ApplyZoom(d);
+            };
+        }
+        ApplyZoom(dialog);
     }
 
     internal static void ApplyZoom(ContentDialog dialog)
@@ -83,7 +98,7 @@ internal static class DialogChrome
         var requested = WorkspaceZoom;
         if (Math.Abs(requested - 1.0) <= 0.001)
         {
-            if (dialog.RenderTransform is ScaleTransform existing)
+            if (dialog.RenderTransform is ScaleTransform existing && (Math.Abs(existing.ScaleX - 1.0) > 0.002 || Math.Abs(existing.ScaleY - 1.0) > 0.002))
                 existing.ScaleX = existing.ScaleY = 1.0;
             return;
         }
@@ -92,15 +107,16 @@ internal static class DialogChrome
         if (dialog.XamlRoot is { Size: { Width: > 0, Height: > 0 } root }
             && dialog.ActualWidth > 0 && dialog.ActualHeight > 0)
         {
-            var maxScaleX = Math.Max(0.8, (root.Width - 24) / dialog.ActualWidth);
-            var maxScaleY = Math.Max(0.8, (root.Height - 24) / dialog.ActualHeight);
+            var maxScaleX = Math.Max(0.75, (root.Width - 24) / dialog.ActualWidth);
+            var maxScaleY = Math.Max(0.75, (root.Height - 24) / dialog.ActualHeight);
             effective = Math.Min(requested, Math.Min(maxScaleX, maxScaleY));
         }
 
         dialog.RenderTransformOrigin = new Point(0.5, 0.5);
         if (dialog.RenderTransform is not ScaleTransform scale)
             dialog.RenderTransform = scale = new ScaleTransform();
-        scale.ScaleX = scale.ScaleY = effective;
+        if (Math.Abs(scale.ScaleX - effective) > 0.002 || Math.Abs(scale.ScaleY - effective) > 0.002)
+            scale.ScaleX = scale.ScaleY = effective;
     }
 
     private static void CloseDialogWithEscape(object sender, KeyRoutedEventArgs args)
