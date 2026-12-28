@@ -22,8 +22,6 @@ internal sealed partial class TrayContextMenu : IDisposable
     private const double TouchActivationGraceMs = 220;
     private const uint PenOrTouchSignatureMask = 0xFFFFFF00;
     private const uint PenOrTouchSignature = 0xFF515700;
-    private const int SystemMetricConvertibleSlateMode = 0x2003;
-    private const int SystemMetricMaximumTouches = 95;
     private const int CornerPreferenceAttribute = 33;
     private const int BorderColorAttribute = 34;
     private const int NoBorderColor = unchecked((int)0xFFFFFFFE);
@@ -33,10 +31,26 @@ internal sealed partial class TrayContextMenu : IDisposable
     private const int WindowStyleIndex = -16;
     private const int ExtendedStyleIndex = -20;
     private const int LayeredStyle = 0x00080000;
+    private const int NoActivateStyle = 0x08000000;
     private const uint LayeredAlpha = 0x02;
     private const int FrameStyles = 0x00C40000; // WS_BORDER | WS_DLGFRAME | WS_THICKFRAME
     private const uint RefreshFrame = 0x0037; // FRAMECHANGED, NOACTIVATE, NOMOVE, NOSIZE, NOZORDER
     private const uint MoveNoActivate = 0x0015; // NOSIZE, NOZORDER, NOACTIVATE
+    private const uint ShowTopMostNoActivate = 0x0053; // NOSIZE, NOMOVE, NOACTIVATE, SHOWWINDOW
+    private const nint HwndTopMost = -1;
+    private const nint HwndMessage = -3;
+    private const uint WmTrayCallback = 0x8001; // WM_APP + 1 (Reactor TrayHiddenWindow)
+    private const uint WmContextMenu = 0x007B;
+    private const uint WmRButtonDown = 0x0204;
+    private const uint WmRButtonUp = 0x0205;
+    private const nuint TraySubclassId = 0x4258;
+    private const int VkF10 = 0x79;
+    private const int VkApps = 0x5D;
+    private const int ImdtKeyboard = 0x00000001;
+    private const int ImdtMouse = 0x00000002;
+    private const int ImdtTouch = 0x00000004;
+    private const int ImdtPen = 0x00000008;
+    private const int ImdtTouchpad = 0x00000010;
     private const double OpenDurationMs = 165;
     private const double CloseDurationMs = 115;
     private const double OpenTravelDips = 10;
@@ -49,6 +63,13 @@ internal sealed partial class TrayContextMenu : IDisposable
     private enum MenuState { Hidden, Showing, Closing }
     private Window? _window;
     private nint _handle;
+    private nint _trayHwnd;
+    private TraySubclassCallback? _traySubclassCallback;
+    private PointInt32 _lastTrayPoint;
+    private uint _lastTrayIconId;
+    private long _lastTrayTick;
+    private long _lastRightButtonDownTick;
+    private bool _lastTrayTouch;
     private nint _outsideClickHook;
     private MouseHook? _mouseHook;
     private MenuState _state;
@@ -62,12 +83,173 @@ internal sealed partial class TrayContextMenu : IDisposable
     private int _currentY;
     private Material? _material;
 
+    public void AttachTrayMonitor()
+    {
+        if (_trayHwnd != 0 && IsWindow(_trayHwnd)) return;
+        DetachTrayMonitor();
+        var pid = GetCurrentProcessId();
+        var hwnd = nint.Zero;
+        while ((hwnd = FindWindowEx(HwndMessage, hwnd, "ReactorTrayHiddenWindow", null)) != 0)
+        {
+            _ = GetWindowThreadProcessId(hwnd, out var windowPid);
+            if (windowPid != pid) continue;
+            _traySubclassCallback ??= OnTrayMessage;
+            if (SetWindowSubclass(hwnd, _traySubclassCallback, TraySubclassId, 0))
+            {
+                _trayHwnd = hwnd;
+                return;
+            }
+        }
+    }
+
+    private void DetachTrayMonitor()
+    {
+        if (_trayHwnd == 0) return;
+        if (_traySubclassCallback is not null)
+            _ = RemoveWindowSubclass(_trayHwnd, _traySubclassCallback, TraySubclassId);
+        _trayHwnd = 0;
+    }
+
+    private nint OnTrayMessage(nint hwnd, uint message, nuint wparam, nint lparam, nuint id, nuint data)
+    {
+        try
+        {
+            if (message == WmTrayCallback)
+            {
+                var notification = (uint)((ulong)lparam & 0xFFFF);
+                var iconId = (uint)(((ulong)lparam >> 16) & 0xFFFF);
+                if (notification == WmRButtonDown)
+                {
+                    _lastRightButtonDownTick = Stopwatch.GetTimestamp();
+                }
+                else if (notification is WmContextMenu or WmRButtonUp)
+                {
+                    var x = unchecked((short)((ulong)wparam & 0xFFFF));
+                    var y = unchecked((short)(((ulong)wparam >> 16) & 0xFFFF));
+                    _lastTrayPoint = new PointInt32(x, y);
+                    if (iconId != 0) _lastTrayIconId = iconId;
+                    _lastTrayTick = Stopwatch.GetTimestamp();
+
+                    if (notification == WmContextMenu)
+                    {
+                        _lastTrayTouch = DetectTrayTouch(new PointInt32(x, y));
+                        _lastRightButtonDownTick = 0;
+                    }
+                }
+            }
+        }
+        catch (Exception error)
+        {
+            CrashGuard.Record(error, "TrayContextMenu.OnTrayMessage");
+        }
+        return DefSubclassProc(hwnd, message, wparam, lparam);
+    }
+
+    private bool DetectTrayTouch(PointInt32 trayPoint)
+    {
+        if (GetCurrentInputMessageSource(out var source))
+        {
+            if (source.DeviceType is ImdtTouch or ImdtPen) return true;
+            if (source.DeviceType is ImdtMouse or ImdtTouchpad or ImdtKeyboard) return false;
+        }
+        var extra = (ulong)GetMessageExtraInfo();
+        if ((extra & PenOrTouchSignatureMask) == PenOrTouchSignature) return true;
+
+        if (_lastRightButtonDownTick != 0
+            && Stopwatch.GetElapsedTime(_lastRightButtonDownTick).TotalMilliseconds < 1500)
+            return false;
+
+        if (GetAsyncKeyState(VkF10) < 0 || GetAsyncKeyState(VkApps) < 0)
+            return false;
+
+        if ((trayPoint.X != 0 || trayPoint.Y != 0) && GetCursorPos(out var cursor))
+        {
+            if (Math.Abs(cursor.X - trayPoint.X) > 24 || Math.Abs(cursor.Y - trayPoint.Y) > 24)
+                return true;
+        }
+
+        // In NOTIFYICON_VERSION_4, Explorer sends WM_RBUTTONDOWN before WM_CONTEXTMENU for mouse clicks,
+        // whereas touch long-press sends WM_CONTEXTMENU without WM_RBUTTONDOWN.
+        return true;
+    }
+
+    private bool TryGetTrayIconRect(out WindowRect rect)
+    {
+        rect = default;
+        if (_trayHwnd == 0 || !IsWindow(_trayHwnd)) return false;
+        if (_lastTrayIconId != 0 && TryQueryNotifyRect(_trayHwnd, _lastTrayIconId, out rect)) return true;
+        for (uint uid = 1; uid <= 6; uid++)
+        {
+            if (TryQueryNotifyRect(_trayHwnd, uid, out rect))
+            {
+                _lastTrayIconId = uid;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool TryQueryNotifyRect(nint hwnd, uint uid, out WindowRect rect)
+    {
+        var id = new NotifyIconIdentifier
+        {
+            Size = (uint)Marshal.SizeOf<NotifyIconIdentifier>(),
+            Window = hwnd,
+            IconId = uid,
+        };
+        if (Shell_NotifyIconGetRect(in id, out rect) == 0 && rect.Right > rect.Left && rect.Bottom > rect.Top)
+            return true;
+        rect = default;
+        return false;
+    }
+
     public void Show(Preferences preferences, Action open, bool unlocked, Action vaultAction, Action exit,
         Action? openCommandPalette = null)
     {
-        if (GetCursorPos(out var point))
-            ShowAt(new PointInt32(point.X, point.Y), preferences, open, unlocked, vaultAction, exit, openCommandPalette,
-                touchInput: IsTouchOrPenInput());
+        AttachTrayMonitor();
+        var hasFreshTrayEvent = _lastTrayTick != 0 && Stopwatch.GetElapsedTime(_lastTrayTick).TotalMilliseconds < 600;
+        var hasIconRect = TryGetTrayIconRect(out var iconRect);
+        var hasCursor = GetCursorPos(out var cursor);
+
+        PointInt32 anchor;
+        bool touchInput;
+        if (hasFreshTrayEvent)
+        {
+            touchInput = _lastTrayTouch;
+            if (_lastTrayPoint.X != 0 || _lastTrayPoint.Y != 0)
+                anchor = _lastTrayPoint;
+            else if (hasIconRect)
+                anchor = new PointInt32((iconRect.Left + iconRect.Right) / 2, iconRect.Top);
+            else if (hasCursor)
+                anchor = new PointInt32(cursor.X, cursor.Y);
+            else return;
+        }
+        else if (hasIconRect)
+        {
+            var cursorNearIcon = hasCursor
+                && cursor.X >= iconRect.Left - 24 && cursor.X <= iconRect.Right + 24
+                && cursor.Y >= iconRect.Top - 24 && cursor.Y <= iconRect.Bottom + 24;
+            touchInput = !cursorNearIcon && (GetAsyncKeyState(VkF10) >= 0 && GetAsyncKeyState(VkApps) >= 0);
+            anchor = cursorNearIcon
+                ? new PointInt32(cursor.X, cursor.Y)
+                : new PointInt32((iconRect.Left + iconRect.Right) / 2, iconRect.Top);
+        }
+        else if (hasCursor)
+        {
+            touchInput = false;
+            anchor = new PointInt32(cursor.X, cursor.Y);
+        }
+        else return;
+
+        // If touch long-press coordinates landed outside the icon rect, snap cleanly to the icon itself.
+        if (touchInput && hasIconRect
+            && (anchor.X < iconRect.Left - 32 || anchor.X > iconRect.Right + 32
+                || anchor.Y < iconRect.Top - 32 || anchor.Y > iconRect.Bottom + 32))
+        {
+            anchor = new PointInt32((iconRect.Left + iconRect.Right) / 2, iconRect.Top);
+        }
+
+        ShowAt(anchor, preferences, open, unlocked, vaultAction, exit, openCommandPalette, touchInput: touchInput);
     }
 
     internal void ShowAt(PointInt32 cursor, Preferences preferences, Action open, bool unlocked, Action vaultAction, Action exit,
@@ -197,9 +379,19 @@ internal sealed partial class TrayContextMenu : IDisposable
         _mouseHook ??= OnMouseInput;
         _outsideClickHook = SetWindowsHookEx(LowLevelMouse, Marshal.GetFunctionPointerForDelegate(_mouseHook),
             GetModuleHandle(0), 0);
-        ForegroundWindowHelper.AllowForegroundActivation();
-        window.Activate();
-        _ = SetForegroundWindow(_handle);
+        SetNoActivateStyle(touchInput);
+        if (touchInput)
+        {
+            // Showing without stealing foreground activation keeps Windows 11's folded tray overflow open on touch.
+            window.AppWindow.Show(activateWindow: false);
+            _ = SetWindowPos(_handle, HwndTopMost, 0, 0, 0, 0, ShowTopMostNoActivate);
+        }
+        else
+        {
+            window.AppWindow.Show(activateWindow: true);
+            window.Activate();
+            _ = SetForegroundWindow(_handle);
+        }
         if (animate) StartMotion(opening: true);
     }
 
@@ -225,11 +417,21 @@ internal sealed partial class TrayContextMenu : IDisposable
 
     public void Dispose()
     {
+        DetachTrayMonitor();
         Dismiss(immediate: true);
         var window = _window;
         _window = null;
         _handle = 0;
         window?.Close();
+    }
+
+    private void SetNoActivateStyle(bool noActivate)
+    {
+        if (_handle == 0) return;
+        var exStyle = GetWindowLong(_handle, ExtendedStyleIndex);
+        var desired = noActivate ? exStyle | NoActivateStyle : exStyle & ~NoActivateStyle;
+        if (desired != exStyle)
+            _ = SetWindowLong(_handle, ExtendedStyleIndex, desired);
     }
 
     private void EnsureLayeredStyle()
@@ -373,8 +575,7 @@ internal sealed partial class TrayContextMenu : IDisposable
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated)
             {
-                if ((_touchMode || GetSystemMetrics(SystemMetricMaximumTouches) > 0)
-                    && Stopwatch.GetElapsedTime(_openedAtTick).TotalMilliseconds < TouchActivationGraceMs)
+                if (_touchMode && Stopwatch.GetElapsedTime(_openedAtTick).TotalMilliseconds < TouchActivationGraceMs)
                     return;
                 Dismiss();
             }
@@ -467,14 +668,6 @@ internal sealed partial class TrayContextMenu : IDisposable
     private static string? FormatShortcut(LockShortcut? shortcut) =>
         shortcut is null ? null : string.Join("+", shortcut.KeyParts);
 
-    private static bool IsTouchOrPenInput()
-    {
-        var extra = (ulong)GetMessageExtraInfo();
-        if ((extra & PenOrTouchSignatureMask) == PenOrTouchSignature) return true;
-        return GetSystemMetrics(SystemMetricMaximumTouches) > 0
-            && GetSystemMetrics(SystemMetricConvertibleSlateMode) == 0;
-    }
-
     private Button Item(string title, string glyph, Action action, string? shortcut = null, bool dismissImmediately = false, bool touchInput = false) =>
         Item(title, WindowsIcons.Create(glyph), action, shortcut, dismissImmediately, touchInput);
 
@@ -557,8 +750,27 @@ internal sealed partial class TrayContextMenu : IDisposable
         public int Bottom;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct InputMessageSource
+    {
+        public int DeviceType;
+        public int OriginId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NotifyIconIdentifier
+    {
+        public uint Size;
+        public nint Window;
+        public uint IconId;
+        public Guid GuidItem;
+    }
+
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate nint MouseHook(int code, nuint message, nint data);
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate nint TraySubclassCallback(nint hwnd, uint message, nuint wparam, nint lparam, nuint id, nuint data);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -617,7 +829,38 @@ internal sealed partial class TrayContextMenu : IDisposable
     private static partial nint GetMessageExtraInfo();
 
     [LibraryImport("user32.dll")]
-    private static partial int GetSystemMetrics(int index);
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCurrentInputMessageSource(out InputMessageSource source);
+
+    [LibraryImport("user32.dll")]
+    private static partial short GetAsyncKeyState(int virtualKey);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindow(nint window);
+
+    [LibraryImport("user32.dll", EntryPoint = "FindWindowExW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint FindWindowEx(nint parent, nint childAfter, string? className, string? windowName);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint window, out uint processId);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetCurrentProcessId();
+
+    [LibraryImport("shell32.dll")]
+    private static partial int Shell_NotifyIconGetRect(in NotifyIconIdentifier identifier, out WindowRect rect);
+
+    [DllImport("comctl32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowSubclass(nint hwnd, TraySubclassCallback callback, nuint id, nuint data);
+
+    [DllImport("comctl32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RemoveWindowSubclass(nint hwnd, TraySubclassCallback callback, nuint id);
+
+    [LibraryImport("comctl32.dll")]
+    private static partial nint DefSubclassProc(nint hwnd, uint message, nuint wparam, nint lparam);
 
     [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW")]
     private static partial nint GetModuleHandle(nint moduleName);

@@ -150,6 +150,12 @@ internal sealed partial class VaultWindow
         {
             button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
                 _touchMode = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch), handledEventsToo: true);
+            button.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, args) =>
+            {
+                if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+                    _touchMode = false;
+            }), handledEventsToo: true);
+            button.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => _touchMode = false), handledEventsToo: true);
             _menu = CreateMenu(button, _content);
         }
 
@@ -170,7 +176,11 @@ internal sealed partial class VaultWindow
                 _lastInvokedIndex = -1;
                 Populate(menu, content, button, focusIndex: -1);
             };
-            menu.Closed += (_, _) => _lastInvokedIndex = -1;
+            menu.Closed += (_, _) =>
+            {
+                _lastInvokedIndex = -1;
+                _touchMode = false;
+            };
             menu.Opened += (_, _) =>
             {
                 if (!_touchMode && content.Children.FirstOrDefault() is Button first) first.Focus(FocusState.Programmatic);

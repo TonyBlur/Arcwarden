@@ -2175,6 +2175,7 @@ internal sealed partial class VaultWindow : Component
 
             if (tray is not null)
             {
+                trayMenu.AttachTrayMonitor();
                 tray.Click += OnClick;
                 tray.RightClick += ShowMenu;
             }

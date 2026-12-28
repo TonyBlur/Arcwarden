@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using static Arcwarden.UiStyle;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -154,6 +155,7 @@ internal sealed partial class VaultWindow
         private Guid[] _selected = [];
         private Action<Guid, bool>? _change;
         private Action? _clear;
+        private bool _touchMode;
 
         public static void Bind(Button button, string label, string clearLabel, IReadOnlyList<FilterChoice> options,
             Guid[] selected, Action<Guid, bool> change, Action clear)
@@ -217,8 +219,20 @@ internal sealed partial class VaultWindow
                 _clear?.Invoke();
                 _flyout.Hide();
             };
+            button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
+                _touchMode = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch), handledEventsToo: true);
+            button.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, args) =>
+            {
+                if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+                    _touchMode = false;
+            }), handledEventsToo: true);
+            button.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => _touchMode = false), handledEventsToo: true);
             _flyout.Opening += (_, _) => Populate();
-            _flyout.Closed += (_, _) => _content.Children.Clear();
+            _flyout.Closed += (_, _) =>
+            {
+                _touchMode = false;
+                _content.Children.Clear();
+            };
             button.Unloaded += (_, _) =>
             {
                 FlyoutMotion.HideImmediate(_flyout);
@@ -245,7 +259,14 @@ internal sealed partial class VaultWindow
                     previousGroup = group;
                 }
                 var label = new TextBlock { Text = option.Label, TextWrapping = TextWrapping.Wrap };
-                var check = new CheckBox { Content = label, IsChecked = _selected.Contains(option.Id), MinWidth = 0 };
+                var check = new CheckBox
+                {
+                    Content = label,
+                    IsChecked = _selected.Contains(option.Id),
+                    MinWidth = 0,
+                    MinHeight = _touchMode ? 42 : 32,
+                    Padding = _touchMode ? new Thickness(8, 8, 8, 8) : new Thickness(8, 4, 8, 4),
+                };
                 AutomationProperties.SetName(check, option.Label);
                 check.Checked += (_, _) => _change?.Invoke(option.Id, true);
                 check.Unchecked += (_, _) => _change?.Invoke(option.Id, false);
