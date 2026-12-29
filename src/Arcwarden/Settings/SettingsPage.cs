@@ -293,7 +293,7 @@ internal sealed partial class VaultWindow
             Image(Logo).Width(28).Height(28).AccessibilityHidden().VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
             VStack(3, BodyStrong("Arcwarden"), Caption(subtitle).TextWrapping().TextTrimming(TextTrimming.None)
                 .Foreground(Theme.SecondaryText)).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
-            updateActions?.VAlign(VerticalAlignment.Center).Margin(0, 0, 4, 0).Grid(row: 0, column: 2))
+            updateActions?.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2))
             .HAlign(HorizontalAlignment.Stretch).Margin(0, 10) with { ColumnSpacing = 12 };
 
         Element? diagnosticsBlock = diagnostics is null ? null : VStack(6,

@@ -162,12 +162,7 @@ internal static class ExpanderCardHover
         Attached.Add(expander, state);
 
         // Suppress the separate right-side chevron box highlight so the entire header card highlights cleanly.
-        expander.Resources["ExpanderChevronBackground"] = Transparent;
-        expander.Resources["ExpanderChevronBackgroundPointerOver"] = Transparent;
-        expander.Resources["ExpanderChevronBackgroundPressed"] = Transparent;
-        expander.Resources["ExpanderChevronBorderBrush"] = Transparent;
-        expander.Resources["ExpanderChevronBorderBrushPointerOver"] = Transparent;
-        expander.Resources["ExpanderChevronBorderBrushPressed"] = Transparent;
+        ApplyTransparentChevronResources(expander.Resources);
 
         void TryBind()
         {
@@ -175,6 +170,34 @@ internal static class ExpanderCardHover
             var header = FindHeaderButton(expander);
             if (header is null) return;
             state.Header = header;
+            ApplyTransparentChevronResources(header.Resources);
+            if (FindNamedElement<Microsoft.UI.Xaml.Controls.Border>(header, "ExpandCollapseChevronBorder") is { } chevronBorder)
+            {
+                chevronBorder.Background = Transparent;
+                chevronBorder.BorderBrush = Transparent;
+                chevronBorder.Width = 24;
+                chevronBorder.Height = 24;
+                chevronBorder.Margin = new Thickness(9, 0, 14, 0);
+                if (FindNamedElement<AnimatedIcon>(chevronBorder, "ExpandCollapseChevron") is { } chevronAnimated)
+                {
+                    chevronAnimated.Width = 16;
+                    chevronAnimated.Height = 16;
+                }
+                else if (FindFirstChild<FontIcon>(chevronBorder) is { } fallbackIcon)
+                    fallbackIcon.FontSize = 14;
+                else if (FindFirstChild<TextBlock>(chevronBorder) is { } fallbackText)
+                    fallbackText.FontSize = 14;
+                chevronBorder.RegisterPropertyChangedCallback(Microsoft.UI.Xaml.Controls.Border.BackgroundProperty, (sender, _) =>
+                {
+                    if (sender is Microsoft.UI.Xaml.Controls.Border b && !ReferenceEquals(b.Background, Transparent))
+                        b.Background = Transparent;
+                });
+                chevronBorder.RegisterPropertyChangedCallback(Microsoft.UI.Xaml.Controls.Border.BorderBrushProperty, (sender, _) =>
+                {
+                    if (sender is Microsoft.UI.Xaml.Controls.Border b && !ReferenceEquals(b.BorderBrush, Transparent))
+                        b.BorderBrush = Transparent;
+                });
+            }
 
             void Apply()
             {
@@ -225,19 +248,60 @@ internal static class ExpanderCardHover
         if (expander.IsLoaded) TryBind();
     }
 
-    private static Microsoft.UI.Xaml.Controls.Primitives.ToggleButton? FindHeaderButton(DependencyObject root)
+    private static void ApplyTransparentChevronResources(ResourceDictionary target)
+    {
+        static void SetKeys(ResourceDictionary dict)
+        {
+            dict["ExpanderChevronBackground"] = Transparent;
+            dict["ExpanderChevronPointerOverBackground"] = Transparent;
+            dict["ExpanderChevronPressedBackground"] = Transparent;
+            dict["ExpanderChevronBorderBrush"] = Transparent;
+            dict["ExpanderChevronBorderPointerOverBrush"] = Transparent;
+            dict["ExpanderChevronBorderPressedBrush"] = Transparent;
+            dict["ExpanderChevronButtonSize"] = 24d;
+            dict["ExpanderChevronMargin"] = new Thickness(9, 0, 14, 0);
+        }
+
+        SetKeys(target);
+        foreach (var theme in new[] { "Default", "Dark", "Light" })
+        {
+            if (!target.ThemeDictionaries.TryGetValue(theme, out var existing) || existing is not ResourceDictionary dict)
+            {
+                dict = new ResourceDictionary();
+                target.ThemeDictionaries[theme] = dict;
+            }
+            SetKeys(dict);
+        }
+    }
+
+    private static T? FindFirstChild<T>(DependencyObject root) where T : DependencyObject
     {
         var count = VisualTreeHelper.GetChildrenCount(root);
         for (var i = 0; i < count; i++)
         {
             var child = VisualTreeHelper.GetChild(root, i);
-            if (child is Microsoft.UI.Xaml.Controls.Primitives.ToggleButton toggle && toggle.Name == "ExpanderHeader")
-                return toggle;
-            var nested = FindHeaderButton(child);
+            if (child is T match) return match;
+            var nested = FindFirstChild<T>(child);
             if (nested is not null) return nested;
         }
         return null;
     }
+
+    private static T? FindNamedElement<T>(DependencyObject root, string name) where T : FrameworkElement
+    {
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match && match.Name == name) return match;
+            var nested = FindNamedElement<T>(child, name);
+            if (nested is not null) return nested;
+        }
+        return null;
+    }
+
+    private static Microsoft.UI.Xaml.Controls.Primitives.ToggleButton? FindHeaderButton(DependencyObject root) =>
+        FindNamedElement<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton>(root, "ExpanderHeader");
 
     private static Brush? ResolveBrush(FrameworkElement element, string key)
     {
