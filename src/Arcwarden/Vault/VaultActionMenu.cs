@@ -171,13 +171,21 @@ internal sealed partial class VaultWindow
         private Flyout CreateMenu(Button button, StackPanel? existingContent = null)
         {
             var content = existingContent ?? new StackPanel { Spacing = 2, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
+            var scroller = new ScrollViewer
+            {
+                Content = content,
+                MaxHeight = 460,
+                HorizontalScrollMode = ScrollMode.Disabled,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            };
             var menu = new Flyout
             {
                 Placement = FlyoutPlacementMode.BottomEdgeAlignedRight,
                 ShouldConstrainToRootBounds = true,
                 ShowMode = FlyoutShowMode.Standard,
                 FlyoutPresenterStyle = PresenterStyle.Value,
-                Content = content,
+                Content = scroller,
             };
             FlyoutMotion.Attach(menu);
             menu.Opening += (_, _) =>
@@ -192,7 +200,8 @@ internal sealed partial class VaultWindow
             };
             menu.Opened += (_, _) =>
             {
-                if (!IsTouchActive() && content.Children.FirstOrDefault() is Button first) first.Focus(FocusState.Programmatic);
+                if (!IsTouchActive() && content.Children.OfType<Button>().FirstOrDefault() is { } first)
+                    first.Focus(FocusState.Programmatic);
             };
             return menu;
         }

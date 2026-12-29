@@ -3087,6 +3087,12 @@
   <data name="Vault.AllTypes" xml:space="preserve">
     <value>All types</value>
   </data>
+  <data name="Vault.Filter" xml:space="preserve">
+    <value>Filter</value>
+  </data>
+  <data name="Vault.RemoveFilter" xml:space="preserve">
+    <value>Remove {0} filter</value>
+  </data>
   <data name="Vault.ClearFilters" xml:space="preserve">
     <value>Clear filters</value>
   </data>
