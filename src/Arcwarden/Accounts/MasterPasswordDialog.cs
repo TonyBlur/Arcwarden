@@ -103,14 +103,17 @@ internal sealed partial class VaultWindow
                 finally
                 {
                     candidate = "";
-                    dispatcher.TryEnqueue(() =>
+                    if (!dispatcher.TryEnqueue(() =>
                     {
                         if (ReferenceEquals(exposureRequest.Current, source))
                         {
                             exposureRequest.Current = null;
                             source.Dispose();
                         }
-                    });
+                    }))
+                    {
+                        source.Dispose();
+                    }
                 }
             }
 

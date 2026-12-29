@@ -66,7 +66,7 @@ internal sealed partial class WindowsClipboard
             if (ReferenceEquals(_pendingClear, deadline))
             {
                 _pendingClear = null;
-                if (_copyId == id && !closing)
+                if (_copyId == id && !closing && retry < 40)
                 {
                     var delay = TimeSpan.FromMilliseconds(250 << Math.Min(retry, 3));
                     ScheduleClear(id, delay, retry + 1);
@@ -77,7 +77,10 @@ internal sealed partial class WindowsClipboard
 
     private void ScheduleClear(string id, TimeSpan delay, int retry)
     {
-        var timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        _clearTimer?.Stop();
+        _clearTimer = null;
+        if (DispatcherQueue.GetForCurrentThread() is not { } queue) return;
+        var timer = queue.CreateTimer();
         timer.Interval = delay;
         timer.IsRepeating = false;
         timer.Tick += (_, _) =>

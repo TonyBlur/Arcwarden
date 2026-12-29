@@ -59,6 +59,182 @@ try {
     $reader.Dispose()
 }
 
+Add-Type -AssemblyName System.Drawing
+if (-not ([Management.Automation.PSTypeName]'ArcwardenMsixPngEncoder').Type) {
+    Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+
+public static class ArcwardenMsixPngEncoder
+{
+    private const int StoreMaxImageBytes = 204800;
+    private static readonly uint[] CrcTable = BuildCrcTable();
+
+    private static uint[] BuildCrcTable()
+    {
+        var table = new uint[256];
+        for (uint n = 0; n < 256; n++)
+        {
+            uint c = n;
+            for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+            table[n] = c;
+        }
+        return table;
+    }
+
+    private static uint Crc32(byte[] data, int offset, int length)
+    {
+        uint c = 0xFFFFFFFFu;
+        for (int i = offset; i < offset + length; i++) c = CrcTable[(c ^ data[i]) & 0xFF] ^ (c >> 8);
+        return c ^ 0xFFFFFFFFu;
+    }
+
+    private static byte Paeth(byte a, byte b, byte c)
+    {
+        int p = a + b - c;
+        int pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
+        if (pa <= pb && pa <= pc) return a;
+        return pb <= pc ? b : c;
+    }
+
+    private static void WriteBigEndian(Stream stream, uint value)
+    {
+        stream.WriteByte((byte)(value >> 24));
+        stream.WriteByte((byte)(value >> 16));
+        stream.WriteByte((byte)(value >> 8));
+        stream.WriteByte((byte)value);
+    }
+
+    private static void WriteChunk(Stream stream, string type, byte[] payload)
+    {
+        WriteBigEndian(stream, (uint)payload.Length);
+        var buf = new byte[4 + payload.Length];
+        for (int i = 0; i < 4; i++) buf[i] = (byte)type[i];
+        Buffer.BlockCopy(payload, 0, buf, 4, payload.Length);
+        stream.Write(buf, 0, buf.Length);
+        WriteBigEndian(stream, Crc32(buf, 0, buf.Length));
+    }
+
+    private static byte[] Encode(byte[] bgra, int width, int height, int shiftBits)
+    {
+        int rowBytes = width * 4;
+        var rgba = new byte[height * rowBytes];
+        int half = shiftBits > 0 ? (1 << (shiftBits - 1)) : 0;
+        for (int i = 0; i < bgra.Length; i += 4)
+        {
+            byte a = bgra[i + 3];
+            if (a == 0) continue;
+            byte r = bgra[i + 2], g = bgra[i + 1], b = bgra[i];
+            if (shiftBits > 0)
+            {
+                r = (byte)Math.Min(255, ((r + half) >> shiftBits) << shiftBits);
+                g = (byte)Math.Min(255, ((g + half) >> shiftBits) << shiftBits);
+                b = (byte)Math.Min(255, ((b + half) >> shiftBits) << shiftBits);
+                if (a < 255) a = (byte)Math.Min(255, ((a + half) >> shiftBits) << shiftBits);
+            }
+            rgba[i] = r;
+            rgba[i + 1] = g;
+            rgba[i + 2] = b;
+            rgba[i + 3] = a;
+        }
+
+        var raw = new byte[height * (1 + rowBytes)];
+        var candidate = new byte[rowBytes];
+        var best = new byte[rowBytes];
+        for (int y = 0; y < height; y++)
+        {
+            int rowOff = y * rowBytes, prevOff = (y - 1) * rowBytes;
+            int bestScore = int.MaxValue;
+            byte bestFilter = 0;
+            for (byte f = 0; f <= 4; f++)
+            {
+                int score = 0;
+                for (int x = 0; x < rowBytes; x++)
+                {
+                    byte cur = rgba[rowOff + x];
+                    byte left = x >= 4 ? rgba[rowOff + x - 4] : (byte)0;
+                    byte up = y > 0 ? rgba[prevOff + x] : (byte)0;
+                    byte upLeft = (y > 0 && x >= 4) ? rgba[prevOff + x - 4] : (byte)0;
+                    byte pred = f == 0 ? (byte)0 : f == 1 ? left : f == 2 ? up : f == 3 ? (byte)((left + up) >> 1) : Paeth(left, up, upLeft);
+                    byte diff = (byte)(cur - pred);
+                    candidate[x] = diff;
+                    score += diff < 128 ? diff : (256 - diff);
+                }
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    bestFilter = f;
+                    Buffer.BlockCopy(candidate, 0, best, 0, rowBytes);
+                }
+            }
+            int dst = y * (1 + rowBytes);
+            raw[dst] = bestFilter;
+            Buffer.BlockCopy(best, 0, raw, dst + 1, rowBytes);
+        }
+
+        uint s1 = 1, s2 = 0;
+        for (int i = 0; i < raw.Length; i++)
+        {
+            s1 = (s1 + raw[i]) % 65521u;
+            s2 = (s2 + s1) % 65521u;
+        }
+        uint adler = (s2 << 16) | s1;
+        byte[] idat;
+        using (var ms = new MemoryStream())
+        {
+            ms.WriteByte(0x78);
+            ms.WriteByte(0xDA);
+            using (var deflate = new DeflateStream(ms, CompressionLevel.Optimal, true))
+                deflate.Write(raw, 0, raw.Length);
+            WriteBigEndian(ms, adler);
+            idat = ms.ToArray();
+        }
+
+        using (var output = new MemoryStream())
+        {
+            output.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }, 0, 8);
+            var ihdr = new byte[13];
+            ihdr[0] = (byte)(width >> 24); ihdr[1] = (byte)(width >> 16); ihdr[2] = (byte)(width >> 8); ihdr[3] = (byte)width;
+            ihdr[4] = (byte)(height >> 24); ihdr[5] = (byte)(height >> 16); ihdr[6] = (byte)(height >> 8); ihdr[7] = (byte)height;
+            ihdr[8] = 8;
+            ihdr[9] = 6;
+            WriteChunk(output, "IHDR", ihdr);
+            WriteChunk(output, "IDAT", idat);
+            WriteChunk(output, "IEND", new byte[0]);
+            return output.ToArray();
+        }
+    }
+
+    public static void SaveWithinStoreLimit(Bitmap bitmap, string path)
+    {
+        int width = bitmap.Width, height = bitmap.Height;
+        var data = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        var bgra = new byte[width * height * 4];
+        try
+        {
+            for (int y = 0; y < height; y++)
+                Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), bgra, y * width * 4, width * 4);
+        }
+        finally { bitmap.UnlockBits(data); }
+
+        byte[] encoded = null;
+        for (int shift = 0; shift <= 3; shift++)
+        {
+            encoded = Encode(bgra, width, height, shift);
+            if (encoded.Length < StoreMaxImageBytes) break;
+        }
+        if (encoded == null || encoded.Length >= StoreMaxImageBytes)
+            throw new InvalidOperationException("Generated MSIX logo exceeds the 204800-byte Microsoft Store limit: " + path);
+        File.WriteAllBytes(path, encoded);
+    }
+}
+'@
+}
+
 function Write-PackageLogo($source, [int]$size, [string]$path) {
     $bitmap = [Drawing.Bitmap]::new($size, $size, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
     try {
@@ -71,7 +247,7 @@ function Write-PackageLogo($source, [int]$size, [string]$path) {
         } finally {
             $graphics.Dispose()
         }
-        $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+        [ArcwardenMsixPngEncoder]::SaveWithinStoreLimit($bitmap, $path)
     } finally {
         $bitmap.Dispose()
     }

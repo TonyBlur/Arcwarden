@@ -1065,8 +1065,9 @@ internal sealed partial class VaultWindow : Component
 
         async void VerifyHello(bool enroll)
         {
-            if (session is null || window is null || account is null || vaultBusy || _browserPromptOpen) return;
+            if (session is null || window is null || account is null || busyNow.Current || _browserPromptOpen) return;
             var epoch = _securityEpoch;
+            busyNow.Current = true;
             setVaultBusy(true);
             byte[]? key = null;
             try
@@ -1114,6 +1115,7 @@ internal sealed partial class VaultWindow : Component
             finally
             {
                 if (key is not null) CryptographicOperations.ZeroMemory(key);
+                busyNow.Current = false;
                 setVaultBusy(false);
                 RefreshVault();
             }

@@ -30,8 +30,21 @@ internal sealed class WindowEfficiencyMode : IDisposable
         Update();
     }
 
-    private bool InBackground => !_window.AppWindow.IsVisible ||
-        _window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+    private bool InBackground
+    {
+        get
+        {
+            try
+            {
+                return !_window.AppWindow.IsVisible ||
+                    _window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+            }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException)
+            {
+                return true;
+            }
+        }
+    }
 
     internal void PrepareForInteraction()
     {
@@ -42,9 +55,16 @@ internal sealed class WindowEfficiencyMode : IDisposable
 
     internal IDisposable KeepResponsive()
     {
-        _interactiveOperations++;
-        Update();
+        Interlocked.Increment(ref _interactiveOperations);
+        DispatchUpdate();
         return new Interaction(this);
+    }
+
+    private void DispatchUpdate()
+    {
+        if (_disposed) return;
+        if (_window.DispatcherQueue.HasThreadAccess) Update();
+        else _ = _window.DispatcherQueue.TryEnqueue(Update);
     }
 
     private sealed class Interaction(WindowEfficiencyMode owner) : IDisposable
@@ -54,8 +74,8 @@ internal sealed class WindowEfficiencyMode : IDisposable
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _owner, null) is not { } current) return;
-            current._interactiveOperations--;
-            current.Update();
+            Interlocked.Decrement(ref current._interactiveOperations);
+            current.DispatchUpdate();
         }
     }
 
@@ -86,7 +106,7 @@ internal sealed class WindowEfficiencyMode : IDisposable
     {
         if (_disposed) return;
         _timer.Stop();
-        if (_interactiveOperations != 0)
+        if (Volatile.Read(ref _interactiveOperations) > 0)
         {
             _process.SetEnabled(false);
             return;
@@ -110,8 +130,10 @@ internal sealed class WindowEfficiencyMode : IDisposable
     {
         _disposed = true;
         _activity.InputReceived -= OnInput;
-        _window.Activated -= OnActivated;
-        _window.AppWindow.Changed -= OnWindowChanged;
+        try { _window.Activated -= OnActivated; }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+        try { _window.AppWindow.Changed -= OnWindowChanged; }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
         _timer.Stop();
         _timer.Tick -= OnTimer;
         _process.SetEnabled(false);

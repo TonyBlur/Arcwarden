@@ -76,7 +76,11 @@ internal sealed unsafe partial class WindowsPasskeyAuthenticator(
             if (isUnlocked()) *state = 1;
             return 0;
         }
-        catch { return Failed; }
+        catch (Exception error)
+        {
+            CrashGuard.Record(error, "WindowsPasskeyAuthenticator.GetLockStatus");
+            return Failed;
+        }
     }
 
     public int CancelOperation(WindowsPasskeyCancellation* request)
@@ -85,7 +89,8 @@ internal sealed unsafe partial class WindowsPasskeyAuthenticator(
         lock (_gate)
         {
             if (_pending is null || _transaction != request->Transaction) return NotFound;
-            _ = _pending.CancelAsync();
+            try { _ = _pending.CancelAsync(); }
+            catch (ObjectDisposedException) { }
             return 0;
         }
     }
@@ -127,6 +132,7 @@ internal sealed unsafe partial class WindowsPasskeyAuthenticator(
                     if (!isUnlocked() || !encoded.IsCurrent()) return AccessDenied;
 
                     var buffer = (byte*)Marshal.AllocCoTaskMem(bytes.Length);
+                    if (buffer == null) return Failed;
                     bytes.CopyTo(new Span<byte>(buffer, bytes.Length));
                     response->Encoded = buffer;
                     response->EncodedLength = (uint)bytes.Length;
@@ -143,6 +149,10 @@ internal sealed unsafe partial class WindowsPasskeyAuthenticator(
             }
         }
         catch (OperationCanceledException) { return Cancelled; }
-        catch { return Failed; }
+        catch (Exception error)
+        {
+            CrashGuard.Record(error, "WindowsPasskeyAuthenticator.Execute");
+            return Failed;
+        }
     }
 }

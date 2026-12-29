@@ -43,6 +43,7 @@ internal sealed partial class TrayContextMenu : IDisposable
     private const nint HwndTopMost = -1;
     private const nint HwndMessage = -3;
     private const uint WmTrayCallback = 0x8001; // WM_APP + 1 (Reactor TrayHiddenWindow)
+    private const uint WmDestroy = 0x0002;
     private const uint WmContextMenu = 0x007B;
     private const uint WmInput = 0x00FF;
     private const uint WmRButtonDown = 0x0204;
@@ -647,8 +648,17 @@ internal sealed partial class TrayContextMenu : IDisposable
     {
         try
         {
-            if (message == WmInput && _state == MenuState.Showing)
+            if (message == WmDestroy)
+            {
+                StopMotion();
+                UnhookOutsideClicks();
+                DetachMenuSubclass();
+                _state = MenuState.Hidden;
+            }
+            else if (message == WmInput && _state == MenuState.Showing)
+            {
                 HandleRawInput(lparam);
+            }
         }
         catch (Exception error)
         {
