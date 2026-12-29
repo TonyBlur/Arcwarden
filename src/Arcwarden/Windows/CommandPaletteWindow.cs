@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Arcwarden.Core;
 using Microsoft.UI.Reactor;
@@ -8,6 +9,8 @@ using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.System;
 using static Arcwarden.UiStyle;
 using static Microsoft.UI.Reactor.Factories;
@@ -20,10 +23,15 @@ internal sealed partial class VaultWindow
 
     private sealed class CommandPaletteWindow(AuxWindowHub hub, int initialWidth, int initialHeight) : Component
     {
-        private const double PaletteRowHeight = 52;
+        private const double PaletteRowHeight = 48;
+        private const double TopBarHeight = 56;
+        private const double FooterBarHeight = 40;
+        private static SolidColorBrush? _transparentBrush;
+        private static SolidColorBrush TransparentBrush => _transparentBrush ??= new(Microsoft.UI.Colors.Transparent);
 
         private sealed record PaletteRow(
             string Key,
+            string Section,
             string Title,
             string? Subtitle,
             string Glyph,
@@ -55,6 +63,7 @@ internal sealed partial class VaultWindow
             var inputRef = this.UseElementRef<TextBox>();
             var activeRowsRef = UseRef<PaletteRow[]>([]);
             var selectedRef = UseRef(-1);
+            var quickCopySelectedRef = UseRef<Action?>(null);
             var rowElementsRef = UseRef<Dictionary<string, FrameworkElement>>(new());
             var lastEpoch = UseRef<int?>(null);
             var alwaysOnTopRef = UseRef(false);
@@ -82,7 +91,7 @@ internal sealed partial class VaultWindow
                 if (hub.AllowDestroyPalette || !ReferenceEquals(hub.PaletteWindow, window))
                 {
                     try { window.Close(); }
-                    catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+                    catch (Exception error) when (error is InvalidOperationException or COMException) { }
                     return;
                 }
                 if (standbyRef.Current) return;
@@ -99,7 +108,7 @@ internal sealed partial class VaultWindow
                 setNotice(null);
                 setStandby(true);
                 try { window.Hide(); }
-                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+                catch (Exception error) when (error is InvalidOperationException or COMException) { }
                 hub.SetPaletteVisible(false);
             }
 
@@ -115,8 +124,7 @@ internal sealed partial class VaultWindow
                             if (active.Current && !standbyRef.Current) setTick(++tickRef.Current);
                         });
                     }
-                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
-                        or System.Runtime.InteropServices.COMException) { }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
                 }
                 void OnPaletteVisibilityChanged(bool visible)
                 {
@@ -148,8 +156,7 @@ internal sealed partial class VaultWindow
                             }
                         });
                     }
-                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
-                        or System.Runtime.InteropServices.COMException) { }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
                 }
                 hub.Changed += OnChanged;
                 hub.PaletteVisibilityChanged += OnPaletteVisibilityChanged;
@@ -176,8 +183,7 @@ internal sealed partial class VaultWindow
                 return () =>
                 {
                     try { window.AppWindow.Closing -= OnClosing; }
-                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
-                        or System.Runtime.InteropServices.COMException) { }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
                 };
             }, window ?? (object)"no-window");
 
@@ -187,8 +193,7 @@ internal sealed partial class VaultWindow
                 if (standby)
                 {
                     try { window.NativeWindow.SystemBackdrop = null; }
-                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
-                        or System.Runtime.InteropServices.COMException) { }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
                     return;
                 }
                 if (!showRequested.Current) return;
@@ -206,7 +211,7 @@ internal sealed partial class VaultWindow
             UseEffect(() =>
             {
                 if (window is null) return () => { };
-                return AttachWindowSizeMemory(window, 440, 380, initialWidth, initialHeight,
+                return AttachWindowSizeMemory(window, 480, 360, initialWidth, initialHeight,
                     () => hub.Current?.SaveCommandPaletteWindowSize);
             }, window ?? (object)"no-window");
 
@@ -243,19 +248,18 @@ internal sealed partial class VaultWindow
             var isCommandPrefix = trimmedStart.StartsWith('>');
             var isCodesPrefix = trimmedStart.StartsWith('@');
             var isSettingsPrefix = trimmedStart.StartsWith('/');
-            var filterText = (isCommandPrefix || isCodesPrefix || isSettingsPrefix)
-                ? trimmedStart[1..].Trim()
-                : query.Trim();
+            var hasPrefix = isCommandPrefix || isCodesPrefix || isSettingsPrefix;
+            var filterText = hasPrefix ? trimmedStart[1..].Trim() : query.Trim();
 
             var hasCodes = UseMemo(() =>
                 resolvedVault?.Items.Any(item => item.HasTotp && !item.IsDeleted) == true,
                 resolvedVault ?? (object)"no-vault");
 
             var matchedItems = UseMemo(() =>
-                resolvedVault is null || isCommandPrefix || isCodesPrefix || isSettingsPrefix
+                resolvedVault is null || hasPrefix
                     ? []
                     : CommandPaletteMatcher.RankVaultItems(resolvedVault.Items, filterText, maxResults: filterText.Length == 0 ? 6 : 12),
-                resolvedVault ?? (object)"no-vault", filterText, isCommandPrefix, isCodesPrefix, isSettingsPrefix);
+                resolvedVault ?? (object)"no-vault", filterText, hasPrefix);
 
             var liveTotpItems = UseMemo(() =>
                 resolvedVault is null || !isCodesPrefix
@@ -276,20 +280,13 @@ internal sealed partial class VaultWindow
             {
                 if (window?.AppWindow.Presenter is OverlappedPresenter presenter)
                 {
+                    presenter.SetBorderAndTitleBar(true, false);
                     presenter.IsAlwaysOnTop = alwaysOnTop;
                     presenter.IsMinimizable = false;
                     presenter.IsMaximizable = false;
+                    presenter.IsResizable = true;
                 }
             }, alwaysOnTop, window ?? (object)"no-window");
-
-            var appearance = snap?.Preferences.Appearance ?? Appearance.System;
-            UseEffect(() =>
-            {
-                if (window is null || !AppWindowTitleBar.IsCustomizationSupported()) return;
-                var dark = appearance == Appearance.Dark
-                    || (appearance == Appearance.System && Application.Current.RequestedTheme == ApplicationTheme.Dark);
-                window.AppWindow.TitleBar.PreferredTheme = dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
-            }, window ?? (object)"no-window", appearance);
 
             void NotifyLocal(string message, InfoBarSeverity severity = InfoBarSeverity.Informational)
             {
@@ -342,6 +339,14 @@ internal sealed partial class VaultWindow
 
             var t = snap.Text;
             var preferences = snap.Preferences;
+            var windowHandle = window is null ? nint.Zero : WinRT.Interop.WindowNative.GetWindowHandle(window.NativeWindow);
+
+            Element DraggableArea(Element? child) => Border(child)
+                .Set(border =>
+                {
+                    border.Background = TransparentBrush;
+                    CommandPaletteWindowDrag.Attach(border, windowHandle);
+                });
 
             void CopyLocal(string value)
             {
@@ -355,15 +360,22 @@ internal sealed partial class VaultWindow
                 FocusSearchBox();
             }
 
+            void ClearQuery()
+            {
+                setQuery("");
+                setSelectedIndex(-1);
+                FocusSearchBox();
+            }
+
             void HandleEscape()
             {
                 if (mode != PaletteViewMode.Search) GoBackToSearch();
+                else if (hasPrefix) ClearQuery();
                 else CloseWindow();
             }
 
             void TogglePrefix(string prefix)
             {
-                var trimmedStart = query.TrimStart();
                 if (trimmedStart.StartsWith(prefix, StringComparison.Ordinal))
                     setQuery("");
                 else
@@ -372,40 +384,106 @@ internal sealed partial class VaultWindow
                 FocusSearchBox(moveCaretToEnd: true);
             }
 
+            static Element Hairline() => Border(null)
+                .Height(1)
+                .HAlign(HorizontalAlignment.Stretch)
+                .Background(Theme.Ref("DividerStrokeColorDefaultBrush"));
+
+            static Element FooterDivider() => Border(null)
+                .Width(1).Height(14)
+                .VAlign(VerticalAlignment.Center)
+                .Background(Theme.Ref("DividerStrokeColorDefaultBrush"));
+
+            static Element CompactKeycap(string label) => Border(
+                Caption(label)
+                    .FontSize(11)
+                    .FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)
+                    .Foreground(Theme.SecondaryText)
+                    .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center))
+                .MinWidth(22).Height(20).Padding(6, 0).CornerRadius(4)
+                .Background(Theme.Ref("ControlFillColorDefaultBrush"))
+                .WithBorder(Theme.Ref("ControlStrokeColorDefaultBrush"))
+                .VAlign(VerticalAlignment.Center);
+
+            static Element FooterAction(string label, string[] keys, Action? invoke, bool enabled = true)
+            {
+                var parts = new List<Element>(keys.Length + 1)
+                {
+                    Caption(label)
+                        .FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)
+                        .Foreground(Theme.Ref(enabled ? "TextFillColorPrimaryBrush" : "TextFillColorDisabledBrush"))
+                        .VAlign(VerticalAlignment.Center),
+                };
+                for (var i = 0; i < keys.Length; i++)
+                    parts.Add(CompactKeycap(keys[i]).WithKey($"fk-{i}-{keys[i]}"));
+                var btn = Button(HStack(6, parts.ToArray()).VAlign(VerticalAlignment.Center), invoke)
+                    .SubtleButton()
+                    .Height(28).Padding(8, 0).CornerRadius(5)
+                    .IsEnabled(enabled && invoke is not null)
+                    .AutomationName(label);
+                return btn;
+            }
+
             var pinButton = PinWindowButton(t, alwaysOnTop, () => snap.SetCommandPaletteAlwaysOnTop(!alwaysOnTop));
+            var closeButton = Button(
+                Glyph("\uE8BB", 12).Foreground(Theme.SecondaryText)
+                    .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
+                CloseWindow)
+                .SubtleButton()
+                .Width(32).Height(32).Padding(0).CornerRadius(Radius)
+                .VAlign(VerticalAlignment.Center)
+                .AutomationName(t.Get("Common.Close")).ToolTip(t.Get("Common.Close"));
 
-            var titleBar = TitleBar(t.Get("CommandPalette.Title")).NoIcon().Tall().AutoRefreshDragRegions()
-                .Set(control =>
-                {
-                    control.Resources["TitleBarMinDragRegionWidth"] = 4d;
-                })
-                .OnMountAdd(element =>
-                {
-                    var bar = (TitleBar)element;
-                    bar.Unloaded += static (sender, _) =>
-                    {
-                        if (sender is TitleBar tb && tb.IconSource is not null) tb.IconSource = null;
-                    };
-                })
-                .LeftHeader(Border(Image(Logo).Width(18).Height(18).AccessibilityHidden().VAlign(VerticalAlignment.Center))
-                    .Margin(10, 0, 8, 0).VAlign(VerticalAlignment.Center).IsDragRegion(true))
-                .RightHeader(Border(pinButton).IsDragRegion(false).HAlign(HorizontalAlignment.Right)
-                    .Set(anchor => CaptionInsets.Attach(anchor, window?.AppWindow)));
+            var windowControls = HStack(4, pinButton, closeButton).VAlign(VerticalAlignment.Center);
+            var footerSurfaceBrush = preferences.Material == Material.Solid
+                ? "SolidBackgroundFillColorSecondaryBrush"
+                : "LayerOnMicaBaseAltFillColorDefaultBrush";
 
-            Element mainContent;
+            Element headerBar;
+            Element bodyArea;
+            Element footerBar;
+
             if (!snap.Unlocked || snap.Session is not { IsUnlocked: true } session || snap.Account is not { } account)
             {
+                quickCopySelectedRef.Current = null;
                 var subtitle = snap.Account is { } lockedAccount
                     ? $"{ProfileName(lockedAccount)} · {ServerLabel(t, lockedAccount)}"
                     : t.Get("CommandPalette.LockedHint");
-                mainContent = VStack(14,
+
+                void UnlockNow()
+                {
+                    snap.OpenMainWindow();
+                    CloseWindow();
+                }
+
+                headerBar = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
+                    DraggableArea(HStack(10,
+                        Image(Logo).Width(20).Height(20).AccessibilityHidden().VAlign(VerticalAlignment.Center),
+                        BodyStrong(t.Get("CommandPalette.Title")).FontSize(15).VAlign(VerticalAlignment.Center))
+                        .VAlign(VerticalAlignment.Center))
+                        .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 0),
+                    windowControls.Grid(row: 0, column: 1))
+                    .Height(TopBarHeight).Padding(16, 0, 12, 0);
+
+                bodyArea = VStack(16,
                     EmptyState("\uE72E", t.Get("CommandPalette.LockedTitle"), subtitle),
-                    IconButton(t.Get("Unlock.UnlockVault"), "\uE785", () =>
-                    {
-                        snap.OpenMainWindow();
-                        CloseWindow();
-                    }).AccentButton().HAlign(HorizontalAlignment.Left))
-                    .VAlign(VerticalAlignment.Center).Padding(18);
+                    IconButton(t.Get("Unlock.UnlockVault"), "\uE785", UnlockNow)
+                        .AccentButton().HAlign(HorizontalAlignment.Center))
+                    .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center).Padding(24);
+
+                footerBar = Border(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
+                    HStack(8,
+                        Image(Logo).Width(16).Height(16).AccessibilityHidden().VAlign(VerticalAlignment.Center),
+                        Caption(t.Get("CommandPalette.LockedTitle")).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center))
+                        .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                    DraggableArea(null).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 1),
+                    HStack(6,
+                        FooterAction(t.Get("Unlock.UnlockVault"), ["↵"], UnlockNow),
+                        FooterDivider(),
+                        FooterAction(t.Get("Common.Close"), ["Esc"], CloseWindow))
+                        .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2)))
+                    .Height(FooterBarHeight).Padding(14, 0, 10, 0)
+                    .Background(Theme.Ref(footerSurfaceBrush));
             }
             else
             {
@@ -464,19 +542,37 @@ internal sealed partial class VaultWindow
 
                 if (mode == PaletteViewMode.Generator)
                 {
+                    quickCopySelectedRef.Current = null;
                     var generatorProps = (snap.CreateGeneratorProps()
                         ?? new GeneratorProps(t, CopyLocal, NotifyLocal, null, preferences.Theme, session,
                             () => hub.Current is { Unlocked: true }, session.GeneratorPolicy))
                         with { Copy = CopyLocal, Notify = NotifyLocal, ScrollPosition = null };
 
-                    var subHeader = Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
-                        ActionGlyph(t.Get("Accounts.Back"), "\uE72B", GoBackToSearch).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
-                        BodyStrong(t.Get("Generator.Generator")).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)) with { ColumnSpacing = 8 };
+                    headerBar = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
+                        ActionGlyph(t.Get("Accounts.Back"), "\uE72B", GoBackToSearch)
+                            .VAlign(VerticalAlignment.Center).Margin(0, 0, 8, 0).Grid(row: 0, column: 0),
+                        DraggableArea(HStack(8,
+                            Glyph("\uE72C", 16).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center),
+                            BodyStrong(t.Get("Generator.Generator")).FontSize(16).VAlign(VerticalAlignment.Center))
+                            .VAlign(VerticalAlignment.Center))
+                            .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 1),
+                        windowControls.Grid(row: 0, column: 2))
+                        .Height(TopBarHeight).Padding(12, 0, 12, 0);
 
-                    mainContent = Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
-                        subHeader.Margin(14, 4, 14, 4).Grid(row: 0, column: 0),
-                        new ComponentElement(typeof(GeneratorPage), generatorProps)
-                            .WithKey($"palette-gen:{session.AccountId:N}").Grid(row: 1, column: 0));
+                    bodyArea = new ComponentElement(typeof(GeneratorPage), generatorProps)
+                        .WithKey($"palette-gen:{session.AccountId:N}");
+
+                    footerBar = Border(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
+                        HStack(8,
+                            Image(Logo).Width(16).Height(16).AccessibilityHidden().VAlign(VerticalAlignment.Center),
+                            Caption(t.Get("Generator.Generator")).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center))
+                            .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                        DraggableArea(null).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 1),
+                        HStack(6,
+                            FooterAction(t.Get("Accounts.Back"), ["Esc"], GoBackToSearch))
+                            .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2)))
+                        .Height(FooterBarHeight).Padding(14, 0, 10, 0)
+                        .Background(Theme.Ref(footerSurfaceBrush));
                 }
                 else
                 {
@@ -527,6 +623,9 @@ internal sealed partial class VaultWindow
                     }));
 
                     var rows = new List<PaletteRow>(18);
+                    var itemsSection = t.Get("CommandPalette.SectionItems");
+                    var commandsSection = t.Get("CommandPalette.SectionCommands");
+                    var settingsSection = t.Get("CommandPalette.PrefixSettings");
 
                     if (isCodesPrefix)
                     {
@@ -548,20 +647,20 @@ internal sealed partial class VaultWindow
                         };
                         var settingEntries = new PaletteRow[]
                         {
-                            new("setting:pin", t.Get("CommandPalette.SettingAlwaysOnTop"), t.Get("Shortcuts.AlwaysOnTop"),
+                            new("setting:pin", settingsSection, t.Get("CommandPalette.SettingAlwaysOnTop"), t.Get("Shortcuts.AlwaysOnTop"),
                                 alwaysOnTop ? "\uE77A" : "\uE718", "Ctrl+Shift+T",
                                 t.Get(alwaysOnTop ? "CommandPalette.StatusOn" : "CommandPalette.StatusOff"), alwaysOnTop, null,
                                 () => snap.SetCommandPaletteAlwaysOnTop(!alwaysOnTop)),
-                            new("setting:autoclose", t.Get("CommandPalette.SettingAutoClose"), t.Get("Settings.CommandPaletteAutoCloseHint"),
+                            new("setting:autoclose", settingsSection, t.Get("CommandPalette.SettingAutoClose"), t.Get("Settings.CommandPaletteAutoCloseHint"),
                                 "\uE8BB", null,
                                 t.Get(autoClose ? "CommandPalette.StatusOn" : "CommandPalette.StatusOff"), autoClose, null,
                                 () => snap.SetCommandPaletteAutoClose(!autoClose)),
-                            new("setting:autosync", t.Get("CommandPalette.SettingAutoSync"), t.Get("Settings.AutoSyncHint"),
+                            new("setting:autosync", settingsSection, t.Get("CommandPalette.SettingAutoSync"), t.Get("Settings.AutoSyncHint"),
                                 "\uE895", null,
                                 t.Get(preferences.AutomaticSync ? "CommandPalette.StatusOn" : "CommandPalette.StatusOff"),
                                 preferences.AutomaticSync, null,
                                 () => snap.SetAutomaticSync(!preferences.AutomaticSync)),
-                            new("setting:theme", t.Get("CommandPalette.SettingTheme"), themeLabel,
+                            new("setting:theme", settingsSection, t.Get("CommandPalette.SettingTheme"), themeLabel,
                                 "\uE790", null, themeLabel, false, null,
                                 () => snap.SetAppearance(nextAppearance)),
                         };
@@ -583,7 +682,7 @@ internal sealed partial class VaultWindow
                         foreach (var entry in matchedCommands)
                         {
                             var cmd = entry.Command;
-                            rows.Add(new($"cmd:{cmd.Id}", cmd.Title, cmd.Subtitle, cmd.Glyph, cmd.Shortcut, null, false, null, cmd.Invoke));
+                            rows.Add(new($"cmd:{cmd.Id}", commandsSection, cmd.Title, cmd.Subtitle, cmd.Glyph, cmd.Shortcut, null, false, null, cmd.Invoke));
                         }
                     }
                     else
@@ -601,7 +700,7 @@ internal sealed partial class VaultWindow
                             {
                                 var subtitle = item.UserName ?? item.OrganizationName ?? ItemType(t, item.Type);
                                 var targetItem = item;
-                                rows.Add(new($"item:{item.Id:N}", item.Name, subtitle, ItemGlyph(item.Type), null, null, false, item,
+                                rows.Add(new($"item:{item.Id:N}", itemsSection, item.Name, subtitle, ItemGlyph(item.Type), null, null, false, item,
                                     () => snap.OpenItemPopout(targetItem.Id, false)));
                             }
                         }
@@ -610,7 +709,7 @@ internal sealed partial class VaultWindow
                             foreach (var entry in matchedCommands)
                             {
                                 var cmd = entry.Command;
-                                rows.Add(new($"cmd:{cmd.Id}", cmd.Title, cmd.Subtitle, cmd.Glyph, cmd.Shortcut, null, false, null, cmd.Invoke));
+                                rows.Add(new($"cmd:{cmd.Id}", commandsSection, cmd.Title, cmd.Subtitle, cmd.Glyph, cmd.Shortcut, null, false, null, cmd.Invoke));
                             }
                         }
 
@@ -622,6 +721,12 @@ internal sealed partial class VaultWindow
                     var activeArray = rows.ToArray();
                     activeRowsRef.Current = activeArray;
                     selectedRef.Current = safeIndex;
+
+                    var selectedRow = safeIndex >= 0 ? activeArray[safeIndex]
+                        : (!string.IsNullOrWhiteSpace(query) && activeArray.Length > 0 ? activeArray[0] : null);
+                    var selectedCopyItem = selectedRow?.Item is { RequiresMasterPassword: false, CanCopyPassword: true } ci ? ci : null;
+                    quickCopySelectedRef.Current = selectedCopyItem is null ? null : () => CopyItemPassword(selectedCopyItem);
+
                     if (rowElementsRef.Current.Count > activeArray.Length)
                     {
                         var liveKeys = activeArray.Select(r => r.Key).ToHashSet(StringComparer.Ordinal);
@@ -642,9 +747,27 @@ internal sealed partial class VaultWindow
                         setQuery(value);
                         setSelectedIndex(-1);
                     }, t.Get("CommandPalette.Placeholder"))
-                        .CornerRadius(Radius)
+                        .FontSize(17)
+                        .BorderThickness(0)
+                        .VAlign(VerticalAlignment.Center)
+                        .HAlign(HorizontalAlignment.Stretch)
                         .AutomationName(t.Get("CommandPalette.Title"))
                         .Ref(inputRef)
+                        .Set(box =>
+                        {
+                            box.Background = TransparentBrush;
+                            box.Padding = new Thickness(0, 8, 8, 8);
+                            box.Resources["TextControlBackground"] = TransparentBrush;
+                            box.Resources["TextControlBackgroundPointerOver"] = TransparentBrush;
+                            box.Resources["TextControlBackgroundFocused"] = TransparentBrush;
+                            box.Resources["TextControlBorderBrush"] = TransparentBrush;
+                            box.Resources["TextControlBorderBrushPointerOver"] = TransparentBrush;
+                            box.Resources["TextControlBorderBrushFocused"] = TransparentBrush;
+                            box.Resources["TextControlElevationBorderBrush"] = TransparentBrush;
+                            box.Resources["TextControlElevationBorderBrushFocused"] = TransparentBrush;
+                            box.Resources["TextControlBorderThemeThickness"] = new Thickness(0);
+                            box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
+                        })
                         .OnMountAdd(el =>
                         {
                             if (el is not TextBox box) return;
@@ -677,41 +800,52 @@ internal sealed partial class VaultWindow
                                             list[0].Invoke();
                                         }
                                         break;
+                                    case VirtualKey.C when quickCopySelectedRef.Current is { } copySelected
+                                        && box.SelectionLength == 0
+                                        && Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+                                            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down):
+                                        args.Handled = true;
+                                        copySelected();
+                                        break;
                                     case VirtualKey.Escape:
                                         args.Handled = true;
-                                        CloseWindow();
+                                        HandleEscape();
                                         break;
                                 }
                             };
                         });
 
-                    Element PrefixChip(string symbol, string label, bool active)
-                    {
-                        var text = HStack(5,
-                            Caption(symbol).FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)
-                                .Foreground(Theme.Ref(active ? "TextOnAccentFillColorPrimaryBrush" : "AccentTextFillColorPrimaryBrush")),
-                            Caption(label)
-                                .Foreground(Theme.Ref(active ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush")));
-                        var btn = Button(text, () => TogglePrefix(symbol))
-                            .Padding(9, 3).CornerRadius(6)
-                            .AutomationName($"{symbol} {label}")
-                            .WithKey($"prefix:{symbol}:{(active ? "on" : "off")}");
-                        return active ? btn.AccentButton() : btn.SubtleButton();
-                    }
+                    Element leadingControl = hasPrefix
+                        ? ActionGlyph(t.Get("Accounts.Back"), "\uE72B", ClearQuery)
+                            .VAlign(VerticalAlignment.Center).Margin(0, 0, 8, 0)
+                        : DraggableArea(Glyph("\uE721", 16)
+                            .Foreground(Theme.SecondaryText)
+                            .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center))
+                            .Width(32).Height(32).Margin(0, 0, 8, 0).VAlign(VerticalAlignment.Center);
 
-                    var prefixBar = HStack(6,
-                        PrefixChip(">", t.Get("CommandPalette.PrefixCommands"), isCommandPrefix),
-                        hasCodes ? PrefixChip("@", t.Get("CommandPalette.PrefixCodes"), isCodesPrefix) : null,
-                        PrefixChip("/", t.Get("CommandPalette.PrefixSettings"), isSettingsPrefix));
+                    headerBar = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
+                        leadingControl.Grid(row: 0, column: 0),
+                        searchBox.Grid(row: 0, column: 1),
+                        windowControls.Grid(row: 0, column: 2))
+                        .Height(TopBarHeight).Padding(12, 0, 12, 0);
 
                     Element RenderRow(PaletteRow row, int index)
                     {
-                        var active = index == safeIndex;
+                        var isSelected = index == safeIndex;
                         Element indicator = Border(null)
                             .Width(3).Height(18).CornerRadius(1.5)
-                            .Opacity(active ? 1 : 0)
+                            .Opacity(isSelected ? 1 : 0)
                             .VAlign(VerticalAlignment.Center).Margin(0, 0, 8, 0).Grid(row: 0, column: 0);
-                        if (active) indicator = ((BorderElement)indicator).Background(Theme.Ref("AccentFillColorDefaultBrush"));
+                        if (isSelected) indicator = ((BorderElement)indicator).Background(Theme.Ref("AccentFillColorDefaultBrush"));
+
+                        var iconTile = Border(
+                            Glyph(row.Glyph, 15)
+                                .Foreground(Theme.Ref(isSelected ? "AccentTextFillColorPrimaryBrush" : "TextFillColorPrimaryBrush"))
+                                .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center))
+                            .Width(32).Height(32).CornerRadius(6)
+                            .Background(Theme.Ref("ControlFillColorDefaultBrush"))
+                            .WithBorder(Theme.Ref("ControlStrokeColorDefaultBrush"))
+                            .VAlign(VerticalAlignment.Center).Margin(0, 0, 12, 0).Grid(row: 0, column: 1);
 
                         Element? trailingButtons = null;
                         Element? rightTag = null;
@@ -747,7 +881,7 @@ internal sealed partial class VaultWindow
                         else if (!string.IsNullOrEmpty(row.Shortcut))
                         {
                             var parts = row.Shortcut.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                            rightTag = HStack(4, parts.Select(part => KeycapBadge(part, accent: false).WithKey(part)).ToArray())
+                            rightTag = HStack(4, parts.Select(part => CompactKeycap(part).WithKey(part)).ToArray())
                                 .VAlign(VerticalAlignment.Center);
                         }
 
@@ -760,11 +894,11 @@ internal sealed partial class VaultWindow
                         var mainButton = RowLabel(Button(
                             Grid(columns: [GridSize.Auto, GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
                                 indicator,
-                                Glyph(row.Glyph, 16).VAlign(VerticalAlignment.Center).Margin(0, 0, 10, 0).Grid(row: 0, column: 1),
+                                iconTile,
                                 labelStack.VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2),
                                 rightTag?.Margin(10, 0, 2, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 3)),
                             row.Invoke)
-                            .CornerRadius(Radius).Padding(8, 0).BorderThickness(0)
+                            .CornerRadius(6).Padding(6, 0).BorderThickness(0)
                             .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch)
                             .HorizontalContentAlignment(HorizontalAlignment.Stretch)
                             .VerticalContentAlignment(VerticalAlignment.Center)
@@ -778,11 +912,17 @@ internal sealed partial class VaultWindow
                         return HighlightVaultRow(
                             Border(rowGrid)
                                 .Height(PaletteRowHeight)
-                                .CornerRadius(Radius)
+                                .CornerRadius(6)
                                 .Set(border => rowElementsRef.Current[row.Key] = border),
-                            active)
+                            isSelected)
                             .WithKey(row.Key);
                     }
+
+                    static Element SectionHeading(string title, bool first) => Caption(title)
+                        .FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)
+                        .Foreground(Theme.SecondaryText)
+                        .Margin(12, first ? 6 : 12, 12, 4)
+                        .WithKey($"section:{title}");
 
                     Element? generatedBanner = generatedPreview is null ? null : Surface(
                         Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
@@ -795,38 +935,118 @@ internal sealed partial class VaultWindow
                                 ActionGlyph(t.Get("Generator.Regenerate"), "\uE72C", TriggerQuickGenerate),
                                 ActionGlyph(t.Get("Common.Copy"), "\uE8C8", () => CopyLocal(generatedPreview)),
                                 ActionGlyph(t.Get("Common.Close"), "\uE711", () => setGeneratedPreview(null)))
-                                .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)) with { ColumnSpacing = 8 }, 10);
+                                .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)) with { ColumnSpacing = 8 }, 10)
+                        .Margin(10, 8, 10, 2);
 
                     Element listArea;
                     if (isCodesPrefix && liveTotpItems is not null)
                     {
-                        listArea = liveTotpItems.Length == 0
-                            ? EmptyState("\uE916", t.Get("VerificationCodes.EmptyTitle"), t.Get("VerificationCodes.Empty")).VAlign(VerticalAlignment.Top)
-                            : FadeScrollList(VStack(4, liveTotpItems.Select(item =>
-                                VerificationCodeCard(t, session, item, CopyLocal, account,
-                                    open: () => snap.OpenItemPopout(item.Id, false)).WithKey($"totp:{item.Id:N}")).ToArray())
-                                .Padding(0, 0, 8, 0)).WithKey("palette-codes-scroll");
+                        if (liveTotpItems.Length == 0)
+                        {
+                            listArea = EmptyState("\uE916", t.Get("VerificationCodes.EmptyTitle"), t.Get("VerificationCodes.Empty"))
+                                .VAlign(VerticalAlignment.Center).Padding(16);
+                        }
+                        else
+                        {
+                            var codeElements = new List<Element>(liveTotpItems.Length + 1)
+                            {
+                                SectionHeading(t.Get("Settings.VerificationCodes"), first: true),
+                            };
+                            foreach (var item in liveTotpItems)
+                            {
+                                codeElements.Add(VerificationCodeCard(t, session, item, CopyLocal, account,
+                                    open: () => snap.OpenItemPopout(item.Id, false)).WithKey($"totp:{item.Id:N}"));
+                            }
+                            listArea = FadeScrollList(VStack(4, codeElements.ToArray())
+                                .Padding(8, 2, 12, 8)).WithKey("palette-codes-scroll");
+                        }
+                    }
+                    else if (rows.Count == 0)
+                    {
+                        listArea = VStack(6,
+                            Glyph("\uE721", 22).Foreground(Theme.SecondaryText).HAlign(HorizontalAlignment.Center),
+                            Description(t.Get("CommandPalette.NoResults")).HAlign(HorizontalAlignment.Center))
+                            .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center).Padding(24);
                     }
                     else
                     {
-                        listArea = rows.Count == 0
-                            ? Surface(Description(t.Get("CommandPalette.NoResults")).HAlign(HorizontalAlignment.Center), 16)
-                            : FadeScrollList(VStack(3, rows.Select(RenderRow).ToArray())
-                                .Padding(0, 0, 8, 0)).WithKey("palette-rows-scroll");
+                        var grouped = new List<Element>(rows.Count + 4);
+                        string? lastSection = null;
+                        for (var i = 0; i < rows.Count; i++)
+                        {
+                            var row = rows[i];
+                            if (!string.Equals(lastSection, row.Section, StringComparison.Ordinal))
+                            {
+                                grouped.Add(SectionHeading(row.Section, first: lastSection is null));
+                                lastSection = row.Section;
+                            }
+                            grouped.Add(RenderRow(row, i));
+                        }
+                        listArea = FadeScrollList(VStack(2, grouped.ToArray())
+                            .Padding(8, 2, 12, 8)).WithKey("palette-rows-scroll");
                     }
 
-                    mainContent = Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Auto, GridSize.Auto, GridSize.Star(), GridSize.Auto],
-                        searchBox.Grid(row: 0, column: 0),
-                        prefixBar.Margin(0, 6, 0, 0).Grid(row: 1, column: 0),
-                        generatedBanner?.Margin(0, 8, 0, 0).Grid(row: 2, column: 0),
-                        listArea.Margin(0, 8, 0, 8).Grid(row: 3, column: 0),
-                        Caption(t.Get("CommandPalette.FooterHintPrefixes")).Foreground(Theme.SecondaryText).Grid(row: 4, column: 0))
-                        .Padding(14, 4, 14, 12);
+                    bodyArea = Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
+                        generatedBanner?.Grid(row: 0, column: 0),
+                        listArea.Grid(row: 1, column: 0));
+
+                    Element FooterModePill(string symbol, string label, bool isActive)
+                    {
+                        var content = HStack(4,
+                            Caption(symbol).FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)
+                                .Foreground(Theme.Ref(isActive ? "TextOnAccentFillColorPrimaryBrush" : "AccentTextFillColorPrimaryBrush")),
+                            Caption(label)
+                                .Foreground(Theme.Ref(isActive ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush")));
+                        var btn = Button(content, () => TogglePrefix(symbol))
+                            .Height(26).Padding(8, 0).CornerRadius(5)
+                            .AutomationName($"{symbol} {label}")
+                            .WithKey($"fprefix:{symbol}:{(isActive ? "on" : "off")}");
+                        return isActive ? btn.AccentButton() : btn.SubtleButton();
+                    }
+
+                    var primaryLabel = selectedRow?.Item is not null
+                        ? t.Get("CommandPalette.ActionOpen")
+                        : t.Get("CommandPalette.ActionRun");
+                    Action? primaryInvoke = selectedRow is not null ? selectedRow.Invoke : null;
+
+                    var rightFooter = new List<Element>(5);
+                    if (selectedCopyItem is not null)
+                    {
+                        rightFooter.Add(FooterAction(t.Get("Vault.CopyPassword"), ["Ctrl", "C"], () => CopyItemPassword(selectedCopyItem))
+                            .WithKey("footer-copy-pwd"));
+                        rightFooter.Add(FooterDivider().WithKey("footer-div-copy"));
+                    }
+                    rightFooter.Add(FooterAction(primaryLabel, ["↵"], primaryInvoke, enabled: primaryInvoke is not null)
+                        .WithKey("footer-primary"));
+                    rightFooter.Add(FooterDivider().WithKey("footer-div-close"));
+                    rightFooter.Add(FooterAction(hasPrefix ? t.Get("Accounts.Back") : t.Get("Common.Close"), ["Esc"], HandleEscape)
+                        .WithKey("footer-esc"));
+
+                    footerBar = Border(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
+                        HStack(4,
+                            DraggableArea(Image(Logo).Width(16).Height(16).AccessibilityHidden().VAlign(VerticalAlignment.Center))
+                                .Padding(0, 0, 4, 0).VAlign(VerticalAlignment.Center),
+                            FooterDivider(),
+                            FooterModePill(">", t.Get("CommandPalette.PrefixCommands"), isCommandPrefix),
+                            hasCodes ? FooterModePill("@", t.Get("CommandPalette.PrefixCodes"), isCodesPrefix) : null,
+                            FooterModePill("/", t.Get("CommandPalette.PrefixSettings"), isSettingsPrefix))
+                            .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                        DraggableArea(null).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 1),
+                        HStack(4, rightFooter.ToArray()).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2)))
+                        .Height(FooterBarHeight).Padding(12, 0, 8, 0)
+                        .Background(Theme.Ref(footerSurfaceBrush));
                 }
             }
 
+            var shell = Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Auto],
+                headerBar.Grid(row: 0, column: 0).WithKey("palette-header"),
+                Hairline().Grid(row: 1, column: 0).WithKey("palette-top-divider"),
+                bodyArea.Grid(row: 2, column: 0).WithKey("palette-body"),
+                Hairline().Grid(row: 3, column: 0).WithKey("palette-bottom-divider"),
+                footerBar.Grid(row: 4, column: 0).WithKey("palette-footer"));
+
             var paletteContent = Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
-                mainContent.Grid(row: 0, column: 0).WithKey("palette-body"),
+                shell.Grid(row: 0, column: 0),
                 notice is null ? null : Border((InfoBar(message: notice.Value.Message).Closed(() => setNotice(null)) with
                     { IsOpen = true, IsClosable = true, Severity = notice.Value.Severity })
                     .CornerRadius(Radius)
@@ -837,17 +1057,14 @@ internal sealed partial class VaultWindow
                     }))
                     .CornerRadius(Radius).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"))
                     .MaxWidth(420).HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Bottom)
-                    .Margin(14).Grid(row: 0, column: 0).WithKey($"palette-notice:{notice.Value.Id}"));
+                    .Margin(12, 12, 12, FooterBarHeight + 10).Grid(row: 0, column: 0).WithKey($"palette-notice:{notice.Value.Id}"));
 
-            var unlockedNow = snap.Unlocked && snap.Session is { IsUnlocked: true } unlockedSession && resolvedVault is not null;
+            var unlockedNow = snap.Unlocked && snap.Session is { IsUnlocked: true } && resolvedVault is not null;
             var canNewLogin = unlockedNow && !snap.Busy
                 && (snap.Session!.CanWriteLegacyActions || snap.Session.CanCreatePersonalBlobItems
                     || resolvedVault!.Collections.Any(folder => folder.CanAddItems));
 
-            var root = Border(Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
-                titleBar.Grid(row: 0, column: 0).WithKey("palette-titlebar"),
-                ZoomViewport(paletteContent, preferences.ZoomPercent / 100d)
-                    .Grid(row: 1, column: 0).WithKey("palette-content")))
+            var root = Border(ZoomViewport(paletteContent, preferences.ZoomPercent / 100d).WithKey("palette-content"))
                 .RequestedTheme(preferences.Theme)
                 .Set(control => DesktopAccelerators.Update(control,
                 [
@@ -879,4 +1096,51 @@ internal sealed partial class VaultWindow
     }
 
     private sealed record PaletteCommand(string Id, string Title, string? Subtitle, string Glyph, string? Shortcut, Action Invoke);
+}
+
+internal static partial class CommandPaletteWindowDrag
+{
+    private const uint WmNcLButtonDown = 0x00A1;
+    private const nuint HtCaption = 2;
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<UIElement, DragBinding> Bindings = new();
+
+    public static void Attach(UIElement element, nint hwnd)
+    {
+        if (hwnd == 0) return;
+        if (Bindings.TryGetValue(element, out var existing))
+        {
+            existing.Hwnd = hwnd;
+            return;
+        }
+        var binding = new DragBinding { Hwnd = hwnd };
+        Bindings.Add(element, binding);
+        element.PointerPressed += (_, args) =>
+        {
+            try
+            {
+                if (binding.Hwnd == 0) return;
+                var point = args.GetCurrentPoint(element);
+                if (!point.Properties.IsLeftButtonPressed) return;
+                args.Handled = true;
+                _ = ReleaseCapture();
+                _ = SendMessage(binding.Hwnd, WmNcLButtonDown, HtCaption, 0);
+            }
+            catch (Exception error)
+            {
+                CrashGuard.Record(error, "CommandPaletteWindowDrag");
+            }
+        };
+    }
+
+    private sealed class DragBinding
+    {
+        public nint Hwnd;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ReleaseCapture();
+
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static partial nint SendMessage(nint hwnd, uint message, nuint wparam, nint lparam);
 }

@@ -3526,4 +3526,8 @@
   <data name="Settings.OpenDataFolder" xml:space="preserve"><value>Open diagnostics folder</value></data>
   <data name="Settings.ClearCrashLog" xml:space="preserve"><value>Clear crash log</value></data>
   <data name="Settings.CrashLogPrivacyHint" xml:space="preserve"><value>Crash logs record only error types and stack frames—never passwords, keys, or vault data.</value></data>
+  <data name="CommandPalette.SectionItems" xml:space="preserve"><value>Items</value></data>
+  <data name="CommandPalette.SectionCommands" xml:space="preserve"><value>Commands</value></data>
+  <data name="CommandPalette.ActionOpen" xml:space="preserve"><value>Open</value></data>
+  <data name="CommandPalette.ActionRun" xml:space="preserve"><value>Run</value></data>
 </root>

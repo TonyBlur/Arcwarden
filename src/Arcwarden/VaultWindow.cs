@@ -1854,15 +1854,15 @@ internal sealed partial class VaultWindow : Component
                 return;
             }
             PublishAuxSnapshot();
-            var paletteWidth = _preferences.CommandPaletteWindowWidth ?? 580;
-            var paletteHeight = _preferences.CommandPaletteWindowHeight ?? 540;
+            var paletteWidth = _preferences.CommandPaletteWindowWidth ?? 640;
+            var paletteHeight = _preferences.CommandPaletteWindowHeight ?? 480;
             var palette = ReactorApp.OpenWindow(new WindowSpec
             {
                 Title = t.Get("CommandPalette.Title"),
                 Width = paletteWidth,
                 Height = paletteHeight,
-                MinWidth = 440,
-                MinHeight = 380,
+                MinWidth = 480,
+                MinHeight = 360,
                 StartPosition = WindowStartPosition.CenterOnCurrent,
                 CornerStyle = WindowCornerStyle.Rounded,
                 Level = _preferences.CommandPaletteAlwaysOnTop ? WindowLevel.AlwaysOnTop : WindowLevel.Normal,
@@ -1874,8 +1874,10 @@ internal sealed partial class VaultWindow : Component
             }, () => new CommandPaletteWindow(_auxWindows, paletteWidth, paletteHeight));
             if (palette.AppWindow.Presenter is OverlappedPresenter palettePresenter)
             {
+                palettePresenter.SetBorderAndTitleBar(true, false);
                 palettePresenter.IsMinimizable = false;
                 palettePresenter.IsMaximizable = false;
+                palettePresenter.IsResizable = true;
             }
             _auxWindows.TrackPaletteWindow(palette);
             ForegroundWindowHelper.ForceActivate(palette.NativeWindow, _preferences.CommandPaletteAlwaysOnTop);

@@ -3486,4 +3486,8 @@
   <data name="Settings.OpenDataFolder" xml:space="preserve"><value>打开诊断目录</value></data>
   <data name="Settings.ClearCrashLog" xml:space="preserve"><value>清除崩溃日志</value></data>
   <data name="Settings.CrashLogPrivacyHint" xml:space="preserve"><value>崩溃日志仅记录错误类型与调用栈，不包含任何密码、密钥或密码库数据。</value></data>
+  <data name="CommandPalette.SectionItems" xml:space="preserve"><value>密码项</value></data>
+  <data name="CommandPalette.SectionCommands" xml:space="preserve"><value>快捷指令</value></data>
+  <data name="CommandPalette.ActionOpen" xml:space="preserve"><value>打开</value></data>
+  <data name="CommandPalette.ActionRun" xml:space="preserve"><value>执行</value></data>
 </root>
