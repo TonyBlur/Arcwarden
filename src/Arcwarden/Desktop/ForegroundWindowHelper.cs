@@ -20,6 +20,15 @@ internal static partial class ForegroundWindowHelper
 
     public static void AllowForegroundActivation() => _ = AllowSetForegroundWindow(AsfwAny);
 
+    public static void SetAlwaysOnTop(Window window, bool alwaysOnTop)
+    {
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+        if (hwnd == 0) return;
+        const uint SwpNoActivate = 0x0010;
+        _ = SetWindowPos(hwnd, alwaysOnTop ? HwndTopMost : HwndNoTopMost, 0, 0, 0, 0,
+            SwpNoMove | SwpNoSize | SwpNoActivate);
+    }
+
     public static void ForceActivate(Window window, bool keepAlwaysOnTop = false)
     {
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);

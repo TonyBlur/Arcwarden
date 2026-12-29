@@ -281,12 +281,19 @@ internal sealed partial class VaultWindow
                 if (window?.AppWindow.Presenter is OverlappedPresenter presenter)
                 {
                     presenter.SetBorderAndTitleBar(true, false);
-                    presenter.IsAlwaysOnTop = alwaysOnTop;
                     presenter.IsMinimizable = false;
                     presenter.IsMaximizable = false;
                     presenter.IsResizable = true;
                 }
-            }, alwaysOnTop, window ?? (object)"no-window");
+            }, window ?? (object)"no-window");
+
+            UseEffect(() =>
+            {
+                if (window is null) return;
+                if (window.AppWindow.Presenter is OverlappedPresenter presenter)
+                    presenter.IsAlwaysOnTop = alwaysOnTop;
+                ForegroundWindowHelper.SetAlwaysOnTop(window.NativeWindow, alwaysOnTop);
+            }, alwaysOnTop, standby, window ?? (object)"no-window");
 
             void NotifyLocal(string message, InfoBarSeverity severity = InfoBarSeverity.Informational)
             {
@@ -339,14 +346,7 @@ internal sealed partial class VaultWindow
 
             var t = snap.Text;
             var preferences = snap.Preferences;
-            var windowHandle = window is null ? nint.Zero : WinRT.Interop.WindowNative.GetWindowHandle(window.NativeWindow);
-
-            Element DraggableArea(Element? child) => Border(child)
-                .Set(border =>
-                {
-                    border.Background = TransparentBrush;
-                    CommandPaletteWindowDrag.Attach(border, windowHandle);
-                });
+            var appWindow = window?.AppWindow;
 
             void CopyLocal(string value)
             {
@@ -394,16 +394,23 @@ internal sealed partial class VaultWindow
                 .VAlign(VerticalAlignment.Center)
                 .Background(Theme.Ref("DividerStrokeColorDefaultBrush"));
 
-            static Element CompactKeycap(string label) => Border(
-                Caption(label)
-                    .FontSize(11)
-                    .FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)
-                    .Foreground(Theme.SecondaryText)
-                    .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center))
-                .MinWidth(22).Height(20).Padding(6, 0).CornerRadius(4)
-                .Background(Theme.Ref("ControlFillColorDefaultBrush"))
-                .WithBorder(Theme.Ref("ControlStrokeColorDefaultBrush"))
-                .VAlign(VerticalAlignment.Center);
+            static Element CompactKeycap(string label)
+            {
+                Element content = label == "Return"
+                    ? Glyph("\uE751", 11)
+                        .Foreground(Theme.SecondaryText)
+                        .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center)
+                    : Caption(label)
+                        .FontSize(11)
+                        .FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)
+                        .Foreground(Theme.SecondaryText)
+                        .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center);
+                return Border(content)
+                    .MinWidth(22).Height(20).Padding(6, 0).CornerRadius(4)
+                    .Background(Theme.Ref("ControlFillColorDefaultBrush"))
+                    .WithBorder(Theme.Ref("ControlStrokeColorDefaultBrush"))
+                    .VAlign(VerticalAlignment.Center);
+            }
 
             static Element FooterAction(string label, string[] keys, Action? invoke, bool enabled = true)
             {
@@ -456,14 +463,18 @@ internal sealed partial class VaultWindow
                     CloseWindow();
                 }
 
-                headerBar = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
-                    DraggableArea(HStack(10,
+                headerBar = Border(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
+                    HStack(10,
                         Image(Logo).Width(20).Height(20).AccessibilityHidden().VAlign(VerticalAlignment.Center),
                         BodyStrong(t.Get("CommandPalette.Title")).FontSize(15).VAlign(VerticalAlignment.Center))
-                        .VAlign(VerticalAlignment.Center))
-                        .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 0),
-                    windowControls.Grid(row: 0, column: 1))
-                    .Height(TopBarHeight).Padding(16, 0, 12, 0);
+                        .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                    windowControls.Grid(row: 0, column: 1)))
+                    .Height(TopBarHeight).Padding(16, 0, 12, 0)
+                    .Set(border =>
+                    {
+                        border.Background = TransparentBrush;
+                        CommandPaletteWindowDrag.Attach(border, appWindow);
+                    });
 
                 bodyArea = VStack(16,
                     EmptyState("\uE72E", t.Get("CommandPalette.LockedTitle"), subtitle),
@@ -471,19 +482,19 @@ internal sealed partial class VaultWindow
                         .AccentButton().HAlign(HorizontalAlignment.Center))
                     .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center).Padding(24);
 
-                footerBar = Border(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
+                footerBar = Border(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
                     HStack(8,
                         Image(Logo).Width(16).Height(16).AccessibilityHidden().VAlign(VerticalAlignment.Center),
                         Caption(t.Get("CommandPalette.LockedTitle")).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center))
-                        .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
-                    DraggableArea(null).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 1),
+                        .HAlign(HorizontalAlignment.Left).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                     HStack(6,
-                        FooterAction(t.Get("Unlock.UnlockVault"), ["↵"], UnlockNow),
+                        FooterAction(t.Get("Unlock.UnlockVault"), ["Return"], UnlockNow),
                         FooterDivider(),
                         FooterAction(t.Get("Common.Close"), ["Esc"], CloseWindow))
-                        .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2)))
+                        .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)))
                     .Height(FooterBarHeight).Padding(14, 0, 10, 0)
-                    .Background(Theme.Ref(footerSurfaceBrush));
+                    .Background(Theme.Ref(footerSurfaceBrush))
+                    .Set(border => CommandPaletteWindowDrag.Attach(border, appWindow));
             }
             else
             {
@@ -548,31 +559,35 @@ internal sealed partial class VaultWindow
                             () => hub.Current is { Unlocked: true }, session.GeneratorPolicy))
                         with { Copy = CopyLocal, Notify = NotifyLocal, ScrollPosition = null };
 
-                    headerBar = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
+                    headerBar = Border(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
                         ActionGlyph(t.Get("Accounts.Back"), "\uE72B", GoBackToSearch)
                             .VAlign(VerticalAlignment.Center).Margin(0, 0, 8, 0).Grid(row: 0, column: 0),
-                        DraggableArea(HStack(8,
+                        HStack(8,
                             Glyph("\uE72C", 16).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center),
                             BodyStrong(t.Get("Generator.Generator")).FontSize(16).VAlign(VerticalAlignment.Center))
-                            .VAlign(VerticalAlignment.Center))
-                            .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 1),
-                        windowControls.Grid(row: 0, column: 2))
-                        .Height(TopBarHeight).Padding(12, 0, 12, 0);
+                            .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
+                        windowControls.Grid(row: 0, column: 2)))
+                        .Height(TopBarHeight).Padding(12, 0, 12, 0)
+                        .Set(border =>
+                        {
+                            border.Background = TransparentBrush;
+                            CommandPaletteWindowDrag.Attach(border, appWindow);
+                        });
 
                     bodyArea = new ComponentElement(typeof(GeneratorPage), generatorProps)
                         .WithKey($"palette-gen:{session.AccountId:N}");
 
-                    footerBar = Border(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
+                    footerBar = Border(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
                         HStack(8,
                             Image(Logo).Width(16).Height(16).AccessibilityHidden().VAlign(VerticalAlignment.Center),
                             Caption(t.Get("Generator.Generator")).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center))
-                            .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
-                        DraggableArea(null).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 1),
+                            .HAlign(HorizontalAlignment.Left).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                         HStack(6,
                             FooterAction(t.Get("Accounts.Back"), ["Esc"], GoBackToSearch))
-                            .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2)))
+                            .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)))
                         .Height(FooterBarHeight).Padding(14, 0, 10, 0)
-                        .Background(Theme.Ref(footerSurfaceBrush));
+                        .Background(Theme.Ref(footerSurfaceBrush))
+                        .Set(border => CommandPaletteWindowDrag.Attach(border, appWindow));
                 }
                 else
                 {
@@ -818,16 +833,21 @@ internal sealed partial class VaultWindow
                     Element leadingControl = hasPrefix
                         ? ActionGlyph(t.Get("Accounts.Back"), "\uE72B", ClearQuery)
                             .VAlign(VerticalAlignment.Center).Margin(0, 0, 8, 0)
-                        : DraggableArea(Glyph("\uE721", 16)
+                        : Border(Glyph("\uE721", 16)
                             .Foreground(Theme.SecondaryText)
                             .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center))
                             .Width(32).Height(32).Margin(0, 0, 8, 0).VAlign(VerticalAlignment.Center);
 
-                    headerBar = Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
+                    headerBar = Border(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
                         leadingControl.Grid(row: 0, column: 0),
                         searchBox.Grid(row: 0, column: 1),
-                        windowControls.Grid(row: 0, column: 2))
-                        .Height(TopBarHeight).Padding(12, 0, 12, 0);
+                        windowControls.Grid(row: 0, column: 2)))
+                        .Height(TopBarHeight).Padding(12, 0, 12, 0)
+                        .Set(border =>
+                        {
+                            border.Background = TransparentBrush;
+                            CommandPaletteWindowDrag.Attach(border, appWindow);
+                        });
 
                     Element RenderRow(PaletteRow row, int index)
                     {
@@ -1016,25 +1036,25 @@ internal sealed partial class VaultWindow
                             .WithKey("footer-copy-pwd"));
                         rightFooter.Add(FooterDivider().WithKey("footer-div-copy"));
                     }
-                    rightFooter.Add(FooterAction(primaryLabel, ["↵"], primaryInvoke, enabled: primaryInvoke is not null)
+                    rightFooter.Add(FooterAction(primaryLabel, ["Return"], primaryInvoke, enabled: primaryInvoke is not null)
                         .WithKey("footer-primary"));
                     rightFooter.Add(FooterDivider().WithKey("footer-div-close"));
                     rightFooter.Add(FooterAction(hasPrefix ? t.Get("Accounts.Back") : t.Get("Common.Close"), ["Esc"], HandleEscape)
                         .WithKey("footer-esc"));
 
-                    footerBar = Border(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
+                    footerBar = Border(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
                         HStack(4,
-                            DraggableArea(Image(Logo).Width(16).Height(16).AccessibilityHidden().VAlign(VerticalAlignment.Center))
+                            Border(Image(Logo).Width(16).Height(16).AccessibilityHidden().VAlign(VerticalAlignment.Center))
                                 .Padding(0, 0, 4, 0).VAlign(VerticalAlignment.Center),
                             FooterDivider(),
                             FooterModePill(">", t.Get("CommandPalette.PrefixCommands"), isCommandPrefix),
                             hasCodes ? FooterModePill("@", t.Get("CommandPalette.PrefixCodes"), isCodesPrefix) : null,
                             FooterModePill("/", t.Get("CommandPalette.PrefixSettings"), isSettingsPrefix))
-                            .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
-                        DraggableArea(null).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 1),
-                        HStack(4, rightFooter.ToArray()).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2)))
+                            .HAlign(HorizontalAlignment.Left).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                        HStack(4, rightFooter.ToArray()).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)))
                         .Height(FooterBarHeight).Padding(12, 0, 8, 0)
-                        .Background(Theme.Ref(footerSurfaceBrush));
+                        .Background(Theme.Ref(footerSurfaceBrush))
+                        .Set(border => CommandPaletteWindowDrag.Attach(border, appWindow));
                 }
             }
 
@@ -1100,47 +1120,107 @@ internal sealed partial class VaultWindow
 
 internal static partial class CommandPaletteWindowDrag
 {
-    private const uint WmNcLButtonDown = 0x00A1;
-    private const nuint HtCaption = 2;
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<UIElement, DragBinding> Bindings = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<UIElement, DragState> States = new();
 
-    public static void Attach(UIElement element, nint hwnd)
+    public static void Attach(UIElement element, AppWindow? appWindow)
     {
-        if (hwnd == 0) return;
-        if (Bindings.TryGetValue(element, out var existing))
+        if (appWindow is null) return;
+        if (States.TryGetValue(element, out var existing))
         {
-            existing.Hwnd = hwnd;
+            existing.AppWindow = appWindow;
             return;
         }
-        var binding = new DragBinding { Hwnd = hwnd };
-        Bindings.Add(element, binding);
+        var state = new DragState { AppWindow = appWindow };
+        States.Add(element, state);
+
         element.PointerPressed += (_, args) =>
         {
             try
             {
-                if (binding.Hwnd == 0) return;
                 var point = args.GetCurrentPoint(element);
-                if (!point.Properties.IsLeftButtonPressed) return;
+                if (!point.Properties.IsLeftButtonPressed
+                    && args.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Touch)
+                    return;
+                if (!GetCursorPos(out var cursor)) return;
+                if (!element.CapturePointer(args.Pointer)) return;
+                state.Dragging = true;
+                state.PointerId = args.Pointer.PointerId;
+                state.StartCursor = cursor;
+                state.StartWindow = state.AppWindow.Position;
                 args.Handled = true;
-                _ = ReleaseCapture();
-                _ = SendMessage(binding.Hwnd, WmNcLButtonDown, HtCaption, 0);
             }
             catch (Exception error)
             {
-                CrashGuard.Record(error, "CommandPaletteWindowDrag");
+                state.Dragging = false;
+                CrashGuard.Record(error, "CommandPaletteWindowDrag.Pressed");
             }
         };
+
+        element.PointerMoved += (_, args) =>
+        {
+            if (!state.Dragging || args.Pointer.PointerId != state.PointerId) return;
+            try
+            {
+                var point = args.GetCurrentPoint(element);
+                if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
+                    && !point.Properties.IsLeftButtonPressed)
+                {
+                    EndDrag(element, state, args.Pointer);
+                    return;
+                }
+                if (!GetCursorPos(out var cursor)) return;
+                var nextX = state.StartWindow.X + (cursor.X - state.StartCursor.X);
+                var nextY = state.StartWindow.Y + (cursor.Y - state.StartCursor.Y);
+                state.AppWindow.Move(new Windows.Graphics.PointInt32(nextX, nextY));
+                args.Handled = true;
+            }
+            catch (Exception error)
+            {
+                state.Dragging = false;
+                CrashGuard.Record(error, "CommandPaletteWindowDrag.Moved");
+            }
+        };
+
+        element.PointerReleased += (_, args) =>
+        {
+            if (!state.Dragging || args.Pointer.PointerId != state.PointerId) return;
+            EndDrag(element, state, args.Pointer);
+            args.Handled = true;
+        };
+
+        element.PointerCanceled += (_, args) =>
+        {
+            if (state.Dragging && args.Pointer.PointerId == state.PointerId)
+                EndDrag(element, state, args.Pointer);
+        };
+
+        element.PointerCaptureLost += (_, _) => state.Dragging = false;
     }
 
-    private sealed class DragBinding
+    private static void EndDrag(UIElement element, DragState state, Microsoft.UI.Xaml.Input.Pointer pointer)
     {
-        public nint Hwnd;
+        state.Dragging = false;
+        try { element.ReleasePointerCapture(pointer); }
+        catch (Exception error) when (error is InvalidOperationException or COMException) { }
+    }
+
+    private sealed class DragState
+    {
+        public required AppWindow AppWindow;
+        public bool Dragging;
+        public uint PointerId;
+        public ScreenPoint StartCursor;
+        public Windows.Graphics.PointInt32 StartWindow;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScreenPoint
+    {
+        public int X;
+        public int Y;
     }
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool ReleaseCapture();
-
-    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
-    private static partial nint SendMessage(nint hwnd, uint message, nuint wparam, nint lparam);
+    private static partial bool GetCursorPos(out ScreenPoint point);
 }

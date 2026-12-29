@@ -2486,6 +2486,40 @@ internal sealed partial class VaultWindow : Component
             return CancelTrayReclaim;
         }, trayViewReleased);
 
+        async Task<string?> GenerateQuickPasswordAsync()
+        {
+            if (session is not { IsUnlocked: true } activeSession) return null;
+            var expectedEpoch = _securityEpoch;
+            GeneratorOptions preferred = GeneratorOptions.Default;
+            try
+            {
+                if (await _generatorOptions.LoadAsync(activeSession, CancellationToken.None) is { } saved)
+                    preferred = saved;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException
+                or FormatException or System.Text.Json.JsonException or BitwardenException)
+            { }
+
+            if (_securityEpoch != expectedEpoch || !ReferenceEquals(session, activeSession) || !activeSession.IsUnlocked)
+                return null;
+
+            var policy = activeSession.GeneratorPolicy;
+            var options = policy.Apply(preferred);
+            var mode = policy.ModeFor(options.PasswordTab);
+            if (!policy.SupportsMode(mode) || (mode == 0 && options.PasswordLength > GeneratorOptions.MaximumPasswordLength))
+                return null;
+
+            var generated = mode == 1
+                ? CredentialGenerator.Passphrase(EffWords.Value, options, options.Separator)
+                : CredentialGenerator.Password(options);
+            _generatorHistory.Add(generated);
+            CopyField(generated);
+            return generated;
+        }
+
+        // Keep Command Palette & pop-out windows synchronized even when the main window is hidden in tray standby.
+        if (_auxWindows.HasOpenWindows) PublishAuxSnapshot();
+
         if (trayViewReleased)
             return Border(null).WithKey("tray-standby").Backdrop(BackdropKind.None)
                 .Background(Theme.Ref("SolidBackgroundFillColorBaseBrush")).RequestedTheme(preferences.Theme);
@@ -2531,39 +2565,6 @@ internal sealed partial class VaultWindow : Component
             _sitePasskeyDiscovery?.Signal();
             await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:passkeys-advancedoptions"));
         });
-
-        async Task<string?> GenerateQuickPasswordAsync()
-        {
-            if (session is not { IsUnlocked: true } activeSession) return null;
-            var expectedEpoch = _securityEpoch;
-            GeneratorOptions preferred = GeneratorOptions.Default;
-            try
-            {
-                if (await _generatorOptions.LoadAsync(activeSession, CancellationToken.None) is { } saved)
-                    preferred = saved;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException
-                or FormatException or System.Text.Json.JsonException or BitwardenException)
-            { }
-
-            if (_securityEpoch != expectedEpoch || !ReferenceEquals(session, activeSession) || !activeSession.IsUnlocked)
-                return null;
-
-            var policy = activeSession.GeneratorPolicy;
-            var options = policy.Apply(preferred);
-            var mode = policy.ModeFor(options.PasswordTab);
-            if (!policy.SupportsMode(mode) || (mode == 0 && options.PasswordLength > GeneratorOptions.MaximumPasswordLength))
-                return null;
-
-            var generated = mode == 1
-                ? CredentialGenerator.Passphrase(EffWords.Value, options, options.Separator)
-                : CredentialGenerator.Password(options);
-            _generatorHistory.Add(generated);
-            CopyField(generated);
-            return generated;
-        }
-
-        if (_auxWindows.HasOpenWindows) PublishAuxSnapshot();
 
         Element content = contentPage switch
         {
