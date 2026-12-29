@@ -400,7 +400,7 @@ internal sealed partial class VaultWindow
                 draft.ExpiresAt is { } expiry ? Description(t.Format("Send.ExpiresAt", expiry.ToLocalTime())) : null,
                 Description(t.Format("Send.PolicyAudience", AudienceLabel(draft.Audience))).TextWrapping(),
                 string.IsNullOrWhiteSpace(draft.Recipients) ? null : Description(draft.Recipients).TextWrapping(),
-                string.IsNullOrWhiteSpace(draft.PrivateNote) ? null : Expander(t.Get("Send.PrivateNote"), Description(draft.PrivateNote).TextWrapping()),
+                string.IsNullOrWhiteSpace(draft.PrivateNote) ? null : Expander(t.Get("Send.PrivateNote"), Description(draft.PrivateNote).TextWrapping()).WholeCardHover(),
                 Button(t.Get("Common.Close"), RequestCloseEditor).AutomationName(t.Get("Common.Close")).CornerRadius(Radius)));
 
             var form = !creating || offline && editing is null ? null : readOnly && editing is { } viewed ? ViewSend(viewed) : Surface(VStack(12,
@@ -505,7 +505,7 @@ internal sealed partial class VaultWindow
                     date is null ? null : Description(t.Format("Send.DeletesAt", date)),
                     entry.ExpiresAt is not { } expiry ? null : Description(t.Format("Send.ExpiresAt", expiry.ToLocalTime())),
                     string.IsNullOrWhiteSpace(entry.PrivateNote) ? null :
-                        Expander(t.Get("Send.PrivateNote"), Description(entry.PrivateNote)).CornerRadius(Radius));
+                        Expander(t.Get("Send.PrivateNote"), Description(entry.PrivateNote)).WholeCardHover().CornerRadius(Radius));
                 var view = offline || !canEdit;
                 var copyLink = IconButton(t.Get("Sharing.CopyLink"), "\uE8C8", () => _ = Run(token => Copy(entry.Id, token)))
                     .IsEnabled(!busy && !entry.Inactive && canEdit);

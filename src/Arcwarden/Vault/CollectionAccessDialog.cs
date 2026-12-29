@@ -176,7 +176,7 @@ internal sealed partial class VaultWindow
                     Expander(t.Get("CollectionAccess.SelectedFolders"),
                         LazyVStack(p.Folders, folder => folder.Id.ToString("N"), (folder, _) =>
                             Body(folder.Name).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(folder.Name).Margin(0, 2))
-                            .Height(Math.Min(128, p.Folders.Length * 24))))
+                            .Height(Math.Min(128, p.Folders.Length * 24))).WholeCardHover())
                 : BodyStrong(p.Folders[0].Name).TextWrapping();
             Element content = VStack(12,
                 heading,

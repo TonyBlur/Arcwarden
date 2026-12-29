@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Media;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Arcwarden;
@@ -143,4 +144,120 @@ internal static class UiStyle
             <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
         </Style>
         """));
+
+    internal static ExpanderElement WholeCardHover(this ExpanderElement element) =>
+        element.Set(ExpanderCardHover.Attach);
+}
+
+internal static class ExpanderCardHover
+{
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Expander, State> Attached = new();
+    private static SolidColorBrush? _transparent;
+    private static SolidColorBrush Transparent => _transparent ??= new(Microsoft.UI.Colors.Transparent);
+
+    public static void Attach(Expander expander)
+    {
+        if (Attached.TryGetValue(expander, out _)) return;
+        var state = new State();
+        Attached.Add(expander, state);
+
+        // Suppress the separate right-side chevron box highlight so the entire header card highlights cleanly.
+        expander.Resources["ExpanderChevronBackground"] = Transparent;
+        expander.Resources["ExpanderChevronBackgroundPointerOver"] = Transparent;
+        expander.Resources["ExpanderChevronBackgroundPressed"] = Transparent;
+        expander.Resources["ExpanderChevronBorderBrush"] = Transparent;
+        expander.Resources["ExpanderChevronBorderBrushPointerOver"] = Transparent;
+        expander.Resources["ExpanderChevronBorderBrushPressed"] = Transparent;
+
+        void TryBind()
+        {
+            if (state.Header is not null) return;
+            var header = FindHeaderButton(expander);
+            if (header is null) return;
+            state.Header = header;
+
+            void Apply()
+            {
+                if (state.Pressed)
+                    header.Background = ResolveBrush(header, "ControlFillColorTertiaryBrush");
+                else if (state.Hovered)
+                    header.Background = ResolveBrush(header, "ControlFillColorSecondaryBrush");
+                else
+                    header.ClearValue(Control.BackgroundProperty);
+            }
+
+            header.PointerEntered += (_, args) =>
+            {
+                if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch) return;
+                state.Hovered = true;
+                Apply();
+            };
+            header.PointerExited += (_, _) =>
+            {
+                state.Hovered = false;
+                state.Pressed = false;
+                Apply();
+            };
+            header.PointerPressed += (_, args) =>
+            {
+                if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch)
+                    state.Hovered = false;
+                state.Pressed = true;
+                Apply();
+            };
+            header.PointerReleased += (_, _) =>
+            {
+                state.Pressed = false;
+                Apply();
+            };
+            header.PointerCaptureLost += (_, _) =>
+            {
+                state.Pressed = false;
+                Apply();
+            };
+            header.ActualThemeChanged += (_, _) =>
+            {
+                if (state.Hovered || state.Pressed) Apply();
+            };
+        }
+
+        expander.Loaded += (_, _) => TryBind();
+        if (expander.IsLoaded) TryBind();
+    }
+
+    private static Microsoft.UI.Xaml.Controls.Primitives.ToggleButton? FindHeaderButton(DependencyObject root)
+    {
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is Microsoft.UI.Xaml.Controls.Primitives.ToggleButton toggle && toggle.Name == "ExpanderHeader")
+                return toggle;
+            var nested = FindHeaderButton(child);
+            if (nested is not null) return nested;
+        }
+        return null;
+    }
+
+    private static Brush? ResolveBrush(FrameworkElement element, string key)
+    {
+        if (Application.Current?.Resources is { } resources)
+        {
+            var themeKey = element.ActualTheme == ElementTheme.Light ? "Light" : "Dark";
+            if (resources.ThemeDictionaries.TryGetValue(themeKey, out var dictObj)
+                && dictObj is ResourceDictionary dict
+                && dict.TryGetValue(key, out var themed) && themed is Brush themedBrush)
+                return themedBrush;
+            if (resources.TryGetValue(key, out var fallback) && fallback is Brush fallbackBrush)
+                return fallbackBrush;
+        }
+        return null;
+    }
+
+    private sealed class State
+    {
+        public Microsoft.UI.Xaml.Controls.Primitives.ToggleButton? Header;
+        public bool Hovered;
+        public bool Pressed;
+    }
 }

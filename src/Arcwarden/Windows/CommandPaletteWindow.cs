@@ -396,15 +396,20 @@ internal sealed partial class VaultWindow
 
             static Element CompactKeycap(string label)
             {
-                Element content = label == "Return"
-                    ? Glyph("\uE751", 11)
+                Element content = label switch
+                {
+                    "Return" or "Enter" => Glyph("\uE751", 11)
                         .Foreground(Theme.SecondaryText)
-                        .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center)
-                    : Caption(label)
+                        .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
+                    "Shift" => Glyph("\uE752", 11)
+                        .Foreground(Theme.SecondaryText)
+                        .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
+                    _ => Caption(label == "Win" ? "⊞" : label)
                         .FontSize(11)
                         .FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)
                         .Foreground(Theme.SecondaryText)
-                        .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center);
+                        .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
+                };
                 return Border(content)
                     .MinWidth(22).Height(20).Padding(6, 0).CornerRadius(4)
                     .Background(Theme.Ref("ControlFillColorDefaultBrush"))

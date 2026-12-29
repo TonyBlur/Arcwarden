@@ -956,7 +956,7 @@ internal sealed partial class VaultWindow
                                 Endpoint(t.Get("Accounts.IconsURL"), custom.Icons, value => setCustom(custom with { Icons = value })),
                                 Endpoint(t.Get("Accounts.NotificationsURL"), custom.Notifications,
                                     value => setCustom(custom with { Notifications = value }))))
-                                .HAlign(HorizontalAlignment.Stretch).IsEnabled(enabled).Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch))
+                                .WholeCardHover().HAlign(HorizontalAlignment.Stretch).IsEnabled(enabled).Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch))
                         : null);
 
                 Element Endpoint(string label, string? value, Action<string> change) =>

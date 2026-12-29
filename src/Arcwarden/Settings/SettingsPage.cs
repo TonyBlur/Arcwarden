@@ -283,6 +283,7 @@ internal sealed partial class VaultWindow
                 : null;
             var buttonLabel = t.Get(updateCheck.Checking ? "Settings.CheckingForUpdates" : "Settings.CheckForUpdates");
             var checkButton = Button(HStack(8, updateCheck.Checking ? BusyRing() : null, Body(buttonLabel)), updateCheck.Check)
+                .AccentButton()
                 .AutomationName(buttonLabel).CornerRadius(Radius).IsEnabled(!updateCheck.Checking)
                 .VAlign(VerticalAlignment.Center);
             updateActions = HStack(10, statusBadge, releaseLink, checkButton).VAlign(VerticalAlignment.Center);
@@ -316,6 +317,7 @@ internal sealed partial class VaultWindow
                 diagnosticsBlock)
                 .HAlign(HorizontalAlignment.Left).Margin(48, 0, 0, 0))
             .HeaderContent(header).CornerRadius(Radius).MinHeight(SettingsRowHeight).HAlign(HorizontalAlignment.Stretch)
+            .WholeCardHover()
             .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);
     }
 
@@ -425,6 +427,7 @@ internal sealed partial class VaultWindow
                 VStack(3, BodyStrong(title).TextWrapping().TextTrimming(TextTrimming.None), SettingsDescription(description))
                     .Grid(row: 0, column: 1)).Margin(0, 8) with { ColumnSpacing = 12 })
             .CornerRadius(Radius).MinHeight(SettingsRowHeight).HAlign(HorizontalAlignment.Stretch)
+            .WholeCardHover()
             .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);
 
     private static Element Row(string glyph, string title, string? help, Element action) =>

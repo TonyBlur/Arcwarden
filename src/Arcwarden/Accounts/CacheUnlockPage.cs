@@ -72,7 +72,6 @@ internal sealed partial class VaultWindow
                 !Props.HasPassword ? null : VStack(16,
                     PasswordBox().Header(t.Get("Common.MasterPassword")).AutomationName(t.Get("Common.MasterPassword"))
                         .MaxLength(1024).CornerRadius(Radius).Ref(password).Set(control => EnterToSubmit.Bind(control, Unlock)).IsEnabled(!Props.Busy),
-                    Description(t.Get(Props.LiveSession ? "Unlock.LiveVaultUnlockHint" : "Unlock.CachedVaultUnlockHint")),
                     Button(HStack(8, Props.Busy && !passkeyPending.Current ? BusyRing() : null, Body(t.Get("Common.Unlock"))), Unlock)
                         .AutomationName(t.Get("Common.Unlock")).AccentButton().CornerRadius(Radius).Height(42)
                         .HorizontalContentAlignment(HorizontalAlignment.Center).HAlign(HorizontalAlignment.Stretch).IsEnabled(!Props.Busy)),

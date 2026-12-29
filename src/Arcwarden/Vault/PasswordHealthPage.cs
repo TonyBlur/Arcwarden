@@ -155,9 +155,7 @@ internal sealed partial class VaultWindow
             if (!canView)
             {
                 return VStack(16,
-                    VStack(6,
-                        Title(t.Get("PasswordHealth.Title")),
-                        Description(t.Get("PasswordHealth.Hint"))),
+                    Title(t.Get("PasswordHealth.Title")),
                     EmptyState("\uEA18", t.Get("PasswordHealth.PremiumRequiredTitle"),
                         t.Get("PasswordHealth.PremiumRequired"))).Padding(PagePadding);
             }
@@ -218,7 +216,6 @@ internal sealed partial class VaultWindow
             var titleRow = TrailingActionRow(null,
                 VStack(4,
                     Title(t.Get("PasswordHealth.Title")),
-                    Description(t.Get("PasswordHealth.Hint")),
                     summaryParts.Count == 0 ? null
                         : Caption(string.Join(" · ", summaryParts)).Foreground(Theme.SecondaryText).TextWrapping()),
                 breachCommand, stackBelow: 480);

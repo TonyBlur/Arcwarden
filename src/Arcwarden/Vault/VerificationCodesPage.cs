@@ -48,9 +48,7 @@ internal sealed partial class VaultWindow
                     (item, _) => VerificationCodeCard(t, p.Session, item, p.Copy, p.Account, () => p.Open(item.Id),
                         showQr: item.CanReadSensitive ? () => ShowQr(item) : null)), p.ScrollPosition);
             var page = Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
-                VStack(6,
-                    Title(t.Get("Settings.VerificationCodes")),
-                    Description(t.Get("VerificationCodes.VerificationCodesHint")))
+                Title(t.Get("Settings.VerificationCodes"))
                     .Grid(row: 0, column: 0),
                 content.Margin(0, 16, 0, 0).Grid(row: 1, column: 0)).Padding(PagePadding);
             return qrItem is not { } activeQr ? page : Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],

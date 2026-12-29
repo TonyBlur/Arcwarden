@@ -10,17 +10,22 @@ internal sealed partial class VaultWindow
 {
     private static Element KeycapBadge(string part, bool accent, bool compact = false)
     {
-        var label = part == "Win" ? "⊞" : part;
         var large = accent && !compact;
-        var pill = Button(
-            Caption(label)
+        Element content = part switch
+        {
+            "Shift" => Glyph("\uE752", large ? 13 : 11)
+                .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
+            "Return" or "Enter" => Glyph("\uE751", large ? 13 : 11)
+                .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
+            _ => Caption(part == "Win" ? "⊞" : part)
                 .FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)
                 .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
-            null)
+        };
+        var pill = Button(content, null)
             .MinWidth(large ? 30 : 24).Height(large ? 30 : 24)
             .Padding(large ? 9 : 8, 0)
             .CornerRadius(6)
-            .AutomationName(label)
+            .AutomationName(part)
             .IsHitTestVisible(false)
             .IsTabStop(false);
         return accent ? pill.AccentButton() : pill;
@@ -87,10 +92,8 @@ internal sealed partial class VaultWindow
                 .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"));
 
         return DialogChrome.Create(t, t.Get("Settings.DesktopShortcuts"),
-            VStack(10,
-                Description(t.Get("Settings.DesktopShortcutsHint")),
-                FadeScrollList(VStack(4, items.Select(item => ShortcutRow(item.Label, item.Combos).WithKey(item.Label)).ToArray())
-                    .Padding(0, 0, 8, 0), maxHeight: 420).WithKey("shortcuts-dialog-scroll")),
+            FadeScrollList(VStack(4, items.Select(item => ShortcutRow(item.Label, item.Combos).WithKey(item.Label)).ToArray())
+                .Padding(0, 0, 8, 0), maxHeight: 420).WithKey("shortcuts-dialog-scroll"),
             theme).Closed(_ => close());
     }
 }
