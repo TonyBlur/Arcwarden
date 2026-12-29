@@ -88,15 +88,24 @@ jobs:
         id: version
         run: |
           $version = dotnet msbuild src/Arcwarden/Arcwarden.csproj -getProperty:Version
-          if ($LASTEXITCODE -ne 0 -or $version -cnotmatch '^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$' -or
-              ($version.Split('.') | Where-Object { [int]$_ -gt 65535 })) {
-            throw 'Set the project version to major.minor.patch with components in the MSIX range.'
+          if ($LASTEXITCODE -ne 0 -or $version -cnotmatch '^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})(?:-rc\.([1-9]\d{0,3}))?$') {
+            throw 'Set the project version to major.minor.patch or major.minor.patch-rc.N with components in the MSIX range.'
+          }
+          $major = [int]$Matches[1]
+          $minor = [int]$Matches[2]
+          $patch = [int]$Matches[3]
+          $rcNumber = if ($Matches[4]) { [int]$Matches[4] } else { 0 }
+          if ($major -gt 65535 -or $minor -gt 65535 -or $patch -gt 65535 -or $rcNumber -gt 9999) {
+            throw 'Set the project version components within the MSIX range.'
+          }
+          if ($rcNumber -gt 0 -and $major -eq 0) {
+            throw 'Release candidate (-rc.N) versions require a nonzero major version (e.g. 1.0.0-rc.1).'
           }
           if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -like 'refs/tags/v*' -and $env:GITHUB_REF_NAME -cne "v$version") {
             throw "Tag $env:GITHUB_REF_NAME does not match project version v$version."
           }
-          if ($env:CHANNEL -ne 'GitHub' -and ([version]$version).Major -eq 0) {
-            throw 'Microsoft Store submission packages start at version 1.0.0. Select GitHub for preview builds.'
+          if ($env:CHANNEL -ne 'GitHub' -and ($major -eq 0 -or $rcNumber -gt 0)) {
+            throw 'Microsoft Store submission packages require a stable version starting at 1.0.0 (without -rc). Select GitHub for preview and RC builds.'
           }
           [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "version=$version" + [Environment]::NewLine)
 
@@ -264,7 +273,15 @@ jobs:
           Native AOT 版本启动更快、体积更小（约 ${aot_mb}）且内存占用更低。如果在个别设备上遇到异常，可改用功能完全一致的 [标准托管版 MSIX](${base_dl}/${managed_zip})。
           EOF
 
-          if [[ "$APP_VERSION" == 0.* ]]; then
+          if [[ "$APP_VERSION" == *-rc.* ]]; then
+            cat >> "$notes_file" <<'EOF'
+
+          > [!NOTE]
+          > **This is a Release Candidate (`-rc`) pre-release** built to validate final stability ahead of the stable release. Arcwarden is an independent native Windows 11 client for Bitwarden and Vaultwarden and is not affiliated with, endorsed by, or sponsored by Bitwarden Inc.
+          >
+          > **当前版本为正式版候选预览（Release Candidate）。** Arcwarden 是面向 Bitwarden 与 Vaultwarden 的独立 Windows 11 原生客户端，与 Bitwarden Inc. 无隶属、背书或赞助关系。
+          EOF
+          elif [[ "$APP_VERSION" == 0.* ]]; then
             cat >> "$notes_file" <<'EOF'
 
           > [!NOTE]
@@ -294,5 +311,5 @@ jobs:
           fi
 
           args=(--draft --target "$GITHUB_SHA" --title "Arcwarden $APP_VERSION" --notes-file "$notes_file")
-          if [[ "$APP_VERSION" == 0.* ]]; then args+=(--prerelease); fi
+          if [[ "$APP_VERSION" == 0.* || "$APP_VERSION" == *-rc.* ]]; then args+=(--prerelease); fi
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${args[@]}" ./*.zip SHA256SUMS.txt

@@ -64,7 +64,7 @@ public static class GitHubUpdateChecker
             ? EvaluateReleasesJson(json, current)
             : new(UpdateCheckStatus.Failed);
 
-    private static UpdateCheckResult EvaluateReleasesJson(ReadOnlyMemory<byte> json, Version current)
+    private static UpdateCheckResult EvaluateReleasesJson(ReadOnlyMemory<byte> json, SemVer current)
     {
         try
         {
@@ -72,8 +72,8 @@ public static class GitHubUpdateChecker
             if (document.RootElement.ValueKind != JsonValueKind.Array)
                 return new(UpdateCheckStatus.Failed);
 
-            var allowPrereleases = current.Major == 0;
-            Version? bestVersion = null;
+            var allowPrereleases = current.Major == 0 || current.IsPrerelease;
+            SemVer? bestVersion = null;
             string? bestLabel = null;
             Uri? bestUrl = null;
             var bestPrerelease = false;
@@ -83,25 +83,25 @@ public static class GitHubUpdateChecker
                 if (item.ValueKind != JsonValueKind.Object) continue;
                 if (item.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
                 var isPrerelease = item.TryGetProperty("prerelease", out var pre) && pre.ValueKind == JsonValueKind.True;
-                if (isPrerelease && !allowPrereleases) continue;
 
                 var tag = item.TryGetProperty("tag_name", out var tagEl) && tagEl.ValueKind == JsonValueKind.String
                     ? tagEl.GetString() : null;
                 var htmlUrl = item.TryGetProperty("html_url", out var urlEl) && urlEl.ValueKind == JsonValueKind.String
                     ? urlEl.GetString() : null;
                 if (!TryParseTag(tag, out var parsed, out var normalized)) continue;
+                if ((isPrerelease || parsed.IsPrerelease) && !allowPrereleases) continue;
                 if (string.IsNullOrWhiteSpace(htmlUrl)
                     || !htmlUrl.StartsWith(ExpectedReleasePrefix, StringComparison.OrdinalIgnoreCase)
                     || !Uri.TryCreate(htmlUrl, UriKind.Absolute, out var uri)
                     || uri.Scheme != Uri.UriSchemeHttps)
                     continue;
 
-                if (parsed > current && (bestVersion is null || parsed > bestVersion))
+                if (parsed.CompareTo(current) > 0 && (bestVersion is null || parsed.CompareTo(bestVersion.Value) > 0))
                 {
                     bestVersion = parsed;
                     bestLabel = normalized;
                     bestUrl = uri;
-                    bestPrerelease = isPrerelease;
+                    bestPrerelease = isPrerelease || parsed.IsPrerelease;
                 }
             }
 
@@ -115,9 +115,9 @@ public static class GitHubUpdateChecker
         }
     }
 
-    internal static bool TryParseTag(string? tag, out Version version, out string normalized)
+    internal static bool TryParseTag(string? tag, out SemVer version, out string normalized)
     {
-        version = new Version(0, 0, 0);
+        version = default;
         normalized = string.Empty;
         if (string.IsNullOrWhiteSpace(tag)) return false;
         var span = tag.Trim();
@@ -127,21 +127,82 @@ public static class GitHubUpdateChecker
         return true;
     }
 
-    internal static bool TryParseSemVer(string? text, out Version version)
+    internal static bool TryParseSemVer(string? text, out SemVer version)
     {
-        version = new Version(0, 0, 0);
+        version = default;
         if (string.IsNullOrWhiteSpace(text)) return false;
-        var clean = text.Trim().Split('+', '-')[0];
-        var parts = clean.Split('.');
+        var clean = text.Trim().Split('+')[0];
+        var dash = clean.IndexOf('-');
+        var core = dash >= 0 ? clean[..dash] : clean;
+        string? prerelease = null;
+        if (dash >= 0)
+        {
+            prerelease = clean[(dash + 1)..];
+            if (string.IsNullOrEmpty(prerelease)) return false;
+            foreach (var segment in prerelease.Split('.'))
+            {
+                if (segment.Length == 0) return false;
+                foreach (var ch in segment)
+                {
+                    if (!char.IsAsciiLetterOrDigit(ch) && ch != '-') return false;
+                }
+            }
+        }
+        var parts = core.Split('.');
         if (parts.Length != 3) return false;
         if (!int.TryParse(parts[0], out var major) || major < 0 || major > 65535) return false;
         if (!int.TryParse(parts[1], out var minor) || minor < 0 || minor > 65535) return false;
         if (!int.TryParse(parts[2], out var patch) || patch < 0 || patch > 65535) return false;
-        version = new Version(major, minor, patch);
+        version = new SemVer(major, minor, patch, prerelease);
         return true;
     }
 
-    private static string FormatSemVer(Version version) => $"{version.Major}.{version.Minor}.{version.Build}";
+    private static string FormatSemVer(SemVer version) => version.IsPrerelease
+        ? $"{version.Major}.{version.Minor}.{version.Patch}-{version.Prerelease}"
+        : $"{version.Major}.{version.Minor}.{version.Patch}";
+
+    internal readonly record struct SemVer(int Major, int Minor, int Patch, string? Prerelease) : IComparable<SemVer>
+    {
+        public bool IsPrerelease => !string.IsNullOrEmpty(Prerelease);
+
+        public int CompareTo(SemVer other)
+        {
+            var cmp = Major.CompareTo(other.Major);
+            if (cmp != 0) return cmp;
+            cmp = Minor.CompareTo(other.Minor);
+            if (cmp != 0) return cmp;
+            cmp = Patch.CompareTo(other.Patch);
+            if (cmp != 0) return cmp;
+
+            if (!IsPrerelease && !other.IsPrerelease) return 0;
+            if (!IsPrerelease) return 1;
+            if (!other.IsPrerelease) return -1;
+
+            var left = Prerelease!.Split('.');
+            var right = other.Prerelease!.Split('.');
+            var count = Math.Min(left.Length, right.Length);
+            for (var i = 0; i < count; i++)
+            {
+                var leftNum = int.TryParse(left[i], out var lv);
+                var rightNum = int.TryParse(right[i], out var rv);
+                if (leftNum && rightNum)
+                {
+                    cmp = lv.CompareTo(rv);
+                    if (cmp != 0) return cmp;
+                }
+                else if (leftNum != rightNum)
+                {
+                    return leftNum ? -1 : 1;
+                }
+                else
+                {
+                    cmp = StringComparer.Ordinal.Compare(left[i], right[i]);
+                    if (cmp != 0) return cmp;
+                }
+            }
+            return left.Length.CompareTo(right.Length);
+        }
+    }
 
     private static async Task<byte[]?> ReadBoundedAsync(Stream stream, int limit, CancellationToken cancellation)
     {

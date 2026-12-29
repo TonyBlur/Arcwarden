@@ -14,18 +14,39 @@ param(
 $ErrorActionPreference = 'Stop'
 $project = [xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot '../src/Arcwarden/Arcwarden.csproj'))
 $projectVersion = [string]$project.Project.PropertyGroup.Version
-if ($projectVersion -cnotmatch '^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$' -or
-    ($projectVersion.Split('.') | Where-Object { [int]$_ -gt 65535 })) {
-    throw 'Set the project version to major.minor.patch with components in the MSIX range.'
+if ($projectVersion -cnotmatch '^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})(?:-rc\.([1-9]\d{0,3}))?$') {
+    throw 'Set the project version to major.minor.patch or major.minor.patch-rc.N with components in the MSIX range.'
+}
+$major = [int]$Matches[1]
+$minor = [int]$Matches[2]
+$patch = [int]$Matches[3]
+$rcNumber = if ($Matches[4]) { [int]$Matches[4] } else { 0 }
+if ($major -gt 65535 -or $minor -gt 65535 -or $patch -gt 65535 -or $rcNumber -gt 9999) {
+    throw 'Set the project version components within the MSIX range.'
+}
+if ($rcNumber -gt 0 -and $major -eq 0) {
+    throw 'Release candidate (-rc.N) versions require a nonzero major version (e.g. 1.0.0-rc.1).'
 }
 if ($Version -and $Version -cne $projectVersion) { throw "The requested version must match the project version $projectVersion." }
 $Version = $projectVersion
-if ($Channel -eq 'Store' -and ([version]$Version).Major -eq 0) {
-    throw 'Microsoft Store submission packages start at version 1.0.0. Use the GitHub channel for preview builds.'
+$coreVersion = "$major.$minor.$patch"
+$msixVersion = if ($rcNumber -eq 0) {
+    "$coreVersion.0"
+} elseif ($patch -gt 0) {
+    "$major.$minor.$($patch - 1).$rcNumber"
+} elseif ($minor -gt 0) {
+    "$major.$($minor - 1).$(55000 + $rcNumber).0"
+} else {
+    "$($major - 1).99.$rcNumber.0"
+}
+if ($Channel -eq 'Store' -and ($major -eq 0 -or $rcNumber -gt 0)) {
+    throw 'Microsoft Store submission packages require a stable version starting at 1.0.0 (without -rc). Use the GitHub channel for preview and RC builds.'
 }
 $exe = (Resolve-Path -LiteralPath (Join-Path $PublishDirectory 'Arcwarden.exe')).ProviderPath
-if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion -cne "$Version.0") {
-    throw "The published executable does not match version $Version. Publish it again from this source."
+$versionInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+$productSemVer = ($versionInfo.ProductVersion -split '\+')[0]
+if ($versionInfo.FileVersion -cne "$coreVersion.0" -or $productSemVer -cne $Version) {
+    throw "The published executable ($productSemVer / $($versionInfo.FileVersion)) does not match version $Version. Publish it again from this source."
 }
 $packaging = Join-Path $PSScriptRoot '../packaging/msix'
 $identity = (Import-PowerShellDataFile (Join-Path $packaging 'Channels.psd1'))[$Channel]
@@ -68,7 +89,7 @@ $packageArgs = @{
     ApplicationDisplayName = $identity.DisplayName
     BrowserAlias = $identity.BrowserAlias
     ToastActivator = $identity.ToastActivator
-    PackageVersion = "$Version.0"
+    PackageVersion = $msixVersion
     MakeAppx = Join-Path $WindowsSdkBin 'makeappx.exe'
     MakePri = Join-Path $WindowsSdkBin 'makepri.exe'
 }

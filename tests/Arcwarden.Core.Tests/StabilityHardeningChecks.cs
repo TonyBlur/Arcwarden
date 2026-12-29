@@ -135,16 +135,45 @@ internal static class StabilityHardeningChecks
         var upToDate = GitHubUpdateChecker.EvaluateReleasesJson(bytes, "0.41.0");
         Check(upToDate.Status == UpdateCheckStatus.UpToDate, "Expected UpToDate on 0.41.0.");
 
-        // 1.x stable channel ignores prereleases, detects newer stable releases.
+        // 1.x stable channel ignores prereleases (including -rc.x), detects newer stable releases.
         const string stablePayload = """
         [
+          { "tag_name": "v1.2.0-rc.1", "draft": false, "prerelease": true, "html_url": "https://github.com/TonyBlur/Arcwarden/releases/tag/v1.2.0-rc.1" },
           { "tag_name": "v1.2.0", "draft": false, "prerelease": true, "html_url": "https://github.com/TonyBlur/Arcwarden/releases/tag/v1.2.0" },
           { "tag_name": "v1.1.0", "draft": false, "prerelease": false, "html_url": "https://github.com/TonyBlur/Arcwarden/releases/tag/v1.1.0" }
         ]
         """;
         var stableUpdate = GitHubUpdateChecker.EvaluateReleasesJson(Encoding.UTF8.GetBytes(stablePayload), "1.0.0");
         Check(stableUpdate.Status == UpdateCheckStatus.UpdateAvailable && stableUpdate.LatestVersion == "1.1.0" && !stableUpdate.IsPrerelease,
-            "Stable channel should pick 1.1.0 and skip 1.2.0 prerelease.");
+            "Stable channel should pick 1.1.0 and skip 1.2.0 / 1.2.0-rc.1 prereleases.");
+
+        // 1.0.0-rc.x channel orders numeric RCs properly (rc.1 < rc.2 < rc.10 < 1.0.0) and receives final 1.0.0.
+        const string rcPayload = """
+        [
+          { "tag_name": "v1.0.0-rc.10", "draft": false, "prerelease": true, "html_url": "https://github.com/TonyBlur/Arcwarden/releases/tag/v1.0.0-rc.10" },
+          { "tag_name": "v1.0.0-rc.2", "draft": false, "prerelease": true, "html_url": "https://github.com/TonyBlur/Arcwarden/releases/tag/v1.0.0-rc.2" },
+          { "tag_name": "v1.0.0-rc.1", "draft": false, "prerelease": true, "html_url": "https://github.com/TonyBlur/Arcwarden/releases/tag/v1.0.0-rc.1" }
+        ]
+        """;
+        var fromPreviewToRc = GitHubUpdateChecker.EvaluateReleasesJson(Encoding.UTF8.GetBytes(rcPayload), "0.52.3");
+        Check(fromPreviewToRc.Status == UpdateCheckStatus.UpdateAvailable && fromPreviewToRc.LatestVersion == "1.0.0-rc.10" && fromPreviewToRc.IsPrerelease,
+            $"0.52.3 should discover 1.0.0-rc.10, got {fromPreviewToRc.LatestVersion}");
+        var fromRc1ToRc10 = GitHubUpdateChecker.EvaluateReleasesJson(Encoding.UTF8.GetBytes(rcPayload), "1.0.0-rc.1");
+        Check(fromRc1ToRc10.Status == UpdateCheckStatus.UpdateAvailable && fromRc1ToRc10.LatestVersion == "1.0.0-rc.10",
+            $"1.0.0-rc.1 should discover 1.0.0-rc.10, got {fromRc1ToRc10.LatestVersion}");
+        var rcUpToDate = GitHubUpdateChecker.EvaluateReleasesJson(Encoding.UTF8.GetBytes(rcPayload), "1.0.0-rc.10");
+        Check(rcUpToDate.Status == UpdateCheckStatus.UpToDate && rcUpToDate.LatestVersion == "1.0.0-rc.10",
+            "1.0.0-rc.10 should be UpToDate.");
+
+        const string rcToStablePayload = """
+        [
+          { "tag_name": "v1.0.0", "draft": false, "prerelease": false, "html_url": "https://github.com/TonyBlur/Arcwarden/releases/tag/v1.0.0" },
+          { "tag_name": "v1.0.0-rc.10", "draft": false, "prerelease": true, "html_url": "https://github.com/TonyBlur/Arcwarden/releases/tag/v1.0.0-rc.10" }
+        ]
+        """;
+        var rcToFinal = GitHubUpdateChecker.EvaluateReleasesJson(Encoding.UTF8.GetBytes(rcToStablePayload), "1.0.0-rc.10");
+        Check(rcToFinal.Status == UpdateCheckStatus.UpdateAvailable && rcToFinal.LatestVersion == "1.0.0" && !rcToFinal.IsPrerelease,
+            "1.0.0-rc.10 must upgrade to final 1.0.0.");
 
         // HTTP failure & malformed JSON return Failed safely.
         using var failingHandler = new StubHttpHandler(HttpStatusCode.Forbidden, "{}");
