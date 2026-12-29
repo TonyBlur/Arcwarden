@@ -55,10 +55,7 @@ $installed = Get-AppxPackage -Name $channel.Name | Where-Object PackageFamilyNam
 if ($installed -and [version]$installed.Version -gt [version]$identity.Version) {
     throw 'A newer version of Arcwarden from GitHub is already installed.'
 }
-if ($installed -and [version]$installed.Version -eq [version]$identity.Version -and !$WhatIfPreference) {
-    Write-Output "Arcwarden $($identity.Version) is already installed. For a different build of the same version, uninstall it first."
-    return
-}
+$sameVersion = [bool]($installed -and [version]$installed.Version -eq [version]$identity.Version)
 
 $getRunning = {
     if (!$installed -or !$installed.InstallLocation) { return @() }
@@ -86,6 +83,8 @@ $store = "Cert:\LocalMachine\TrustedPeople\$($certificate.Thumbprint)"
 $needsTrust = !(Test-Path -LiteralPath $store)
 $action = if ($needsTrust -and $running.Count -gt 0) { 'Close running Arcwarden, trust the public signing certificate on this PC, and install for the current user' }
     elseif ($needsTrust) { 'Trust the public signing certificate on this PC and install for the current user' }
+    elseif ($sameVersion -and $running.Count -gt 0) { 'Close running Arcwarden and reinstall the same version for the current user (preserving local data)' }
+    elseif ($sameVersion) { 'Reinstall the same version for the current user (preserving local data)' }
     elseif ($running.Count -gt 0) { 'Close running Arcwarden and upgrade for the current user' }
     else { 'Install for the current user' }
 $target = "Arcwarden $($identity.Version) ($($certificate.Subject), $($certificate.Thumbprint))"
@@ -114,7 +113,11 @@ try { $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
 $installedOk = $false
 for ($attempt = 1; $attempt -le 3; $attempt++) {
     try {
-        Add-AppxPackage -Path $msix -ForceApplicationShutdown -Confirm:$false
+        if ($sameVersion) {
+            Add-AppxPackage -Path $msix -ForceUpdateFromAnyVersion -ForceApplicationShutdown -Confirm:$false
+        } else {
+            Add-AppxPackage -Path $msix -ForceApplicationShutdown -Confirm:$false
+        }
         $installedOk = $true
         break
     } catch {
@@ -123,6 +126,16 @@ for ($attempt = 1; $attempt -le 3; $attempt++) {
             & $stopRunning
             Start-Sleep -Milliseconds 600
             continue
+        }
+        if ($sameVersion -and ($message -match '0x80073CFB|already installed|已安装')) {
+            try {
+                Remove-AppxPackage -Package $installed.PackageFullName -PreserveApplicationData -Confirm:$false
+                Add-AppxPackage -Path $msix -ForceApplicationShutdown -Confirm:$false
+                $installedOk = $true
+                break
+            } catch {
+                throw "Arcwarden $($identity.Version) is already installed and Windows blocked same-version replacement without uninstalling. Run Uninstall.ps1 first if you need to switch builds of the exact same version."
+            }
         }
         throw
     }
