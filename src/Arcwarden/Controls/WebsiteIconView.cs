@@ -79,7 +79,10 @@ internal sealed class WebsiteIconCache
         var bitmap = new BitmapImage { DecodePixelType = DecodePixelType.Logical, DecodePixelWidth = SharedDecodeWidth };
         var entry = new Entry(uri, bitmap);
         bitmap.ImageFailed += (_, _) => entry.FailedAt = Environment.TickCount64;
-        bitmap.UriSource = new Uri(uri);
+        if (Uri.TryCreate(uri, UriKind.Absolute, out var parsed))
+            bitmap.UriSource = parsed;
+        else
+            entry.FailedAt = Environment.TickCount64;
         _entries.Add(uri, _recency.AddFirst(entry));
         if (_entries.Count > Capacity && _recency.Last is { } oldest)
         {

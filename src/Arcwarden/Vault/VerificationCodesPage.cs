@@ -123,7 +123,7 @@ internal sealed partial class VaultWindow
                 active is { } countdown ? CountdownRing(t, (uint)(countdown.Expires - seconds), countdown.Code.Period)
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2) : null,
                 active is { } value ? BodyStrong(value.Code.Value).FontSize(18).Set(control =>
-                        control.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"))
+                        control.FontFamily = MonoFont)
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 3) : null,
                 active is null ? null : HStack(2,
                     props.ShowQr is null ? null : ActionGlyph(t.Get("QrCode.ShowQrCode"), AppIcons.QrCode, props.ShowQr),
@@ -155,7 +155,11 @@ internal sealed partial class VaultWindow
 
         internal Action Subscribe(Action<DateTimeOffset> tick)
         {
-            if (_tick is null) _window.Changed += OnWindowChanged;
+            if (_tick is null)
+            {
+                try { _window.Changed += OnWindowChanged; }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
+            }
             _tick += tick;
             var now = DateTimeOffset.UtcNow;
             tick(now);
@@ -164,13 +168,27 @@ internal sealed partial class VaultWindow
             {
                 _tick -= tick;
                 if (_tick is not null) return;
-                _window.Changed -= OnWindowChanged;
+                try { _window.Changed -= OnWindowChanged; }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
                 _timer.Stop();
             };
         }
 
-        private bool IsVisible => _window.IsVisible
-            && _window.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+        private bool IsVisible
+        {
+            get
+            {
+                try
+                {
+                    return _window.IsVisible
+                        && _window.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+                }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
+                {
+                    return false;
+                }
+            }
+        }
 
         private void OnWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
         {

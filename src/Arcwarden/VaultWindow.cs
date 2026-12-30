@@ -1370,7 +1370,11 @@ internal sealed partial class VaultWindow : Component
             if (!IsCurrentUnlockedView() || _preferences.Accounts.FirstOrDefault(profile => profile.Id == session?.AccountId) is not { } current)
                 return false;
             if (!_clipboard.TryCopy(value, current.ClipboardClearSeconds)) return false;
-            if (current.MinimizeOnCopy) (window?.AppWindow.Presenter as OverlappedPresenter)?.Minimize();
+            if (current.MinimizeOnCopy)
+            {
+                try { (window?.AppWindow.Presenter as OverlappedPresenter)?.Minimize(); }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
+            }
             return true;
         }
 
@@ -1499,6 +1503,7 @@ internal sealed partial class VaultWindow : Component
             browserLockSyncCts.Current?.Cancel();
             browserLockSyncCts.Current?.Dispose();
             var cts = new CancellationTokenSource();
+            var token = cts.Token;
             browserLockSyncCts.Current = cts;
             var targetAccount = account;
             var epoch = _securityEpoch;
@@ -1507,8 +1512,8 @@ internal sealed partial class VaultWindow : Component
             {
                 try
                 {
-                    var supported = await _client.ServerSupportsSharedUnlockAsync(targetAccount, cts.Token);
-                    if (cts.IsCancellationRequested || epoch != _securityEpoch || _exitRequested) return;
+                    var supported = await _client.ServerSupportsSharedUnlockAsync(targetAccount, token);
+                    if (token.IsCancellationRequested || epoch != _securityEpoch || _exitRequested) return;
                     if (supported)
                     {
                         SavePreferences(_preferences with { BrowserLockSync = true });
@@ -1519,10 +1524,10 @@ internal sealed partial class VaultWindow : Component
                         Notify(t.Get("Settings.BrowserLockSyncUnsupported"), InfoBarSeverity.Warning);
                     }
                 }
-                catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                 catch (Exception error) when (error is HttpRequestException or OperationCanceledException or BitwardenException or System.Text.Json.JsonException)
                 {
-                    if (!cts.IsCancellationRequested && epoch == _securityEpoch && !_exitRequested)
+                    if (!token.IsCancellationRequested && epoch == _securityEpoch && !_exitRequested)
                     {
                         setBrowserLockSyncRevision(browserLockSyncRevision + 1);
                         Notify(t.Get("Settings.BrowserLockSyncVerifyFailed"), InfoBarSeverity.Error);
@@ -2434,17 +2439,18 @@ internal sealed partial class VaultWindow : Component
         {
             if (AppStorage.IsPackaged && !AppStorage.IsGitHubPackage) return () => { };
             var cts = new CancellationTokenSource();
+            var token = cts.Token;
             var dispatcher = window?.NativeWindow.DispatcherQueue;
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(15), cts.Token).ConfigureAwait(false);
-                    var result = await GitHubUpdateChecker.CheckAsync(CrashGuard.CurrentVersion, cts.Token).ConfigureAwait(false);
-                    if (!cts.IsCancellationRequested && result.Status == UpdateCheckStatus.UpdateAvailable)
+                    await Task.Delay(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
+                    var result = await GitHubUpdateChecker.CheckAsync(CrashGuard.CurrentVersion, token).ConfigureAwait(false);
+                    if (!token.IsCancellationRequested && result.Status == UpdateCheckStatus.UpdateAvailable)
                         dispatcher?.TryEnqueue(() =>
                         {
-                            if (!cts.IsCancellationRequested) setUpdateResult(result);
+                            if (!token.IsCancellationRequested) setUpdateResult(result);
                         });
                 }
                 catch (OperationCanceledException) { }
@@ -2534,12 +2540,13 @@ internal sealed partial class VaultWindow : Component
             updateCheckCts.Current?.Cancel();
             updateCheckCts.Current?.Dispose();
             var cts = new CancellationTokenSource();
+            var token = cts.Token;
             updateCheckCts.Current = cts;
             setUpdateChecking(true);
             try
             {
-                var result = await GitHubUpdateChecker.CheckAsync(CrashGuard.CurrentVersion, cts.Token);
-                if (!cts.IsCancellationRequested && ReferenceEquals(updateCheckCts.Current, cts))
+                var result = await GitHubUpdateChecker.CheckAsync(CrashGuard.CurrentVersion, token);
+                if (!token.IsCancellationRequested && ReferenceEquals(updateCheckCts.Current, cts))
                     setUpdateResult(result);
             }
             finally
@@ -2886,7 +2893,7 @@ internal sealed partial class VaultWindow : Component
                 ? DialogChrome.Create(t, t.Get("Accounts.FingerprintPhrase"), VStack(12,
                     Description(t.Get("Accounts.FingerprintHint")),
                     Surface(BodyStrong(fingerprint.Phrase).TextWrapping().Set(control =>
-                        control.FontFamily = new FontFamily("Cascadia Mono, Consolas"))),
+                        control.FontFamily = MonoFont)),
                     IconButton(t.Get("Common.Copy"), AppIcons.Copy, () =>
                     {
                         if (CanShowAccountFingerprint(fingerprint.Session, fingerprint.Epoch)) CopyField(fingerprint.Phrase);
@@ -2958,19 +2965,31 @@ internal sealed partial class VaultWindow : Component
                         Enabled: unlocked && !vaultBusy && !_vaultOperations.IsPending, Shift: true),
                     new(VirtualKey.Q, Exit),
                     new(VirtualKey.W, () => { if (_preferences.CloseToTray) HideToTray(); else Exit(); }),
-                    new(VirtualKey.M, () => (window?.AppWindow.Presenter as OverlappedPresenter)?.Minimize()),
+                    new(VirtualKey.M, () =>
+                    {
+                        try { (window?.AppWindow.Presenter as OverlappedPresenter)?.Minimize(); }
+                        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
+                    }),
                     new(VirtualKey.M, HideToTray, Enabled: !_preferences.HideTrayIcon, Shift: true),
                     new(VirtualKey.T, () =>
                     {
-                        if (window?.AppWindow.Presenter is OverlappedPresenter presenter)
-                            presenter.IsAlwaysOnTop = !presenter.IsAlwaysOnTop;
+                        try
+                        {
+                            if (window?.AppWindow.Presenter is OverlappedPresenter presenter)
+                                presenter.IsAlwaysOnTop = !presenter.IsAlwaysOnTop;
+                        }
+                        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
                     }, Shift: true),
                     new(VirtualKey.C, ToggleCompactMode, Shift: true),
                     new(VirtualKey.F11, () =>
                     {
-                        if (window?.AppWindow is { } app)
-                            app.SetPresenter(app.Presenter.Kind == AppWindowPresenterKind.FullScreen
-                                ? AppWindowPresenterKind.Default : AppWindowPresenterKind.FullScreen);
+                        try
+                        {
+                            if (window?.AppWindow is { } app)
+                                app.SetPresenter(app.Presenter.Kind == AppWindowPresenterKind.FullScreen
+                                    ? AppWindowPresenterKind.Default : AppWindowPresenterKind.FullScreen);
+                        }
+                        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
                     }, Control: false),
                 ]);
             });

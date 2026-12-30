@@ -108,6 +108,7 @@ internal sealed partial class VaultWindow
                 CancelExposureScan();
                 var dispatcher = DispatcherQueue.GetForCurrentThread();
                 var source = new CancellationTokenSource();
+                var token = source.Token;
                 exposureRequest.Current = source;
                 setExposureBusy(true);
                 setExposureProgress(new(0, report.CheckedCount, 0, 0));
@@ -115,22 +116,22 @@ internal sealed partial class VaultWindow
                 {
                     dispatcher.TryEnqueue(() =>
                     {
-                        if (!source.IsCancellationRequested && ReferenceEquals(exposureRequest.Current, source))
+                        if (!token.IsCancellationRequested && ReferenceEquals(exposureRequest.Current, source))
                             setExposureProgress(update);
                     });
                 });
                 try
                 {
                     var result = await props.Session.ScanPasswordExposuresAsync(props.Revision, SharedExposureClient,
-                        progress, source.Token).ConfigureAwait(false);
-                    if (result is null || source.IsCancellationRequested) return;
+                        progress, token).ConfigureAwait(false);
+                    if (result is null || token.IsCancellationRequested) return;
                     dispatcher.TryEnqueue(() =>
                     {
-                        if (!source.IsCancellationRequested && props.Session.Revision == props.Revision)
+                        if (!token.IsCancellationRequested && props.Session.Revision == props.Revision)
                             setExposureState((props.Revision, result));
                     });
                 }
-                catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                 catch (Exception error) when (error is HttpRequestException or IOException or BitwardenException
                     or CryptographicException or FormatException) { }
                 catch (Exception error)

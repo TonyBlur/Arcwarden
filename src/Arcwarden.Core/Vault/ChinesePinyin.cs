@@ -23,14 +23,27 @@ internal static class ChinesePinyin
         if (!hasCjk) return false;
 
         // Match asciiTerm against contiguous sequences of Hanzi initials or mixed ASCII letters.
+        var firstWanted = char.ToLowerInvariant(asciiTerm[0]);
+        var table = Initials.Value;
         for (var start = 0; start < text.Length; start++)
         {
-            if (MatchAt(text, start, asciiTerm)) return true;
+            var c = text[start];
+            if (c is >= '\u4E00' and <= '\u9FFF')
+            {
+                if (!table.TryGetValue(c, out var opts) || opts.IndexOf(firstWanted) < 0) continue;
+            }
+            else if (char.IsAsciiLetter(c))
+            {
+                if (char.ToLowerInvariant(c) != firstWanted) continue;
+            }
+            else continue;
+
+            if (MatchAt(text, start, asciiTerm, table)) return true;
         }
         return false;
     }
 
-    private static bool MatchAt(string text, int start, string term)
+    private static bool MatchAt(string text, int start, string term, FrozenDictionary<char, string> table)
     {
         var matchedCjk = false;
         var pos = start;
@@ -43,7 +56,7 @@ internal static class ChinesePinyin
             var wanted = char.ToLowerInvariant(term[ti]);
             if (ch is >= '\u4E00' and <= '\u9FFF')
             {
-                if (!Initials.Value.TryGetValue(ch, out var options) || options.IndexOf(wanted) < 0) return false;
+                if (!table.TryGetValue(ch, out var options) || options.IndexOf(wanted) < 0) return false;
                 matchedCjk = true;
             }
             else if (char.IsAsciiLetter(ch))

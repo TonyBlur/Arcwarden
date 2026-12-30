@@ -42,7 +42,7 @@ internal sealed partial class VaultWindow
             .AutomationName(label).IsEnabled(enabled);
 
     private sealed record VaultRowProps(VaultProps Vault, VaultItem Item, bool Selected, bool Editing, bool Checked, bool ShowQuickCopy,
-        bool ShowModifiedColumn, bool ShowCreatedColumn, double MiddleViewportWidth, VaultColumnScroll ColumnScroll,
+        bool ShowModifiedColumn, bool ShowCreatedColumn, bool CanAddToAnyCollection, double MiddleViewportWidth, VaultColumnScroll ColumnScroll,
         Action View, Action Edit, Action CloneItem, Action Delete, Action Attachments, Action ChangeOwnership, Action Share, Action<bool, bool> Check,
         Action<VaultMutation> Mutate, Action CopyPassword, Action CopyTotp, Action<string> CopyField, Action<string> CopyItemField);
 
@@ -105,7 +105,7 @@ internal sealed partial class VaultWindow
                     if (item is { Editable: true, IsArchived: false, CanReadSensitive: true, OrganizationId: not null })
                         actions.Add(new(t.Get("Ownership.EditCollections"), AppIcons.Folder, p.ChangeOwnership));
                     else if (item is { Editable: true, IsArchived: false, CanReadSensitive: true, OrganizationId: null }
-                        && vault.Vault.Collections.Any(collection => collection.CanAddItems))
+                        && p.CanAddToAnyCollection)
                         actions.Add(new(t.Get("Ownership.MoveToOrganization"), AppIcons.MoveFolder, p.ChangeOwnership));
                     if (archive is not null) actions.Add(archive);
                     if (item.CanDelete) actions.Add(new(t.Get("Common.Delete"), AppIcons.Delete, p.Delete, Destructive: true));
@@ -161,14 +161,21 @@ internal sealed partial class VaultWindow
 
             static Element DateCell(UiText text, DateTimeOffset? value, int column)
             {
-                var local = value?.ToLocalTime();
-                var label = local?.ToString("g", text.Culture) ?? "—";
-                var cell = Caption(label).Foreground(Theme.SecondaryText)
+                if (value is not { } timestamp)
+                {
+                    return Caption("—").Foreground(Theme.SecondaryText)
+                        .TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis)
+                        .Margin(VaultRowDateColumnGap, 0, 0, 0)
+                        .VAlign(VerticalAlignment.Center).HAlign(HorizontalAlignment.Left)
+                        .Grid(row: 0, column: column);
+                }
+                var (shortLabel, fullLabel) = FormatCachedDate(text, timestamp);
+                return Caption(shortLabel).Foreground(Theme.SecondaryText)
                     .TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis)
                     .Margin(VaultRowDateColumnGap, 0, 0, 0)
                     .VAlign(VerticalAlignment.Center).HAlign(HorizontalAlignment.Left)
-                    .Grid(row: 0, column: column);
-                return local is { } timestamp ? cell.ToolTip(timestamp.ToString("f", text.Culture)) : cell;
+                    .Grid(row: 0, column: column)
+                    .ToolTip(fullLabel);
             }
 
             var wantsDateColumns = p.ShowModifiedColumn || p.ShowCreatedColumn;
@@ -302,6 +309,18 @@ internal sealed partial class VaultWindow
 
     private static readonly object VaultRowActionsTag = new();
     private static readonly SolidColorBrush TransparentHitBrush = new(Microsoft.UI.Colors.Transparent);
+    private static readonly Dictionary<(long LocalMinute, string Culture), (string Short, string Full)> DateFormatCache = new();
+
+    private static (string Short, string Full) FormatCachedDate(UiText text, DateTimeOffset value)
+    {
+        var local = value.ToLocalTime();
+        var key = (local.Ticks / TimeSpan.TicksPerMinute, text.Culture.Name);
+        if (DateFormatCache.TryGetValue(key, out var cached)) return cached;
+        if (DateFormatCache.Count >= 512) DateFormatCache.Clear();
+        cached = (local.ToString("g", text.Culture), local.ToString("f", text.Culture));
+        DateFormatCache[key] = cached;
+        return cached;
+    }
 
     private sealed class VaultRowTapHandler
     {
@@ -342,10 +361,9 @@ internal sealed partial class VaultWindow
     private static ButtonElement RowLabel(ButtonElement button) => button.SubtleButton().Set(control =>
     {
         if (control.Resources.ContainsKey("SubtleButtonBackgroundPointerOver")) return;
-        var transparent = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        control.Resources["SubtleButtonBackgroundPointerOver"] = transparent;
-        control.Resources["SubtleButtonBorderBrushPointerOver"] = transparent;
-        control.Resources["SubtleButtonBackgroundPressed"] = transparent;
-        control.Resources["SubtleButtonBorderBrushPressed"] = transparent;
+        control.Resources["SubtleButtonBackgroundPointerOver"] = TransparentHitBrush;
+        control.Resources["SubtleButtonBorderBrushPointerOver"] = TransparentHitBrush;
+        control.Resources["SubtleButtonBackgroundPressed"] = TransparentHitBrush;
+        control.Resources["SubtleButtonBorderBrushPressed"] = TransparentHitBrush;
     });
 }

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Arcwarden.Core;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
@@ -17,7 +18,12 @@ internal static class VaultSyncScheduler
 
         TimeSpan UntilNextSync()
         {
-            var background = !window.IsVisible || window.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+            var background = true;
+            try
+            {
+                background = !window.IsVisible || window.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+            }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
             var interval = session.HasPendingChanges || session.IsOffline
                 ? TimeSpan.FromMinutes(background && signals.EnergySaverOn ? 3 : 1)
                 : TimeSpan.FromMinutes(background && signals.EnergySaverOn ? 30 : 15);
@@ -64,7 +70,8 @@ internal static class VaultSyncScheduler
         return () =>
         {
             timer.Tick -= OnTick;
-            window.Changed -= WindowChanged;
+            try { window.Changed -= WindowChanged; }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
             signals.PowerStateChanged -= Schedule;
             timer.Stop();
         };
@@ -99,7 +106,8 @@ internal static class VaultSyncScheduler
         {
             // Read inside the Windows event so queued down-and-up changes stay distinct.
             var available = HasUsableNetwork(server);
-            dispatcher.TryEnqueue(() => ObserveNetwork(available));
+            try { dispatcher.TryEnqueue(() => ObserveNetwork(available)); }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
         }
 
         void OnTick(DispatcherQueueTimer sender, object args)
@@ -131,9 +139,16 @@ internal static class VaultSyncScheduler
 
     internal static bool HasUsableNetwork(AccountServer server)
     {
-        var level = NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel() ?? NetworkConnectivityLevel.None;
-        if (level == NetworkConnectivityLevel.InternetAccess) return true;
-        return server == AccountServer.SelfHosted && (level != NetworkConnectivityLevel.None
-            || NetworkInformation.GetConnectionProfiles().Any(profile => profile.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None));
+        try
+        {
+            var level = NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel() ?? NetworkConnectivityLevel.None;
+            if (level == NetworkConnectivityLevel.InternetAccess) return true;
+            return server == AccountServer.SelfHosted && (level != NetworkConnectivityLevel.None
+                || NetworkInformation.GetConnectionProfiles().Any(profile => profile.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None));
+        }
+        catch (Exception error) when (error is COMException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 }

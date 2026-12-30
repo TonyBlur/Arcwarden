@@ -194,9 +194,17 @@ internal sealed partial class VaultWindow
         {
             if (!ReferenceEquals(_window, window))
             {
-                if (_window is not null) _window.Changed -= OnWindowChanged;
+                if (_window is not null)
+                {
+                    try { _window.Changed -= OnWindowChanged; }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
+                }
                 _window = window;
-                if (_window is not null && _anchor.IsLoaded) _window.Changed += OnWindowChanged;
+                if (_window is not null && _anchor.IsLoaded)
+                {
+                    try { _window.Changed += OnWindowChanged; }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
+                }
             }
             EnsureApplied();
         }
@@ -206,8 +214,12 @@ internal sealed partial class VaultWindow
             if (!_anchor.IsLoaded) return;
             if (_window is not null)
             {
-                _window.Changed -= OnWindowChanged;
-                _window.Changed += OnWindowChanged;
+                try
+                {
+                    _window.Changed -= OnWindowChanged;
+                    _window.Changed += OnWindowChanged;
+                }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
             }
             if (Apply() || _waitingForLayout) return;
             _waitingForLayout = true;
@@ -239,7 +251,10 @@ internal sealed partial class VaultWindow
                     || layout.ColumnDefinitions.Count < 3) return false;
                 _layoutRoot = layout;
             }
-            var inset = _window.TitleBar.RightInset / xaml.RasterizationScale;
+            double inset;
+            try { inset = _window.TitleBar.RightInset / xaml.RasterizationScale; }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
+            { return false; }
             if (inset <= 0) inset = 144;
             // AppWindow reports physical pixels; the TitleBar template measures in DIPs.
             var padding = _layoutRoot.ColumnDefinitions[^1];
@@ -255,7 +270,11 @@ internal sealed partial class VaultWindow
                 _waitingForLayout = false;
                 _anchor.LayoutUpdated -= OnFirstLayout;
             }
-            if (_window is not null) _window.Changed -= OnWindowChanged;
+            if (_window is not null)
+            {
+                try { _window.Changed -= OnWindowChanged; }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
+            }
             _layoutRoot = null;
         }
     }

@@ -24,10 +24,14 @@ internal static partial class TrayMemory
         var token = next.Token;
         _ = Task.Run(async () =>
         {
-            try { await Task.Delay(TimeSpan.FromSeconds(2.5), token).ConfigureAwait(false); }
-            catch (OperationCanceledException) { return; }
-            if (!token.IsCancellationRequested && GC.GetTotalMemory(forceFullCollection: false) >= Threshold)
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2.5), token).ConfigureAwait(false);
+                if (!token.IsCancellationRequested && GC.GetTotalMemory(forceFullCollection: false) >= Threshold)
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { CrashGuard.Record(error, "TrayMemory.ScheduleIdleReclaim"); }
         });
     }
 
@@ -53,22 +57,26 @@ internal static partial class TrayMemory
         var token = next.Token;
         _ = Task.Run(async () =>
         {
-            var delay = aggressive ? TimeSpan.FromSeconds(3.5) : TimeSpan.FromSeconds(6);
-            try { await Task.Delay(delay, token).ConfigureAwait(false); }
-            catch (OperationCanceledException) { return; }
-            if (token.IsCancellationRequested) return;
-            var heapThreshold = aggressive ? 6L * 1024 * 1024 : 8L * 1024 * 1024;
-            if (GC.GetTotalMemory(forceFullCollection: false) >= heapThreshold)
+            try
             {
-                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-                GC.Collect(GC.MaxGeneration,
-                    aggressive ? GCCollectionMode.Aggressive : GCCollectionMode.Optimized,
-                    blocking: aggressive,
-                    compacting: true);
+                var delay = aggressive ? TimeSpan.FromSeconds(3.5) : TimeSpan.FromSeconds(6);
+                await Task.Delay(delay, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested) return;
+                var heapThreshold = aggressive ? 6L * 1024 * 1024 : 8L * 1024 * 1024;
+                if (GC.GetTotalMemory(forceFullCollection: false) >= heapThreshold)
+                {
+                    GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                    GC.Collect(GC.MaxGeneration,
+                        aggressive ? GCCollectionMode.Aggressive : GCCollectionMode.Optimized,
+                        blocking: aggressive,
+                        compacting: true);
+                }
+                var workingSetThreshold = aggressive ? 24L * 1024 * 1024 : 36L * 1024 * 1024;
+                if (!token.IsCancellationRequested && Environment.WorkingSet >= workingSetThreshold)
+                    _ = K32EmptyWorkingSet(GetCurrentProcess());
             }
-            var workingSetThreshold = aggressive ? 24L * 1024 * 1024 : 36L * 1024 * 1024;
-            if (!token.IsCancellationRequested && Environment.WorkingSet >= workingSetThreshold)
-                _ = K32EmptyWorkingSet(GetCurrentProcess());
+            catch (OperationCanceledException) { }
+            catch (Exception error) { CrashGuard.Record(error, "TrayMemory.ScheduleBackgroundTrim"); }
         });
     }
 

@@ -16,6 +16,8 @@ internal static class UiStyle
     internal const double Radius = 8;
     internal const double ActionGlyphSize = 32;
     internal const double ActionGlyphIconSize = 16;
+    internal static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas");
+    internal static readonly FontFamily IconFont = new(WindowsIcons.Family);
 
     internal static void AnnounceLive(FrameworkElement element, string message, bool assertive = false)
     {

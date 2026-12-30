@@ -35,6 +35,20 @@ internal sealed partial class VaultWindow
     }
 
     private static readonly ConditionalWeakTable<Flyout, StrongBox<Material>> AppliedAccountMenuMaterial = new();
+    private static readonly Lazy<Style> AccountMenuSolidPresenterStyle = new(() => CreateAccountMenuPresenterStyle("SolidBackgroundFillColorBaseBrush"));
+    private static readonly Lazy<Style> AccountMenuBackdropPresenterStyle = new(() => CreateAccountMenuPresenterStyle("DesktopAcrylicTransparentBrush"));
+    private static readonly SolidColorBrush DestructiveDarkBrush = new(Color.FromArgb(255, 255, 153, 164));
+    private static readonly SolidColorBrush DestructiveLightBrush = new(Color.FromArgb(255, 196, 43, 28));
+
+    private static Style CreateAccountMenuPresenterStyle(string background) => (Style)XamlReader.Load($$"""
+        <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+               TargetType="FlyoutPresenter">
+            <Setter Property="Background" Value="{ThemeResource {{background}}}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+        """);
 
     private static void ApplyAccountMenuMaterial(Flyout flyout, Preferences preferences)
     {
@@ -50,17 +64,9 @@ internal sealed partial class VaultWindow
         var useBackdrop = !flyout.ShouldConstrainToRootBounds && preferences.Material != Material.Solid;
         try { flyout.SystemBackdrop = useBackdrop ? preferences.CreateBackdrop() : null; }
         catch (System.Runtime.InteropServices.COMException) { }
-        var background = !useBackdrop
-            ? "SolidBackgroundFillColorBaseBrush" : "DesktopAcrylicTransparentBrush";
-        flyout.FlyoutPresenterStyle = (Style)XamlReader.Load($$"""
-            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                   TargetType="FlyoutPresenter">
-                <Setter Property="Background" Value="{ThemeResource {{background}}}" />
-                <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="8" />
-            </Style>
-            """);
+        flyout.FlyoutPresenterStyle = useBackdrop
+            ? AccountMenuBackdropPresenterStyle.Value
+            : AccountMenuSolidPresenterStyle.Value;
         FlyoutMotion.Attach(flyout);
         AppliedAccountMenuMaterial.AddOrUpdate(flyout, new StrongBox<Material>(preferences.Material));
     }
@@ -266,9 +272,7 @@ internal sealed partial class VaultWindow
                 var icon = WindowsIcons.Create(action.Glyph);
                 if (action.Destructive && !action.Selected && !highContrast)
                 {
-                    var red = button.ActualTheme == ElementTheme.Dark
-                        ? Color.FromArgb(255, 255, 153, 164) : Color.FromArgb(255, 196, 43, 28);
-                    var brush = new SolidColorBrush(red);
+                    var brush = button.ActualTheme == ElementTheme.Dark ? DestructiveDarkBrush : DestructiveLightBrush;
                     label.Foreground = icon.Foreground = brush;
                 }
                 var row = new Microsoft.UI.Xaml.Controls.Grid { VerticalAlignment = VerticalAlignment.Center };

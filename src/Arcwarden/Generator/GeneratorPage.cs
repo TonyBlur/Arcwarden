@@ -466,7 +466,7 @@ internal sealed partial class VaultWindow
                 {
                     control.IsReadOnly = true;
                     control.TextWrapping = TextWrapping.Wrap;
-                    control.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+                    control.FontFamily = MonoFont;
                 }).CornerRadius(Radius).AutomationName(t.Get("Generator.GeneratedValue")).WithKey("plain-value");
             var result = Surface(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto, GridSize.Auto],
                 previewField.Grid(row: 0, column: 0),

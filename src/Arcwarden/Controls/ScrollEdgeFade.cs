@@ -58,6 +58,8 @@ internal sealed class ScrollEdgeFade : IDisposable
     private long _extentToken;
     private long _paneOpenToken;
     private bool _layoutSubscribed;
+    private bool _originValid;
+    private Point _cachedOrigin;
     private bool _disposed;
 
     private ScrollEdgeFade(Border anchor, FrameworkElement root)
@@ -87,7 +89,11 @@ internal sealed class ScrollEdgeFade : IDisposable
             _extentToken = _scroller.RegisterPropertyChangedCallback(ScrollViewer.ScrollableHeightProperty, (_, _) => Update());
             if (_root is NavigationView navigation)
             {
-                _paneOpenToken = navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => Update());
+                _paneOpenToken = navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) =>
+                {
+                    _originValid = false;
+                    Update();
+                });
                 if (Find<FrameworkElement>(navigation, "VisualItemsSeparator") is { } separator)
                 { separator.Opacity = 0; separator.Height = 0; separator.Margin = new Thickness(0); }
             }
@@ -101,7 +107,11 @@ internal sealed class ScrollEdgeFade : IDisposable
     }
 
     private void ViewChanged(object? sender, ScrollViewerViewChangedEventArgs args) => Update();
-    private void SizeChanged(object sender, SizeChangedEventArgs args) => Update();
+    private void SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        _originValid = false;
+        Update();
+    }
 
     private void Update()
     {
@@ -122,12 +132,18 @@ internal sealed class ScrollEdgeFade : IDisposable
         if (!showTop && !showBottom && !_top.IsActive && !_bottom.IsActive) return;
 
         var size = new Vector2((float)Math.Max(scroller.ActualWidth, 1), FadeHeight);
-        Point origin;
-        try { origin = scroller.TransformToVisual(_anchor).TransformPoint(default); }
-        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
-        { return; }
-        _top.Update(showTop, size, origin, offset: 0);
-        _bottom.Update(showBottom, size, origin, height - FadeHeight);
+        if (!_originValid)
+        {
+            try
+            {
+                _cachedOrigin = scroller.TransformToVisual(_anchor).TransformPoint(default);
+                _originValid = true;
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+            { return; }
+        }
+        _top.Update(showTop, size, _cachedOrigin, offset: 0);
+        _bottom.Update(showBottom, size, _cachedOrigin, height - FadeHeight);
         UpdateClip();
     }
 

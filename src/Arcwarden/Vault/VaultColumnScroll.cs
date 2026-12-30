@@ -141,7 +141,7 @@ internal sealed class VaultColumnScroll
         if (_smoothTimer is not null) return;
 
         var timer = dispatcher.CreateTimer();
-        timer.Interval = TimeSpan.FromMilliseconds(10);
+        timer.Interval = TimeSpan.FromMilliseconds(16);
         timer.IsRepeating = true;
         timer.Tick += (sender, _) =>
         {
@@ -298,7 +298,8 @@ internal sealed class VaultColumnScroll
         {
             _lastOffset = offset;
             _lastMaxOffset = maxOffset;
-            ResolveChildren();
+            if (_clipHost is null || _strip is null || _overlayAnchor is null)
+                ResolveChildren();
             if (_strip is not null)
             {
                 if (!ReferenceEquals(_strip.RenderTransform, _transform))
@@ -329,6 +330,10 @@ internal sealed class VaultColumnScroll
                 _overlay.Dispose();
                 _overlay = null;
             }
+            _clipHost = null;
+            _sampleSource = null;
+            _strip = null;
+            _overlayAnchor = null;
         }
 
         private void ResolveChildren()

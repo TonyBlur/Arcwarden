@@ -715,6 +715,7 @@ internal sealed partial class VaultWindow
                 columnScroll.UpdateMetrics(middleViewportWidth, effectiveMiddleContentWidth);
             }, middleViewportWidth, effectiveMiddleContentWidth);
             var canScrollMiddleColumns = hasDateColumns && middleContentWidth - middleViewportWidth > 0.5;
+            var canAddToAnyCollection = UseMemo(() => vault.Collections.Any(collection => collection.CanAddItems), vault.Collections);
             var itemList = searching
                 ? Surface(HStack(8, BusyRing(), Description(t.Get("Vault.Searching")))).VAlign(VerticalAlignment.Top)
                 : filtered.Length == 0
@@ -724,7 +725,7 @@ internal sealed partial class VaultWindow
                     (item, _) => item is null ? Border(null).Height(BatchBarHeight + 2 * BatchBarBottomInset).IsHitTestVisible(false).AccessibilityHidden()
                         : new ComponentElement(typeof(VaultRow), new VaultRowProps(Props, item,
                         item.Id == selectedId, draft is not null, marked.Contains(item.Id), quickCopyVisible,
-                        showModifiedColumn, showCreatedColumn, middleViewportWidth, columnScroll, () => OpenItemDefault(item),
+                        showModifiedColumn, showCreatedColumn, canAddToAnyCollection, middleViewportWidth, columnScroll, () => OpenItemDefault(item),
                         () => { if (Props.OpenItemsInNewWindow) Props.PopOutItem(item.Id, true); else OpenEditor(item); },
                         () => OpenEditor(item, clone: true), () => Delete([item]),
                         () => Attachments(item), () => ChangeOwnership([item]), () => Share(item),

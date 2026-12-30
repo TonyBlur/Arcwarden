@@ -21,7 +21,13 @@ internal sealed partial class VaultWindow
             refresh();
             if (requests.Length == 0) return;
 
-            if (window.IsVisible && window.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized })
+            var visible = false;
+            try
+            {
+                visible = window.IsVisible && window.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+            }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
+            if (visible)
             {
                 notify(t.Get("DeviceLogin.NewRequest"), InfoBarSeverity.Informational);
                 return;
@@ -51,5 +57,6 @@ internal sealed partial class VaultWindow
                 });
         }
         catch (Exception error) when (DeviceLoginPage.IsRequestError(error)) { }
+        catch (Exception error) { CrashGuard.Record(error, "DeviceLoginNotificationFlow.Show"); }
     }
 }

@@ -64,6 +64,7 @@ internal sealed partial class VaultWindow
                     }
                     catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
                     catch (Exception error) when (error is BitwardenException or CryptographicException or FormatException) { }
+                    catch (Exception error) { CrashGuard.Record(error, "PasswordRiskIndicator.CheckLocal"); }
                 }
             }, props.Session, props.ItemId, props.Revision);
 
@@ -94,6 +95,11 @@ internal sealed partial class VaultWindow
                     catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException
                         or BitwardenException or CryptographicException or FormatException)
                     {
+                        status = ExposureStatus.Failed;
+                    }
+                    catch (Exception error)
+                    {
+                        CrashGuard.Record(error, "PasswordRiskIndicator.CheckExposure");
                         status = ExposureStatus.Failed;
                     }
                     dispatcher.TryEnqueue(() =>
@@ -172,7 +178,7 @@ internal sealed partial class VaultWindow
                 if (glyph is null) return styledText;
                 var icon = Caption(glyph).Set(tb =>
                 {
-                    tb.FontFamily = new FontFamily(WindowsIcons.Family);
+                    tb.FontFamily = IconFont;
                     tb.FontSize = 12;
                 }).VAlign(VerticalAlignment.Center);
                 var styledIcon = brushKey is null
