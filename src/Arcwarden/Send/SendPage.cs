@@ -419,18 +419,27 @@ internal sealed partial class VaultWindow
                     CheckBox(hideText, setHideText, t.Get("Send.HideTextByDefault")).IsEnabled(!busy))
                     : formType == 2
                         ? Description(t.Get("Send.RecipientsSeeTheItemAsItWasWhenShared"))
-                        : Border(VStack(8,
-                            editing is null ? IconButton(t.Get("Send.ChooseFile"), AppIcons.Folder, () => _ = Run(Pick)).IsEnabled(!busy) : null,
-                            Description(file is null ? t.Get("Send.UpTo500MBWhenAllowedByTheServer")
-                                : Path.GetFileName(file)),
-                            editing is null ? Caption(t.Get("Send.DropFileHint")).Foreground(Theme.SecondaryText) : null))
-                            .Padding(12).CornerRadius(Radius)
-                            .Background(Theme.Ref("CardBackgroundFillColorSecondaryBrush"))
-                            .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"))
-                            .Set(control => FileDropZone.Attach(control,
+                        : editing is not null
+                            ? Surface(Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
+                                FileDropZone.FileIconBadge(file).Grid(row: 0, column: 0),
+                                BodyStrong(file is null ? t.Get("Send.UpTo500MBWhenAllowedByTheServer") : Path.GetFileName(file))
+                                    .TextTrimming(TextTrimming.CharacterEllipsis)
+                                    .VAlign(VerticalAlignment.Center).Margin(10, 0, 0, 0).Grid(row: 0, column: 1)), 10)
+                            : FileDropZone.Surface(
+                                file is null
+                                    ? FileDropZone.HeroContent(
+                                        t.Get("Send.DropZoneTitle"),
+                                        t.Get("Send.UpTo500MBWhenAllowedByTheServer"),
+                                        IconButton(t.Get("Send.ChooseFile"), AppIcons.Add, () => _ = Run(Pick)).IsEnabled(!busy))
+                                    : FileDropZone.CompactContent(
+                                        Path.GetFileName(file),
+                                        t.Get("Send.DropFileHint"),
+                                        IconButton(t.Get("Send.ReplaceFile"), AppIcons.Folder, () => _ = Run(Pick)).IsEnabled(!busy),
+                                        iconGlyph: FileDropZone.FileIconFor(file)),
                                 () => creating && editing is null && formType == 1 && !busy && !readOnly,
                                 () => t.Get("Send.DropFileCaption"),
-                                paths => { if (paths.Length > 0) setFile(paths[0]); })),
+                                paths => { if (paths.Length > 0) setFile(paths[0]); },
+                                onClick: () => _ = Run(Pick)),
                 policyHours is { } requiredHours
                     ? Description(editing is { } saved ? t.Format("Send.DeletesAt", saved.DeletesAt.ToLocalTime().ToString("g"))
                         : t.Format("Sharing.OrganizationLifetime", PolicyLifetime(requiredHours))).TextWrapping()

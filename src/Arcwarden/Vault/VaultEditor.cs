@@ -271,14 +271,10 @@ internal sealed partial class VaultWindow
                 {
                     var picker = new FileOpenPicker(window.AppWindow.Id);
                     picker.FileTypeFilter.Add("*");
-                    if (await picker.PickSingleFileAsync() is not { } picked || request.IsCancellationRequested) return;
-                    var file = StagedAttachment.FromPath(picked.Path);
-                    if (attachments.Any(existing => existing.Name == file.Name || string.Equals(existing.Path, file.Path, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        Props.Notify(t.Get("Editor.DuplicateStagedAttachment"), InfoBarSeverity.Error);
-                        return;
-                    }
-                    setAttachments([.. attachments, file]);
+                    var picked = await picker.PickMultipleFilesAsync();
+                    if (picked is null || picked.Count == 0 || request.IsCancellationRequested) return;
+                    var paths = picked.Select(file => file.Path).Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
+                    if (paths.Length > 0) StageAttachmentPaths(paths);
                 }
                 catch (Exception error) when (error is VaultInputException or IOException or UnauthorizedAccessException or ArgumentException
                     or System.Runtime.InteropServices.COMException)
@@ -627,13 +623,14 @@ internal sealed partial class VaultWindow
                 ? t.Format("Editor.NewItem", t.InSentence(kind))
                 : t.Format("Editor.EditItem", t.InSentence(kind));
             var attachmentRows = attachments.Select(file => Surface(Grid(
-                columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                VStack(3, BodyStrong(file.Name).TextWrapping(),
-                    Caption(t.Format("Editor.PendingAttachmentSize", file.Length))
-                        .Foreground(Theme.SecondaryText)).Grid(row: 0, column: 0),
+                columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
+                FileDropZone.FileIconBadge(file.Name).Grid(row: 0, column: 0),
+                VStack(2, BodyStrong(file.Name).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(file.Name),
+                    Caption(FileDropZone.FormatBytes(file.Length))
+                        .Foreground(Theme.SecondaryText)).VAlign(VerticalAlignment.Center).Margin(10, 0, 8, 0).Grid(row: 0, column: 1),
                 ActionGlyph(t.Format("Editor.RemoveAttachment", file.Name), AppIcons.Delete,
                     () => setAttachments(attachments.Where(value => value.Id != file.Id).ToArray()))
-                    .IsEnabled(!busy).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)), 12).WithKey(file.Id.ToString("N"))).ToArray();
+                    .IsEnabled(!busy).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2)), 10).WithKey(file.Id.ToString("N"))).ToArray();
             var content = VStack(16,
                 Border(Surface(VStack(8,
                     Description(t.Get("Editor.OfflineEditsHint")),
@@ -678,19 +675,26 @@ internal sealed partial class VaultWindow
                         () => SetFields([.. latestFields.Current, new(Guid.NewGuid(), new(""))])).IsEnabled(!inputBusy)),
                 !creating ? Props.AddAttachment is null ? null : IconButton(t.Get("Attachments.AddAttachment"), AppIcons.Attach, Props.AddAttachment)
                     .IsEnabled(!busy && !Props.ReadOnly && savedId is null)
-                    : Border(VStack(8, BodyStrong(t.Get("Common.Attachments")),
-                        Description(t.Get("Editor.StagedAttachmentsHint")),
-                        transfer is { } activeTransfer ? FileTransferStatus.View(t, activeTransfer.Value, activeTransfer.Name) : null,
-                        VStack(6, attachmentRows),
-                        WrapActions(IconButton(t.Get("Attachments.AddAttachment"), AppIcons.Attach, PickAttachment).IsEnabled(!busy && !Props.ReadOnly && !uncertain),
-                            Caption(t.Get("Attachments.DropFilesHint")).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center))))
-                        .Padding(12).CornerRadius(Radius)
-                        .Background(Theme.Ref("CardBackgroundFillColorSecondaryBrush"))
-                        .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"))
-                        .Set(control => FileDropZone.Attach(control,
+                    : VStack(10,
+                        BodyStrong(t.Get("Common.Attachments")),
+                        transfer is { } activeTransfer ? Surface(FileTransferStatus.View(t, activeTransfer.Value, activeTransfer.Name), 12) : null,
+                        attachmentRows.Length > 0 ? VStack(6, attachmentRows) : null,
+                        FileDropZone.Surface(
+                            attachmentRows.Length > 0
+                                ? FileDropZone.CompactContent(
+                                    t.Get("Attachments.DropZoneCompactTitle"),
+                                    t.Get("Editor.StagedAttachmentsHint"),
+                                    IconButton(t.Get("Attachments.AddAttachment"), AppIcons.Add, PickAttachment)
+                                        .IsEnabled(!busy && !Props.ReadOnly && !uncertain))
+                                : FileDropZone.HeroContent(
+                                    t.Get("Attachments.DropZoneTitle"),
+                                    t.Get("Editor.StagedAttachmentsHint"),
+                                    IconButton(t.Get("Attachments.BrowseFiles"), AppIcons.Add, PickAttachment)
+                                        .IsEnabled(!busy && !Props.ReadOnly && !uncertain)),
                             () => creating && !busy && !Props.ReadOnly && !uncertain,
                             () => t.Get("Attachments.DropToAttach"),
-                            StageAttachmentPaths)));
+                            StageAttachmentPaths,
+                            onClick: PickAttachment)));
             var saveLabel = savedId is null ? t.Get("Common.Save") : attachments.Length > 0
                 ? t.Get("Editor.RetryUpload") : t.Get("Editor.Finish");
             var headerAction = busy || Props.PopOut is not null

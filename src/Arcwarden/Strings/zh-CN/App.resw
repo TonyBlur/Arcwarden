@@ -3496,4 +3496,11 @@
   <data name="CommandPalette.SectionCommands" xml:space="preserve"><value>快捷指令</value></data>
   <data name="CommandPalette.ActionOpen" xml:space="preserve"><value>打开</value></data>
   <data name="CommandPalette.ActionRun" xml:space="preserve"><value>执行</value></data>
+  <data name="Attachments.DropZoneTitle" xml:space="preserve"><value>将文件拖拽至此</value></data>
+  <data name="Attachments.DropZoneCompactTitle" xml:space="preserve"><value>拖拽文件至此以添加附件</value></data>
+  <data name="Attachments.BrowseFiles" xml:space="preserve"><value>选择文件</value></data>
+  <data name="Attachments.EncryptedHint" xml:space="preserve"><value>文件将在本地加密后上传</value></data>
+  <data name="Attachments.CountHeader" xml:space="preserve"><value>已添加附件 ({0})</value></data>
+  <data name="Send.DropZoneTitle" xml:space="preserve"><value>将文件拖拽至此</value></data>
+  <data name="Send.ReplaceFile" xml:space="preserve"><value>更换文件</value></data>
 </root>
