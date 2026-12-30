@@ -2762,7 +2762,8 @@ internal sealed partial class VaultWindow : Component
         {
             Login => unlocked ? Accounts : Vault,
             DeviceRequests => Settings,
-            _ => visiblePage,
+            _ => ResolveSidebarSelectedTag(visiblePage, sidebarItems, vault, sharedFolderTrees,
+                StringComparer.Create(t.Culture, ignoreCase: true)),
         };
         navigation = navigation with { IsSettingsVisible = false, SelectedTag = selectedTag };
         UseEffect(() =>

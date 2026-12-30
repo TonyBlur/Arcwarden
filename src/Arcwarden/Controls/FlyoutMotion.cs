@@ -36,6 +36,7 @@ internal sealed partial class FlyoutMotion
     private int _generation;
     private bool _closing;
     private bool _allowClose;
+    private bool _dimmed;
 
     public static void Attach(Flyout flyout) => _ = Attachments.GetValue(flyout, static item => new FlyoutMotion(item));
 
@@ -78,7 +79,11 @@ internal sealed partial class FlyoutMotion
         _closing = false;
         _allowClose = false;
         // Restore neutral visual state ONLY right before opening so closing never flashes a bright frame.
-        ResetCompositionVisual(_target);
+        if (_dimmed)
+        {
+            ResetCompositionVisual(_target);
+            _dimmed = false;
+        }
         if (_popupHwnd != 0 && IsWindow(_popupHwnd))
             _ = SetLayeredWindowAttributes(_popupHwnd, 0, 255, LayeredAlpha);
     }
@@ -86,7 +91,11 @@ internal sealed partial class FlyoutMotion
     private void OnOpened(object? sender, object args)
     {
         _target = ResolveTarget();
-        ResetCompositionVisual(_target);
+        if (_dimmed)
+        {
+            ResetCompositionVisual(_target);
+            _dimmed = false;
+        }
         if (!_flyout.ShouldConstrainToRootBounds)
         {
             _popupHwnd = FindVisiblePopupWindow(_target);
@@ -145,11 +154,14 @@ internal sealed partial class FlyoutMotion
     {
         CancelCloseAnimations();
         var generation = ++_generation;
+        _dimmed = true;
 
         ElementCompositionPreview.SetIsTranslationEnabled(target, true);
         var visual = ElementCompositionPreview.GetElementVisual(target);
         var compositor = visual.Compositor;
 
+        var startY = visual.Properties.TryGetVector3("Translation", out var currentTranslation) == CompositionGetValueStatus.Succeeded
+            ? currentTranslation.Y : 0f;
         var travel = ResolveCloseTravel(target);
         var duration = TimeSpan.FromMilliseconds(CloseDurationMs);
         var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.4f, 0f), new Vector2(1f, 1f));
@@ -162,8 +174,8 @@ internal sealed partial class FlyoutMotion
 
         var slide = compositor.CreateScalarKeyFrameAnimation();
         slide.Duration = duration;
-        slide.InsertKeyFrame(0f, 0f);
-        slide.InsertKeyFrame(1f, travel, ease);
+        slide.InsertKeyFrame(0f, startY);
+        slide.InsertKeyFrame(1f, startY + travel, ease);
         slide.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
 
         var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
@@ -186,6 +198,7 @@ internal sealed partial class FlyoutMotion
             if (_generation != generation || !_closing) return;
             _activeBatch = null;
             visual.Opacity = 0f;
+            target.Opacity = 0;
             FinishHide();
         };
 
@@ -338,7 +351,10 @@ internal sealed partial class FlyoutMotion
         visual.StopAnimation("Translation");
         visual.StopAnimation("Translation.Y");
         visual.Opacity = 1f;
-        visual.Properties.InsertVector3("Translation", Vector3.Zero);
+        var z = visual.Properties.TryGetVector3("Translation", out var current) == CompositionGetValueStatus.Succeeded
+            ? current.Z : 0f;
+        visual.Properties.InsertVector3("Translation", new Vector3(0f, 0f, z));
+        target.Opacity = 1;
         target.IsHitTestVisible = true;
     }
 

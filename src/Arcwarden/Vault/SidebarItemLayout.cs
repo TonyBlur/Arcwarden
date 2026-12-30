@@ -8,8 +8,8 @@ namespace Arcwarden;
 internal sealed class SidebarItemLayout
 {
     private const double NativeIndent = 31;
-    private const double Indent = 14;
-    private const double MaxIndent = 42;
+    private const double Indent = 12;
+    private const double MaxIndent = 72;
     private static readonly ConditionalWeakTable<NavigationViewItem, SidebarItemLayout> Bindings = new();
 
     private readonly NavigationViewItem _item;

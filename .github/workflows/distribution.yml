@@ -299,9 +299,9 @@ jobs:
           | [Managed MSIX · 标准托管版](${base_dl}/${managed_zip}) | x64 | ${managed_mb} | Standard .NET 11 fallback with identical features. / 标准 .NET 11 运行时回退选择，功能一致。 |
           | [SHA256SUMS.txt · 校验和](${base_dl}/SHA256SUMS.txt) | — | — | Verify archive integrity before installing. / 安装前核对压缩包 SHA-256 校验和。 |
 
-          Extract the ZIP and run \`Install.ps1\` in Windows PowerShell (\`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1\`). The first install prompts for administrator approval to trust the embedded signing certificate (\`CN=TonyBlu\`, thumbprint \`${CERT_THUMBPRINT}\`, DigiCert timestamped). Close Arcwarden before upgrading; run \`Uninstall.ps1\` for complete removal.
+          Extract the ZIP and run \`Install.ps1\` in Windows PowerShell (\`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1\`). The first install prompts for administrator approval to trust the embedded signing certificate (\`CN=TonyBlu\`, thumbprint \`${CERT_THUMBPRINT}\`, DigiCert timestamped). Running instances are closed automatically during upgrade; run \`Uninstall.ps1\` for complete removal.
 
-          解压 ZIP 后在 Windows PowerShell 中运行 \`Install.ps1\`（\`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1\`）。首次安装会请求管理员确认以信任随附签名证书（\`CN=TonyBlu\`，指纹 \`${CERT_THUMBPRINT}\`，DigiCert 时间戳）。升级前请先退出 Arcwarden；完整卸载请运行 \`Uninstall.ps1\`。
+          解压 ZIP 后在 Windows PowerShell 中运行 \`Install.ps1\`（\`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1\`）。首次安装会请求管理员确认以信任随附签名证书（\`CN=TonyBlu\`，指纹 \`${CERT_THUMBPRINT}\`，DigiCert 时间戳）。升级时会自动提示关闭正在运行的 Arcwarden；完整卸载请运行 \`Uninstall.ps1\`。
 
           [Feature coverage](${base_blob}/docs/feature-coverage.md) · [MSIX packaging & install](${base_blob}/docs/msix-packaging.md) · [Security](${base_blob}/SECURITY.md) · [Third-party notices](${base_blob}/THIRD-PARTY-NOTICES.md)
           EOF

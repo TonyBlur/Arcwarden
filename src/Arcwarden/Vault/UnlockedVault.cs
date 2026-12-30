@@ -330,9 +330,13 @@ internal sealed partial class VaultWindow
             var scoped = UseMemo(() => vault.Items
                 .Where(item => MatchesFilter(item, filter, currentCollection) && scopeFilters.Matches(item, defaultCollection)).ToArray(),
                 vault, filter, scopeFilters, defaultCollection.GetValueOrDefault(), currentCollection ?? (object)"no-shared-folder");
-            var filterOptions = UseMemo(() => BuildFilterOptions(t, vault), vault, t.Culture);
+            var filterOptions = UseMemo(() => BuildFilterOptions(t, vault, Props.SharedFolderTrees), vault, Props.SharedFolderTrees, t.Culture);
             var scopedFilterOptions = isOrganizationPage && organizationId is { } orgScope
-                ? filterOptions with { SharedFolders = filterOptions.SharedFolders.Where(folder => folder.OrganizationId == orgScope).ToArray() }
+                ? filterOptions with
+                {
+                    SharedFolders = filterOptions.SharedFolders.Where(folder => folder.OrganizationId == orgScope).ToArray(),
+                    SharedFolderTrees = filterOptions.SharedFolderTrees.Where(tree => tree.Organization.Id == orgScope).ToArray(),
+                }
                 : filterOptions;
             var session = Props.Session;
             var revision = session.Revision;
@@ -938,9 +942,36 @@ internal sealed partial class VaultWindow
                             ? (owner.Name, () => Props.Navigate(OrganizationPrefix + owner.Id.ToString("N"))) : null);
             }
             var filtersEnabled = !Props.Busy && draft is null;
-            var filterActions = BuildFilterActions(t, scopedFilterOptions, Props.Browse, scopeFilters, defaultCollection,
-                showTypeFilter, showVaultsFilter, showMyItemsFilter, showSharedFoldersFilter, showPersonalFoldersFilter, ChangeFilters);
-            var (activeFilterPills, filterTooltip) = ActiveFilterSummary(t, scopedFilterOptions, Props.Browse, scopeFilters, filtersEnabled, ChangeFilters);
+            var typeFilterActions = showTypeFilter
+                ? BuildTypeFilterActions(t, Props.Browse, scopeFilters, ChangeFilters)
+                : [];
+            var folderFilterSections = BuildFolderFilterSections(t, scopedFilterOptions, Props.Browse, scopeFilters, defaultCollection,
+                showVaultsFilter, showMyItemsFilter, showSharedFoldersFilter, showPersonalFoldersFilter, ChangeFilters);
+            var typeFilterTooltip = BuildTypeFilterTooltip(t, scopeFilters);
+            var folderFilterTooltip = BuildFolderFilterTooltip(t, scopedFilterOptions, scopeFilters);
+            var typeFilterActive = showTypeFilter && scopeFilters.Type is not null;
+            var folderFilterCount = scopeFilters.Vaults.Length + (scopeFilters.MyItems ? 1 : 0)
+                + scopeFilters.SharedFolders.Length + scopeFilters.Folders.Length;
+            var folderFilterActive = folderFilterCount > 0;
+            var filterSelectedStatus = t.Get("Vault.FilterOn");
+            var filterUnselectedStatus = t.Get("Vault.FilterOff");
+            var filterClearLabel = t.Get("Vault.ClearSelection");
+            var toolbarButtonCount = 1 + (typeFilterActions.Length > 0 ? 1 : 0) + (folderFilterSections.Length > 0 ? 1 : 0);
+            var toolbarLabelThreshold = toolbarButtonCount switch
+            {
+                >= 3 => 600d,
+                2 => 490d,
+                _ => 380d,
+            };
+            var showToolbarLabels = workspaceWidth <= 0 || workspaceWidth >= toolbarLabelThreshold;
+
+            ButtonElement ToolbarMenuButton(string automationName, string glyph, string caption, string tooltip) =>
+                showToolbarLabels
+                    ? Button(HStack(6, Glyph(glyph, 14), Body(caption)), null)
+                        .Width(double.NaN).Height(ActionGlyphSize).Padding(10, 0).SubtleButton()
+                        .CornerRadius(Radius).AutomationName(automationName).ToolTip(tooltip)
+                    : ActionGlyph(automationName, glyph).ToolTip(tooltip);
+
             var searchInput = AutoSuggestBox(onTextChanged: ChangeSearch, onQuerySubmitted: SubmitSearch)
                 .OnMountAdd(element => ((AutoSuggestBox)element).Text = Props.Browse.Search)
                 .Ref(searchBox).QueryIcon(SymbolIcon("Find"))
@@ -951,35 +982,57 @@ internal sealed partial class VaultWindow
                 .MinWidth(140)
                 .VAlign(VerticalAlignment.Center)
                 .WithKey("vault-search");
-            var filterActive = !scopeFilters.IsEmpty;
-            var filterButton = filterActions.Length == 0 ? null
+            var typeButtonGlyph = scopeFilters.Type is { } activeType ? ItemGlyph(activeType) : "\uE80A";
+            var typeButtonCaption = scopeFilters.Type is { } selectedType ? ItemType(t, selectedType) : t.Get("Common.Type");
+            var typeFilterButton = typeFilterActions.Length == 0 ? null
                 : Border(ActionMenu(
-                    ActionGlyph(t.Get("Vault.Filter"), "\uE71C")
-                        .ToolTip(filterTooltip)
-                        .ItemStatus(filterActive ? filterTooltip : "")
+                    ToolbarMenuButton(t.Get("Common.Type"), typeButtonGlyph, typeButtonCaption, typeFilterTooltip)
+                        .ItemStatus(typeFilterActive ? typeFilterTooltip : "")
                         .IsEnabled(filtersEnabled)
-                        .Set(button => ApplyFilterIconButtonStyle(button, filterActive)),
-                    filterActions))
+                        .Set(button => ApplyFilterIconButtonStyle(button, typeFilterActive)),
+                    typeFilterActions))
                     .VAlign(VerticalAlignment.Center)
-                    .WithKey("vault-filter");
-            var sortButton = Border(ActionMenu(ActionGlyph(t.Get("Vault.Sort"), "\uE8CB").ToolTip(sortStatus)
-                .ItemStatus(sortStatus).IsEnabled(canSelect),
+                    .WithKey("vault-filter-type");
+            var folderButtonCaption = folderFilterCount > 0
+                ? t.Format("Vault.FilterCount", t.Get("Vault.FilterMyFolders"), folderFilterCount)
+                : t.Get("Vault.FilterMyFolders");
+            var folderFilterButton = folderFilterSections.Length == 0 ? null
+                : Border(
+                    ToolbarMenuButton(t.Get("Vault.FilterMyFolders"), "\uE8B7", folderButtonCaption, folderFilterTooltip)
+                        .ItemStatus(folderFilterActive ? folderFilterTooltip : "")
+                        .IsEnabled(filtersEnabled)
+                        .Set(button =>
+                        {
+                            ApplyFilterIconButtonStyle(button, folderFilterActive);
+                            VaultFolderFilterFlyout.Bind(button, folderFilterSections, filterSelectedStatus, filterUnselectedStatus, filterClearLabel);
+                        }))
+                    .VAlign(VerticalAlignment.Center)
+                    .WithKey("vault-filter-folder");
+            var sortButton = Border(ActionMenu(
+                ToolbarMenuButton(t.Get("Vault.Sort"), "\uE8CB", t.Get("Vault.Sort"), sortStatus)
+                    .ItemStatus(sortStatus).IsEnabled(canSelect),
                 SortAndColumnActions(t, effectiveSort, advancedSearch, ChangeSort,
                     Props.ShowModifiedColumn, Props.ShowCreatedColumn, Props.SetDateColumns)))
                 .VAlign(VerticalAlignment.Center)
                 .WithKey("vault-sort");
-            var searchToolbar = filterButton is not null
-                ? Grid(columns: [GridSize.Star(), GridSize.Auto, GridSize.Auto], rows: [GridSize.Auto],
-                    searchInput.Grid(row: 0, column: 0),
-                    filterButton.Grid(row: 0, column: 1),
-                    sortButton.Grid(row: 0, column: 2)) with { ColumnSpacing = 6 }
-                : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                    searchInput.Grid(row: 0, column: 0),
-                    sortButton.Grid(row: 0, column: 1)) with { ColumnSpacing = 6 };
+            var toolbarCols = new List<GridSize> { GridSize.Star() };
+            var toolbarChildren = new List<Element> { searchInput.Grid(row: 0, column: 0) };
+            if (typeFilterButton is not null)
+            {
+                toolbarChildren.Add(typeFilterButton.Grid(row: 0, column: toolbarCols.Count));
+                toolbarCols.Add(GridSize.Auto);
+            }
+            if (folderFilterButton is not null)
+            {
+                toolbarChildren.Add(folderFilterButton.Grid(row: 0, column: toolbarCols.Count));
+                toolbarCols.Add(GridSize.Auto);
+            }
+            toolbarChildren.Add(sortButton.Grid(row: 0, column: toolbarCols.Count));
+            toolbarCols.Add(GridSize.Auto);
+            var searchToolbar = Grid(columns: toolbarCols.ToArray(), rows: [GridSize.Auto], toolbarChildren.ToArray()) with { ColumnSpacing = 6 };
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                 VStack(12, breadcrumbs, title,
                     searchToolbar,
-                    activeFilterPills,
                     vault.Unavailable > 0
                         ? Description(t.Format("Vault.UnavailableCount", vault.Unavailable))
                         : null,
