@@ -80,7 +80,7 @@ internal sealed partial class VaultWindow
             var noteInput = this.UseElementRef<TextBox>();
             var password = this.UseElementRef<PasswordBox>();
             var formRef = this.UseElementRef<Border>();
-            var formMotion = UseRef<Storyboard?>(null);
+            var formMotion = UseRef<PanelMotion.AnimationHandle?>(null);
             var formClosing = UseRef(false);
             var lifetime = UseRef<CancellationTokenSource?>(null);
             var pending = UseRef(false);
@@ -269,7 +269,7 @@ internal sealed partial class VaultWindow
 
             void RequestCloseEditor()
             {
-                if (formClosing.Current) return;
+                if (formClosing.Current && formMotion.Current is { IsActive: true }) return;
                 if (formRef.Current is not { IsLoaded: true } panel)
                 {
                     CloseEditor();

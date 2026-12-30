@@ -648,6 +648,7 @@ internal sealed partial class VaultWindow : Component
         {
             _securityEpoch++;
             _auxWindows.CloseAllItemWindows();
+            _auxWindows.CloseStandbyPaletteWindow();
             ClearSshAuthorizations();
             sshApproval?.Result.TrySetResult(null);
             setFolderDialog(null);
@@ -1544,6 +1545,7 @@ internal sealed partial class VaultWindow : Component
         void HideToTray()
         {
             if (window is null) return;
+            _auxWindows.CloseStandbyPaletteWindow();
             var dialogsOpen = window.NativeWindow.Content is FrameworkElement { XamlRoot: { } root }
                 && VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Count != 0;
             if (canReleaseView.Current && retainVaultView.Current?.Invoke() != true && !busyNow.Current &&
@@ -2460,6 +2462,35 @@ internal sealed partial class VaultWindow : Component
         }, []);
         UseEffect(() =>
         {
+            var standbyTimer = window?.NativeWindow.DispatcherQueue.CreateTimer();
+            if (standbyTimer is not null)
+                standbyTimer.IsRepeating = false;
+
+            void OnStandbyExpired(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+            {
+                sender.Stop();
+                if (_exitRequested || _auxWindows.IsPaletteVisible || _auxWindows.PaletteWindow is null) return;
+                _auxWindows.CloseStandbyPaletteWindow();
+                if (!workspaceReleased.Current)
+                    TrayMemory.ScheduleBackgroundTrim(aggressive: false);
+            }
+
+            void OnPaletteVisibilityChanged(bool visible)
+            {
+                if (standbyTimer is null) return;
+                if (visible)
+                {
+                    standbyTimer.Stop();
+                    return;
+                }
+                if (_exitRequested || _auxWindows.PaletteWindow is null) return;
+                standbyTimer.Stop();
+                standbyTimer.Interval = workspaceReleased.Current
+                    ? TimeSpan.FromSeconds(3)
+                    : TimeSpan.FromSeconds(15);
+                standbyTimer.Start();
+            }
+
             void OnAllAuxWindowsClosed()
             {
                 if (_exitRequested) return;
@@ -2468,16 +2499,28 @@ internal sealed partial class VaultWindow : Component
                     WebsiteIconCache.Clear();
                     AccountAvatar.Clear();
                     foreach (var active in _sessions.Values) active.ReleaseTrayViewCaches();
-                    ScheduleTrayReclaim();
+                    if (_auxWindows.PaletteWindow is null) ScheduleTrayReclaim();
                 }
                 else
                 {
                     TrayMemory.ScheduleIdleReclaim();
                 }
             }
+
+            if (standbyTimer is not null) standbyTimer.Tick += OnStandbyExpired;
+            _auxWindows.PaletteVisibilityChanged += OnPaletteVisibilityChanged;
             _auxWindows.AllWindowsClosed += OnAllAuxWindowsClosed;
-            return () => _auxWindows.AllWindowsClosed -= OnAllAuxWindowsClosed;
-        }, []);
+            return () =>
+            {
+                if (standbyTimer is not null)
+                {
+                    standbyTimer.Stop();
+                    standbyTimer.Tick -= OnStandbyExpired;
+                }
+                _auxWindows.PaletteVisibilityChanged -= OnPaletteVisibilityChanged;
+                _auxWindows.AllWindowsClosed -= OnAllAuxWindowsClosed;
+            };
+        }, window ?? (object)"no-window");
 
         UseEffect(() =>
         {

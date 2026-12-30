@@ -235,7 +235,11 @@ internal sealed partial class VaultWindow
                 }
                 window.NativeWindow.Activated += OnActivated;
                 FocusSearchBox();
-                return () => window.NativeWindow.Activated -= OnActivated;
+                return () =>
+                {
+                    try { window.NativeWindow.Activated -= OnActivated; }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+                };
             }, window ?? (object)"no-window");
 
             var snap = standby ? null : hub.Current;

@@ -136,6 +136,12 @@ internal sealed partial class VaultWindow
 
         public ReactorWindow? PaletteWindow => _paletteWindow;
 
+        public void CloseStandbyPaletteWindow()
+        {
+            if (_paletteWindow is not null && !_paletteVisible)
+                ClosePaletteWindow();
+        }
+
         public void ClosePaletteWindow()
         {
             if (_paletteWindow is not { } palette) return;

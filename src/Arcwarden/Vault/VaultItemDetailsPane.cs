@@ -71,7 +71,7 @@ internal sealed partial class VaultWindow
                     Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
                         Caption(AppIcons.Warning).Set(tb =>
                         {
-                            tb.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily(WindowsIcons.Family);
+                            tb.FontFamily = IconFont;
                             tb.FontSize = 12;
                         }).Foreground(Theme.Ref("SystemFillColorCautionBrush")).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                         Caption(t.Get("Vault.UnsecuredWebsiteWarning")).Foreground(Theme.Ref("SystemFillColorCautionBrush"))
