@@ -2013,7 +2013,7 @@ internal sealed partial class VaultWindow : Component
             if (accountTrigger.Current is { } anchor
                 && (anchor.Flyout ?? FlyoutBase.GetAttachedFlyout(anchor)) is Flyout flyout)
                 ApplyAccountMenuMaterial(flyout, preferences);
-        }, account?.Id, preferences.Material, trayViewReleased);
+        }, account?.Id ?? Guid.Empty, preferences.Material, trayViewReleased, unlocked, preferences.CommandPaletteEnabled);
 
         UseEffect(() =>
         {
@@ -2421,6 +2421,8 @@ internal sealed partial class VaultWindow : Component
             if (control.FooterMenuItems.OfType<NavigationViewItem>().FirstOrDefault(item => Equals(item.Tag, Settings))
                 is { } settings)
             {
+                if (settings.Icon is not Microsoft.UI.Xaml.Controls.AnimatedIcon)
+                    settings.Icon = WindowsIcons.CreateSettings();
                 var hasUpdate = updateResult?.Status == UpdateCheckStatus.UpdateAvailable;
                 if (hasUpdate && settings.InfoBadge is null)
                     settings.InfoBadge = new Microsoft.UI.Xaml.Controls.InfoBadge();
@@ -2838,7 +2840,7 @@ internal sealed partial class VaultWindow : Component
                         var nextOpen = !(navigationRef.Current?.IsPaneOpen ?? _preferences.PaneOpen);
                         SavePreferences(_preferences with { PaneOpen = nextOpen });
                     }
-                }, accountTrigger, window?.AppWindow,
+                }, accountTrigger, window?.AppWindow, preferences,
                 unlocked && preferences.CommandPaletteEnabled ? () => ToggleCommandPaletteWindow(toggleIfActive: false) : null)
                 .Grid(row: 0, column: 0).WithKey("window-header"),
             viewport.Set(control => LayoutWorkspace(control, control.ActualWidth, control.ActualHeight))

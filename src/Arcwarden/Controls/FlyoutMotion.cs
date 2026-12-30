@@ -69,6 +69,7 @@ internal sealed partial class FlyoutMotion
         finally
         {
             _allowClose = false;
+            if (_target is not null) _target.IsHitTestVisible = true;
             RestorePopupAlphaIfHidden();
         }
     }
@@ -78,6 +79,8 @@ internal sealed partial class FlyoutMotion
         CancelCloseAnimations();
         _closing = false;
         _allowClose = false;
+        // Always restore hit-testing (windowed closes also disable it in OnClosing without setting _dimmed).
+        if (_target is not null) _target.IsHitTestVisible = true;
         // Restore neutral visual state ONLY right before opening so closing never flashes a bright frame.
         if (_dimmed)
         {
@@ -91,6 +94,7 @@ internal sealed partial class FlyoutMotion
     private void OnOpened(object? sender, object args)
     {
         _target = ResolveTarget();
+        if (_target is not null) _target.IsHitTestVisible = true;
         if (_dimmed)
         {
             ResetCompositionVisual(_target);

@@ -174,6 +174,47 @@ def main() -> int:
     subsetter.populate(unicodes=sorted(codepoints))
     subsetter.subset(font)
 
+    # Normalize vertical/horizontal metrics and optically scale glyphs (~+20% effective size)
+    # to match Segoe Fluent Icons' 1.0em optical fill while staying cleanly inside [4..496] of 500 UPM.
+    upm = font["head"].unitsPerEm
+    glyf = font["glyf"]
+    hmtx = font["hmtx"]
+    pad = 4.0
+    target_box = upm - 2.0 * pad
+    scale = 1.12
+    for gname in font.getGlyphOrder():
+        if gname == ".notdef":
+            continue
+        glyph = glyf[gname]
+        if glyph.numberOfContours <= 0:
+            continue
+        glyph.recalcBounds(glyf)
+        w = glyph.xMax - glyph.xMin
+        h = glyph.yMax - glyph.yMin
+        if w <= 0 or h <= 0:
+            continue
+        s = min(scale, target_box / w, target_box / h)
+        cx = (glyph.xMin + glyph.xMax) / 2.0
+        cy = (glyph.yMin + glyph.yMax) / 2.0
+        half = upm / 2.0
+        coords = glyph.coordinates
+        for i in range(len(coords)):
+            x, y = coords[i]
+            nx = int(round((x - cx) * s + half))
+            ny = int(round((y - cy) * s + half))
+            coords[i] = (nx, ny)
+        glyph.recalcBounds(glyf)
+        hmtx[gname] = (upm, glyph.xMin)
+
+    font["hhea"].ascent = upm
+    font["hhea"].descent = 0
+    font["hhea"].lineGap = 0
+    font["OS/2"].sTypoAscender = upm
+    font["OS/2"].sTypoDescender = 0
+    font["OS/2"].sTypoLineGap = 0
+    font["OS/2"].usWinAscent = upm
+    font["OS/2"].usWinDescent = 0
+
     out_ttf.parent.mkdir(parents=True, exist_ok=True)
     save_font(font, str(out_ttf), options)
 

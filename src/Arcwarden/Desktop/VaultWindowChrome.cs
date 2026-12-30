@@ -64,7 +64,7 @@ internal sealed partial class VaultWindow
         IReadOnlyDictionary<Guid, string> accountStatuses, Action login, Action? manage, Action? devices,
         Action? showFingerprint, Action<Guid> select, Action? lockAll, Action togglePane,
         ElementRef<Microsoft.UI.Xaml.Controls.Button> accountTrigger, AppWindow? appWindow,
-        Action? openCommandPalette = null)
+        Preferences preferences, Action? openCommandPalette = null)
     {
         Element accountButton = IconButton(t.Get("Common.SignIn"), AppIcons.Person, login);
         if (account is { } active)
@@ -108,7 +108,12 @@ internal sealed partial class VaultWindow
                     .HorizontalContentAlignment(HorizontalAlignment.Left);
             accountButton = Flyout(
                 Button(Avatar(active, 28)).Padding(4).CornerRadius(Radius).SubtleButton().Ref(accountTrigger)
-                    .AutomationName($"{switchLabel}, {ProfileName(active)}").ToolTip(switchLabel),
+                    .AutomationName($"{switchLabel}, {ProfileName(active)}").ToolTip(switchLabel)
+                    .Set(anchor =>
+                    {
+                        if ((anchor.Flyout ?? FlyoutBase.GetAttachedFlyout(anchor)) is Microsoft.UI.Xaml.Controls.Flyout flyout)
+                            ApplyAccountMenuMaterial(flyout, preferences);
+                    }),
                 VStack(4, Caption(switchLabel).Foreground(Theme.SecondaryText).Margin(6, 0),
                     ScrollView(VStack(2, accounts)).MaxHeight(300),
                     Border(null).Height(1).Background(Theme.Ref("DividerStrokeColorDefaultBrush")).Margin(4, 2),
@@ -143,13 +148,13 @@ internal sealed partial class VaultWindow
             })
             .LeftHeader(Border(Image(Logo).Width(20).Height(20).AccessibilityHidden().VAlign(VerticalAlignment.Center))
                 .Margin(6, 0, 10, 0).VAlign(VerticalAlignment.Center).IsDragRegion(true))
-            .RightHeader(Border(openCommandPalette is null
-                ? accountButton
-                : HStack(4,
-                    ActionGlyph(t.Get("CommandPalette.Title"), AppIcons.Flash, openCommandPalette)
-                        .ToolTip(t.Get("CommandPalette.Tooltip"))
-                        .VAlign(VerticalAlignment.Center),
-                    accountButton.VAlign(VerticalAlignment.Center)))
+            .RightHeader(Border(HStack(4,
+                    openCommandPalette is null ? null
+                        : ActionGlyph(t.Get("CommandPalette.Title"), AppIcons.Flash, openCommandPalette)
+                            .ToolTip(t.Get("CommandPalette.Tooltip"))
+                            .VAlign(VerticalAlignment.Center)
+                            .WithKey("command-palette-trigger"),
+                    accountButton.VAlign(VerticalAlignment.Center).WithKey("account-trigger")))
                 .IsDragRegion(false).HAlign(HorizontalAlignment.Right)
                 .Set(anchor => CaptionInsets.Attach(anchor, appWindow)));
     }

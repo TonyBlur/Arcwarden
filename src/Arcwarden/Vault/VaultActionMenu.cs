@@ -34,8 +34,12 @@ internal sealed partial class VaultWindow
         label.CharacterSpacing = 0;
     }
 
+    private static readonly ConditionalWeakTable<Flyout, StrongBox<Material>> AppliedAccountMenuMaterial = new();
+
     private static void ApplyAccountMenuMaterial(Flyout flyout, Preferences preferences)
     {
+        if (AppliedAccountMenuMaterial.TryGetValue(flyout, out var applied) && applied.Value == preferences.Material)
+            return;
         // WinUI fixes the popup's window mode the first time it opens.
         // Keep ShouldConstrainToRootBounds = false so Mica / Desktop Acrylic backdrops render natively.
         if (flyout.ShouldConstrainToRootBounds)
@@ -58,6 +62,7 @@ internal sealed partial class VaultWindow
             </Style>
             """);
         FlyoutMotion.Attach(flyout);
+        AppliedAccountMenuMaterial.AddOrUpdate(flyout, new StrongBox<Material>(preferences.Material));
     }
 
     private static ButtonElement ActionMenu(ButtonElement trigger, IReadOnlyList<VaultAction> actions,
