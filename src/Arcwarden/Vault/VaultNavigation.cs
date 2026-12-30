@@ -313,7 +313,9 @@ internal sealed partial class VaultWindow
         {
             if (SidebarItemLayout.FindPart(titleBar, "PART_PaneToggleButton") is not Button { ActualWidth: > 0 } button) return;
             titleBar.LayoutUpdated -= Align;
-            var currentLeft = button.TransformToVisual(titleBar).TransformPoint(default).X;
+            double currentLeft;
+            try { currentLeft = button.TransformToVisual(titleBar).TransformPoint(default).X; }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException) { return; }
             var targetLeft = (CompactSidebarWidth - CompactSidebarButtonWidth) / 2;
             var margin = button.Margin;
             button.Width = CompactSidebarButtonWidth;
@@ -333,7 +335,9 @@ internal sealed partial class VaultWindow
             break;
         }
         if (view is null || view.ViewportHeight <= 0) return;
-        var y = header.TransformToVisual(view).TransformPoint(default).Y;
+        double y;
+        try { y = header.TransformToVisual(view).TransformPoint(default).Y; }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException) { return; }
         if (y < 0 || y + header.ActualHeight > view.ViewportHeight)
             header.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0.5 });
     }

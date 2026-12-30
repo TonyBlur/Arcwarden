@@ -81,7 +81,11 @@ internal sealed class VaultColumnScroll
         binding.Apply(_offset, MaxOffset);
     }
 
-    internal void Unregister(ViewportBinding binding) => _activeViewports.Remove(binding);
+    internal void Unregister(ViewportBinding binding)
+    {
+        _activeViewports.Remove(binding);
+        if (_activeViewports.Count == 0) StopSmoothScroll();
+    }
 
     internal void RegisterScrollBar(ScrollBar bar)
     {
@@ -174,7 +178,7 @@ internal sealed class VaultColumnScroll
 
     private void SyncScrollBar()
     {
-        if (_scrollBar is not { } bar) return;
+        if (_scrollBar is not { IsLoaded: true } bar) return;
         var max = MaxOffset;
         bar.Maximum = max;
         bar.ViewportSize = _viewportWidth;

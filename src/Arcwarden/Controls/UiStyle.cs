@@ -29,6 +29,20 @@ internal static class UiStyle
 
     internal static Element Glyph(string glyph, double size = 16) => Icon(FontIcon(glyph, WindowsIcons.Family, size));
 
+    internal static Element WindowsKeyLogo(double size, string brushKey)
+    {
+        var cell = Math.Max(3d, (size - 1.5) / 2);
+        var fill = Theme.Ref(brushKey);
+        return Grid(columns: [GridSize.Px(cell), GridSize.Px(cell)], rows: [GridSize.Px(cell), GridSize.Px(cell)],
+            Border(null).Background(fill).CornerRadius(0.5).Grid(row: 0, column: 0),
+            Border(null).Background(fill).CornerRadius(0.5).Grid(row: 0, column: 1),
+            Border(null).Background(fill).CornerRadius(0.5).Grid(row: 1, column: 0),
+            Border(null).Background(fill).CornerRadius(0.5).Grid(row: 1, column: 1))
+            .Width(size).Height(size)
+            .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center)
+            with { ColumnSpacing = 1.5, RowSpacing = 1.5 };
+    }
+
     internal static ButtonElement ActionGlyph(string label, string glyph, Action? action = null) =>
         Button(Glyph(glyph, ActionGlyphIconSize), action).Width(ActionGlyphSize).Height(ActionGlyphSize).Padding(4).SubtleButton()
             .CornerRadius(Radius).AutomationName(label).ToolTip(label);

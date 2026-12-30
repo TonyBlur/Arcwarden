@@ -351,8 +351,11 @@ internal sealed class CustomFieldDrag
     private static double ScrollDelta(ScrollViewer viewport, Point position)
     {
         const double edgeBand = 40;
-        if (!viewport.IsLoaded || viewport.ScrollableHeight <= 0 ||
-            viewport.TransformToVisual(null).Inverse is not { } inverse) return 0;
+        if (!viewport.IsLoaded || viewport.ScrollableHeight <= 0) return 0;
+        GeneralTransform? inverse;
+        try { inverse = viewport.TransformToVisual(null).Inverse; }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException) { return 0; }
+        if (inverse is null) return 0;
         var local = inverse.TransformPoint(position);
         var height = viewport.ViewportHeight;
         if (height <= 0 || local.X < 0 || local.X >= viewport.ViewportWidth || local.Y < 0 || local.Y >= height)

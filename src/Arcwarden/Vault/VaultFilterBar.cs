@@ -579,6 +579,16 @@ internal sealed partial class VaultWindow
                     sender.Stop();
                     return;
                 }
+                if (!host.IsLoaded || host.XamlRoot is null)
+                {
+                    sender.Stop();
+                    view.ExpandTimer = null;
+                    host.Clip = null;
+                    host.Height = double.NaN;
+                    host.Opacity = 1;
+                    host.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
+                    return;
+                }
                 var t = Math.Clamp(Stopwatch.GetElapsedTime(startTick).TotalMilliseconds / durationMs, 0, 1);
                 var eased = expand ? 1 - Math.Pow(1 - t, 3) : t * t * (3 - 2 * t);
 

@@ -147,9 +147,13 @@ internal sealed class SidebarGroupMotion
         height = Math.Min(height, SlotHeight(children));
         if (FollowingRow(_item) is { } next && children.XamlRoot?.Content is UIElement root && next.XamlRoot?.Content == root)
         {
-            var childrenY = children.TransformToVisual(root).TransformPoint(default).Y;
-            var nextY = next.TransformToVisual(root).TransformPoint(default).Y;
-            height = Math.Min(height, nextY - childrenY);
+            try
+            {
+                var childrenY = children.TransformToVisual(root).TransformPoint(default).Y;
+                var nextY = next.TransformToVisual(root).TransformPoint(default).Y;
+                height = Math.Min(height, nextY - childrenY);
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException) { }
         }
         return Math.Max(height, 0);
     }

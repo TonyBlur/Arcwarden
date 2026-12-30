@@ -11,13 +11,15 @@ internal sealed partial class VaultWindow
     private static Element KeycapBadge(string part, bool accent, bool compact = false)
     {
         var large = accent && !compact;
+        var winFill = accent ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorPrimaryBrush";
         Element content = part switch
         {
+            "Win" => WindowsKeyLogo(large ? 11 : 10, winFill),
             "Shift" => Glyph("\uE752", large ? 13 : 11)
                 .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
             "Return" or "Enter" => Glyph("\uE751", large ? 13 : 11)
                 .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
-            _ => Caption(part == "Win" ? "⊞" : part)
+            _ => Caption(part)
                 .FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)
                 .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
         };

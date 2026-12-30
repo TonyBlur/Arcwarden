@@ -27,7 +27,8 @@ internal sealed partial class VaultWindow
             var authenticator = new WindowsPasskeyAuthenticator(registration.ClassId,
                 () => Volatile.Read(ref _sitePasskeySession)?.HasActiveSitePasskeySession == true,
                 (request, cancellation) => RunAsync(request, true, cancellation),
-                (request, cancellation) => RunAsync(request, false, cancellation));
+                (request, cancellation) => RunAsync(request, false, cancellation),
+                CrashGuard.Record);
             var server = WindowsPasskeyLocalServer.Start(registration.ClassId, authenticator);
             _passkeyServerAvailable = true;
             _ = Task.Run(registration.SyncMetadata);

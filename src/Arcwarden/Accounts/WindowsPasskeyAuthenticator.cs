@@ -48,7 +48,8 @@ internal sealed unsafe partial class WindowsPasskeyAuthenticator(
     Guid provider,
     Func<bool> isUnlocked,
     Func<WindowsPasskeyRequest, CancellationToken, Task<WindowsPasskeyReply?>> makeCredential,
-    Func<WindowsPasskeyRequest, CancellationToken, Task<WindowsPasskeyReply?>> getAssertion) : IWindowsPasskeyAuthenticator
+    Func<WindowsPasskeyRequest, CancellationToken, Task<WindowsPasskeyReply?>> getAssertion,
+    Action<Exception, string>? onError = null) : IWindowsPasskeyAuthenticator
 {
     private const int InvalidArgument = unchecked((int)0x80070057);
     private const int NotFound = unchecked((int)0x80090011);
@@ -78,7 +79,7 @@ internal sealed unsafe partial class WindowsPasskeyAuthenticator(
         }
         catch (Exception error)
         {
-            CrashGuard.Record(error, "WindowsPasskeyAuthenticator.GetLockStatus");
+            onError?.Invoke(error, "WindowsPasskeyAuthenticator.GetLockStatus");
             return Failed;
         }
     }
@@ -151,7 +152,7 @@ internal sealed unsafe partial class WindowsPasskeyAuthenticator(
         catch (OperationCanceledException) { return Cancelled; }
         catch (Exception error)
         {
-            CrashGuard.Record(error, "WindowsPasskeyAuthenticator.Execute");
+            onError?.Invoke(error, "WindowsPasskeyAuthenticator.Execute");
             return Failed;
         }
     }

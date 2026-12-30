@@ -278,21 +278,29 @@ internal sealed partial class VaultWindow
 
             UseEffect(() =>
             {
-                if (window?.AppWindow.Presenter is OverlappedPresenter presenter)
+                try
                 {
-                    presenter.SetBorderAndTitleBar(true, false);
-                    presenter.IsMinimizable = false;
-                    presenter.IsMaximizable = false;
-                    presenter.IsResizable = true;
+                    if (window?.AppWindow.Presenter is OverlappedPresenter presenter)
+                    {
+                        presenter.SetBorderAndTitleBar(true, false);
+                        presenter.IsMinimizable = false;
+                        presenter.IsMaximizable = false;
+                        presenter.IsResizable = true;
+                    }
                 }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
             }, window ?? (object)"no-window");
 
             UseEffect(() =>
             {
                 if (window is null) return;
-                if (window.AppWindow.Presenter is OverlappedPresenter presenter)
-                    presenter.IsAlwaysOnTop = alwaysOnTop;
-                ForegroundWindowHelper.SetAlwaysOnTop(window.NativeWindow, alwaysOnTop);
+                try
+                {
+                    if (window.AppWindow.Presenter is OverlappedPresenter presenter)
+                        presenter.IsAlwaysOnTop = alwaysOnTop;
+                    ForegroundWindowHelper.SetAlwaysOnTop(window.NativeWindow, alwaysOnTop);
+                }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
             }, alwaysOnTop, standby, window ?? (object)"no-window");
 
             void NotifyLocal(string message, InfoBarSeverity severity = InfoBarSeverity.Informational)
@@ -398,13 +406,14 @@ internal sealed partial class VaultWindow
             {
                 Element content = label switch
                 {
+                    "Win" => WindowsKeyLogo(10, "TextFillColorSecondaryBrush"),
                     "Return" or "Enter" => Glyph("\uE751", 11)
                         .Foreground(Theme.SecondaryText)
                         .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
                     "Shift" => Glyph("\uE752", 11)
                         .Foreground(Theme.SecondaryText)
                         .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
-                    _ => Caption(label == "Win" ? "⊞" : label)
+                    _ => Caption(label)
                         .FontSize(11)
                         .FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)
                         .Foreground(Theme.SecondaryText)

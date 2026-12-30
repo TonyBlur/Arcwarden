@@ -276,16 +276,24 @@ internal sealed partial class VaultWindow
 
             UseEffect(() =>
             {
-                if (window?.AppWindow.Presenter is OverlappedPresenter presenter)
-                    presenter.IsAlwaysOnTop = alwaysOnTop;
+                try
+                {
+                    if (window?.AppWindow.Presenter is OverlappedPresenter presenter)
+                        presenter.IsAlwaysOnTop = alwaysOnTop;
+                }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
             }, alwaysOnTop, window ?? (object)"no-window");
 
             UseEffect(() =>
             {
                 if (window is null || snap is null || !AppWindowTitleBar.IsCustomizationSupported()) return;
-                var dark = snap.Preferences.Appearance == Appearance.Dark
-                    || (snap.Preferences.Appearance == Appearance.System && Application.Current.RequestedTheme == ApplicationTheme.Dark);
-                window.AppWindow.TitleBar.PreferredTheme = dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+                try
+                {
+                    var dark = snap.Preferences.Appearance == Appearance.Dark
+                        || (snap.Preferences.Appearance == Appearance.System && Application.Current.RequestedTheme == ApplicationTheme.Dark);
+                    window.AppWindow.TitleBar.PreferredTheme = dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+                }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
             }, window ?? (object)"no-window", snap?.Preferences.Appearance ?? Appearance.System);
 
             if (!validSession || snap is null)

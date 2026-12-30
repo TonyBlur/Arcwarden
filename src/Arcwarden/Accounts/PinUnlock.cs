@@ -84,6 +84,10 @@ internal static class PinUnlock
             return await dialog.ShowAsync() == ContentDialogResult.Primary ? pin.Password : null;
 #pragma warning restore REACTOR_DIALOG_001
         }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
         finally
         {
             pin.PasswordChanged -= Validate;

@@ -187,6 +187,10 @@ internal static partial class LockShortcutDialog
             return outcome == ContentDialogResult.Primary ? (true, result) : (false, null);
 #pragma warning restore REACTOR_DIALOG_001
         }
+        catch (Exception error) when (error is InvalidOperationException or COMException)
+        {
+            return (false, null);
+        }
         finally
         {
             WindowSignals.EndSuppressHooks();

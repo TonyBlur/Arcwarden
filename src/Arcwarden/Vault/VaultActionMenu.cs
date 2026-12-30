@@ -166,6 +166,15 @@ internal sealed partial class VaultWindow
             }), handledEventsToo: true);
             button.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => _lastTouchPressTick = 0), handledEventsToo: true);
             _menu = CreateMenu(button, _content);
+            button.Unloaded += (_, _) =>
+            {
+                FlyoutMotion.HideImmediate(_menu);
+                if (_contextMenu is { } context) FlyoutMotion.HideImmediate(context);
+                _content.Children.Clear();
+                _actions = [];
+                _lastInvokedIndex = -1;
+                _lastTouchPressTick = 0;
+            };
         }
 
         private Flyout CreateMenu(Button button, StackPanel? existingContent = null)
