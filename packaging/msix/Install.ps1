@@ -110,6 +110,51 @@ try { $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
 
 & $stopRunning
 
+$reinstallSameVersion = {
+    $localState = Join-Path $env:LOCALAPPDATA ("Packages\" + $channel.Family + "\LocalState")
+    $backupDir = $null
+    $expectedFiles = 0
+    if (Test-Path -LiteralPath $localState) {
+        $sourceFiles = @(Get-ChildItem -LiteralPath $localState -File -Recurse -Force -ErrorAction SilentlyContinue)
+        $expectedFiles = $sourceFiles.Count
+        if ($expectedFiles -gt 0) {
+            $tempRoot = Join-Path $env:LOCALAPPDATA 'Temp'
+            if (!(Test-Path -LiteralPath $tempRoot)) { New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null }
+            $backupDir = Join-Path $tempRoot ('Arcwarden-Reinstall-Backup-' + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+            Copy-Item -Path (Join-Path $localState '*') -Destination $backupDir -Recurse -Force
+            $backedUpFiles = @(Get-ChildItem -LiteralPath $backupDir -File -Recurse -Force).Count
+            if ($backedUpFiles -lt $expectedFiles) {
+                throw "Local data backup verification failed ($backedUpFiles/$expectedFiles files). Aborted before removing the installed package."
+            }
+        }
+    }
+
+    & $stopRunning
+    Remove-AppxPackage -Package $installed.PackageFullName -Confirm:$false
+
+    try {
+        Add-AppxPackage -Path $msix -ForceApplicationShutdown -Confirm:$false
+    } catch {
+        if ($backupDir) {
+            throw "Failed to install replacement package: $($_.Exception.Message). Your local data backup was preserved at: $backupDir"
+        }
+        throw
+    }
+
+    if ($backupDir) {
+        if (!(Test-Path -LiteralPath $localState)) {
+            New-Item -ItemType Directory -Path $localState -Force | Out-Null
+        }
+        Copy-Item -Path (Join-Path $backupDir '*') -Destination $localState -Recurse -Force
+        $restoredFiles = @(Get-ChildItem -LiteralPath $localState -File -Recurse -Force).Count
+        if ($restoredFiles -lt $expectedFiles) {
+            throw "Installed Arcwarden $($identity.Version), but restoring local data was incomplete ($restoredFiles/$expectedFiles). Your backup was preserved at: $backupDir"
+        }
+        Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 $installedOk = $false
 for ($attempt = 1; $attempt -le 3; $attempt++) {
     try {
@@ -127,15 +172,10 @@ for ($attempt = 1; $attempt -le 3; $attempt++) {
             Start-Sleep -Milliseconds 600
             continue
         }
-        if ($sameVersion -and ($message -match '0x80073CFB|already installed|已安装')) {
-            try {
-                Remove-AppxPackage -Package $installed.PackageFullName -PreserveApplicationData -Confirm:$false
-                Add-AppxPackage -Path $msix -ForceApplicationShutdown -Confirm:$false
-                $installedOk = $true
-                break
-            } catch {
-                throw "Arcwarden $($identity.Version) is already installed and Windows blocked same-version replacement without uninstalling. Run Uninstall.ps1 first if you need to switch builds of the exact same version."
-            }
+        if ($sameVersion -and ($message -match '0x80073CFB|0x80073D06|already installed|已安装')) {
+            & $reinstallSameVersion
+            $installedOk = $true
+            break
         }
         throw
     }
