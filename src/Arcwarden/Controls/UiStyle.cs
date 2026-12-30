@@ -29,6 +29,16 @@ internal static class UiStyle
 
     internal static Element Glyph(string glyph, double size = 16) => Icon(FontIcon(glyph, WindowsIcons.Family, size));
 
+    internal static Element ExitGlyph(double size = 16) =>
+        Border(null)
+            .Width(size).Height(size)
+            .VAlign(VerticalAlignment.Center)
+            .AccessibilityHidden()
+            .Set(host =>
+            {
+                if (host.Child is null) host.Child = WindowsIcons.CreateExit(size);
+            });
+
     internal static Element WindowsKeyLogo(double size, string brushKey)
     {
         var cell = Math.Max(3d, (size - 1.5) / 2);

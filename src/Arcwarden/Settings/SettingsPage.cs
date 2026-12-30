@@ -99,7 +99,7 @@ internal sealed partial class VaultWindow
                     LanguageChoice(t, preferences, save)),
                 RememberExpansion(ExpandableSettings("\uE790", t.Get("Settings.Appearance"),
                     t.Get("Settings.ThemeBackgroundAndZoom"),
-                Row("\uE790", t.Get("Settings.Theme"), null,
+                Row("\uE706", t.Get("Settings.Theme"), null,
                     Choice(t.Get("Settings.Theme"), [t.Get("Common.FollowSystem"), t.Get("Settings.Light"), t.Get("Settings.Dark")],
                         (int)preferences.Appearance, index => save(preferences with { Appearance = (Appearance)index }))),
                 Row("\uE81E", t.Get("Settings.BackgroundMaterial"),
@@ -152,7 +152,7 @@ internal sealed partial class VaultWindow
                     t.Get(security.HelloRestartEnabled ? "Settings.WindowsHelloRestartActiveHint" : "Settings.WindowsHelloStartupHint"),
                     Switch(t.Get("Accounts.UnlockWithWindowsHello"), security.HelloEnabled, security.ChangeHello)
                         .IsEnabled(canEditSecurity).WithKey($"hello-{security.Revision}")),
-                !security.HelloEnabled ? null : Row(HelloGlyph, t.Get("Settings.UnlockWithHelloOnRestart"),
+                !security.HelloEnabled ? null : Row("\uE777", t.Get("Settings.UnlockWithHelloOnRestart"),
                     t.Get(timeout.SignsOut ? "Settings.UnlockWithHelloOnRestartSignOutHint" : "Settings.UnlockWithHelloOnRestartHint"),
                     Switch(t.Get("Settings.UnlockWithHelloOnRestart"), security.HelloRestartEnabled, security.ChangeHelloRestart)
                         .IsEnabled(canEditSecurity && !timeout.SignsOut).WithKey($"hello-restart-{security.Revision}")),
@@ -162,11 +162,11 @@ internal sealed partial class VaultWindow
                         : t.Get("Settings.ScreenCaptureHint"),
                     Switch(t.Get("Settings.AllowScreenCapture"), preferences.AllowScreenCapture,
                         security.ChangeScreenCapture).IsEnabled(canEditSecurity).WithKey($"screen-capture-{security.CaptureRevision}")),
-                security.ChangeMasterPassword is null ? null : SettingsLinkRow("\uE72E", t.Get("MasterPassword.Change"),
+                security.ChangeMasterPassword is null ? null : SettingsLinkRow("\uE8D7", t.Get("MasterPassword.Change"),
                     t.Get("MasterPassword.SettingsHint"), t.Get("MasterPassword.Change"), security.ChangeMasterPassword).IsEnabled(canEditSecurity),
-                security.ManagePasskeys is null ? null : SettingsLinkRow("\uE72E", t.Get("AccountPasskeys.Title"),
+                security.ManagePasskeys is null ? null : SettingsLinkRow("\uEA18", t.Get("AccountPasskeys.Title"),
                     t.Get("AccountPasskeys.SettingsHint"), t.Get("AccountPasskeys.Title"), security.ManagePasskeys).IsEnabled(canEditSecurity),
-                SettingsLinkRow("\uE7F4", t.Get("DeviceLogin.Devices"), t.Get("DeviceLogin.SettingsHint"),
+                SettingsLinkRow("\uE975", t.Get("DeviceLogin.Devices"), t.Get("DeviceLogin.SettingsHint"),
                     t.Get("DeviceLogin.Devices"), security.ReviewDeviceLogins).IsEnabled(canEditSecurity)),
             Section(t.Get("Settings.AccountPreferences"),
                 Row("\uE7BA", t.Get("Settings.CheckPasswordExposure"), t.Get("Settings.CheckPasswordExposureHint"),
@@ -179,7 +179,7 @@ internal sealed partial class VaultWindow
                 Row("\uE921", t.Get("Settings.MinimizeOnCopy"), t.Get("Settings.MinimizeOnCopyHint"),
                     Switch(t.Get("Settings.MinimizeOnCopy"), account.MinimizeOnCopy,
                         enabled => saveAccount(profile => profile with { MinimizeOnCopy = enabled }))),
-                Row("\uE774", t.Get("Settings.DefaultUriMatch"), t.Get("Settings.DefaultUriMatchHint"),
+                Row("\uE71B", t.Get("Settings.DefaultUriMatch"), t.Get("Settings.DefaultUriMatchHint"),
                     Choice(t.Get("Settings.DefaultUriMatch"), UriMatchLabels(t),
                         account.DefaultUriMatch is >= 0 and < 6 ? account.DefaultUriMatch : 0,
                         index => saveAccount(profile => profile with { DefaultUriMatch = index })))),
@@ -192,19 +192,19 @@ internal sealed partial class VaultWindow
                     t.Get("Settings.CommandPaletteEnabledHint"),
                     Switch(t.Get("Settings.CommandPaletteEnabled"), preferences.CommandPaletteEnabled,
                         enabled => save(preferences with { CommandPaletteEnabled = enabled }))),
-                !preferences.CommandPaletteEnabled ? null : Row("\uE765", t.Get("Settings.CommandPaletteShortcut"),
+                !preferences.CommandPaletteEnabled ? null : Row("\uE756", t.Get("Settings.CommandPaletteShortcut"),
                     t.Get("Settings.CommandPaletteShortcutHint"),
                     ShortcutControl(t, preferences.EffectiveCommandPaletteShortcut, t.Get("Settings.CommandPaletteShortcut"),
                         security.ChangeCommandPaletteShortcut, canEditSecurity)),
-                !preferences.CommandPaletteEnabled ? null : Row("\uE8BB", t.Get("Settings.CommandPaletteAutoClose"),
+                !preferences.CommandPaletteEnabled ? null : Row("\uED1A", t.Get("Settings.CommandPaletteAutoClose"),
                     t.Get("Settings.CommandPaletteAutoCloseHint"),
                     Switch(t.Get("Settings.CommandPaletteAutoClose"), preferences.CommandPaletteAutoClose,
                         enabled => save(preferences with { CommandPaletteAutoClose = enabled }))),
-                Row("\uE92E", t.Get("Settings.QuickLockVault"),
+                Row("\uE72E", t.Get("Settings.QuickLockVault"),
                     t.Get("Settings.QuickLockHint"),
                     ShortcutControl(t, preferences.EffectiveQuickLockShortcut, t.Get("Settings.SetQuickLockShortcut"),
                         security.ChangeShortcut, canEditSecurity)),
-                Row("\uF3B1", t.Get("Settings.ExitAppShortcut"),
+                Row(ExitGlyph(20), t.Get("Settings.ExitAppShortcut"),
                     t.Get("Settings.ExitAppShortcutHint"),
                     ShortcutControl(t, preferences.EffectiveExitAppShortcut, t.Get("Settings.ExitAppShortcut"),
                         security.ChangeExitAppShortcut, canEditSecurity)),
@@ -216,7 +216,7 @@ internal sealed partial class VaultWindow
                     Switch(t.Get("Settings.AutomaticSync"), preferences.AutomaticSync,
                         enabled => save(preferences with { AutomaticSync = enabled }))),
                 BrowserRow(),
-                Row("\uE72E", t.Get("Settings.BrowserLockSync"),
+                Row("\uE785", t.Get("Settings.BrowserLockSync"),
                     t.Get(!preferences.BrowserLockSync
                         ? "Settings.BrowserLockSyncHint"
                         : browserLockSync.Connected ? "Settings.BrowserLockSyncConnected" : "Settings.BrowserLockSyncWaiting"),
@@ -228,10 +228,10 @@ internal sealed partial class VaultWindow
                             .WithKey("browser-lock-sync:" + browserLockSync.Revision).VAlign(VerticalAlignment.Center))),
                 manageSitePasskeys is null ? null : Row("\uE8D7", t.Get("SitePasskeys.Title"), t.Get("SitePasskeys.Summary"),
                     Button(t.Get("SitePasskeys.Manage"), manageSitePasskeys).CornerRadius(Radius).IsEnabled(canEditSecurity)),
-                Row("\uE8D7", t.Get("SshAgent.Enable"),
+                Row("\uE756", t.Get("SshAgent.Enable"),
                     t.Get(preferences.SshAgentEnabled && sshAgentUnavailable ? "SshAgent.Unavailable" : "SshAgent.EnableHint"),
                     Switch(t.Get("SshAgent.Enable"), preferences.SshAgentEnabled, changeSshAgent).IsEnabled(canEditSecurity)),
-                Row("\uE72E", t.Get("SshAgent.Prompt"),
+                Row("\uEA18", t.Get("SshAgent.Prompt"),
                     t.Get(preferences.SshAgentPromptMode == SshAgentPrompt.Never ? "SshAgent.NeverHint" : "SshAgent.PromptHint"),
                     Choice(t.Get("SshAgent.Prompt"), [t.Get("SshAgent.Always"), t.Get("SshAgent.UntilLocked"), t.Get("SshAgent.Never")],
                         (int)preferences.SshAgentPromptMode, index => changeSshPrompt((SshAgentPrompt)index))
@@ -431,14 +431,17 @@ internal sealed partial class VaultWindow
             .Set(control => control.HorizontalContentAlignment = HorizontalAlignment.Stretch);
 
     private static Element Row(string glyph, string title, string? help, Element action) =>
-        Surface(SettingsRowContent(glyph, title, help, action, stackBelow: action is ToggleSwitchElement ? 260 : 440), 16)
+        Row(Glyph(glyph, 20), title, help, action);
+
+    private static Element Row(Element leading, string title, string? help, Element action) =>
+        Surface(SettingsRowContent(leading, title, help, action, stackBelow: action is ToggleSwitchElement ? 260 : 440), 16)
             .MinHeight(SettingsRowHeight);
 
     private static ButtonElement SettingsLinkRow(string glyph, string title, string? help, string automationName, Action open,
         Element? badge = null)
     {
         var chevron = Glyph("\uE76C", 12).AccessibilityHidden().VAlign(VerticalAlignment.Center);
-        return Button(SettingsRowContent(glyph, title, help, badge is null ? chevron : HStack(8, badge, chevron)), open)
+        return Button(SettingsRowContent(Glyph(glyph, 20), title, help, badge is null ? chevron : HStack(8, badge, chevron)), open)
             .AutomationName(automationName).SubtleButton().CornerRadius(Radius)
             .MinHeight(SettingsRowHeight).Padding(16).HAlign(HorizontalAlignment.Stretch)
             .HorizontalContentAlignment(HorizontalAlignment.Stretch)
@@ -446,8 +449,8 @@ internal sealed partial class VaultWindow
             .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"));
     }
 
-    private static Element SettingsRowContent(string glyph, string title, string? help, Element action, double stackBelow = 0) =>
-        TrailingActionRow(Glyph(glyph, 20), VStack(3, BodyStrong(title).TextWrapping().TextTrimming(TextTrimming.None), help is null ? null : SettingsDescription(help)),
+    private static Element SettingsRowContent(Element leading, string title, string? help, Element action, double stackBelow = 0) =>
+        TrailingActionRow(leading, VStack(3, BodyStrong(title).TextWrapping().TextTrimming(TextTrimming.None), help is null ? null : SettingsDescription(help)),
             action, stackBelow).VAlign(VerticalAlignment.Center);
 
     private static Element Link(string label, string address) =>

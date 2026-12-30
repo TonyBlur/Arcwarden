@@ -67,7 +67,8 @@ internal sealed partial class VaultWindow
                         : Button(t.Get("Accounts.Switch"), () => select(profile.Id)).CornerRadius(Radius)
                             .AutomationName(t.Format("Accounts.SwitchTo", profile.Email)),
                     new ComponentElement(typeof(ProfileEditor), new ProfileEditorProps(t, profile, edit, notify, preferences.Theme)),
-                    IconButton(t.Get("Accounts.SignOut"), "\uF3B1", () => remove(profile.Id)).SubtleButton()
+                    Button(HStack(7, ExitGlyph(16), Body(t.Get("Accounts.SignOut"))), () => remove(profile.Id))
+                        .SubtleButton().CornerRadius(Radius)
                         .AutomationName(t.Format("Accounts.SignOutOf", profile.Email))), stackBelow: 560));
             return card.WithKey(profile.Id.ToString());
         }).ToArray();
