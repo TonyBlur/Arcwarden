@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Xaml;
@@ -16,10 +17,22 @@ internal static class DialogChrome
 {
     private const string CloseGlyph = AppIcons.Dismiss;
     private const double HeaderSpacing = 12;
+    private const double DialogOuterChromeWidth = 80;
+    private const double DialogMinContentWidth = 220;
+    private const double DialogMaxContentWidth = 500;
     internal static double WorkspaceZoom { get; set; } = 1.0;
 
+    private sealed class LayoutState
+    {
+        public double? PreferredWidth;
+        public XamlRoot? TrackedRoot;
+    }
+
+    private static readonly ConditionalWeakTable<ContentDialog, LayoutState> LayoutStates = new();
+
     internal static ContentDialogElement Create(UiText text, string title, Element content, ElementTheme theme,
-        string primaryButton = "", Action<ContentDialog>? configure = null, Func<bool>? canShow = null)
+        string primaryButton = "", Action<ContentDialog>? configure = null, Func<bool>? canShow = null,
+        double? preferredWidth = null)
     {
         ContentDialog? native = null;
         var header = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
@@ -32,13 +45,13 @@ internal static class DialogChrome
                 dialog.Title = null;
                 dialog.RequestedTheme = theme;
                 AutomationProperties.SetName(dialog, title);
-                AttachZoom(dialog);
+                AttachLayout(dialog, preferredWidth);
                 configure?.Invoke(dialog);
             }).Opened(() =>
             {
                 if (canShow?.Invoke() != false || native is null)
                 {
-                    if (native is not null) ApplyZoom(native);
+                    if (native is not null) ApplyLayout(native);
                     return;
                 }
                 native.Content = null;
@@ -46,7 +59,8 @@ internal static class DialogChrome
             }).OnKeyDown(CloseDialogWithEscape);
     }
 
-    internal static void SetContent(ContentDialog dialog, UiText text, string title, FrameworkElement content)
+    internal static void SetContent(ContentDialog dialog, UiText text, string title, FrameworkElement content,
+        double? preferredWidth = null)
     {
         AutomationProperties.SetName(dialog, title);
         var header = new Grid { ColumnSpacing = HeaderSpacing };
@@ -74,23 +88,94 @@ internal static class DialogChrome
         body.Children.Add(content);
         dialog.Content = body;
         dialog.KeyDown += CloseDialogWithEscape;
-        AttachZoom(dialog);
-        dialog.Opened += (_, _) => ApplyZoom(dialog);
+        AttachLayout(dialog, preferredWidth);
+        dialog.Opened += (_, _) => ApplyLayout(dialog);
     }
 
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ContentDialog, object> ZoomListeners = new();
-
-    private static void AttachZoom(ContentDialog dialog)
+    private static void AttachLayout(ContentDialog dialog, double? preferredWidth)
     {
-        if (!ZoomListeners.TryGetValue(dialog, out _))
+        if (!LayoutStates.TryGetValue(dialog, out var state))
         {
-            ZoomListeners.Add(dialog, new object());
+            state = new LayoutState { PreferredWidth = preferredWidth };
+            LayoutStates.Add(dialog, state);
+            dialog.Loaded += (sender, _) =>
+            {
+                if (sender is ContentDialog d) ApplyLayout(d);
+            };
             dialog.SizeChanged += (sender, _) =>
             {
-                if (sender is ContentDialog d) ApplyZoom(d);
+                if (sender is ContentDialog d) ApplyLayout(d);
+            };
+            dialog.Closed += (sender, _) =>
+            {
+                if (sender is ContentDialog d) DetachRoot(d);
+            };
+            dialog.Unloaded += (sender, _) =>
+            {
+                if (sender is ContentDialog d) DetachRoot(d);
             };
         }
+        else
+        {
+            state.PreferredWidth = preferredWidth;
+        }
+        ApplyLayout(dialog);
+    }
+
+    private static void DetachRoot(ContentDialog dialog)
+    {
+        if (!LayoutStates.TryGetValue(dialog, out var state) || state.TrackedRoot is null) return;
+        state.TrackedRoot = null;
+    }
+
+    private static void EnsureRootTracking(ContentDialog dialog, LayoutState state)
+    {
+        var root = dialog.XamlRoot;
+        if (root is null || ReferenceEquals(state.TrackedRoot, root)) return;
+        state.TrackedRoot = root;
+        var weak = new WeakReference<ContentDialog>(dialog);
+        void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
+        {
+            if (weak.TryGetTarget(out var target) && LayoutStates.TryGetValue(target, out var s)
+                && ReferenceEquals(s.TrackedRoot, sender))
+            {
+                ApplyLayout(target);
+            }
+            else
+            {
+                sender.Changed -= OnRootChanged;
+            }
+        }
+        root.Changed += OnRootChanged;
+    }
+
+    private static void ApplyLayout(ContentDialog dialog)
+    {
+        if (LayoutStates.TryGetValue(dialog, out var state))
+        {
+            EnsureRootTracking(dialog, state);
+            ApplyResponsiveWidth(dialog, state.PreferredWidth);
+        }
         ApplyZoom(dialog);
+    }
+
+    private static void ApplyResponsiveWidth(ContentDialog dialog, double? preferredWidth)
+    {
+        if (dialog.Content is not FrameworkElement body) return;
+        var rootWidth = dialog.XamlRoot?.Size.Width ?? 0;
+        if (rootWidth <= 0) rootWidth = dialog.ActualWidth;
+        if (rootWidth <= 0) return;
+
+        // ContentDialog has 24px horizontal padding per side (48px) plus viewport margin (~16px per side).
+        var effectiveMax = Math.Min(DialogMaxContentWidth, Math.Max(DialogMinContentWidth, Math.Floor(rootWidth - DialogOuterChromeWidth)));
+        if (double.IsNaN(body.MaxWidth) || Math.Abs(body.MaxWidth - effectiveMax) > 0.5)
+            body.MaxWidth = effectiveMax;
+        if (preferredWidth is { } desired)
+        {
+            var effectiveMin = Math.Min(desired, effectiveMax);
+            if (Math.Abs(body.MinWidth - effectiveMin) > 0.5)
+                body.MinWidth = effectiveMin;
+        }
     }
 
     internal static void ApplyZoom(ContentDialog dialog)

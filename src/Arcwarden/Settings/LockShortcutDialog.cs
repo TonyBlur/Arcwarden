@@ -155,13 +155,13 @@ internal static partial class LockShortcutDialog
             Opacity = 0.8,
         };
 
-        var body = new StackPanel { Spacing = 14, MinWidth = 380 };
+        var body = new StackPanel { Spacing = 14 };
         body.Children.Add(hint);
         body.Children.Add(captureSurface);
         body.Children.Add(conflictBar);
         body.Children.Add(utilityRow);
 
-        DialogChrome.SetContent(dialog, text, title ?? text.Get("Settings.QuickLockVault"), body);
+        DialogChrome.SetContent(dialog, text, title ?? text.Get("Settings.QuickLockVault"), body, preferredWidth: 380);
         dialog.Opened += (_, _) => captureSurface.Focus(FocusState.Programmatic);
 
         void Capture(object sender, KeyRoutedEventArgs args)

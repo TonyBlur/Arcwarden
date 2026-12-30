@@ -147,20 +147,21 @@ internal sealed partial class VaultWindow
             var canUploadNow = canEdit && !busy && !Props.Session.IsOffline;
             var hasAttachments = list is { Count: > 0 };
 
-            var itemHeader = HStack(8,
+            var itemHeader = Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
                 Border(Glyph(ItemGlyph(Props.Item.Type), 13).Foreground(Theme.SecondaryText))
                     .Width(24).Height(24).CornerRadius(6)
                     .Background(Theme.Ref("SubtleFillColorSecondaryBrush"))
-                    .VAlign(VerticalAlignment.Center),
+                    .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 Body(Props.Item.Name).Foreground(Theme.SecondaryText)
                     .TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(Props.Item.Name)
-                    .VAlign(VerticalAlignment.Center));
+                    .VAlign(VerticalAlignment.Center).Margin(8, 0, 0, 0).Grid(row: 0, column: 1));
 
-            Element? offlineNotice = !Props.Session.IsOffline ? null : Border(HStack(8,
+            Element? offlineNotice = !Props.Session.IsOffline ? null : Border(Grid(
+                    columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
                     Glyph(AppIcons.Offline, 15).Foreground(Theme.Ref("SystemFillColorCautionBrush"))
-                        .VAlign(VerticalAlignment.Center),
+                        .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                     Caption(t.Get("Attachments.TransferNeedsConnection")).Foreground(Theme.SecondaryText)
-                        .TextWrapping().VAlign(VerticalAlignment.Center)))
+                        .TextWrapping().VAlign(VerticalAlignment.Center).Margin(8, 0, 0, 0).Grid(row: 0, column: 1)))
                 .Padding(12, 8).CornerRadius(Radius)
                 .Background(Theme.Ref("CardBackgroundFillColorSecondaryBrush"))
                 .WithBorder(Theme.Ref("CardStrokeColorDefaultBrush"));
@@ -189,10 +190,11 @@ internal sealed partial class VaultWindow
                 onClick: () => Run(Upload));
 
             Element? listSection = list is null
-                ? Surface(HStack(8,
+                ? Surface(Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
                     Glyph(AppIcons.ErrorCircle, 16).Foreground(Theme.Ref("SystemFillColorCriticalBrush"))
-                        .VAlign(VerticalAlignment.Center),
-                    Body(t.Get("Attachments.AttachmentsCouldNotBeRead")).TextWrapping().VAlign(VerticalAlignment.Center)), 12)
+                        .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                    Body(t.Get("Attachments.AttachmentsCouldNotBeRead")).TextWrapping()
+                        .VAlign(VerticalAlignment.Center).Margin(8, 0, 0, 0).Grid(row: 0, column: 1)), 12)
                 : list.Count == 0
                     ? (canEdit ? null : Surface(VStack(8,
                         Glyph(AppIcons.Attach, 22).Foreground(Theme.SecondaryText).HAlign(HorizontalAlignment.Center),
@@ -220,11 +222,11 @@ internal sealed partial class VaultWindow
                             .WithKey(attachment.Id)).ToArray()), maxHeight: 240));
 
             Element? confirmCard = confirm is null ? null : Border(VStack(10,
-                    HStack(8,
+                    Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
                         Glyph(AppIcons.Warning, 16).Foreground(Theme.Ref("SystemFillColorCriticalBrush"))
-                            .VAlign(VerticalAlignment.Center),
+                            .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                         Body(t.Format("Attachments.ConfirmPermanentDeletion", confirm.Name)).TextWrapping()
-                            .VAlign(VerticalAlignment.Center)),
+                            .VAlign(VerticalAlignment.Center).Margin(8, 0, 0, 0).Grid(row: 0, column: 1)),
                     HStack(8,
                         Button(t.Get("Common.Cancel"), () => setConfirm(null))
                             .CornerRadius(Radius).AutomationName(t.Get("Common.Cancel")),
@@ -240,9 +242,9 @@ internal sealed partial class VaultWindow
                 transferCard,
                 dropZone,
                 listSection,
-                confirmCard).MinWidth(392);
+                confirmCard);
 
-            return DialogChrome.Create(t, t.Get("Common.Attachments"), content, Props.Theme)
+            return DialogChrome.Create(t, t.Get("Common.Attachments"), content, Props.Theme, preferredWidth: 392)
                 .Closed(_ => Props.Close());
         }
     }
