@@ -221,9 +221,12 @@ internal static partial class LockShortcutDialog
         var fgBrush = Application.Current.Resources.TryGetValue("TextOnAccentFillColorPrimaryBrush", out var fg) && fg is Brush f ? f : null;
         var bgBrush = Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var bg) && bg is Brush b ? b : null;
 
-        UIElement content = part == "Win"
-            ? CreateWindowsLogo(large ? 15 : 11, fgBrush)
-            : new TextBlock
+        UIElement content = part switch
+        {
+            "Win" => CreateWindowsLogo(large ? 15 : 11, fgBrush),
+            "Shift" => CreateKeycapGlyph("\uE752", large ? 16 : 13, fgBrush),
+            "Return" or "Enter" => CreateKeycapGlyph("\uE751", large ? 16 : 13, fgBrush),
+            _ => new TextBlock
             {
                 Text = part,
                 FontSize = fontSize,
@@ -231,7 +234,8 @@ internal static partial class LockShortcutDialog
                 Foreground = fgBrush,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
-            };
+            },
+        };
 
         return new Border
         {
@@ -243,6 +247,15 @@ internal static partial class LockShortcutDialog
             Background = bgBrush,
             VerticalAlignment = VerticalAlignment.Center,
         };
+    }
+
+    private static FontIcon CreateKeycapGlyph(string glyph, double size, Brush? foreground)
+    {
+        var icon = WindowsIcons.Create(glyph, size);
+        if (foreground is not null) icon.Foreground = foreground;
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        return icon;
     }
 
     private static Grid CreateWindowsLogo(double size, Brush? fill)
