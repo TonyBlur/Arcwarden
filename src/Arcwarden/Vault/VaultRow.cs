@@ -64,7 +64,7 @@ internal sealed partial class VaultWindow
                     IconFor(vault.Account, item, VaultRowIconSize).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                     VStack(3, Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         BodyStrong(item.Name).TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis).Grid(row: 0, column: 0),
-                        item.RequiresMasterPassword ? Glyph("\uE72E", 12).Margin(6, 0, 0, 0).VAlign(VerticalAlignment.Center)
+                        item.RequiresMasterPassword ? Glyph(AppIcons.Lock, 12).Margin(6, 0, 0, 0).VAlign(VerticalAlignment.Center)
                             .ToolTip(t.Get("Editor.MasterPasswordRePrompt")).Grid(row: 0, column: 1) : null)
                         .HAlign(HorizontalAlignment.Left),
                         Caption(subtitle).Foreground(Theme.SecondaryText)
@@ -78,51 +78,51 @@ internal sealed partial class VaultWindow
 
             var actions = new List<VaultAction>
             {
-                new(t.Format("Vault.ViewItem", t.InSentence(ItemKind(t, item.Type))), "\uE946", p.View),
+                new(t.Format("Vault.ViewItem", t.InSentence(ItemKind(t, item.Type))), AppIcons.Info, p.View),
             };
             if (item.CanShare && !vault.Busy)
-                actions.Add(new(t.Get("Sharing.ShareViaLink"), "\uE72D", p.Share));
+                actions.Add(new(t.Get("Sharing.ShareViaLink"), AppIcons.Share, p.Share));
             var archive = !vault.Busy && !item.IsDeleted && item.CanArchive
-                ? new VaultAction(item.IsArchived ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
+                ? new VaultAction(item.IsArchived ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), AppIcons.Archive,
                     () => p.Mutate(item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive))
                 : null;
             if (item.CanModify && !vault.Busy)
             {
                 if (item.IsDeleted)
                 {
-                    if (item.Editable) actions.Add(new(t.Get("Common.Edit"), "\uE70F", p.Edit));
-                    if (item.CanReadSensitive) actions.Add(new(t.Get("Common.Attachments"), "\uE723", p.Attachments));
-                    if (item.CanRestore) actions.Add(new(t.Get("Vault.Restore"), "\uE777", () => p.Mutate(VaultMutation.Restore)));
-                    if (item.CanDelete) actions.Add(new(DeleteLabel(t, permanent: true), "\uE74D", p.Delete, Destructive: true));
+                    if (item.Editable) actions.Add(new(t.Get("Common.Edit"), AppIcons.Edit, p.Edit));
+                    if (item.CanReadSensitive) actions.Add(new(t.Get("Common.Attachments"), AppIcons.Attach, p.Attachments));
+                    if (item.CanRestore) actions.Add(new(t.Get("Vault.Restore"), AppIcons.Restore, () => p.Mutate(VaultMutation.Restore)));
+                    if (item.CanDelete) actions.Add(new(DeleteLabel(t, permanent: true), AppIcons.Delete, p.Delete, Destructive: true));
                 }
                 else
                 {
                     if (item.CanFavorite) actions.Add(new(item.Favorite ? t.Get("Vault.RemoveFromFavorites") : t.Get("Editor.Favorite"),
-                        item.Favorite ? "\uE735" : "\uE734", () => p.Mutate(VaultMutation.Favorite)));
-                    if (item.Editable) actions.Add(new(t.Get("Common.Edit"), "\uE70F", p.Edit));
-                    if (item.CanReadSensitive) actions.Add(new(t.Get("Common.Attachments"), "\uE723", p.Attachments));
-                    if (item.CanClone) actions.Add(new(t.Get("Vault.Clone"), "\uE8C8", p.CloneItem));
+                        item.Favorite ? AppIcons.StarOff : AppIcons.Star, () => p.Mutate(VaultMutation.Favorite)));
+                    if (item.Editable) actions.Add(new(t.Get("Common.Edit"), AppIcons.Edit, p.Edit));
+                    if (item.CanReadSensitive) actions.Add(new(t.Get("Common.Attachments"), AppIcons.Attach, p.Attachments));
+                    if (item.CanClone) actions.Add(new(t.Get("Vault.Clone"), AppIcons.Copy, p.CloneItem));
                     if (item is { Editable: true, IsArchived: false, CanReadSensitive: true, OrganizationId: not null })
-                        actions.Add(new(t.Get("Ownership.EditCollections"), "\uE8B7", p.ChangeOwnership));
+                        actions.Add(new(t.Get("Ownership.EditCollections"), AppIcons.Folder, p.ChangeOwnership));
                     else if (item is { Editable: true, IsArchived: false, CanReadSensitive: true, OrganizationId: null }
                         && vault.Vault.Collections.Any(collection => collection.CanAddItems))
-                        actions.Add(new(t.Get("Ownership.MoveToOrganization"), "\uE8DE", p.ChangeOwnership));
+                        actions.Add(new(t.Get("Ownership.MoveToOrganization"), AppIcons.MoveFolder, p.ChangeOwnership));
                     if (archive is not null) actions.Add(archive);
-                    if (item.CanDelete) actions.Add(new(t.Get("Common.Delete"), "\uE74D", p.Delete, Destructive: true));
+                    if (item.CanDelete) actions.Add(new(t.Get("Common.Delete"), AppIcons.Delete, p.Delete, Destructive: true));
                 }
             }
             else
             {
-                if (item.CanReadSensitive) actions.Add(new(t.Get("Common.Attachments"), "\uE723", p.Attachments));
+                if (item.CanReadSensitive) actions.Add(new(t.Get("Common.Attachments"), AppIcons.Attach, p.Attachments));
                 if (archive is not null) actions.Add(archive);
             }
 
             var username = item.UserName is { Length: > 0 } user
-                ? new VaultAction(t.Get("Vault.CopyUsername"), "\uE77B", () => p.CopyField(user)) : null;
+                ? new VaultAction(t.Get("Vault.CopyUsername"), AppIcons.Person, () => p.CopyField(user)) : null;
             var password = item.CanCopyPassword
-                ? new VaultAction(t.Get("Vault.CopyPassword"), "\uE192", p.CopyPassword) : null;
+                ? new VaultAction(t.Get("Vault.CopyPassword"), AppIcons.Key, p.CopyPassword) : null;
             var code = item.HasTotp
-                ? new VaultAction(t.Get("Vault.CopyVerificationCode"), "\uE916", p.CopyTotp) : null;
+                ? new VaultAction(t.Get("Vault.CopyVerificationCode"), AppIcons.Timer, p.CopyTotp) : null;
             var quickCopyActive = p.ShowQuickCopy && !p.Editing;
             var hasQuickCopy = quickCopyActive && (username is not null || password is not null || code is not null);
 
@@ -130,12 +130,12 @@ internal sealed partial class VaultWindow
             if (!quickCopyActive && username is not null) copy.Add(username);
             if (!quickCopyActive && password is not null) copy.Add(password);
             if (item.Website is { Length: > 0 } address)
-                copy.Add(new(t.Get("Vault.CopyWebsite"), "\uE774", () => p.CopyField(address)));
+                copy.Add(new(t.Get("Vault.CopyWebsite"), AppIcons.Globe, () => p.CopyField(address)));
             if (!quickCopyActive && code is not null) copy.Add(code);
             foreach (var field in item.CopyFields ?? [])
             {
                 var label = VaultEditor.FieldLabel(t, field);
-                copy.Add(new(t.Format("Vault.CopyField", label), "\uE8C8", () => p.CopyItemField(field)));
+                copy.Add(new(t.Format("Vault.CopyField", label), AppIcons.Copy, () => p.CopyItemField(field)));
             }
 
             static ButtonElement? QuickButton(VaultAction? action, string key) =>
@@ -155,7 +155,7 @@ internal sealed partial class VaultWindow
             }
             else
             {
-                copyControl = ActionMenu(ActionGlyph(t.Get("Common.Copy"), "\uE8C8")
+                copyControl = ActionMenu(ActionGlyph(t.Get("Common.Copy"), AppIcons.Copy)
                     .IsEnabled(!p.Editing && copy.Count > 0), copy).WithKey("copy-menu");
             }
 
@@ -218,13 +218,13 @@ internal sealed partial class VaultWindow
                 name.Grid(row: 0, column: 1),
                 middleColumns,
                 HStack(VaultRowActionGap,
-                    ActionGlyph(t.Get("Vault.OpenWebsite"), "\uE8A7", () => OpenWebsite(website))
+                    ActionGlyph(t.Get("Vault.OpenWebsite"), AppIcons.OpenExternal, () => OpenWebsite(website))
                         .IsEnabled(!p.Editing && website is not null),
                     hasQuickCopy ? QuickButton(username, "quick-username") : null,
                     hasQuickCopy ? QuickButton(password, "quick-password") : null,
                     hasQuickCopy ? QuickButton(code, "quick-code") : null,
                     copyControl,
-                    ActionMenu(ActionGlyph(t.Get("Vault.MoreActions"), "\uE712").IsEnabled(!p.Editing), actions, more))
+                    ActionMenu(ActionGlyph(t.Get("Vault.MoreActions"), AppIcons.MoreHorizontal).IsEnabled(!p.Editing), actions, more))
                 .Margin(VaultRowActionsMargin, 0, 0, 0)
                 .HAlign(HorizontalAlignment.Right).VAlign(VerticalAlignment.Center)
                 .Set(panel =>

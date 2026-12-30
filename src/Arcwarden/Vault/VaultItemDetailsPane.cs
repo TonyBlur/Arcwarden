@@ -36,7 +36,7 @@ internal sealed partial class VaultWindow
             }
 
             var copyLabel = t.Get("Common.Copy");
-            Element CopyValue(string value) => ActionGlyph(copyLabel, "\uE8C8", () => Props.Copy(value));
+            Element CopyValue(string value) => ActionGlyph(copyLabel, AppIcons.Copy, () => Props.Copy(value));
             Element SecretField(string label, string field, int index = -1) => !item.CanReadSensitive
                 ? DetailField(label, "••••••••", null)
                 : new ComponentElement(typeof(DetailSecretField), new DetailSecretProps(t, label,
@@ -64,12 +64,12 @@ internal sealed partial class VaultWindow
             {
                 var uri = WebsiteUri(website.Address);
                 var row = DetailField(t.Get("Vault.Website"), website.Address,
-                    HStack(2, uri is null ? null : ActionGlyph(t.Get("Vault.OpenWebsite"), "\uE8A7", () => OpenWebsite(uri)),
+                    HStack(2, uri is null ? null : ActionGlyph(t.Get("Vault.OpenWebsite"), AppIcons.OpenExternal, () => OpenWebsite(uri)),
                         CopyValue(website.Address)));
                 if (item.Type != 1 || !VaultSession.IsUnsecuredWebsite(website.Address, website.Match)) return row;
                 return VStack(4, row,
                     Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
-                        Caption("\uE7BA").Set(tb =>
+                        Caption(AppIcons.Warning).Set(tb =>
                         {
                             tb.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily(WindowsIcons.Family);
                             tb.FontSize = 12;
@@ -114,7 +114,7 @@ internal sealed partial class VaultWindow
                     + (item.Editable ? t.Get("Vault.CanEdit") : t.Get("Vault.ReadOnly"))),
                 item.CanReadSensitive ? null : Description(t.Get("Vault.SensitiveFieldsHidden")),
                 item.RequiresMasterPassword && Props.Session.RequiresItemAuthorization((Guid[])[item.Id])
-                    ? IconButton(t.Get("ItemAuthorization.VerifyMasterPassword"), "\uE72E", Props.Authorize).AccentButton()
+                    ? IconButton(t.Get("ItemAuthorization.VerifyMasterPassword"), AppIcons.Lock, Props.Authorize).AccentButton()
                     : item.CanRead && data is null ? Description(t.Get("Vault.CouldNotReadItemContents")) : null,
                 itemFields.Length == 0 ? null : Surface(VStack(12,
                     Caption(item.Type == 1 ? t.Get("Vault.LoginCredentials") : ItemKind(t, item.Type)).Foreground(Theme.SecondaryText),
@@ -139,29 +139,29 @@ internal sealed partial class VaultWindow
                 string.IsNullOrEmpty(notes) ? null : Surface(DetailField(t.Get("Common.Notes"), notes, CopyValue(notes))),
                 customFields.Length == 0 ? null : Surface(VStack(12,
                     Caption(t.Get("Vault.CustomFields")).Foreground(Theme.SecondaryText), VStack(12, customFields))),
-                item.HasPasswordHistory ? IconButton(historyLabel, "\uE81C", Props.History) : null,
+                item.HasPasswordHistory ? IconButton(historyLabel, AppIcons.History, Props.History) : null,
                 metadataLines.Count == 0 ? null : VStack(3, metadataLines.ToArray()).Margin(2, 4, 2, 0));
             var pane = ItemPane(t.Format("Vault.ViewItem", t.InSentence(ItemKind(t, item.Type))), details,
                 HStack(4,
                     !item.IsDeleted && item.CanFavorite
                         ? ActionGlyph(item.Favorite ? t.Get("Vault.RemoveFromFavorites") : t.Get("Editor.Favorite"),
-                            item.Favorite ? "\uE735" : "\uE734", () => Props.Mutate(VaultMutation.Favorite))
+                            item.Favorite ? AppIcons.StarOff : AppIcons.Star, () => Props.Mutate(VaultMutation.Favorite))
                             .Foreground(item.Favorite ? Theme.Ref("AccentTextFillColorPrimaryBrush") : Theme.Ref("TextFillColorPrimaryBrush"))
                             .IsEnabled(!Props.Busy)
                         : null,
-                    item.CanShare && Props.Share is not null ? ActionGlyph(t.Get("Sharing.ShareViaLink"), "\uE72D", Props.Share)
+                    item.CanShare && Props.Share is not null ? ActionGlyph(t.Get("Sharing.ShareViaLink"), AppIcons.Share, Props.Share)
                         .IsEnabled(!Props.Busy) : null,
-                    Props.PopOut is not null ? ActionGlyph(t.Get("Window.OpenInNewWindow"), "\uEE49", Props.PopOut)
+                    Props.PopOut is not null ? ActionGlyph(t.Get("Window.OpenInNewWindow"), AppIcons.PopoutWindow, Props.PopOut)
                         .IsEnabled(!Props.Busy) : null,
-                    Props.Close is not null ? ActionGlyph(t.Get("Vault.CloseDetails"), "\uE711", Props.Close) : null),
+                    Props.Close is not null ? ActionGlyph(t.Get("Vault.CloseDetails"), AppIcons.Dismiss, Props.Close) : null),
                 !item.CanModify && !item.CanRead ? null : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                    item.Editable ? IconButton(t.Get("Common.Edit"), "\uE70F", Props.Edit)
+                    item.Editable ? IconButton(t.Get("Common.Edit"), AppIcons.Edit, Props.Edit)
                         .AccentButton().IsEnabled(!Props.Busy).HAlign(HorizontalAlignment.Left).Grid(row: 0, column: 0) : null,
                     HStack(8,
-                        !item.IsDeleted && item.CanClone ? ActionGlyph(t.Get("Vault.Clone"), "\uE8C8", Props.CloneItem).IsEnabled(!Props.Busy) : null,
+                        !item.IsDeleted && item.CanClone ? ActionGlyph(t.Get("Vault.Clone"), AppIcons.Copy, Props.CloneItem).IsEnabled(!Props.Busy) : null,
                         item.IsDeleted
-                            ? item.CanRestore ? ActionGlyph(t.Get("Vault.Restore"), "\uE777", () => Props.Mutate(VaultMutation.Restore)).IsEnabled(!Props.Busy) : null
-                            : item.CanArchive ? ActionGlyph(item.IsArchived ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
+                            ? item.CanRestore ? ActionGlyph(t.Get("Vault.Restore"), AppIcons.Restore, () => Props.Mutate(VaultMutation.Restore)).IsEnabled(!Props.Busy) : null
+                            : item.CanArchive ? ActionGlyph(item.IsArchived ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), AppIcons.Archive,
                                 () => Props.Mutate(item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive)).IsEnabled(!Props.Busy) : null,
                         item.CanDelete ? DeleteButton(t, Props.Delete, !Props.Busy, iconOnly: true, permanent: item.IsDeleted) : null)
                         .Grid(row: 0, column: 1)));
@@ -196,7 +196,7 @@ internal sealed partial class VaultWindow
 
             return DetailField(Props.Label, revealed ?? SecretMask, HStack(2,
                 SecretVisibility(t, revealed is not null, () => setRevealed(revealed is null ? Read() : null)),
-                ActionGlyph(t.Get("Common.Copy"), "\uE8C8", () =>
+                ActionGlyph(t.Get("Common.Copy"), AppIcons.Copy, () =>
                 {
                     if (Read() is { } value) Props.Copy(value);
                 })));

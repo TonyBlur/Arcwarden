@@ -118,7 +118,7 @@ internal sealed partial class VaultWindow
             Element exposureAction = exposure == ExposureStatus.Checking
                 ? Border(BusyRing()).Width(ActionGlyphSize).Height(ActionGlyphSize)
                     .ToolTip(t.Get("Vault.CheckingPasswordExposure"))
-                : ActionGlyph(t.Get("PasswordHealth.CheckBreaches"), "\uE730", () =>
+                : ActionGlyph(t.Get("PasswordHealth.CheckBreaches"), AppIcons.ShieldError, () =>
                 {
                     if (!props.Session.IsOffline && props.Session.Revision == props.Revision)
                         setRequest((props.Revision, attempt + 1));
@@ -131,7 +131,7 @@ internal sealed partial class VaultWindow
             var field = DetailField(props.Label, revealed ?? SecretMask, HStack(2,
                 SecretVisibility(t, revealed is not null, () => setRevealed(revealed is null ? Read() : null)),
                 exposureAction,
-                ActionGlyph(t.Get("Common.Copy"), "\uE8C8", () =>
+                ActionGlyph(t.Get("Common.Copy"), AppIcons.Copy, () =>
                 {
                     if (Read() is { } value) props.Copy(value);
                 })));
@@ -146,13 +146,13 @@ internal sealed partial class VaultWindow
             var warningBrush = exposure == ExposureStatus.Exposed
                 ? "SystemFillColorCriticalBrush"
                 : "SystemFillColorCautionBrush";
-            var warningGlyph = exposure == ExposureStatus.Exposed ? "\uE730" : "\uE7BA";
+            var warningGlyph = exposure == ExposureStatus.Exposed ? AppIcons.ShieldError : AppIcons.Warning;
 
             var (statusGlyph, statusText, statusBrush) = exposure switch
             {
                 ExposureStatus.Checking => (null, t.Get("Vault.CheckingPasswordExposure"), (string?)null),
-                ExposureStatus.NoMatch when attempt > 0 => ("\uE73E", t.Get("Vault.NoKnownPasswordExposure"), "SystemFillColorSuccessBrush"),
-                ExposureStatus.Failed => ("\uE783", t.Get("Vault.PasswordExposureFailed"), "SystemFillColorCautionBrush"),
+                ExposureStatus.NoMatch when attempt > 0 => (AppIcons.Checkmark, t.Get("Vault.NoKnownPasswordExposure"), "SystemFillColorSuccessBrush"),
+                ExposureStatus.Failed => (AppIcons.ErrorCircle, t.Get("Vault.PasswordExposureFailed"), "SystemFillColorCautionBrush"),
                 _ => (null, null, null),
             };
 

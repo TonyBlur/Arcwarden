@@ -34,7 +34,7 @@ internal sealed partial class VaultWindow
 
     private static Element VaultPage(UiText t, AccountProfile? account, Action login, Action create, Action? hello, Action? pin, bool busy) =>
         CenteredPage(Surface(VStack(15,
-            Tile("\uE72E", 48).HAlign(HorizontalAlignment.Left),
+            Tile(AppIcons.Lock, 48).HAlign(HorizontalAlignment.Left),
             Title(t.Get(account is null ? "Common.Vault"
                 : hello is not null || pin is not null ? "Accounts.VaultLocked" : "Common.SignIn")),
             account is null
@@ -43,7 +43,7 @@ internal sealed partial class VaultWindow
             VStack(8,
                 hello is null ? null : UnlockOption(t.Get("Accounts.UnlockWithWindowsHello"), HelloGlyph, hello, busy),
                 pin is null ? null : UnlockOption(t.Get("Accounts.UnlockWithPIN"), PinGlyph, pin, busy),
-                IconButton(t.Get(account is null ? "Common.SignIn" : "Unlock.SignInAgain"), "\uE192", login)
+                IconButton(t.Get(account is null ? "Common.SignIn" : "Unlock.SignInAgain"), AppIcons.Key, login)
                     .Height(42).HorizontalContentAlignment(HorizontalAlignment.Center).HAlign(HorizontalAlignment.Stretch).IsEnabled(!busy),
                 account is null ? CreateAccountButton(t, create, !busy) : null)))
             .MaxWidth(480));
@@ -53,7 +53,7 @@ internal sealed partial class VaultWindow
         Action<Guid, string?, Guid?, bool> edit, Action<string, InfoBarSeverity> notify)
     {
         var heading = TrailingActionRow(null, Title(t.Get("Common.ManageAccounts")).TextWrapping(),
-            IconButton(t.Get("Accounts.AddAccount"), "\uE710", add).AccentButton(), stackBelow: 320);
+            IconButton(t.Get("Accounts.AddAccount"), AppIcons.Add, add).AccentButton(), stackBelow: 320);
         var accounts = preferences.Accounts.Select(profile =>
         {
             var active = profile.Id == preferences.ActiveAccountId;
@@ -67,8 +67,7 @@ internal sealed partial class VaultWindow
                         : Button(t.Get("Accounts.Switch"), () => select(profile.Id)).CornerRadius(Radius)
                             .AutomationName(t.Format("Accounts.SwitchTo", profile.Email)),
                     new ComponentElement(typeof(ProfileEditor), new ProfileEditorProps(t, profile, edit, notify, preferences.Theme)),
-                    Button(HStack(7, ExitGlyph(16), Body(t.Get("Accounts.SignOut"))), () => remove(profile.Id))
-                        .SubtleButton().CornerRadius(Radius)
+                    IconButton(t.Get("Accounts.SignOut"), AppIcons.Exit, () => remove(profile.Id)).SubtleButton()
                         .AutomationName(t.Format("Accounts.SignOutOf", profile.Email))), stackBelow: 560));
             return card.WithKey(profile.Id.ToString());
         }).ToArray();
@@ -76,7 +75,7 @@ internal sealed partial class VaultWindow
         return ToolPage(VStack(16, heading,
             Description(t.Get("Accounts.AccountStorageHint")),
             accounts.Length == 0
-                ? EmptyState("\uE77B", null, t.Get("Accounts.NoAccountsAdded"))
+                ? EmptyState(AppIcons.Person, null, t.Get("Accounts.NoAccountsAdded"))
                 : VStack(10, accounts))).Set(control => scrollPosition.Attach(control));
     }
 
@@ -136,7 +135,7 @@ internal sealed partial class VaultWindow
                         () => Props.Edit(profile.Id, null, null, true)).AutomationName(t.Get("Accounts.RemoveAvatar"))
                         .IsEnabled(!picking).CornerRadius(Radius)));
             return VStack(
-                IconButton(t.Get("Common.Edit"), "\uE70F", () =>
+                IconButton(t.Get("Common.Edit"), AppIcons.Edit, () =>
                     {
                         setName(profile.DisplayName ?? "");
                         setOpen(true);
@@ -908,7 +907,7 @@ internal sealed partial class VaultWindow
                 }) : null;
 
             return CenteredPage(Surface(VStack(18,
-                IconButton(t.Get("Accounts.Back"), "\uE72B", Back).SubtleButton().IsEnabled(!busy)
+                IconButton(t.Get("Accounts.Back"), AppIcons.Back, Back).SubtleButton().IsEnabled(!busy)
                     .HAlign(HorizontalAlignment.Left),
                 Title(t.Get(challenge is not null ? "Accounts.VerifySignIn"
                     : credentials ? "Accounts.EnterMasterPassword" : "Common.SignIn")),

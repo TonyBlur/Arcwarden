@@ -407,10 +407,10 @@ internal sealed partial class VaultWindow
                 Element content = label switch
                 {
                     "Win" => WindowsKeyLogo(10, "TextFillColorSecondaryBrush"),
-                    "Return" or "Enter" => Glyph("\uE751", 11)
+                    "Return" or "Enter" => Glyph(AppIcons.KeyReturn, 11)
                         .Foreground(Theme.SecondaryText)
                         .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
-                    "Shift" => Glyph("\uE752", 11)
+                    "Shift" => Glyph(AppIcons.KeyShift, 11)
                         .Foreground(Theme.SecondaryText)
                         .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
                     _ => Caption(label)
@@ -447,7 +447,7 @@ internal sealed partial class VaultWindow
 
             var pinButton = PinWindowButton(t, alwaysOnTop, () => snap.SetCommandPaletteAlwaysOnTop(!alwaysOnTop));
             var closeButton = Button(
-                Glyph("\uE8BB", 12).Foreground(Theme.SecondaryText)
+                Glyph(AppIcons.Dismiss, 12).Foreground(Theme.SecondaryText)
                     .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
                 CloseWindow)
                 .SubtleButton()
@@ -491,8 +491,8 @@ internal sealed partial class VaultWindow
                     });
 
                 bodyArea = VStack(16,
-                    EmptyState("\uE72E", t.Get("CommandPalette.LockedTitle"), subtitle),
-                    IconButton(t.Get("Unlock.UnlockVault"), "\uE785", UnlockNow)
+                    EmptyState(AppIcons.Lock, t.Get("CommandPalette.LockedTitle"), subtitle),
+                    IconButton(t.Get("Unlock.UnlockVault"), AppIcons.Unlock, UnlockNow)
                         .AccentButton().HAlign(HorizontalAlignment.Center))
                     .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center).Padding(24);
 
@@ -574,10 +574,10 @@ internal sealed partial class VaultWindow
                         with { Copy = CopyLocal, Notify = NotifyLocal, ScrollPosition = null };
 
                     headerBar = Border(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Star()],
-                        ActionGlyph(t.Get("Accounts.Back"), "\uE72B", GoBackToSearch)
+                        ActionGlyph(t.Get("Accounts.Back"), AppIcons.Back, GoBackToSearch)
                             .VAlign(VerticalAlignment.Center).Margin(0, 0, 8, 0).Grid(row: 0, column: 0),
                         HStack(8,
-                            Glyph("\uE72C", 16).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center),
+                            Glyph(AppIcons.Refresh, 16).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center),
                             BodyStrong(t.Get("Generator.Generator")).FontSize(16).VAlign(VerticalAlignment.Center))
                             .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1),
                         windowControls.Grid(row: 0, column: 2)))
@@ -611,29 +611,29 @@ internal sealed partial class VaultWindow
 
                     var commands = new List<PaletteCommand>();
                     if (canCreateLogin)
-                        commands.Add(new("new-login", t.Get("Shortcuts.NewLogin"), t.Get("Window.OpenInNewWindow"), "\uE710", "Ctrl+N",
+                        commands.Add(new("new-login", t.Get("Shortcuts.NewLogin"), t.Get("Window.OpenInNewWindow"), AppIcons.Add, "Ctrl+N",
                             () => snap.OpenNewItemPopout(1)));
                     commands.Add(new("generate-copy", t.Get("CommandPalette.GenerateAndCopyPassword"), t.Get("Generator.Generator"),
-                        "\uE8C8", null, TriggerQuickGenerate));
+                        AppIcons.Copy, null, TriggerQuickGenerate));
                     commands.Add(new("generator", t.Get("Generator.Generator"), t.Get("CommandPalette.QuickGeneratorHint"),
-                        "\uE72C", "Ctrl+G", () => setMode(PaletteViewMode.Generator)));
+                        AppIcons.Refresh, "Ctrl+G", () => setMode(PaletteViewMode.Generator)));
                     if (hasCodes)
                         commands.Add(new("codes", t.Get("Settings.VerificationCodes"), t.Get("CommandPalette.QuickCodesHint"),
-                            "\uE916", "@", () =>
+                            AppIcons.Timer, "@", () =>
                             {
                                 setQuery("@ ");
                                 setSelectedIndex(-1);
                                 FocusSearchBox(moveCaretToEnd: true);
                             }));
                     if (!snap.Busy)
-                        commands.Add(new("sync", t.Get("Shortcuts.SyncVault"), t.Get("Common.Vault"), "\uE895", "F5", TriggerSync));
-                    commands.Add(new("lock", t.Get("Shortcuts.LockVault"), null, "\uE72E", "Ctrl+L", () =>
+                        commands.Add(new("sync", t.Get("Shortcuts.SyncVault"), t.Get("Common.Vault"), AppIcons.Sync, "F5", TriggerSync));
+                    commands.Add(new("lock", t.Get("Shortcuts.LockVault"), null, AppIcons.Lock, "Ctrl+L", () =>
                     {
                         snap.Lock();
                         CloseWindow();
                     }));
                     if (snap.LockAll is { } lockAll)
-                        commands.Add(new("lock-all", t.Get("Accounts.LockAllVaults"), null, "\uE72E", null, () =>
+                        commands.Add(new("lock-all", t.Get("Accounts.LockAllVaults"), null, AppIcons.Lock, null, () =>
                         {
                             lockAll();
                             CloseWindow();
@@ -643,9 +643,9 @@ internal sealed partial class VaultWindow
                         if (profile.Id == account.Id) continue;
                         var targetId = profile.Id;
                         commands.Add(new($"switch:{targetId:N}", t.Format("CommandPalette.SwitchToAccount", ProfileName(profile)),
-                            ServerLabel(t, profile), "\uE77B", null, () => snap.SelectAccount(targetId)));
+                            ServerLabel(t, profile), AppIcons.Person, null, () => snap.SelectAccount(targetId)));
                     }
-                    commands.Add(new("open-main", t.Get("Tray.OpenArcwarden"), null, "\uE8A7", null, () =>
+                    commands.Add(new("open-main", t.Get("Tray.OpenArcwarden"), null, AppIcons.OpenExternal, null, () =>
                     {
                         snap.OpenMainWindow();
                         CloseWindow();
@@ -677,20 +677,20 @@ internal sealed partial class VaultWindow
                         var settingEntries = new PaletteRow[]
                         {
                             new("setting:pin", settingsSection, t.Get("CommandPalette.SettingAlwaysOnTop"), t.Get("Shortcuts.AlwaysOnTop"),
-                                alwaysOnTop ? "\uE77A" : "\uE718", "Ctrl+Shift+T",
+                                alwaysOnTop ? AppIcons.PinOff : AppIcons.Pin, "Ctrl+Shift+T",
                                 t.Get(alwaysOnTop ? "CommandPalette.StatusOn" : "CommandPalette.StatusOff"), alwaysOnTop, null,
                                 () => snap.SetCommandPaletteAlwaysOnTop(!alwaysOnTop)),
                             new("setting:autoclose", settingsSection, t.Get("CommandPalette.SettingAutoClose"), t.Get("Settings.CommandPaletteAutoCloseHint"),
-                                "\uE8BB", null,
+                                AppIcons.Dismiss, null,
                                 t.Get(autoClose ? "CommandPalette.StatusOn" : "CommandPalette.StatusOff"), autoClose, null,
                                 () => snap.SetCommandPaletteAutoClose(!autoClose)),
                             new("setting:autosync", settingsSection, t.Get("CommandPalette.SettingAutoSync"), t.Get("Settings.AutoSyncHint"),
-                                "\uE895", null,
+                                AppIcons.Sync, null,
                                 t.Get(preferences.AutomaticSync ? "CommandPalette.StatusOn" : "CommandPalette.StatusOff"),
                                 preferences.AutomaticSync, null,
                                 () => snap.SetAutomaticSync(!preferences.AutomaticSync)),
                             new("setting:theme", settingsSection, t.Get("CommandPalette.SettingTheme"), themeLabel,
-                                "\uE790", null, themeLabel, false, null,
+                                AppIcons.Palette, null, themeLabel, false, null,
                                 () => snap.SetAppearance(nextAppearance)),
                         };
                         foreach (var entry in settingEntries)
@@ -845,9 +845,9 @@ internal sealed partial class VaultWindow
                         });
 
                     Element leadingControl = hasPrefix
-                        ? ActionGlyph(t.Get("Accounts.Back"), "\uE72B", ClearQuery)
+                        ? ActionGlyph(t.Get("Accounts.Back"), AppIcons.Back, ClearQuery)
                             .VAlign(VerticalAlignment.Center).Margin(0, 0, 8, 0)
-                        : Border(Glyph("\uE721", 16)
+                        : Border(Glyph(AppIcons.Search, 16)
                             .Foreground(Theme.SecondaryText)
                             .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center))
                             .Width(32).Height(32).Margin(0, 0, 8, 0).VAlign(VerticalAlignment.Center);
@@ -887,13 +887,13 @@ internal sealed partial class VaultWindow
                         {
                             trailingButtons = HStack(2,
                                 !vaultItem.RequiresMasterPassword && vaultItem.UserName is { Length: > 0 } user
-                                    ? ActionGlyph(t.Get("Vault.CopyUsername"), "\uE77B", () => CopyLocal(user))
+                                    ? ActionGlyph(t.Get("Vault.CopyUsername"), AppIcons.Person, () => CopyLocal(user))
                                     : null,
                                 !vaultItem.RequiresMasterPassword && vaultItem.CanCopyPassword
-                                    ? ActionGlyph(t.Get("Vault.CopyPassword"), "\uE192", () => CopyItemPassword(vaultItem))
+                                    ? ActionGlyph(t.Get("Vault.CopyPassword"), AppIcons.Key, () => CopyItemPassword(vaultItem))
                                     : null,
                                 !vaultItem.RequiresMasterPassword && vaultItem.HasTotp
-                                    ? ActionGlyph(t.Get("Vault.CopyVerificationCode"), "\uE916", () => CopyTotp(vaultItem))
+                                    ? ActionGlyph(t.Get("Vault.CopyVerificationCode"), AppIcons.Timer, () => CopyTotp(vaultItem))
                                     : null)
                                 .VAlign(VerticalAlignment.Center);
                         }
@@ -966,9 +966,9 @@ internal sealed partial class VaultWindow
                                     control => ((ColoredPasswordView)control).Update(generatedPreview, t.Get("Generator.GeneratedValue"))))
                                 .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                             HStack(2,
-                                ActionGlyph(t.Get("Generator.Regenerate"), "\uE72C", TriggerQuickGenerate),
-                                ActionGlyph(t.Get("Common.Copy"), "\uE8C8", () => CopyLocal(generatedPreview)),
-                                ActionGlyph(t.Get("Common.Close"), "\uE711", () => setGeneratedPreview(null)))
+                                ActionGlyph(t.Get("Generator.Regenerate"), AppIcons.Refresh, TriggerQuickGenerate),
+                                ActionGlyph(t.Get("Common.Copy"), AppIcons.Copy, () => CopyLocal(generatedPreview)),
+                                ActionGlyph(t.Get("Common.Close"), AppIcons.Dismiss, () => setGeneratedPreview(null)))
                                 .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)) with { ColumnSpacing = 8 }, 10)
                         .Margin(10, 8, 10, 2);
 
@@ -977,7 +977,7 @@ internal sealed partial class VaultWindow
                     {
                         if (liveTotpItems.Length == 0)
                         {
-                            listArea = EmptyState("\uE916", t.Get("VerificationCodes.EmptyTitle"), t.Get("VerificationCodes.Empty"))
+                            listArea = EmptyState(AppIcons.Timer, t.Get("VerificationCodes.EmptyTitle"), t.Get("VerificationCodes.Empty"))
                                 .VAlign(VerticalAlignment.Center).Padding(16);
                         }
                         else
@@ -998,7 +998,7 @@ internal sealed partial class VaultWindow
                     else if (rows.Count == 0)
                     {
                         listArea = VStack(6,
-                            Glyph("\uE721", 22).Foreground(Theme.SecondaryText).HAlign(HorizontalAlignment.Center),
+                            Glyph(AppIcons.Search, 22).Foreground(Theme.SecondaryText).HAlign(HorizontalAlignment.Center),
                             Description(t.Get("CommandPalette.NoResults")).HAlign(HorizontalAlignment.Center))
                             .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center).Padding(24);
                     }

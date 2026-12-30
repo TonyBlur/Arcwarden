@@ -414,8 +414,8 @@ internal sealed partial class VaultWindow
                 TextBox(values.GetValueOrDefault("keyFingerprint") ?? "", header: FieldLabel(t, "keyFingerprint"))
                     .AutomationName(FieldLabel(t, "keyFingerprint")).CornerRadius(Radius).Set(control => control.IsReadOnly = true),
                 (creating || typeChanged) ? WrapActions(
-                    IconButton(t.Get("Ssh.ImportFromClipboard"), "\uE77F", () => ImportSshKey()).IsEnabled(!inputBusy && !Props.ReadOnly),
-                    IconButton(t.Get("Ssh.GenerateKey"), "\uE72C", () =>
+                    IconButton(t.Get("Ssh.ImportFromClipboard"), AppIcons.Paste, () => ImportSshKey()).IsEnabled(!inputBusy && !Props.ReadOnly),
+                    IconButton(t.Get("Ssh.GenerateKey"), AppIcons.Refresh, () =>
                     {
                         if (!Props.Generator.IsCurrentUnlockedView() || pending.Current is not null || Props.ReadOnly) return;
                         ApplySshKey(VaultSshKey.Generate());
@@ -443,7 +443,7 @@ internal sealed partial class VaultWindow
                     return name == "password"
                         ? Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                             secret.WithKey(generatorField == name ? "picker-open" : "picker-closed").Grid(row: 0, column: 0),
-                            ActionGlyph(t.Get("Editor.GeneratePassword"), "\uE72C", () => setGeneratorField(name))
+                            ActionGlyph(t.Get("Editor.GeneratePassword"), AppIcons.Refresh, () => setGeneratorField(name))
                                 .IsEnabled(!inputBusy).VAlign(VerticalAlignment.Bottom).Grid(row: 0, column: 1)) with { ColumnSpacing = 6 }
                         : secret;
                 }
@@ -453,7 +453,7 @@ internal sealed partial class VaultWindow
                 return itemType == 1 && name == "username"
                     ? Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                         field.Grid(row: 0, column: 0),
-                        ActionGlyph(t.Get("Editor.GenerateUsername"), "\uE72C", () => setGeneratorField(name))
+                        ActionGlyph(t.Get("Editor.GenerateUsername"), AppIcons.Refresh, () => setGeneratorField(name))
                             .IsEnabled(!inputBusy).VAlign(VerticalAlignment.Bottom).Grid(row: 0, column: 1)) with { ColumnSpacing = 6 }
                     : field;
             }
@@ -490,9 +490,9 @@ internal sealed partial class VaultWindow
                         EditorChoice(matchLabel, matchTypes, (row.Value.Match ?? -1) + 1,
                             next => Change(row.Value with { Match = next == 0 ? null : next - 1 }), inputBusy).Grid(row: 0, column: 0),
                         HStack(4,
-                            !primary ? ActionGlyph(t.Get("Editor.MakePrimaryWebsite"), "\uE74A",
+                            !primary ? ActionGlyph(t.Get("Editor.MakePrimaryWebsite"), AppIcons.ArrowUp,
                                 () => setWebsites([row, .. RemoveRow(websites, row.Id)])).IsEnabled(!inputBusy) : null,
-                            ActionGlyph(remove, "\uE74D", () => setWebsites(RemoveRow(websites, row.Id)))
+                            ActionGlyph(remove, AppIcons.Delete, () => setWebsites(RemoveRow(websites, row.Id)))
                                 .IsEnabled(!inputBusy)).VAlign(VerticalAlignment.Bottom).Grid(row: 0, column: 1)) with { ColumnSpacing = 8 }), 12)
                     .WithKey(row.Id.ToString("N"));
             }
@@ -533,12 +533,12 @@ internal sealed partial class VaultWindow
             {
                 if (movableFields.Count < 2 || !movableFields.TryGetValue(row.Id, out var position)) return null;
                 var actions = new List<VaultAction>(2);
-                if (position > 0) actions.Add(new(t.Get("Editor.MoveFieldUp"), "\uE74A", () => MoveField(row.Id, -1)));
+                if (position > 0) actions.Add(new(t.Get("Editor.MoveFieldUp"), AppIcons.ArrowUp, () => MoveField(row.Id, -1)));
                 if (position < movableFields.Count - 1)
-                    actions.Add(new(t.Get("Editor.MoveFieldDown"), "\uE74B", () => MoveField(row.Id, 1)));
+                    actions.Add(new(t.Get("Editor.MoveFieldDown"), AppIcons.ArrowDown, () => MoveField(row.Id, 1)));
                 var displayName = string.IsNullOrWhiteSpace(row.Value.Name) ? t.Get("Editor.FieldName") : row.Value.Name;
                 var enabled = !inputBusy && !Props.ReadOnly;
-                return ActionMenu(ActionGlyph(t.Format("Editor.ReorderField", displayName), "\uE76F").IsEnabled(enabled), actions)
+                return ActionMenu(ActionGlyph(t.Format("Editor.ReorderField", displayName), AppIcons.Reorder).IsEnabled(enabled), actions)
                     .Set(control =>
                     {
                         fieldDrag.BindHandle(control, row.Id, enabled, direction => MoveField(row.Id, direction));
@@ -589,7 +589,7 @@ internal sealed partial class VaultWindow
                                     LinkedId = type == VaultFieldType.Linked ? links[0].Id : null,
                                 });
                         }, inputBusy).Grid(row: 0, column: 0),
-                        ActionGlyph(remove, "\uE74D", () => SetFields(RemoveRow(latestFields.Current, row.Id)))
+                        ActionGlyph(remove, AppIcons.Delete, () => SetFields(RemoveRow(latestFields.Current, row.Id)))
                             .IsEnabled(!inputBusy).VAlign(VerticalAlignment.Bottom).Grid(row: 0, column: 1)) with { ColumnSpacing = 8 },
                     editor), 12)).CornerRadius(Radius).BorderThickness(1)
                     .Set(control => fieldDrag.BindTarget(control, row.Id, grip is not null && !inputBusy,
@@ -631,13 +631,13 @@ internal sealed partial class VaultWindow
                 VStack(3, BodyStrong(file.Name).TextWrapping(),
                     Caption(t.Format("Editor.PendingAttachmentSize", file.Length))
                         .Foreground(Theme.SecondaryText)).Grid(row: 0, column: 0),
-                ActionGlyph(t.Format("Editor.RemoveAttachment", file.Name), "\uE74D",
+                ActionGlyph(t.Format("Editor.RemoveAttachment", file.Name), AppIcons.Delete,
                     () => setAttachments(attachments.Where(value => value.Id != file.Id).ToArray()))
                     .IsEnabled(!busy).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1)), 12).WithKey(file.Id.ToString("N"))).ToArray();
             var content = VStack(16,
                 Border(Surface(VStack(8,
                     Description(t.Get("Editor.OfflineEditsHint")),
-                    IconButton(t.Get("Editor.Reconnect"), "\uE895", Props.Reconnect).IsEnabled(!busy))))
+                    IconButton(t.Get("Editor.Reconnect"), AppIcons.Sync, Props.Reconnect).IsEnabled(!busy))))
                     .IsVisible(Props.ReadOnly)
                     .WithKey("offline-edit-notice"),
                 Border(Surface(Description(uncertain
@@ -655,7 +655,7 @@ internal sealed partial class VaultWindow
                 itemType == 1 ? VStack(8,
                     BodyStrong(t.Get("Editor.WebsitesAndApps")),
                     VStack(8, websites.Select(WebsiteRow).ToArray()),
-                    IconButton(t.Get("Editor.AddWebsite"), "\uE710",
+                    IconButton(t.Get("Editor.AddWebsite"), AppIcons.Add,
                         () => setWebsites([.. websites, new(Guid.NewGuid(), new(""))])).IsEnabled(!inputBusy)) : null,
                 itemType != 1 || passkeys is not { Count: > 0 } ? null : VStack(8, BodyStrong(t.Get("Vault.Passkeys")),
                     Description(t.Get("Editor.SelectedPasskeysWillBeRemovedWhenYouSave")),
@@ -674,15 +674,15 @@ internal sealed partial class VaultWindow
                 options, Field("notes"),
                 VStack(8, BodyStrong(t.Get("Vault.CustomFields")),
                     VStack(8, customFields.Select(CustomFieldRow).ToArray()),
-                    IconButton(t.Get("Editor.AddField"), "\uE710",
+                    IconButton(t.Get("Editor.AddField"), AppIcons.Add,
                         () => SetFields([.. latestFields.Current, new(Guid.NewGuid(), new(""))])).IsEnabled(!inputBusy)),
-                !creating ? Props.AddAttachment is null ? null : IconButton(t.Get("Attachments.AddAttachment"), "\uE723", Props.AddAttachment)
+                !creating ? Props.AddAttachment is null ? null : IconButton(t.Get("Attachments.AddAttachment"), AppIcons.Attach, Props.AddAttachment)
                     .IsEnabled(!busy && !Props.ReadOnly && savedId is null)
                     : Border(VStack(8, BodyStrong(t.Get("Common.Attachments")),
                         Description(t.Get("Editor.StagedAttachmentsHint")),
                         transfer is { } activeTransfer ? FileTransferStatus.View(t, activeTransfer.Value, activeTransfer.Name) : null,
                         VStack(6, attachmentRows),
-                        WrapActions(IconButton(t.Get("Attachments.AddAttachment"), "\uE723", PickAttachment).IsEnabled(!busy && !Props.ReadOnly && !uncertain),
+                        WrapActions(IconButton(t.Get("Attachments.AddAttachment"), AppIcons.Attach, PickAttachment).IsEnabled(!busy && !Props.ReadOnly && !uncertain),
                             Caption(t.Get("Attachments.DropFilesHint")).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center))))
                         .Padding(12).CornerRadius(Radius)
                         .Background(Theme.Ref("CardBackgroundFillColorSecondaryBrush"))
@@ -697,7 +697,7 @@ internal sealed partial class VaultWindow
                 ? HStack(4,
                     busy ? BusyRing().VAlign(VerticalAlignment.Center) : null,
                     Props.PopOut is not null && !busy && savedId is null && !uncertain
-                        ? ActionGlyph(t.Get("Window.OpenInNewWindow"), "\uEE49", () => Props.PopOut(CurrentDraft()))
+                        ? ActionGlyph(t.Get("Window.OpenInNewWindow"), AppIcons.PopoutWindow, () => Props.PopOut(CurrentDraft()))
                         : null)
                 : null;
             var pane = ItemPane(title, content, headerAction,
@@ -705,7 +705,7 @@ internal sealed partial class VaultWindow
                     Button(savedId is not null || uncertain ? t.Get("Common.Close") : t.Get("Common.Cancel"), Props.Cancel)
                         .AutomationName(savedId is not null || uncertain ? t.Get("Common.Close") : t.Get("Common.Cancel"))
                         .CornerRadius(Radius).IsEnabled(!busy),
-                    IconButton(saveLabel, "\uE74E", Save).AccentButton()
+                    IconButton(saveLabel, AppIcons.Save, Save).AccentButton()
                     .IsEnabled(!busy && !uncertain && (savedId is not null || validDestination
                         && VaultSession.AreItemFieldsValid(itemType, values) && !string.IsNullOrWhiteSpace(values.GetValueOrDefault("name")))))
                     .HAlign(HorizontalAlignment.Right));
@@ -729,7 +729,7 @@ internal sealed partial class VaultWindow
                                 EnterToSubmit.Bind(control, () => ImportSshKey(sshImport, sshPassphrase.Current));
                             }),
                         sshError is null ? null : Body(sshError).Foreground(Theme.Ref("SystemFillColorCriticalBrush")).TextWrapping(),
-                        localBusy ? BusyRing() : IconButton(t.Get("Settings.Import"), "\uE8B5",
+                        localBusy ? BusyRing() : IconButton(t.Get("Settings.Import"), AppIcons.Import,
                             () => ImportSshKey(sshImport, sshPassphrase.Current)).AccentButton()),
                     Props.Generator.Theme, canShow: Props.Generator.IsCurrentUnlockedView).Closed(_ =>
                     {
@@ -815,7 +815,7 @@ internal sealed partial class VaultWindow
     private const string SecretMask = "••••••••";
 
     private static ButtonElement SecretVisibility(UiText t, bool visible, Action toggle) =>
-        ActionGlyph(visible ? t.Get("Common.Hide") : t.Get("Common.Show"), visible ? "\uED1A" : "\uE890", toggle);
+        ActionGlyph(visible ? t.Get("Common.Hide") : t.Get("Common.Show"), visible ? AppIcons.EyeOff : AppIcons.Eye, toggle);
 
     private sealed record SecretInputProps(UiText Text, string Label, string Value, Action<string> Change, Action Submit,
         bool Busy, bool Multiline, int MaxLength = 0, bool ReadOnly = false);

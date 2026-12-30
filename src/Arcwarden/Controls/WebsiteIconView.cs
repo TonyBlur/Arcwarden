@@ -19,7 +19,7 @@ internal sealed partial class WebsiteIconView : Grid
         Width = Height = size;
         IsHitTestVisible = false;
 
-        var glyph = WindowsIcons.Create("\uE774");
+        var glyph = WindowsIcons.Create(AppIcons.Globe);
         glyph.HorizontalAlignment = HorizontalAlignment.Center;
         var fallback = new Border { Child = glyph, CornerRadius = new CornerRadius(UiStyle.Radius), Style = FallbackStyle.Value };
         var image = new Image

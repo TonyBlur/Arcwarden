@@ -19,7 +19,7 @@ internal sealed partial class VaultWindow
     {
         var label = t.Get("Accounts.RequestPasswordHint");
         return CenteredPage(Surface(VStack(16,
-            IconButton(t.Get("Accounts.Back"), "\uE72B", back).SubtleButton().IsEnabled(!busy)
+            IconButton(t.Get("Accounts.Back"), AppIcons.Back, back).SubtleButton().IsEnabled(!busy)
                 .HAlign(HorizontalAlignment.Left),
             Title(t.Get("Accounts.PasswordHint")),
             Description(t.Get("Accounts.PasswordHintInstructions")),
@@ -45,12 +45,12 @@ internal sealed partial class VaultWindow
         {
             var (title, description, icon) = method switch
             {
-                TwoFactorMethod.WebAuthn => ("Accounts.SecurityKey", "Accounts.SecurityKeyHint", "\uE192"),
-                TwoFactorMethod.Duo => ("Accounts.DuoVerification", "Accounts.DuoHint", "\uE72E"),
-                TwoFactorMethod.OrganizationDuo => ("Accounts.OrganizationDuo", "Accounts.DuoHint", "\uE72E"),
-                TwoFactorMethod.YubiKeyOtp => ("Accounts.YubiKeyOtp", "Accounts.YubiKeyOtpHint", "\uE72E"),
-                TwoFactorMethod.Email => ("Accounts.EmailVerificationCode", "Accounts.VerificationEmailHint", "\uE715"),
-                _ => ("Accounts.AuthenticatorApp", "Accounts.AuthenticatorHint", "\uE8D7"),
+                TwoFactorMethod.WebAuthn => ("Accounts.SecurityKey", "Accounts.SecurityKeyHint", AppIcons.Key),
+                TwoFactorMethod.Duo => ("Accounts.DuoVerification", "Accounts.DuoHint", AppIcons.Lock),
+                TwoFactorMethod.OrganizationDuo => ("Accounts.OrganizationDuo", "Accounts.DuoHint", AppIcons.Lock),
+                TwoFactorMethod.YubiKeyOtp => ("Accounts.YubiKeyOtp", "Accounts.YubiKeyOtpHint", AppIcons.Lock),
+                TwoFactorMethod.Email => ("Accounts.EmailVerificationCode", "Accounts.VerificationEmailHint", AppIcons.Mail),
+                _ => ("Accounts.AuthenticatorApp", "Accounts.AuthenticatorHint", AppIcons.KeyMultiple),
             };
             return (Element)Button(HStack(12,
                 Tile(icon, 32).VAlign(VerticalAlignment.Center),

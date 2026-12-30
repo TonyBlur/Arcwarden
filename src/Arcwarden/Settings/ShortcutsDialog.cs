@@ -15,9 +15,9 @@ internal sealed partial class VaultWindow
         Element content = part switch
         {
             "Win" => WindowsKeyLogo(large ? 11 : 10, winFill),
-            "Shift" => Glyph("\uE752", large ? 13 : 11)
+            "Shift" => Glyph(AppIcons.KeyShift, large ? 13 : 11)
                 .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
-            "Return" or "Enter" => Glyph("\uE751", large ? 13 : 11)
+            "Return" or "Enter" => Glyph(AppIcons.KeyReturn, large ? 13 : 11)
                 .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center),
             _ => Caption(part)
                 .FontWeight(Microsoft.UI.Text.FontWeights.SemiBold)

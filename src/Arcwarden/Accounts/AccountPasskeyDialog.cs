@@ -168,7 +168,7 @@ internal sealed partial class VaultWindow
 
             Element CredentialRow(AccountPasskey credential) =>
                 Surface(Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
-                    Glyph("\uE72E").VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                    Glyph(AppIcons.Lock).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                     VStack(2, BodyStrong(credential.Name).TextWrapping(),
                         Caption(t.Get(credential.Encryption switch
                         {

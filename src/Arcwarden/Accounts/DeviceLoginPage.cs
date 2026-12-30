@@ -139,18 +139,18 @@ internal sealed partial class VaultWindow
             UseEffect(() => { _ = RefreshAsync(); }, p.Revision, offline);
 
             var title = t.Get("DeviceLogin.Devices");
-            var header = TrailingActionRow(ActionGlyph(t.Get("DeviceLogin.Back"), "\uE72B", p.Back),
-                Title(title).TextWrapping(), IconButton(t.Get("Common.Refresh"), "\uE895", () => _ = RefreshAsync())
+            var header = TrailingActionRow(ActionGlyph(t.Get("DeviceLogin.Back"), AppIcons.Back, p.Back),
+                Title(title).TextWrapping(), IconButton(t.Get("Common.Refresh"), AppIcons.Sync, () => _ = RefreshAsync())
                     .IsEnabled(!busy && !loadingDevices && !offline), stackBelow: 320);
             Element list = offline
-                ? EmptyState("\uE871", null, t.Get("Vault.OperationNeedsConnection"))
-                : loadFailed ? EmptyState("\uE7BA", null, t.Get("DeviceLogin.LoadFailed"))
+                ? EmptyState(AppIcons.WifiOff, null, t.Get("Vault.OperationNeedsConnection"))
+                : loadFailed ? EmptyState(AppIcons.Warning, null, t.Get("DeviceLogin.LoadFailed"))
                 : requests is not { Length: > 0 }
                     ? busy
                         ? Surface(HStack(8, BusyRing(), Description(t.Get("DeviceLogin.Checking"))))
-                        : EmptyState("\uE7F4", null, t.Get("DeviceLogin.None"))
+                        : EmptyState(AppIcons.Desktop, null, t.Get("DeviceLogin.None"))
                     : VStack(6, requests.Select(request =>
-                        SettingsLinkRow("\uE8A7", Device(request), RequestMetadata(request),
+                        SettingsLinkRow(AppIcons.OpenExternal, Device(request), RequestMetadata(request),
                             t.Format("DeviceLogin.ReviewDevice", Device(request)), () => SelectRequest(request))
                             .IsEnabled(!busy).WithKey(request.Id.ToString("N"))).ToArray());
 
@@ -178,7 +178,7 @@ internal sealed partial class VaultWindow
                 : devices is { Length: > 0 } ? VStack(6, devices.Select(DeviceRow).ToArray())
                 : loadingDevices || !devicesFailed && devices is null
                     ? Surface(HStack(8, BusyRing(), Description(t.Get("DeviceLogin.LoadingDevices"))))
-                    : EmptyState(devicesFailed ? "\uE7BA" : "\uE7F4", null,
+                    : EmptyState(devicesFailed ? AppIcons.Warning : AppIcons.Desktop, null,
                         t.Get(devicesFailed ? "DeviceLogin.DevicesLoadFailed" : "DeviceLogin.NoDevices"));
 
             return ToolPage(VStack(16, header, Subtitle(t.Get("DeviceLogin.Title")), list, details,
@@ -226,10 +226,10 @@ internal sealed partial class VaultWindow
         private static (string Glyph, string Label) DeviceLabel(UiText t, AccountDevice device)
         {
             var desktop = device.Type switch { 6 => "Windows", 7 => "macOS", 8 => "Linux", 16 => "Windows UWP", _ => null };
-            if (desktop is not null) return ("\uE7F4", t.Format("DeviceLogin.DeviceDesktop", desktop));
+            if (desktop is not null) return (AppIcons.Desktop, t.Format("DeviceLogin.DeviceDesktop", desktop));
 
             var mobile = device.Type switch { 0 => "Android", 1 => "iOS", 15 => "Android (Amazon)", _ => null };
-            if (mobile is not null) return ("\uE717", mobile);
+            if (mobile is not null) return (AppIcons.Phone, mobile);
 
             var browser = device.Type switch
             {
@@ -238,15 +238,15 @@ internal sealed partial class VaultWindow
                 26 or 27 => "DuckDuckGo", _ => null,
             };
             if (browser is not null)
-                return ("\uE774", t.Format(device.Type is 2 or 3 or 4 or 5 or 19 or 20 or 27
+                return (AppIcons.Globe, t.Format(device.Type is 2 or 3 or 4 or 5 or 19 or 20 or 27
                     ? "DeviceLogin.DeviceExtension" : "DeviceLogin.DeviceWebVault", browser));
-            if (device.Type == 14) return ("\uE774", t.Get("DeviceLogin.WebVault"));
+            if (device.Type == 14) return (AppIcons.Globe, t.Get("DeviceLogin.WebVault"));
 
             var cli = device.Type switch { 23 => "Windows", 24 => "macOS", 25 => "Linux", _ => null };
-            if (cli is not null) return ("\uE756", t.Format("DeviceLogin.DeviceCli", cli));
-            if (device.Type == 21) return ("\uE756", t.Get("DeviceLogin.DeviceSdk"));
-            if (device.Type == 22) return ("\uE7F4", t.Get("DeviceLogin.DeviceServer"));
-            return ("\uE7F4", device.Name ?? t.Get("DeviceLogin.UnknownDevice"));
+            if (cli is not null) return (AppIcons.Console, t.Format("DeviceLogin.DeviceCli", cli));
+            if (device.Type == 21) return (AppIcons.Console, t.Get("DeviceLogin.DeviceSdk"));
+            if (device.Type == 22) return (AppIcons.Desktop, t.Get("DeviceLogin.DeviceServer"));
+            return (AppIcons.Desktop, device.Name ?? t.Get("DeviceLogin.UnknownDevice"));
         }
 
         internal static bool IsRequestError(Exception error) => error is HttpRequestException or VaultInputException

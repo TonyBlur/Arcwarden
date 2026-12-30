@@ -619,21 +619,21 @@ internal sealed partial class VaultWindow
                         stagedLength > 0
                             ? Description(t.Format("Transfer.PasteStaged", stagedLength)).TextWrapping()
                             : null,
-                        HStack(8, IconButton(t.Get("Transfer.PasteFromClipboard"), "\uE77F", () => PasteImportData()).IsEnabled(!busy),
+                        HStack(8, IconButton(t.Get("Transfer.PasteFromClipboard"), AppIcons.Paste, () => PasteImportData()).IsEnabled(!busy),
                             hasPaste || stagedLength > 0
                                 ? Button(t.Get("Transfer.ClearPastedData"), ClearPaste).CornerRadius(Radius).IsEnabled(!busy) : null))
                         .WithKey("import-paste")
-                        : HStack(8, IconButton(t.Get("Send.ChooseFile"), "\uE8B7", () => _ = Run(PickImport)).IsEnabled(!busy),
+                        : HStack(8, IconButton(t.Get("Send.ChooseFile"), AppIcons.Folder, () => _ = Run(PickImport)).IsEnabled(!busy),
                             importFile is null ? null : Caption(Path.GetFileName(importFile)).VAlign(VerticalAlignment.Center)),
-                    HStack(8, IconButton(t.Get("Transfer.ChooseKeePassKeyFile"), "\uE192", () => _ = Run(PickKeePassKey)).IsEnabled(!busy),
+                    HStack(8, IconButton(t.Get("Transfer.ChooseKeePassKeyFile"), AppIcons.Key, () => _ = Run(PickKeePassKey)).IsEnabled(!busy),
                         Caption(keyFile is null ? "" : Path.GetFileName(keyFile)).VAlign(VerticalAlignment.Center),
-                        ActionGlyph(t.Get("Common.Remove"), "\uE711", () => setKeyFile(null)).IsEnabled(!busy)
+                        ActionGlyph(t.Get("Common.Remove"), AppIcons.Dismiss, () => setKeyFile(null)).IsEnabled(!busy)
                             .IsVisible(keyFile is not null)).IsVisible(importingKeePass).WithKey("keepass-key-file"),
                     PasswordBox().Header(t.Get(importingKeePass ? "Transfer.KeePassPassword" : "Transfer.BackupPasswordHint"))
                         .Ref(importPassword).CornerRadius(Radius).IsEnabled(!busy)
                         .IsVisible(importingKeePass || importFormat == VaultImportFormat.BitwardenJson).WithKey("import-password")
                         .Set(box => EnterToSubmit.Bind(box, StartImport)),
-                    HStack(8, IconButton(t.Get("Settings.Import"), "\uE898", StartImport).AccentButton()
+                    HStack(8, IconButton(t.Get("Settings.Import"), AppIcons.Upload, StartImport).AccentButton()
                             .IsEnabled(canImport && (usePaste ? hasPaste : importFile is not null) && !busy),
                         activity is TransferActivity.Importing or TransferActivity.CancelingImport
                             ? Button(t.Get("Common.Cancel"), CancelImport).CornerRadius(Radius)
@@ -669,12 +669,12 @@ internal sealed partial class VaultWindow
                         PasswordBox().Header(t.Get("Transfer.BackupPassword")).Ref(backupPassword).MaxLength(1024)
                             .CornerRadius(Radius).IsEnabled(canGenerateBackup)
                             .Set(box => EnterToSubmit.Bind(box, () => _ = Run(Export))).Grid(row: 0, column: 0),
-                        ActionGlyph(t.Get("Transfer.GenerateBackupPassword"), "\uE72C", OpenBackupGenerator)
+                        ActionGlyph(t.Get("Transfer.GenerateBackupPassword"), AppIcons.Refresh, OpenBackupGenerator)
                             .IsEnabled(canGenerateBackup).VAlign(VerticalAlignment.Bottom).Grid(row: 0, column: 1))
                         with { ColumnSpacing = 8 }).IsVisible(passwordExport).WithKey("export-backup-password"),
                     PasswordBox().Header(t.Get("Transfer.ConfirmBackupPassword")).Ref(confirmPassword).MaxLength(1024)
                         .CornerRadius(Radius).IsEnabled(canExport && !busy).Set(box => EnterToSubmit.Bind(box, () => _ = Run(Export))).IsVisible(passwordExport).WithKey("export-confirm-password"),
-                    IconButton(t.Get("Settings.Export"), "\uE896", () => _ = Run(Export)).AccentButton()
+                    IconButton(t.Get("Settings.Export"), AppIcons.Download, () => _ = Run(Export)).AccentButton()
                         .IsEnabled(canExport && !busy).HAlign(HorizontalAlignment.Left))),
                 backupGenerator is { } request && canGenerateBackup ? BackupGenerator(request) : null))
                 .Set(control => Props.ScrollPosition.Attach(control));

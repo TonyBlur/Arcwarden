@@ -541,7 +541,7 @@ internal sealed partial class VaultWindow
             }
             else
             {
-                body = EmptyState("\uE7BA", t.Get("Vault.ItemUnavailable"), t.Get("Vault.CouldNotReadItemContents"))
+                body = EmptyState(AppIcons.Warning, t.Get("Vault.ItemUnavailable"), t.Get("Vault.CouldNotReadItemContents"))
                     .VAlign(VerticalAlignment.Center).HAlign(HorizontalAlignment.Center);
             }
 
@@ -645,7 +645,7 @@ internal sealed partial class VaultWindow
     private static Element PinWindowButton(UiText t, bool alwaysOnTop, Action toggle)
     {
         var label = t.Get(alwaysOnTop ? "Window.UnpinAlwaysOnTop" : "Window.PinAlwaysOnTop");
-        var icon = Glyph(alwaysOnTop ? "\uE77A" : "\uE718", 14)
+        var icon = Glyph(alwaysOnTop ? AppIcons.PinOff : AppIcons.Pin, 14)
             .Foreground(Theme.Ref(alwaysOnTop ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"))
             .HAlign(HorizontalAlignment.Center).VAlign(VerticalAlignment.Center);
         var button = Button(icon, toggle)

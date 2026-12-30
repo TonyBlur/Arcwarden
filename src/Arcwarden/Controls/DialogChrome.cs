@@ -14,7 +14,7 @@ namespace Arcwarden;
 
 internal static class DialogChrome
 {
-    private const string CloseGlyph = "\uE711";
+    private const string CloseGlyph = AppIcons.Dismiss;
     private const double HeaderSpacing = 12;
     internal static double WorkspaceZoom { get; set; } = 1.0;
 

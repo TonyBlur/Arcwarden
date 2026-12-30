@@ -25,8 +25,8 @@ internal sealed partial class VaultWindow
                 p.Vault.Folders, t.Culture);
             var totals = UseMemo(() => VaultFolderHierarchy.CountActiveItems(roots, p.Vault.Items), roots, p.Vault.Items);
             var title = TrailingActionRow(null, Title(t.Get("Vault.FilterMyFolders")),
-                IconButton(t.Get("Vault.NewFolder"), "\uE710", p.Create).AccentButton().IsEnabled(p.CanCreate), stackBelow: 340);
-            var list = roots.Count == 0 ? EmptyState("\uE8B7", null, t.Get("Vault.NoPersonalFolders")).VAlign(VerticalAlignment.Top)
+                IconButton(t.Get("Vault.NewFolder"), AppIcons.Add, p.Create).AccentButton().IsEnabled(p.CanCreate), stackBelow: 340);
+            var list = roots.Count == 0 ? EmptyState(AppIcons.Folder, null, t.Get("Vault.NoPersonalFolders")).VAlign(VerticalAlignment.Top)
                 : VaultListViewport(LazyVStack(roots, node => node.Folder.Id.ToString("N"), (node, _) =>
                     FolderButton(t, node, id => p.Navigate(FolderRoute(id)), enabled: true, total: totals[node.Folder.Id]).Margin(0, 0, 0, 6)), p.ScrollPosition);
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
@@ -59,7 +59,7 @@ internal sealed partial class VaultWindow
                 return new ComponentElement(typeof(SharedFolderSelection), new SharedFolderSelectionProps(p, () => setSelecting(false)))
                     .WithKey("select-shared-folders");
 
-            var list = rows.Length == 0 ? EmptyState("\uE8F1", null, t.Get("Vault.NoSharedFolders")).VAlign(VerticalAlignment.Top)
+            var list = rows.Length == 0 ? EmptyState(AppIcons.Vault, null, t.Get("Vault.NoSharedFolders")).VAlign(VerticalAlignment.Top)
                 : VaultListViewport(LazyVStack(rows, entry => entry.Folder.Folder.Id.ToString("N"), (entry, _) =>
                 {
                     var id = entry.Folder.Folder.Id;
@@ -71,8 +71,8 @@ internal sealed partial class VaultWindow
                 }), p.ScrollPosition);
             var title = Title(t.Get("Vault.FilterSharedFolders"));
             Element header = p.Create is null && !canSelect ? title : TrailingActionRow(null, title, WrapActions(
-                !canSelect ? null : IconButton(t.Get("Vault.SelectSharedFolders"), "\uE73A", () => setSelecting(true)).IsEnabled(!p.Busy),
-                p.Create is null ? null : IconButton(t.Get("Vault.NewSharedFolder"), "\uE710", p.Create).AccentButton().IsEnabled(!p.Busy)),
+                !canSelect ? null : IconButton(t.Get("Vault.SelectSharedFolders"), AppIcons.SelectAll, () => setSelecting(true)).IsEnabled(!p.Busy),
+                p.Create is null ? null : IconButton(t.Get("Vault.NewSharedFolder"), AppIcons.Add, p.Create).AccentButton().IsEnabled(!p.Busy)),
                 stackBelow: 340);
             return Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star()],
                 header.Grid(row: 0, column: 0),
@@ -86,7 +86,7 @@ internal sealed partial class VaultWindow
     private static ButtonElement PinFolderButton(UiText t, Guid id, IReadOnlyList<Guid> pins, Action<Guid, bool> set)
     {
         var pinned = pins.Contains(id);
-        return ActionGlyph(t.Get(pinned ? "Vault.UnpinFolder" : "Vault.PinFolder"), pinned ? "\uE77A" : "\uE718", () => set(id, !pinned));
+        return ActionGlyph(t.Get(pinned ? "Vault.UnpinFolder" : "Vault.PinFolder"), pinned ? AppIcons.PinOff : AppIcons.Pin, () => set(id, !pinned));
     }
 
     private sealed record FolderChildrenProps(UiText Text, string ParentLabel, IReadOnlyList<VaultFolderNode> Children,
@@ -144,7 +144,7 @@ internal sealed partial class VaultWindow
                 .TextTrimming(TextTrimming.CharacterEllipsis).Foreground(Theme.SecondaryText))
             .VAlign(VerticalAlignment.Center);
         return Button(Grid(columns: [GridSize.Auto, GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                Glyph("\uE8B7", 20).Grid(row: 0, column: 0), label.Grid(row: 0, column: 1),
+                Glyph(AppIcons.Folder, 20).Grid(row: 0, column: 0), label.Grid(row: 0, column: 1),
                 items is null ? null : Caption(items).Foreground(Theme.SecondaryText)
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2)) with { ColumnSpacing = 10 },
                 () => openFolder(node.Folder.Id)).Height(FolderCardHeight).Padding(12, 4).CornerRadius(Radius)
@@ -163,21 +163,21 @@ internal sealed partial class VaultWindow
         var links = new List<Element> { Link(rootLabel, rootLabel, openRoot) };
         if (owner is { } organization)
         {
-            links.Add(Glyph("\uE76C", 10));
+            links.Add(Glyph(AppIcons.ChevronRight, 10));
             links.Add(Link(organization.Label, organization.Label, organization.Open));
         }
         var firstVisible = Math.Max(0, path.Count - 3);
         if (firstVisible > 0)
         {
-            links.Add(Glyph("\uE76C", 10));
-            links.Add(ActionMenu(ActionGlyph(t.Get("Vault.FolderAncestors"), "\uE712").IsEnabled(enabled),
-                path.Take(firstVisible).Select(node => new VaultAction(node.Label, "\uE8B7",
+            links.Add(Glyph(AppIcons.ChevronRight, 10));
+            links.Add(ActionMenu(ActionGlyph(t.Get("Vault.FolderAncestors"), AppIcons.MoreHorizontal).IsEnabled(enabled),
+                path.Take(firstVisible).Select(node => new VaultAction(node.Label, AppIcons.Folder,
                     () => openFolder(node.Folder.Id))).ToArray()));
         }
         for (var index = firstVisible; index < path.Count - 1; index++)
         {
             var node = path[index];
-            links.Add(Glyph("\uE76C", 10));
+            links.Add(Glyph(AppIcons.ChevronRight, 10));
             links.Add(Link(node.Label, node.Folder.Name, () => openFolder(node.Folder.Id)));
         }
         return WrapActions(links.ToArray());

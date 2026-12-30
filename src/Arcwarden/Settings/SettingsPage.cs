@@ -11,8 +11,8 @@ namespace Arcwarden;
 
 internal sealed partial class VaultWindow
 {
-    private const string PinGlyph = "\uE75F";
-    private const string HelloGlyph = "\uE928";
+    private const string PinGlyph = AppIcons.PinPad;
+    private const string HelloGlyph = AppIcons.Fingerprint;
     private const double SettingsRowHeight = 72;
 
     private sealed record SecuritySettings(bool HelloEnabled, bool HelloRestartEnabled, bool PinEnabled, bool PinEnrollmentBlocked, bool Idle, bool Unlocked,
@@ -79,53 +79,53 @@ internal sealed partial class VaultWindow
                         .VAlign(VerticalAlignment.Center),
                     toggle.VAlign(VerticalAlignment.Center))
                 : toggle;
-            return Row("\uE774", label, help, action);
+            return Row(AppIcons.Globe, label, help, action);
         }
 
         return ToolPage(VStack(22, Title(t.Get("Common.Settings")),
             Section(t.Get("Settings.StartupAndBackground"),
-                Row("\uE7E8", t.Get("Settings.LaunchAtStartup"), startupHelp,
+                Row(AppIcons.Power, t.Get("Settings.LaunchAtStartup"), startupHelp,
                     Switch(t.Get("Settings.LaunchAtStartup"), startup is StartupState.On or StartupState.WindowsManagedOn, changeStartup)
                         .IsEnabled(startup is StartupState.On or StartupState.Off)),
-                Row("\uE7F4", t.Get("Settings.RunInTheBackground"),
+                Row(AppIcons.Desktop, t.Get("Settings.RunInTheBackground"),
                     t.Get("Settings.BackgroundRunningHint"),
                     Switch(t.Get("Settings.RunInTheBackground"), preferences.CloseToTray,
                         enabled => save(preferences with { CloseToTray = enabled }))),
-                Row("\uE91C", t.Get("Settings.HideTrayIcon"), trayHelp,
+                Row(AppIcons.TrayIcon, t.Get("Settings.HideTrayIcon"), trayHelp,
                     Switch(t.Get("Settings.HideTrayIcon"), preferences.HideTrayIcon,
                         enabled => save(preferences with { HideTrayIcon = enabled })))),
             Section(t.Get("Settings.LanguageAndAppearance"),
-                Row("\uE775", t.Get("Settings.DisplayLanguage"), null,
+                Row(AppIcons.Language, t.Get("Settings.DisplayLanguage"), null,
                     LanguageChoice(t, preferences, save)),
-                RememberExpansion(ExpandableSettings("\uE790", t.Get("Settings.Appearance"),
+                RememberExpansion(ExpandableSettings(AppIcons.Palette, t.Get("Settings.Appearance"),
                     t.Get("Settings.ThemeBackgroundAndZoom"),
-                Row("\uE706", t.Get("Settings.Theme"), null,
+                Row(AppIcons.Theme, t.Get("Settings.Theme"), null,
                     Choice(t.Get("Settings.Theme"), [t.Get("Common.FollowSystem"), t.Get("Settings.Light"), t.Get("Settings.Dark")],
                         (int)preferences.Appearance, index => save(preferences with { Appearance = (Appearance)index }))),
-                Row("\uE81E", t.Get("Settings.BackgroundMaterial"),
+                Row(AppIcons.Layers, t.Get("Settings.BackgroundMaterial"),
                     t.Get("Settings.AppearanceHint"),
                     Choice(t.Get("Settings.BackgroundMaterial"), [t.Get("Settings.Mica"), t.Get("Settings.Acrylic"), t.Get("Settings.Solid")],
                         (int)preferences.Material, index => save(preferences with { Material = (Material)index }))),
-                Row("\uE71E", t.Get("Settings.DisplayZoom"), null,
+                Row(AppIcons.ZoomIn, t.Get("Settings.DisplayZoom"), null,
                     Choice(t.Get("Settings.DisplayZoom"), Preferences.ZoomOptions.Select(percent => t.Format("Settings.ZoomPercent", percent)).ToArray(),
                         Array.IndexOf(Preferences.ZoomOptions, preferences.ZoomPercent),
                         index => save(preferences with { ZoomPercent = Preferences.ZoomOptions[index] })))), expandedSections, "appearance"),
-                Row("\uE8C8", t.Get("Settings.ShowVaultQuickCopy"), t.Get("Settings.ShowVaultQuickCopyHint"),
+                Row(AppIcons.Copy, t.Get("Settings.ShowVaultQuickCopy"), t.Get("Settings.ShowVaultQuickCopyHint"),
                     Switch(t.Get("Settings.ShowVaultQuickCopy"), preferences.ShowVaultQuickCopy,
                         enabled => save(preferences with { ShowVaultQuickCopy = enabled }))),
-                Row("\uEE49", t.Get("Settings.OpenItemsInNewWindow"), t.Get("Settings.OpenItemsInNewWindowHint"),
+                Row(AppIcons.PopoutWindow, t.Get("Settings.OpenItemsInNewWindow"), t.Get("Settings.OpenItemsInNewWindowHint"),
                     Switch(t.Get("Settings.OpenItemsInNewWindow"), preferences.OpenItemsInNewWindow,
                         enabled => save(preferences with { OpenItemsInNewWindow = enabled })))),
             Section(t.Get("Settings.Sidebar"), RememberExpansion(SidebarSettings(t, preferences, sidebarDrag, saveSidebar), expandedSections, "sidebar")),
             Section(t.Get("Settings.Security"),
                 security.Unlocked ? null : SettingsDescription(t.Get("Settings.UnlockToChangeSecurityHint")),
-                Row("\uE917", t.Get("Settings.SessionTimeout"), timeoutHelp,
+                Row(AppIcons.Stopwatch, t.Get("Settings.SessionTimeout"), timeoutHelp,
                     Choice(t.Get("Settings.SessionTimeout"), timeoutOptions.Select(minutes => TimeoutLabel(t, minutes)).ToArray(),
                         Array.IndexOf(timeoutOptions, timeout.Option),
                         index => security.SaveTimeout(current => current with { Option = timeoutOptions[index] }))
                         .IsEnabled(canEditSecurity && timeoutOptions.Length > 1)),
                 timeout.Option != SessionTimeoutSettings.CustomTimeout ? null :
-                    Row("\uE916", t.Get("Settings.CustomDuration"), timeoutPolicy.Limit is > 0
+                    Row(AppIcons.Timer, t.Get("Settings.CustomDuration"), timeoutPolicy.Limit is > 0
                         ? t.Format("Settings.ManagedCustomTimeoutRange", timeoutPolicy.CustomMaximum) : t.Get("Settings.CustomTimeoutRange"),
                         NumberBox(timeout.CustomMinutes, value =>
                         {
@@ -137,7 +137,7 @@ internal sealed partial class VaultWindow
                             control.Maximum = timeoutPolicy.CustomMaximum;
                             control.SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline;
                         }).CornerRadius(Radius).AutomationName(t.Get("Settings.CustomMinutes")).Width(160).IsEnabled(canEditSecurity)),
-                Row("\uE72E", t.Get("Settings.TimeoutAction"), timeoutActionHelp,
+                Row(AppIcons.Lock, t.Get("Settings.TimeoutAction"), timeoutActionHelp,
                     Choice(t.Get("Settings.TimeoutAction"), [t.Get("Settings.LockVault"), t.Get("Settings.SignOut")],
                         (int)timeout.Action, index => security.SaveTimeout(current => current with { Action = (TimeoutAction)index }))
                         .IsEnabled(canEditSecurity && timeout.Option != SessionTimeoutSettings.Never && timeoutPolicy.RequiredAction is null)),
@@ -152,71 +152,71 @@ internal sealed partial class VaultWindow
                     t.Get(security.HelloRestartEnabled ? "Settings.WindowsHelloRestartActiveHint" : "Settings.WindowsHelloStartupHint"),
                     Switch(t.Get("Accounts.UnlockWithWindowsHello"), security.HelloEnabled, security.ChangeHello)
                         .IsEnabled(canEditSecurity).WithKey($"hello-{security.Revision}")),
-                !security.HelloEnabled ? null : Row("\uE777", t.Get("Settings.UnlockWithHelloOnRestart"),
+                !security.HelloEnabled ? null : Row(AppIcons.Restore, t.Get("Settings.UnlockWithHelloOnRestart"),
                     t.Get(timeout.SignsOut ? "Settings.UnlockWithHelloOnRestartSignOutHint" : "Settings.UnlockWithHelloOnRestartHint"),
                     Switch(t.Get("Settings.UnlockWithHelloOnRestart"), security.HelloRestartEnabled, security.ChangeHelloRestart)
                         .IsEnabled(canEditSecurity && !timeout.SignsOut).WithKey($"hello-restart-{security.Revision}")),
-                Row("\uE722", t.Get("Settings.AllowScreenCapture"),
+                Row(AppIcons.Camera, t.Get("Settings.AllowScreenCapture"),
                     security.CapturePolicyFailed
                         ? t.Get("Settings.ScreenCaptureSettingFailed")
                         : t.Get("Settings.ScreenCaptureHint"),
                     Switch(t.Get("Settings.AllowScreenCapture"), preferences.AllowScreenCapture,
                         security.ChangeScreenCapture).IsEnabled(canEditSecurity).WithKey($"screen-capture-{security.CaptureRevision}")),
-                security.ChangeMasterPassword is null ? null : SettingsLinkRow("\uE8D7", t.Get("MasterPassword.Change"),
+                security.ChangeMasterPassword is null ? null : SettingsLinkRow(AppIcons.KeyReset, t.Get("MasterPassword.Change"),
                     t.Get("MasterPassword.SettingsHint"), t.Get("MasterPassword.Change"), security.ChangeMasterPassword).IsEnabled(canEditSecurity),
-                security.ManagePasskeys is null ? null : SettingsLinkRow("\uEA18", t.Get("AccountPasskeys.Title"),
+                security.ManagePasskeys is null ? null : SettingsLinkRow(AppIcons.Passkey, t.Get("AccountPasskeys.Title"),
                     t.Get("AccountPasskeys.SettingsHint"), t.Get("AccountPasskeys.Title"), security.ManagePasskeys).IsEnabled(canEditSecurity),
-                SettingsLinkRow("\uE975", t.Get("DeviceLogin.Devices"), t.Get("DeviceLogin.SettingsHint"),
+                SettingsLinkRow(AppIcons.Devices, t.Get("DeviceLogin.Devices"), t.Get("DeviceLogin.SettingsHint"),
                     t.Get("DeviceLogin.Devices"), security.ReviewDeviceLogins).IsEnabled(canEditSecurity)),
             Section(t.Get("Settings.AccountPreferences"),
-                Row("\uE7BA", t.Get("Settings.CheckPasswordExposure"), t.Get("Settings.CheckPasswordExposureHint"),
+                Row(AppIcons.Warning, t.Get("Settings.CheckPasswordExposure"), t.Get("Settings.CheckPasswordExposureHint"),
                     Switch(t.Get("Settings.CheckPasswordExposure"), account.CheckPasswordExposureAutomatically,
                         enabled => saveAccount(profile => profile with { CheckPasswordExposureAutomatically = enabled })).IsEnabled(canEditSecurity)),
-                Row("\uE77F", t.Get("Settings.ClearClipboard"), t.Get("Settings.ClearClipboardHint"),
+                Row(AppIcons.Paste, t.Get("Settings.ClearClipboard"), t.Get("Settings.ClearClipboardHint"),
                     Choice(t.Get("Settings.ClearClipboard"), Preferences.ClipboardClearOptions.Select(seconds => ClipboardDelay(t, seconds)).ToArray(),
                         Array.IndexOf(Preferences.ClipboardClearOptions, account.ClipboardClearSeconds),
                         index => saveAccount(profile => profile with { ClipboardClearSeconds = Preferences.ClipboardClearOptions[index] }))),
-                Row("\uE921", t.Get("Settings.MinimizeOnCopy"), t.Get("Settings.MinimizeOnCopyHint"),
+                Row(AppIcons.Minimize, t.Get("Settings.MinimizeOnCopy"), t.Get("Settings.MinimizeOnCopyHint"),
                     Switch(t.Get("Settings.MinimizeOnCopy"), account.MinimizeOnCopy,
                         enabled => saveAccount(profile => profile with { MinimizeOnCopy = enabled }))),
-                Row("\uE71B", t.Get("Settings.DefaultUriMatch"), t.Get("Settings.DefaultUriMatchHint"),
+                Row(AppIcons.Link, t.Get("Settings.DefaultUriMatch"), t.Get("Settings.DefaultUriMatchHint"),
                     Choice(t.Get("Settings.DefaultUriMatch"), UriMatchLabels(t),
                         account.DefaultUriMatch is >= 0 and < 6 ? account.DefaultUriMatch : 0,
                         index => saveAccount(profile => profile with { DefaultUriMatch = index })))),
             Section(t.Get("Settings.KeyboardShortcuts"),
-                Row("\uE8A7", t.Get("Settings.OpenWindowShortcut"),
+                Row(AppIcons.OpenExternal, t.Get("Settings.OpenWindowShortcut"),
                     t.Get("Settings.OpenWindowShortcutHint"),
                     ShortcutControl(t, preferences.EffectiveOpenWindowShortcut, t.Get("Settings.OpenWindowShortcut"),
                         security.ChangeOpenWindowShortcut, canEditSecurity)),
-                Row("\uE945", t.Get("Settings.CommandPaletteEnabled"),
+                Row(AppIcons.Flash, t.Get("Settings.CommandPaletteEnabled"),
                     t.Get("Settings.CommandPaletteEnabledHint"),
                     Switch(t.Get("Settings.CommandPaletteEnabled"), preferences.CommandPaletteEnabled,
                         enabled => save(preferences with { CommandPaletteEnabled = enabled }))),
-                !preferences.CommandPaletteEnabled ? null : Row("\uE756", t.Get("Settings.CommandPaletteShortcut"),
+                !preferences.CommandPaletteEnabled ? null : Row(AppIcons.CommandShortcut, t.Get("Settings.CommandPaletteShortcut"),
                     t.Get("Settings.CommandPaletteShortcutHint"),
                     ShortcutControl(t, preferences.EffectiveCommandPaletteShortcut, t.Get("Settings.CommandPaletteShortcut"),
                         security.ChangeCommandPaletteShortcut, canEditSecurity)),
-                !preferences.CommandPaletteEnabled ? null : Row("\uED1A", t.Get("Settings.CommandPaletteAutoClose"),
+                !preferences.CommandPaletteEnabled ? null : Row(AppIcons.EyeOff, t.Get("Settings.CommandPaletteAutoClose"),
                     t.Get("Settings.CommandPaletteAutoCloseHint"),
                     Switch(t.Get("Settings.CommandPaletteAutoClose"), preferences.CommandPaletteAutoClose,
                         enabled => save(preferences with { CommandPaletteAutoClose = enabled }))),
-                Row("\uE72E", t.Get("Settings.QuickLockVault"),
+                Row(AppIcons.Lock, t.Get("Settings.QuickLockVault"),
                     t.Get("Settings.QuickLockHint"),
                     ShortcutControl(t, preferences.EffectiveQuickLockShortcut, t.Get("Settings.SetQuickLockShortcut"),
                         security.ChangeShortcut, canEditSecurity)),
-                Row(ExitGlyph(20), t.Get("Settings.ExitAppShortcut"),
+                Row(AppIcons.Exit, t.Get("Settings.ExitAppShortcut"),
                     t.Get("Settings.ExitAppShortcutHint"),
                     ShortcutControl(t, preferences.EffectiveExitAppShortcut, t.Get("Settings.ExitAppShortcut"),
                         security.ChangeExitAppShortcut, canEditSecurity)),
-                SettingsLinkRow("\uE765", t.Get("Settings.DesktopShortcuts"), t.Get("Settings.DesktopShortcutsHint"),
+                SettingsLinkRow(AppIcons.Keyboard, t.Get("Settings.DesktopShortcuts"), t.Get("Settings.DesktopShortcutsHint"),
                     t.Get("Settings.DesktopShortcuts"), security.OpenShortcutsDialog)),
             Section(t.Get("Settings.Connections"),
-                Row("\uE895", t.Get("Settings.AutomaticSync"),
+                Row(AppIcons.Sync, t.Get("Settings.AutomaticSync"),
                     t.Get("Settings.AutoSyncHint"),
                     Switch(t.Get("Settings.AutomaticSync"), preferences.AutomaticSync,
                         enabled => save(preferences with { AutomaticSync = enabled }))),
                 BrowserRow(),
-                Row("\uE785", t.Get("Settings.BrowserLockSync"),
+                Row(AppIcons.Unlock, t.Get("Settings.BrowserLockSync"),
                     t.Get(!preferences.BrowserLockSync
                         ? "Settings.BrowserLockSyncHint"
                         : browserLockSync.Connected ? "Settings.BrowserLockSyncConnected" : "Settings.BrowserLockSyncWaiting"),
@@ -226,12 +226,12 @@ internal sealed partial class VaultWindow
                             .IsEnabled(canEditSecurity && !browserLockSync.Checking
                                 && browsers.Combined is BrowserRegistration.On or BrowserRegistration.Repair)
                             .WithKey("browser-lock-sync:" + browserLockSync.Revision).VAlign(VerticalAlignment.Center))),
-                manageSitePasskeys is null ? null : Row("\uE8D7", t.Get("SitePasskeys.Title"), t.Get("SitePasskeys.Summary"),
+                manageSitePasskeys is null ? null : Row(AppIcons.Passkey, t.Get("SitePasskeys.Title"), t.Get("SitePasskeys.Summary"),
                     Button(t.Get("SitePasskeys.Manage"), manageSitePasskeys).CornerRadius(Radius).IsEnabled(canEditSecurity)),
-                Row("\uE756", t.Get("SshAgent.Enable"),
+                Row(AppIcons.Console, t.Get("SshAgent.Enable"),
                     t.Get(preferences.SshAgentEnabled && sshAgentUnavailable ? "SshAgent.Unavailable" : "SshAgent.EnableHint"),
                     Switch(t.Get("SshAgent.Enable"), preferences.SshAgentEnabled, changeSshAgent).IsEnabled(canEditSecurity)),
-                Row("\uEA18", t.Get("SshAgent.Prompt"),
+                Row(AppIcons.ShieldLock, t.Get("SshAgent.Prompt"),
                     t.Get(preferences.SshAgentPromptMode == SshAgentPrompt.Never ? "SshAgent.NeverHint" : "SshAgent.PromptHint"),
                     Choice(t.Get("SshAgent.Prompt"), [t.Get("SshAgent.Always"), t.Get("SshAgent.UntilLocked"), t.Get("SshAgent.Never")],
                         (int)preferences.SshAgentPromptMode, index => changeSshPrompt((SshAgentPrompt)index))
@@ -262,17 +262,17 @@ internal sealed partial class VaultWindow
             Element? statusBadge = updateCheck.Result switch
             {
                 { Status: UpdateCheckStatus.UpToDate } result => HStack(6,
-                    Glyph("\uE930", 14).Foreground(Theme.Ref("SystemFillColorSuccessBrush")).VAlign(VerticalAlignment.Center),
+                    Glyph(AppIcons.CheckmarkCircle, 14).Foreground(Theme.Ref("SystemFillColorSuccessBrush")).VAlign(VerticalAlignment.Center),
                     Caption(t.Format("Settings.UpToDate", result.LatestVersion ?? version))
                         .Foreground(Theme.SecondaryText).TextTrimming(TextTrimming.CharacterEllipsis)
                         .VAlign(VerticalAlignment.Center)).VAlign(VerticalAlignment.Center),
                 { Status: UpdateCheckStatus.UpdateAvailable, LatestVersion: { } latest } => HStack(6,
-                    Glyph("\uE7BA", 14).Foreground(Theme.Ref("SystemFillColorCautionBrush")).VAlign(VerticalAlignment.Center),
+                    Glyph(AppIcons.Warning, 14).Foreground(Theme.Ref("SystemFillColorCautionBrush")).VAlign(VerticalAlignment.Center),
                     Caption(t.Format("Settings.UpdateAvailable", latest))
                         .Foreground(Theme.SecondaryText).TextTrimming(TextTrimming.CharacterEllipsis)
                         .VAlign(VerticalAlignment.Center)).VAlign(VerticalAlignment.Center),
                 { Status: UpdateCheckStatus.Failed } => HStack(6,
-                    Glyph("\uEA39", 14).Foreground(Theme.Ref("SystemFillColorCriticalBrush")).VAlign(VerticalAlignment.Center),
+                    Glyph(AppIcons.ErrorCircle, 14).Foreground(Theme.Ref("SystemFillColorCriticalBrush")).VAlign(VerticalAlignment.Center),
                     Caption(t.Get("Settings.UpdateCheckFailed"))
                         .Foreground(Theme.SecondaryText).TextTrimming(TextTrimming.CharacterEllipsis)
                         .VAlign(VerticalAlignment.Center)).VAlign(VerticalAlignment.Center),
@@ -298,12 +298,12 @@ internal sealed partial class VaultWindow
 
         Element? diagnosticsBlock = diagnostics is null ? null : VStack(6,
             HStack(8,
-                Button(HStack(6, Glyph("\uE8B7", 14), Body(t.Get(diagnostics.HasCrashLog ? "Settings.OpenCrashLog" : "Settings.OpenDataFolder"))),
+                Button(HStack(6, Glyph(AppIcons.Folder, 14), Body(t.Get(diagnostics.HasCrashLog ? "Settings.OpenCrashLog" : "Settings.OpenDataFolder"))),
                     diagnostics.OpenLogLocation)
                     .AutomationName(t.Get(diagnostics.HasCrashLog ? "Settings.OpenCrashLog" : "Settings.OpenDataFolder"))
                     .CornerRadius(Radius),
                 diagnostics.HasCrashLog
-                    ? Button(HStack(6, Glyph("\uE74D", 14), Body(t.Get("Settings.ClearCrashLog"))), diagnostics.ClearCrashLog)
+                    ? Button(HStack(6, Glyph(AppIcons.Delete, 14), Body(t.Get("Settings.ClearCrashLog"))), diagnostics.ClearCrashLog)
                         .AutomationName(t.Get("Settings.ClearCrashLog")).SubtleButton().CornerRadius(Radius)
                     : null),
             Caption(t.Get("Settings.CrashLogPrivacyHint")).Foreground(Theme.SecondaryText)
@@ -334,7 +334,7 @@ internal sealed partial class VaultWindow
                 {
                     var entry = byTag[tag];
                     var label = entry.Label;
-                    var grip = ActionGlyph(t.Format("Settings.ReorderSidebarItem", label), "\uE76F")
+                    var grip = ActionGlyph(t.Format("Settings.ReorderSidebarItem", label), AppIcons.Reorder)
                         .ToolTip(t.Get("Settings.DragToReorderHint"))
                         .VAlign(VerticalAlignment.Center)
                         .Set(button => sidebarDrag.BindGrip(button, groupKey, tag, step =>
@@ -372,7 +372,7 @@ internal sealed partial class VaultWindow
                 }).ToArray()));
         }
 
-        return ExpandableSettings("\uE700", t.Get("Settings.CustomizeSidebar"), t.Get("Settings.SidebarCustomizationHint"),
+        return ExpandableSettings(AppIcons.SidebarMenu, t.Get("Settings.CustomizeSidebar"), t.Get("Settings.SidebarCustomizationHint"),
             Group("vault", t.Get("Settings.VaultCategories"), VaultSidebarEntries(t), separated: false),
             Group("types", t.Get("Vault.ItemTypes"), VaultTypes.Select(type =>
                 new SidebarEntry(TypePrefix + type, ItemType(t, type), ItemGlyph(type))).ToArray(), separated: true),
@@ -440,7 +440,7 @@ internal sealed partial class VaultWindow
     private static ButtonElement SettingsLinkRow(string glyph, string title, string? help, string automationName, Action open,
         Element? badge = null)
     {
-        var chevron = Glyph("\uE76C", 12).AccessibilityHidden().VAlign(VerticalAlignment.Center);
+        var chevron = Glyph(AppIcons.ChevronRight, 12).AccessibilityHidden().VAlign(VerticalAlignment.Center);
         return Button(SettingsRowContent(Glyph(glyph, 20), title, help, badge is null ? chevron : HStack(8, badge, chevron)), open)
             .AutomationName(automationName).SubtleButton().CornerRadius(Radius)
             .MinHeight(SettingsRowHeight).Padding(16).HAlign(HorizontalAlignment.Stretch)
@@ -484,7 +484,7 @@ internal sealed partial class VaultWindow
         return Button(
             HStack(8,
                 keycaps,
-                Glyph("\uE70F", 13).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center)),
+                Glyph(AppIcons.Edit, 13).Foreground(Theme.SecondaryText).VAlign(VerticalAlignment.Center)),
             edit)
             .SubtleButton().CornerRadius(Radius).Padding(6, 4)
             .AutomationName(shortcut is null ? $"{label}: {t.Get("Shortcuts.NotSet")}" : $"{label}: {shortcut.Label}")

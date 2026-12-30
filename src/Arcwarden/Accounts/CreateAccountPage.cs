@@ -208,7 +208,7 @@ internal sealed partial class VaultWindow
                 };
 
             return CenteredPage(Surface(VStack(18,
-                IconButton(t.Get("Accounts.Back"), "\uE72B", Back).SubtleButton().IsEnabled(!busy)
+                IconButton(t.Get("Accounts.Back"), AppIcons.Back, Back).SubtleButton().IsEnabled(!busy)
                     .HAlign(HorizontalAlignment.Left),
                 Title(t.Get(heading)), form), 24).MaxWidth(440));
         }

@@ -150,7 +150,7 @@ internal sealed partial class VaultWindow
                         var revised = new CollectionGrant(grant.Principal, next is 0 or 1, next is 1 or 3, next == 4);
                         setDraft(draft.Select(current => current.Principal == grant.Principal ? revised : current).ToArray());
                     }).IsEnabled(!busy).MinWidth(132).MaxWidth(180).Grid(row: 0, column: 1),
-                    ActionGlyph(t.Format("CollectionAccess.Remove", label), "\uE74D", () =>
+                    ActionGlyph(t.Format("CollectionAccess.Remove", label), AppIcons.Delete, () =>
                         setDraft(draft.Where(current => current.Principal != grant.Principal).ToArray()))
                         .Foreground(Theme.Ref("SystemFillColorCriticalBrush")).IsEnabled(!busy).Grid(row: 0, column: 2))
                     .Padding(0, 4) with { ColumnSpacing = 8 };
@@ -162,7 +162,7 @@ internal sealed partial class VaultWindow
                 {
                     if (next >= 0 && next < options.Length) setCandidate(options[next].Id);
                 }).Header(chooseLabel).IsEnabled(!busy).HAlign(HorizontalAlignment.Stretch).Grid(row: 0, column: 0),
-                ActionGlyph(t.Get("CollectionAccess.Add"), "\uE710", () =>
+                ActionGlyph(t.Get("CollectionAccess.Add"), AppIcons.Add, () =>
                 {
                     if (optionIndex < 0 || busy) return;
                     setDraft([.. draft, new(options[optionIndex].Id, ReadOnly: true, HidePasswords: false, Manage: false)]);

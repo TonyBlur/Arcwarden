@@ -42,7 +42,7 @@ internal sealed partial class VaultWindow
             }
 
             Element content = items.Length == 0
-                ? EmptyState("\uE916", t.Get("VerificationCodes.EmptyTitle"), t.Get("VerificationCodes.Empty"))
+                ? EmptyState(AppIcons.Timer, t.Get("VerificationCodes.EmptyTitle"), t.Get("VerificationCodes.Empty"))
                     .VAlign(VerticalAlignment.Top)
                 : VaultListViewport(LazyVStack(items, item => item.Id.ToString("N"),
                     (item, _) => VerificationCodeCard(t, p.Session, item, p.Copy, p.Account, () => p.Open(item.Id),
@@ -101,7 +101,7 @@ internal sealed partial class VaultWindow
                     : null;
             }
 
-            var icon = UseMemo(() => (props.Account is { } account ? IconFor(account, props.Item, 32) : Tile("\uE916", 32))
+            var icon = UseMemo(() => (props.Account is { } account ? IconFor(account, props.Item, 32) : Tile(AppIcons.Timer, 32))
                 .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                 props.Account ?? (object)"no-account", props.Item.Website ?? "", props.Item.Type,
                 props.Item.CanLoadWebsiteIcon, props.Item.IsDeleted);
@@ -126,8 +126,8 @@ internal sealed partial class VaultWindow
                         control.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"))
                     .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 3) : null,
                 active is null ? null : HStack(2,
-                    props.ShowQr is null ? null : ActionGlyph(t.Get("QrCode.ShowQrCode"), "\uED14", props.ShowQr),
-                    ActionGlyph(t.Get("Vault.CopyVerificationCode"), "\uE8C8", () =>
+                    props.ShowQr is null ? null : ActionGlyph(t.Get("QrCode.ShowQrCode"), AppIcons.QrCode, props.ShowQr),
+                    ActionGlyph(t.Get("Vault.CopyVerificationCode"), AppIcons.Copy, () =>
                     {
                         if (Read(DateTimeOffset.UtcNow) is { } code) props.Copy(code.Value);
                     })).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 4)) with { ColumnSpacing = 8 };

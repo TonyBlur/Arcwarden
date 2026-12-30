@@ -119,9 +119,9 @@ internal sealed partial class VaultWindow
                                 .AutomationName(t.Get("Sharing.ConfirmRevoke")).CornerRadius(Radius).IsEnabled(!busy),
                             Button(t.Get("Common.Cancel"), () => setRevoke(null))
                                 .AutomationName(t.Get("Common.Cancel")).CornerRadius(Radius).IsEnabled(!busy))
-                        : HStack(8, IconButton(t.Get("Sharing.CopyLink"), "\uE8C8", () => _ = Run(token => CopyLink(link.Id, token)))
+                        : HStack(8, IconButton(t.Get("Sharing.CopyLink"), AppIcons.Copy, () => _ = Run(token => CopyLink(link.Id, token)))
                                 .IsEnabled(!busy && policy.AllowsType(2)),
-                            IconButton(t.Get("Sharing.Revoke"), "\uE74D", () => setRevoke(link.Id)).IsEnabled(!busy))))
+                            IconButton(t.Get("Sharing.Revoke"), AppIcons.Delete, () => setRevoke(link.Id)).IsEnabled(!busy))))
                     .WithKey(link.Id.ToString("N"));
             }).ToArray();
             var content = FadeScrollList(VStack(12,
@@ -138,11 +138,11 @@ internal sealed partial class VaultWindow
                         { if (value >= 0 && value < ExpiryHours.Length) setExpiry(value); })
                         .Header(t.Get("Sharing.LinkExpiresAfter")).CornerRadius(Radius).IsEnabled(!busy),
                 CheckBox(oneTime, setOneTime, t.Get("Sharing.OneTimeShare")).IsEnabled(!busy),
-                HStack(8, IconButton(t.Get("Sharing.CopyShareLink"), "\uE8C8", () => _ = Run(Create))
+                HStack(8, IconButton(t.Get("Sharing.CopyShareLink"), AppIcons.Copy, () => _ = Run(Create))
                         .AccentButton().IsEnabled(!busy && policy.AllowsType(2) && !string.IsNullOrWhiteSpace(recipients)),
                     busy ? BusyRing() : null),
                 HStack(8, Subtitle(t.Get("Sharing.ActiveLinks")).VAlign(VerticalAlignment.Center),
-                    ActionGlyph(t.Get("Sharing.RefreshLinks"), "\uE72C", () => _ = Run(Refresh)).IsEnabled(!busy)),
+                    ActionGlyph(t.Get("Sharing.RefreshLinks"), AppIcons.Refresh, () => _ = Run(Refresh)).IsEnabled(!busy)),
                 links is { Length: 0 } ? Description(t.Get("Sharing.ThisItemHasNoActiveLinks")) : null,
                 VStack(8, activeLinks)), maxHeight: 480);
             return DialogChrome.Create(t, t.Get("Sharing.ShareViaLink"), content, p.Theme)

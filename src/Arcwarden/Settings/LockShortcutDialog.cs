@@ -137,12 +137,12 @@ internal static partial class LockShortcutDialog
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         if (defaultShortcut is not null)
-            utilityRow.Children.Add(MakeUtilityButton("\uE72C", text.Get("Shortcuts.ResetShortcut"), () =>
+            utilityRow.Children.Add(MakeUtilityButton(AppIcons.Refresh, text.Get("Shortcuts.ResetShortcut"), () =>
             {
                 result = defaultShortcut;
                 RefreshKeycaps();
             }));
-        utilityRow.Children.Add(MakeUtilityButton("\uE711", text.Get("Shortcuts.ClearShortcut"), () =>
+        utilityRow.Children.Add(MakeUtilityButton(AppIcons.Dismiss, text.Get("Shortcuts.ClearShortcut"), () =>
         {
             result = null;
             RefreshKeycaps();
@@ -228,8 +228,8 @@ internal static partial class LockShortcutDialog
         UIElement content = part switch
         {
             "Win" => CreateWindowsLogo(large ? 15 : 11, fgBrush),
-            "Shift" => CreateKeycapGlyph("\uE752", large ? 16 : 13, fgBrush),
-            "Return" or "Enter" => CreateKeycapGlyph("\uE751", large ? 16 : 13, fgBrush),
+            "Shift" => CreateKeycapGlyph(AppIcons.KeyShift, large ? 16 : 13, fgBrush),
+            "Return" or "Enter" => CreateKeycapGlyph(AppIcons.KeyReturn, large ? 16 : 13, fgBrush),
             _ => new TextBlock
             {
                 Text = part,

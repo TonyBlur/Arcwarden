@@ -156,7 +156,7 @@ internal sealed partial class VaultWindow
             {
                 return VStack(16,
                     Title(t.Get("PasswordHealth.Title")),
-                    EmptyState("\uEA18", t.Get("PasswordHealth.PremiumRequiredTitle"),
+                    EmptyState(AppIcons.Shield, t.Get("PasswordHealth.PremiumRequiredTitle"),
                         t.Get("PasswordHealth.PremiumRequired"))).Padding(PagePadding);
             }
 
@@ -206,7 +206,7 @@ internal sealed partial class VaultWindow
             {
                 var checkButton = IconButton(
                     t.Get(exposure is null ? "PasswordHealth.CheckBreaches" : "PasswordHealth.RecheckBreaches"),
-                    exposure is null ? "\uE730" : "\uE895",
+                    exposure is null ? AppIcons.ShieldError : AppIcons.Sync,
                     StartExposureScan)
                     .IsEnabled(!offline && report is { CheckedCount: > 0 })
                     .ToolTip(t.Get(offline ? "Vault.OfflineMode" : "Vault.CheckPasswordExposureHint"));
@@ -226,11 +226,11 @@ internal sealed partial class VaultWindow
 
             var filterTabs = TabStrip(
                 [
-                    (t.Format("PasswordHealth.FilterAll", allRows.Length), "\uEA18"),
-                    (t.Format("PasswordHealth.FilterWeak", weakCount), "\uE7BA"),
-                    (t.Format("PasswordHealth.FilterReused", reusedCount), "\uE8C8"),
-                    (t.Format("PasswordHealth.FilterUnsecured", unsecuredCount), "\uE774"),
-                    (exposedLabel, "\uE730"),
+                    (t.Format("PasswordHealth.FilterAll", allRows.Length), AppIcons.Shield),
+                    (t.Format("PasswordHealth.FilterWeak", weakCount), AppIcons.Warning),
+                    (t.Format("PasswordHealth.FilterReused", reusedCount), AppIcons.Copy),
+                    (t.Format("PasswordHealth.FilterUnsecured", unsecuredCount), AppIcons.Globe),
+                    (exposedLabel, AppIcons.ShieldError),
                 ],
                 selectedIndex: (int)filter,
                 onSelected: index => setFilter((PasswordHealthFilter)index));
@@ -253,7 +253,7 @@ internal sealed partial class VaultWindow
                     ? t.Get("PasswordHealth.ExposedPrompt")
                     : allRows.Length == 0 ? t.Get("PasswordHealth.AllClear")
                     : t.Get("PasswordHealth.NoMatchingIssues");
-                var emptyGlyph = filter == PasswordHealthFilter.Exposed && exposure is null ? "\uE730" : "\uE73E";
+                var emptyGlyph = filter == PasswordHealthFilter.Exposed && exposure is null ? AppIcons.ShieldError : AppIcons.Checkmark;
                 body = EmptyState(emptyGlyph, emptyTitle, emptyHint)
                     .VAlign(VerticalAlignment.Top).Margin(0, 16, 0, 0);
             }
@@ -342,11 +342,11 @@ internal sealed partial class VaultWindow
                 row.IsUnsecured ? HealthBadge(t.Get("PasswordHealth.TagUnsecured"), critical: false) : null);
 
             var trailing = HStack(4,
-                website is null ? null : ActionGlyph(t.Get("Vault.OpenWebsite"), "\uE8A7", () => OpenWebsite(website))
+                website is null ? null : ActionGlyph(t.Get("Vault.OpenWebsite"), AppIcons.OpenExternal, () => OpenWebsite(website))
                     .ToolTip($"{t.Get("Vault.OpenWebsite")} ({website.Authority})"),
                 ActionGlyph(
                     t.Get(canQuickEdit ? "Common.Edit" : "Vault.ViewItemShort"),
-                    canQuickEdit ? "\uE70F" : "\uE890",
+                    canQuickEdit ? AppIcons.Edit : AppIcons.Eye,
                     () => props.OpenPopout(item.Id, canQuickEdit)))
                 .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 2);
 

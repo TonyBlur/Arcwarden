@@ -139,7 +139,7 @@ internal sealed partial class VaultWindow
                     : HStack(8, BusyRing(), Description(t.Get("Attachments.WorkingOnAttachment"))),
                 Props.Item.CanEditAttachments && list is not null
                     ? Border(VStack(6,
-                        IconButton(t.Get("Attachments.AddAttachment"), "\uE710", () => Run(Upload)).IsEnabled(!busy),
+                        IconButton(t.Get("Attachments.AddAttachment"), AppIcons.Add, () => Run(Upload)).IsEnabled(!busy),
                         Caption(t.Get("Attachments.DropFilesHint")).Foreground(Theme.SecondaryText)))
                         .Padding(10).CornerRadius(Radius)
                         .Background(Theme.Ref("CardBackgroundFillColorSecondaryBrush"))
@@ -154,7 +154,7 @@ internal sealed partial class VaultWindow
                     columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                     VStack(2, Body(attachment.Name).TextWrapping(), Description(attachment.Size ?? "")).Grid(row: 0, column: 0),
                     HStack(4,
-                        ActionGlyph(t.Get("Attachments.DownloadAttachment"), "\uE896", () => Run(ct => Download(attachment, ct)))
+                        ActionGlyph(t.Get("Attachments.DownloadAttachment"), AppIcons.Download, () => Run(ct => Download(attachment, ct)))
                             .IsEnabled(!busy && !Props.Session.IsOffline),
                         Props.Item.CanDeleteAttachments ? DeleteButton(t, () => setConfirm(attachment), !busy, iconOnly: true) : null)
                         .VAlign(VerticalAlignment.Center).Grid(row: 0, column: 1))).ToArray())).MaxHeight(300),

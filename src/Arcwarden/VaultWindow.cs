@@ -2412,7 +2412,7 @@ internal sealed partial class VaultWindow : Component
             vault ?? (object)"locked", hasCodes, t.Culture, preferences.HiddenSidebarItems, preferences.SidebarItemOrder,
             sharedFolderTrees, pinnedSharedFolders);
         var footerItems = UseMemo<NavigationViewItemData[]>(() => unlocked
-            ? [SidebarItem(t.Get("Common.ManageAccounts"), "\uE77B", Accounts), SidebarItem(t.Get("Common.Settings"), "\uE713", Settings)]
+            ? [SidebarItem(t.Get("Common.ManageAccounts"), AppIcons.Person, Accounts), SidebarItem(t.Get("Common.Settings"), AppIcons.Settings, Settings)]
             : [], unlocked, preferences.Language);
         UseEffect(() =>
         {
@@ -2421,8 +2421,6 @@ internal sealed partial class VaultWindow : Component
             if (control.FooterMenuItems.OfType<NavigationViewItem>().FirstOrDefault(item => Equals(item.Tag, Settings))
                 is { } settings)
             {
-                if (settings.Icon is not Microsoft.UI.Xaml.Controls.AnimatedIcon)
-                    settings.Icon = WindowsIcons.CreateSettings();
                 var hasUpdate = updateResult?.Status == UpdateCheckStatus.UpdateAvailable;
                 if (hasUpdate && settings.InfoBadge is null)
                     settings.InfoBadge = new Microsoft.UI.Xaml.Controls.InfoBadge();
@@ -2620,9 +2618,9 @@ internal sealed partial class VaultWindow : Component
                     AliasSettings: _aliasSettings, OptionsStore: _generatorOptions, ScrollPosition: pageScroll))
                 .WithKey(session!.AccountId.ToString("N")),
             Import when unlocked && session!.IsOffline => CenteredPage(Surface(VStack(16,
-                Tile("\uE753", 40), Title(t.Get("Vault.OfflineMode")),
+                Tile(AppIcons.Offline, 40), Title(t.Get("Vault.OfflineMode")),
                 Description(t.Get("Vault.OperationNeedsConnection")),
-                IconButton(t.Get("Vault.ReconnectAndSync"), "\uE895", () => SyncVault()).IsEnabled(!vaultBusy))).MaxWidth(440)),
+                IconButton(t.Get("Vault.ReconnectAndSync"), AppIcons.Sync, () => SyncVault()).IsEnabled(!vaultBusy))).MaxWidth(440)),
             Send when session?.IsUnlocked == true => new ComponentElement(typeof(SendPage),
                 new SendProps(t, session, CopyField, Notify, preferences.Theme, session.GetSendRestrictions(allowOffline: true), sendRevision, pageScroll,
                     RefreshVault, () => SyncVault(), syncing))
@@ -2887,7 +2885,7 @@ internal sealed partial class VaultWindow : Component
                     Description(t.Get("Accounts.FingerprintHint")),
                     Surface(BodyStrong(fingerprint.Phrase).TextWrapping().Set(control =>
                         control.FontFamily = new FontFamily("Cascadia Mono, Consolas"))),
-                    IconButton(t.Get("Common.Copy"), "\uE8C8", () =>
+                    IconButton(t.Get("Common.Copy"), AppIcons.Copy, () =>
                     {
                         if (CanShowAccountFingerprint(fingerprint.Session, fingerprint.Epoch)) CopyField(fingerprint.Phrase);
                     }).HAlign(HorizontalAlignment.Left)),

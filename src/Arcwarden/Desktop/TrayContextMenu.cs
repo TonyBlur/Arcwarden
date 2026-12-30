@@ -335,20 +335,20 @@ internal sealed partial class TrayContextMenu : IDisposable
         menu.AddHandler(UIElement.PointerCaptureLostEvent,
             new PointerEventHandler((_, _) => _menuPointerDown = false), handledEventsToo: true);
         var commandList = new List<Button>(4);
-        var openItem = Item(t.Get("Tray.OpenArcwarden"), "\uE8A7", open,
+        var openItem = Item(t.Get("Tray.OpenArcwarden"), AppIcons.OpenExternal, open,
             FormatShortcut(preferences.EffectiveOpenWindowShortcut), touchInput: touchInput);
         commandList.Add(openItem);
         menu.Children.Add(openItem);
         if (preferences.CommandPaletteEnabled && openCommandPalette is not null)
         {
-            var paletteItem = Item(t.Get("CommandPalette.Title"), "\uE945", openCommandPalette,
+            var paletteItem = Item(t.Get("CommandPalette.Title"), AppIcons.Flash, openCommandPalette,
                 FormatShortcut(preferences.EffectiveCommandPaletteShortcut), touchInput: touchInput);
             commandList.Add(paletteItem);
             menu.Children.Add(paletteItem);
         }
         var lockShortcut = FormatShortcut(preferences.EffectiveQuickLockShortcut);
         var vaultItem = Item(unlocked ? t.Get("Settings.LockVault") : t.Get("Unlock.UnlockVault"),
-            unlocked ? "\uE72E" : "\uE785", vaultAction, lockShortcut, touchInput: touchInput);
+            unlocked ? AppIcons.Lock : AppIcons.Unlock, vaultAction, lockShortcut, touchInput: touchInput);
         commandList.Add(vaultItem);
         menu.Children.Add(vaultItem);
         menu.Children.Add(new MenuFlyoutSeparator
@@ -357,7 +357,7 @@ internal sealed partial class TrayContextMenu : IDisposable
             IsTabStop = false,
             Margin = new Thickness(touchInput ? 8 : 6, touchInput ? 2 : 0, touchInput ? 8 : 6, touchInput ? 2 : 0),
         });
-        var exitItem = Item(t.Get("Tray.ExitArcwarden"), WindowsIcons.CreateExit(), exit,
+        var exitItem = Item(t.Get("Tray.ExitArcwarden"), AppIcons.Exit, exit,
             FormatShortcut(preferences.EffectiveExitAppShortcut), dismissImmediately: true, touchInput: touchInput);
         commandList.Add(exitItem);
         menu.Children.Add(exitItem);

@@ -29,7 +29,7 @@ internal static class QrCodeDialog
                     .AutomationName(title)
                     .HAlign(HorizontalAlignment.Center),
             Body(hint).Foreground(Theme.SecondaryText).TextWrapping(),
-            Button(HStack(8, Glyph("\uE8C8"), Body(copyLabel)), () => copy(payload))
+            Button(HStack(8, Glyph(AppIcons.Copy), Body(copyLabel)), () => copy(payload))
                 .AutomationName(copyLabel).CornerRadius(Radius).HAlign(HorizontalAlignment.Stretch)
                 .HorizontalContentAlignment(HorizontalAlignment.Center));
 

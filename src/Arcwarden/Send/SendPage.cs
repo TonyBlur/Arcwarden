@@ -420,7 +420,7 @@ internal sealed partial class VaultWindow
                     : formType == 2
                         ? Description(t.Get("Send.RecipientsSeeTheItemAsItWasWhenShared"))
                         : Border(VStack(8,
-                            editing is null ? IconButton(t.Get("Send.ChooseFile"), "\uE8B7", () => _ = Run(Pick)).IsEnabled(!busy) : null,
+                            editing is null ? IconButton(t.Get("Send.ChooseFile"), AppIcons.Folder, () => _ = Run(Pick)).IsEnabled(!busy) : null,
                             Description(file is null ? t.Get("Send.UpTo500MBWhenAllowedByTheServer")
                                 : Path.GetFileName(file)),
                             editing is null ? Caption(t.Get("Send.DropFileHint")).Foreground(Theme.SecondaryText) : null))
@@ -480,7 +480,7 @@ internal sealed partial class VaultWindow
                     .MinHeight(64).CornerRadius(Radius).IsEnabled(!busy),
                 CheckBox(disabled, setDisabled, t.Get("Send.DeactivateThisSend")).IsEnabled(!busy),
                 transfer is { } current && file is not null ? FileTransferStatus.View(t, current, Path.GetFileName(file)) : null,
-                WrapActions(IconButton(editing is null ? t.Get("Send.Create") : t.Get("Common.Save"), "\uE74E", () => _ = Run(Save))
+                WrapActions(IconButton(editing is null ? t.Get("Send.Create") : t.Get("Common.Save"), AppIcons.Save, () => _ = Run(Save))
                         .AccentButton().IsEnabled(!busy && !readOnly && !string.IsNullOrWhiteSpace(name)),
                     Button(t.Get("Common.Cancel"), RequestCloseEditor).AutomationName(t.Get("Common.Cancel"))
                         .CornerRadius(Radius).IsEnabled(!busy))));
@@ -507,11 +507,11 @@ internal sealed partial class VaultWindow
                     string.IsNullOrWhiteSpace(entry.PrivateNote) ? null :
                         Expander(t.Get("Send.PrivateNote"), Description(entry.PrivateNote)).WholeCardHover().CornerRadius(Radius));
                 var view = offline || !canEdit;
-                var copyLink = IconButton(t.Get("Sharing.CopyLink"), "\uE8C8", () => _ = Run(token => Copy(entry.Id, token)))
+                var copyLink = IconButton(t.Get("Sharing.CopyLink"), AppIcons.Copy, () => _ = Run(token => Copy(entry.Id, token)))
                     .IsEnabled(!busy && !entry.Inactive && canEdit);
-                var showQr = ActionGlyph(t.Get("QrCode.ShowQrCode"), "\uED14", () => _ = Run(token => ShowQr(entry, token)))
+                var showQr = ActionGlyph(t.Get("QrCode.ShowQrCode"), AppIcons.QrCode, () => _ = Run(token => ShowQr(entry, token)))
                     .IsEnabled(!busy && !entry.Inactive && canEdit);
-                var open = IconButton(t.Get(view ? "Send.ViewSend" : "Common.Edit"), view ? "\uE890" : "\uE70F",
+                var open = IconButton(t.Get(view ? "Send.ViewSend" : "Common.Edit"), view ? AppIcons.Eye : AppIcons.Edit,
                     () => _ = Run(token => StartEdit(entry.Id, token))).IsEnabled(!busy && !creating);
                 var actions = offline
                         ? WrapActions(copyLink, showQr, open)
@@ -521,23 +521,23 @@ internal sealed partial class VaultWindow
                             .CornerRadius(Radius).IsEnabled(!busy),
                             Button(t.Get("Common.Cancel"), () => confirmDelete(null))
                                 .AutomationName(t.Get("Common.Cancel")).CornerRadius(Radius).IsEnabled(!busy))
-                        : WrapActions(copyLink, showQr, open, IconButton(t.Get("Sharing.Revoke"), "\uE74D", () => confirmDelete(entry.Id)).IsEnabled(!busy));
+                        : WrapActions(copyLink, showQr, open, IconButton(t.Get("Sharing.Revoke"), AppIcons.Delete, () => confirmDelete(entry.Id)).IsEnabled(!busy));
                 return Surface(TrailingActionRow(null, details, actions, stackBelow: 600), 16)
                     .WithKey(entry.Id.ToString("N"));
             }).ToArray();
 
             var refresh = offline
-                ? IconButton(t.Get("Vault.ReconnectAndSync"), "\uE895", props.Reconnect).IsEnabled(!busy && !props.Syncing)
-                : IconButton(t.Get("Common.Refresh"), "\uE895", () => _ = Run(Load)).IsEnabled(!busy);
+                ? IconButton(t.Get("Vault.ReconnectAndSync"), AppIcons.Sync, props.Reconnect).IsEnabled(!busy && !props.Syncing)
+                : IconButton(t.Get("Common.Refresh"), AppIcons.Sync, () => _ = Run(Load)).IsEnabled(!busy);
             var header = TrailingActionRow(null, HStack(12, Title(t.Get("Common.Send")), busy || props.Syncing || searching ? BusyRing() : null),
-                WrapActions(offline ? null : IconButton(t.Get("Send.New"), "\uE710", StartNew).AccentButton()
+                WrapActions(offline ? null : IconButton(t.Get("Send.New"), AppIcons.Add, StartNew).AccentButton()
                     .IsEnabled(!busy && !creating && creatableTypes.Length > 0), refresh), stackBelow: 320);
             var page = ToolPage(VStack(16, header,
                 offline ? Description(t.Get("Send.OfflineBrowsing")).TextWrapping()
                     : creatableTypes.Length == 0 ? Description(t.Get("Send.PolicyNoNewTextOrFile")).TextWrapping() : null,
                 creating ? null : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                     AutoSuggestBox(search, setSearch).PlaceholderText(t.Get("Send.SearchSends"))
-                        .AutomationName(t.Get("Send.SearchSends")).QueryIcon(SymbolIcon("Find")).CornerRadius(Radius)
+                        .AutomationName(t.Get("Send.SearchSends")).QueryIcon(FontIcon(AppIcons.Search, WindowsIcons.Family, 14)).CornerRadius(Radius)
                         .Grid(row: 0, column: 0),
                     ComboBox([t.Get("Send.AllTypes"), t.Get("Send.Text"), t.Get("Send.File"),
                             t.Get("Send.VaultItem")], filter,
@@ -547,7 +547,7 @@ internal sealed partial class VaultWindow
                         .Grid(row: 0, column: 1)),
                 animatedForm,
                 list is not null && rows.Length == 0 && !busy && !creating && !searching
-                    ? EmptyState(list.Entries.Length == 0 ? "\uE724" : "\uE721", null,
+                    ? EmptyState(list.Entries.Length == 0 ? AppIcons.Send : AppIcons.Search, null,
                         t.Get(list.Entries.Length == 0 ? "Send.NoSendsYet" : "Send.NoMatchingSends"))
                     : null,
                 VStack(10, rows)))

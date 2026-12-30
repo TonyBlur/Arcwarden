@@ -12,7 +12,7 @@ namespace Arcwarden;
 internal sealed partial class VaultWindow
 {
     private const string Favorites = "vault:favorites";
-    private const string FavoriteGlyph = "\uE734";
+    private const string FavoriteGlyph = AppIcons.Star;
     private const double CompactSidebarWidth = 48;
     private const double CompactSidebarButtonWidth = 40;
     private const int MaxSidebarVisualDepth = 5;
@@ -47,23 +47,23 @@ internal sealed partial class VaultWindow
     private static SidebarEntry[] VaultSidebarEntries(UiText t) =>
     [
         new(Favorites, t.Get("Settings.Favorites"), FavoriteGlyph),
-        new(VerificationCodes, t.Get("Settings.VerificationCodes"), "\uE916"),
-        new(PinnedGroup, t.Get("Vault.PinnedFolders"), "\uE718"),
-        new(TypeGroup, t.Get("Vault.ItemTypes"), "\uE80A"),
-        new(OwnershipGroup, t.Get("Vault.Ownership"), "\uE902"),
-        new(SharedFoldersPageRoute, t.Get("Vault.FilterSharedFolders"), "\uE8B7"),
-        new(FolderGroup, t.Get("Vault.FilterMyFolders"), "\uE8B7"),
-        new(Archive, t.Get("Settings.Archive"), "\uE7B8"),
-        new(Trash, t.Get("Settings.Trash"), "\uE74D"),
+        new(VerificationCodes, t.Get("Settings.VerificationCodes"), AppIcons.Timer),
+        new(PinnedGroup, t.Get("Vault.PinnedFolders"), AppIcons.Pin),
+        new(TypeGroup, t.Get("Vault.ItemTypes"), AppIcons.ItemTypes),
+        new(OwnershipGroup, t.Get("Vault.Ownership"), AppIcons.Organization),
+        new(SharedFoldersPageRoute, t.Get("Vault.FilterSharedFolders"), AppIcons.SharedFolder),
+        new(FolderGroup, t.Get("Vault.FilterMyFolders"), AppIcons.Folder),
+        new(Archive, t.Get("Settings.Archive"), AppIcons.Archive),
+        new(Trash, t.Get("Settings.Trash"), AppIcons.Delete),
     ];
 
     private static SidebarEntry[] ToolSidebarEntries(UiText t) =>
     [
-        new(Send, t.Get("Common.Send"), "\uE724"),
-        new(Generator, t.Get("Generator.Generator"), "\uE72C"),
-        new(PasswordHealth, t.Get("PasswordHealth.Title"), "\uEA18"),
-        new(Import, t.Get("Settings.Import"), "\uE898"),
-        new(Export, t.Get("Settings.Export"), "\uE896"),
+        new(Send, t.Get("Common.Send"), AppIcons.Send),
+        new(Generator, t.Get("Generator.Generator"), AppIcons.Refresh),
+        new(PasswordHealth, t.Get("PasswordHealth.Title"), AppIcons.Shield),
+        new(Import, t.Get("Settings.Import"), AppIcons.Upload),
+        new(Export, t.Get("Settings.Export"), AppIcons.Download),
     ];
 
     private static string[] ResolveSidebarOrder(string[] defaults, string[] saved)
@@ -113,16 +113,16 @@ internal sealed partial class VaultWindow
 
                 case OwnershipGroup:
                     var defaultCollections = vault.Collections.Where(folder => folder.IsDefault).ToLookup(folder => folder.OrganizationId);
-                    var owners = new List<NavigationViewItemData> { SidebarItem(t.Get("Vault.MyVault"), "\uE77B", Personal) };
+                    var owners = new List<NavigationViewItemData> { SidebarItem(t.Get("Vault.MyVault"), AppIcons.Person, Personal) };
                     foreach (var tree in sharedFolderTrees)
                     {
                         var organization = tree.Organization;
-                        owners.Add(SidebarItem(organization.Name, "\uE902", OrganizationPrefix + organization.Id.ToString("N")) with
+                        owners.Add(SidebarItem(organization.Name, AppIcons.Organization, OrganizationPrefix + organization.Id.ToString("N")) with
                         {
                             Children = [.. defaultCollections[organization.Id]
-                                .Select(folder => SidebarItem(t.Get("Vault.FilterMyItems"), "\uE77B", SharedFolderRoute(folder.Id))),
+                                .Select(folder => SidebarItem(t.Get("Vault.FilterMyItems"), AppIcons.Person, SharedFolderRoute(folder.Id))),
                                 .. (organization.CanViewUnassigned
-                                    ? new[] { SidebarItem(t.Get("Vault.Unassigned"), "\uE8B7", UnassignedRoute(organization.Id)) }
+                                    ? new[] { SidebarItem(t.Get("Vault.Unassigned"), AppIcons.Folder, UnassignedRoute(organization.Id)) }
                                     : []),
                                 .. tree.Roots.Select(root => SharedFolderItem(root, depth: 3))],
                         });
@@ -134,7 +134,7 @@ internal sealed partial class VaultWindow
                     var folders = VaultFolderHierarchy.Build(vault.Folders, comparer);
                     item = item with
                     {
-                        Children = [.. folders.Select(folder => FolderItem(folder, depth: 2)), SidebarItem(t.Get("Common.NoFolder"), "\uE8B7", NoFolder)],
+                        Children = [.. folders.Select(folder => FolderItem(folder, depth: 2)), SidebarItem(t.Get("Common.NoFolder"), AppIcons.Folder, NoFolder)],
                     };
                     break;
             }
@@ -143,32 +143,32 @@ internal sealed partial class VaultWindow
 
         var groups = new List<NavigationViewItemData>
         {
-            SidebarItem(t.Get("Common.Vault"), "\uE8F1", VaultGroup) with
+            SidebarItem(t.Get("Common.Vault"), AppIcons.Vault, VaultGroup) with
             {
-                Children = [SidebarItem(t.Get("Vault.AllItems"), "\uE8FD", Vault), .. ApplySidebarOrder(items, preferences.SidebarItemOrder)],
+                Children = [SidebarItem(t.Get("Vault.AllItems"), AppIcons.AllItems, Vault), .. ApplySidebarOrder(items, preferences.SidebarItemOrder)],
             },
         };
         var tools = ToolSidebarEntries(t).Where(entry => ShowSidebarItem(preferences, entry.Tag))
             .Select(entry => SidebarItem(entry.Label, entry.Glyph, entry.Tag)).ToList();
         if (tools.Count > 0)
-            groups.Add(SidebarItem(t.Get("Settings.Tools"), "\uE90F", ToolsGroup) with { Children = ApplySidebarOrder(tools, preferences.SidebarItemOrder) });
+            groups.Add(SidebarItem(t.Get("Settings.Tools"), AppIcons.Tools, ToolsGroup) with { Children = ApplySidebarOrder(tools, preferences.SidebarItemOrder) });
         return groups.ToArray();
 
         static NavigationViewItemData FolderItem(VaultFolderNode node, int depth) =>
-            SidebarItem(node.Label, "\uE8B7", FolderPrefix + node.Folder.Id.ToString("N")) with
+            SidebarItem(node.Label, AppIcons.Folder, FolderPrefix + node.Folder.Id.ToString("N")) with
             {
                 Children = depth >= MaxSidebarVisualDepth ? [] : node.Children.Select(child => FolderItem(child, depth + 1)).ToArray(),
             };
     }
 
     private static NavigationViewItemData SharedFolderItem(VaultFolderNode node, int depth) =>
-        SidebarItem(node.Label, "\uE8B7", SharedFolderRoute(node.Folder.Id)) with
+        SidebarItem(node.Label, AppIcons.Folder, SharedFolderRoute(node.Folder.Id)) with
         {
             Children = depth >= MaxSidebarVisualDepth ? [] : node.Children.Select(child => SharedFolderItem(child, depth + 1)).ToArray(),
         };
 
     private static NavigationViewItemData PinnedFolderItem(VaultFolderNode node, Guid root, int depth) =>
-        SidebarItem(node.Label, "\uE8B7", PinnedFolderRoute(root, node.Folder.Id)) with
+        SidebarItem(node.Label, AppIcons.Folder, PinnedFolderRoute(root, node.Folder.Id)) with
         {
             Children = depth >= MaxSidebarVisualDepth ? [] : node.Children.Select(child => PinnedFolderItem(child, root, depth + 1)).ToArray(),
         };
@@ -281,7 +281,7 @@ internal sealed partial class VaultWindow
     }
 
     private static NavigationViewItemData[] LockedNavigation(UiText t) =>
-        [SidebarItem(t.Get("Common.Vault"), "\uE72E", Vault)];
+        [SidebarItem(t.Get("Common.Vault"), AppIcons.Lock, Vault)];
 
     private static void RestoreSidebarExpansion(IEnumerable<object> items, HashSet<string> collapsed)
     {

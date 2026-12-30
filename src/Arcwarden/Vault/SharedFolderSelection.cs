@@ -55,13 +55,13 @@ internal sealed partial class VaultWindow
             var count = chosen.Length;
             VaultBatchCommand[] actions =
             [
-                new(t.Get("Vault.SelectAll"), "\uE73A", () => setSelected(visibleIds), available && count != folders.Length),
-                new(t.Get("Vault.InvertSelection"), "\uE8AB", () => setSelected(visibleIds.Where(id => !active.Contains(id)).ToHashSet()), available),
-                new(t.Get("CollectionAccess.Title"), "\uE72E", () => page.ManageAccess(ids),
+                new(t.Get("Vault.SelectAll"), AppIcons.SelectAll, () => setSelected(visibleIds), available && count != folders.Length),
+                new(t.Get("Vault.InvertSelection"), AppIcons.InvertSelection, () => setSelected(visibleIds.Where(id => !active.Contains(id)).ToHashSet()), available),
+                new(t.Get("CollectionAccess.Title"), AppIcons.Lock, () => page.ManageAccess(ids),
                     available && count > 0 && chosen.All(folder => folder.CanEdit)),
-                new(t.Get("Common.Delete"), "\uE74D", () => page.DeleteFolders(ids),
+                new(t.Get("Common.Delete"), AppIcons.Delete, () => page.DeleteFolders(ids),
                     available && count > 0 && chosen.All(folder => folder.CanDelete), Destructive: true),
-                new(t.Get("Common.Cancel"), "\uE711", Props.Exit, !page.Busy),
+                new(t.Get("Common.Cancel"), AppIcons.Dismiss, Props.Exit, !page.Busy),
             ];
             var batch = new ComponentElement(typeof(VaultBatchActionBar), new VaultBatchProps(t, page.Material, count, actions))
                 .WithKey("shared-folder-batch-actions");

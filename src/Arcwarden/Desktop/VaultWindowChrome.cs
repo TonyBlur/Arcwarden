@@ -66,7 +66,7 @@ internal sealed partial class VaultWindow
         ElementRef<Microsoft.UI.Xaml.Controls.Button> accountTrigger, AppWindow? appWindow,
         Action? openCommandPalette = null)
     {
-        Element accountButton = IconButton(t.Get("Common.SignIn"), "\uE77B", login);
+        Element accountButton = IconButton(t.Get("Common.SignIn"), AppIcons.Person, login);
         if (account is { } active)
         {
             var switchLabel = t.Get("Vault.SwitchAccount");
@@ -112,11 +112,11 @@ internal sealed partial class VaultWindow
                 VStack(4, Caption(switchLabel).Foreground(Theme.SecondaryText).Margin(6, 0),
                     ScrollView(VStack(2, accounts)).MaxHeight(300),
                     Border(null).Height(1).Background(Theme.Ref("DividerStrokeColorDefaultBrush")).Margin(4, 2),
-                    AccountMenuAction(t.Get("Accounts.AddAccount"), "\uE710", () => CloseThen(login)),
-                    lockAll is null ? null : AccountMenuAction(t.Get("Accounts.LockAllVaults"), "\uE72E", () => CloseThen(lockAll)),
-                    devices is null ? null : AccountMenuAction(t.Get("DeviceLogin.Devices"), "\uE7F4", () => CloseThen(devices)),
-                    showFingerprint is null ? null : AccountMenuAction(t.Get("Accounts.FingerprintPhrase"), "\uE928", () => CloseThen(showFingerprint)),
-                    manage is null ? null : AccountMenuAction(t.Get("Accounts.ManageAction"), "\uE713", () => CloseThen(manage))).Width(265))
+                    AccountMenuAction(t.Get("Accounts.AddAccount"), AppIcons.Add, () => CloseThen(login)),
+                    lockAll is null ? null : AccountMenuAction(t.Get("Accounts.LockAllVaults"), AppIcons.Lock, () => CloseThen(lockAll)),
+                    devices is null ? null : AccountMenuAction(t.Get("DeviceLogin.Devices"), AppIcons.Desktop, () => CloseThen(devices)),
+                    showFingerprint is null ? null : AccountMenuAction(t.Get("Accounts.FingerprintPhrase"), AppIcons.Fingerprint, () => CloseThen(showFingerprint)),
+                    manage is null ? null : AccountMenuAction(t.Get("Accounts.ManageAction"), AppIcons.Settings, () => CloseThen(manage))).Width(265))
                 with { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         }
 
@@ -146,7 +146,7 @@ internal sealed partial class VaultWindow
             .RightHeader(Border(openCommandPalette is null
                 ? accountButton
                 : HStack(4,
-                    ActionGlyph(t.Get("CommandPalette.Title"), "\uE945", openCommandPalette)
+                    ActionGlyph(t.Get("CommandPalette.Title"), AppIcons.Flash, openCommandPalette)
                         .ToolTip(t.Get("CommandPalette.Tooltip"))
                         .VAlign(VerticalAlignment.Center),
                     accountButton.VAlign(VerticalAlignment.Center)))

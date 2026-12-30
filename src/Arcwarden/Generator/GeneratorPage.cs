@@ -433,7 +433,7 @@ internal sealed partial class VaultWindow
             }
 
             var types = new[] { t.Get("Common.Password"), t.Get("Generator.Passphrase"), t.Get("Generator.Username") };
-            var tabGlyphs = new[] { "\uE192", "\uE8F2", "\uE77B" };
+            var tabGlyphs = new[] { AppIcons.Key, AppIcons.DocumentText, AppIcons.Person };
             var modes = Enumerable.Range(0, picker ? 2 : types.Length).Where(index => policy.ModeFor(index) == index).ToArray();
             var selectedTab = Math.Max(0, Array.IndexOf(modes, mode));
             Element? tabs = modes.Length > 1
@@ -445,7 +445,7 @@ internal sealed partial class VaultWindow
                 : null;
             var managed = policy.AffectsMode(mode)
                 ? Surface(Grid(columns: [GridSize.Auto, GridSize.Star()], rows: [GridSize.Auto],
-                    Glyph("\uE72E", 16).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                    Glyph(AppIcons.Lock, 16).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                     Description(t.Get("Generator.ManagedOptions")).TextWrapping()
                         .Margin(10, 0, 0, 0).Grid(row: 0, column: 1)), 12)
                 : null;
@@ -471,9 +471,9 @@ internal sealed partial class VaultWindow
             var result = Surface(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto, GridSize.Auto],
                 previewField.Grid(row: 0, column: 0),
                 HStack(8, busy || loadingAlias ? BusyRing() : ActionGlyph(usingAlias
-                        ? t.Get("Generator.GenerateAlias") : t.Get("Generator.Regenerate"), "\uE895", Generate)
+                        ? t.Get("Generator.GenerateAlias") : t.Get("Generator.Regenerate"), AppIcons.Sync, Generate)
                         .IsEnabled(canGenerate),
-                        ActionGlyph(t.Get("Common.Copy"), "\uE8C8", () =>
+                        ActionGlyph(t.Get("Common.Copy"), AppIcons.Copy, () =>
                         {
                             if (ValueForUse() is { Length: > 0 } generated) Props.Copy(generated);
                         }).IsEnabled(shownValue.Length > 0))
@@ -619,7 +619,7 @@ internal sealed partial class VaultWindow
                 var id = item.Id;
                 return Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
                     VStack(2, Body(item.Value).TextWrapping(), Caption(item.When.ToString("g"))).Grid(row: 0, column: 0),
-                    ActionGlyph(t.Get("Common.Copy"), "\uE8C8", () =>
+                    ActionGlyph(t.Get("Common.Copy"), AppIcons.Copy, () =>
                     {
                         if (CanUseGenerator() && Props.History?.ReadValue(id) is { } generated) Props.Copy(generated);
                     }).Grid(row: 0, column: 1))
@@ -628,7 +628,7 @@ internal sealed partial class VaultWindow
 
             var historyContent = VStack(12,
                 Description(t.Get("Generator.HistoryLifetimeHint")),
-                historyRows.Length == 0 ? EmptyState("\uE81C", null, t.Get("Generator.NoHistoryYet")) :
+                historyRows.Length == 0 ? EmptyState(AppIcons.History, null, t.Get("Generator.NoHistoryYet")) :
                     ScrollView(VStack(6, historyRows.Select(HistoryRow).ToArray())).MaxHeight(320),
                 Button(clearHistoryLabel, ClearHistory).CornerRadius(Radius).IsEnabled(historyRows.Length > 0)
                     .AutomationName(clearHistoryLabel).HAlign(HorizontalAlignment.Left).Margin(0, 8, 0, 0));
@@ -660,8 +660,8 @@ internal sealed partial class VaultWindow
             return ToolPage(VStack(16, Title(t.Get("Generator.Generator")), tabs,
                 VStack(16, managed, result, Subtitle(t.Get("Common.Options")), optionsCard).Set(ApplyTabSlide),
                 Button(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                        HStack(7, Glyph("\uE81C"), ActionLabel(historyTitle)).Grid(row: 0, column: 0),
-                        Glyph("\uE76C", 12).Grid(row: 0, column: 1)), () => { if (CanUseGenerator()) showHistory(true); })
+                        HStack(7, Glyph(AppIcons.History), ActionLabel(historyTitle)).Grid(row: 0, column: 0),
+                        Glyph(AppIcons.ChevronRight, 12).Grid(row: 0, column: 1)), () => { if (CanUseGenerator()) showHistory(true); })
                     .SubtleButton().CornerRadius(Radius).AutomationName(historyTitle).Padding(20)
                     .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(HorizontalAlignment.Stretch)
                     .Background(Theme.Ref("CardBackgroundFillColorDefaultBrush"))

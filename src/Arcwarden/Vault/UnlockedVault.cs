@@ -625,11 +625,11 @@ internal sealed partial class VaultWindow
                 ? VaultTypes.Select(type => new VaultAction(ItemKind(t, type), ItemGlyph(type), () => CreateItem(type))).ToList()
                 : [];
             if (!unassigned && Props.Session.CanWriteFolders)
-                newActions.Add(new VaultAction(t.Get("Vault.Folder"), "\uE8B7",
+                newActions.Add(new VaultAction(t.Get("Vault.Folder"), AppIcons.Folder,
                     () => Props.EditFolder(Guid.Empty)));
             var collectionOwner = currentCollection?.OrganizationId ?? organizationId;
             if (!unassigned && vault.Organizations.Any(owner => owner.CanCreateCollections && (collectionOwner is null || owner.Id == collectionOwner)))
-                newActions.Add(new VaultAction(t.Get("Vault.NewSharedFolder"), "\uE8B7",
+                newActions.Add(new VaultAction(t.Get("Vault.NewSharedFolder"), AppIcons.Folder,
                     () => Props.NewSharedFolder(collectionOwner, currentCollection is { IsDefault: false } parent ? parent.Id : null)));
             var folderNode = folderPath.LastOrDefault();
             var filterTitle = currentCollection?.IsDefault == true ? t.Get("Vault.FilterMyItems")
@@ -637,20 +637,20 @@ internal sealed partial class VaultWindow
             var name = Title(filterTitle).TextWrapping(TextWrapping.NoWrap).TextTrimming(TextTrimming.CharacterEllipsis)
                 .VAlign(VerticalAlignment.Center);
             Element? folderAction = currentFolder is not null
-                ? ActionGlyph(t.Get("Vault.EditFolder"), "\uE70F", () => Props.EditFolder(currentFolder.Id))
+                ? ActionGlyph(t.Get("Vault.EditFolder"), AppIcons.Edit, () => Props.EditFolder(currentFolder.Id))
                     .IsEnabled(!Props.Busy && Props.Session.CanWriteFolders && draft is null)
                 : currentCollection is not { IsDefault: false } ? null
                 : PinFolderButton(t, currentCollection.Id, Props.PinnedSharedFolders, Props.SetSharedFolderPinned)
                     .IsEnabled(!Props.Busy && draft is null);
             if (currentCollection is { CanEdit: true } editable)
                 folderAction = HStack(4, folderAction,
-                    ActionGlyph(t.Get("Vault.EditSharedFolder"), "\uE70F", () => Props.EditSharedFolder(editable.Id))
+                    ActionGlyph(t.Get("Vault.EditSharedFolder"), AppIcons.Edit, () => Props.EditSharedFolder(editable.Id))
                         .IsEnabled(!Props.Busy && draft is null),
-                    ActionGlyph(t.Get("CollectionAccess.Title"), "\uE902", () => Props.ManageSharedFolderAccess(editable.Id))
+                    ActionGlyph(t.Get("CollectionAccess.Title"), AppIcons.Organization, () => Props.ManageSharedFolderAccess(editable.Id))
                         .IsEnabled(!Props.Busy && draft is null));
             if (currentCollection is { CanDelete: true, IsDefault: false } deletable)
                 folderAction = HStack(4, folderAction,
-                    ActionGlyph(t.Get("Vault.DeleteSharedFolder"), "\uE74D", () => Props.DeleteSharedFolder(deletable.Id))
+                    ActionGlyph(t.Get("Vault.DeleteSharedFolder"), AppIcons.Delete, () => Props.DeleteSharedFolder(deletable.Id))
                         .Foreground(Theme.Ref("SystemFillColorCriticalBrush")).IsEnabled(!Props.Busy && draft is null));
             var heading = folderAction is null ? (Element)name
                 : Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
@@ -665,26 +665,26 @@ internal sealed partial class VaultWindow
                     statusCaption is null ? null : Caption(statusCaption).Foreground(Theme.SecondaryText)),
                 WrapActions(
                     filter == Trash
-                        ? IconButton(t.Get("Vault.EmptyTrash"), "\uE74D", () =>
+                        ? IconButton(t.Get("Vault.EmptyTrash"), AppIcons.Delete, () =>
                         {
                             var trashItems = scoped.Where(item => item.CanDelete).ToArray();
                             if (trashItems.Length > 0) Delete(trashItems);
                         }).Set(button => button.Style = CriticalActionStyle.Value).IsEnabled(!Props.Busy && draft is null && scoped.Any(item => item.CanDelete))
-                        : unassigned ? null : ActionMenu(IconButton(t.Get("Vault.New"), "\uE710").AccentButton()
+                        : unassigned ? null : ActionMenu(IconButton(t.Get("Vault.New"), AppIcons.Add).AccentButton()
                             .IsEnabled(!Props.Busy && newActions.Count != 0 && draft is null), newActions),
-                    Button(HStack(7, Props.Syncing ? BusyRing() : Glyph("\uE895"), Body(syncLabel)), Props.Sync)
+                    Button(HStack(7, Props.Syncing ? BusyRing() : Glyph(AppIcons.Sync), Body(syncLabel)), Props.Sync)
                         .AutomationName(syncLabel).CornerRadius(Radius).IsEnabled(!Props.Busy && !Props.Syncing && draft is null)
                         .ToolTip(t.Format("Vault.LastSynced", lastSync)),
-                    IconButton(t.Get("Vault.Lock"), "\uE72E", Props.Lock)), stackBelow: 440);
+                    IconButton(t.Get("Vault.Lock"), AppIcons.Lock, Props.Lock)), stackBelow: 440);
             var listOrderKey = advancedSearch && effectiveSort is null
                 ? $"vault-list:rel:{term}"
                 : $"vault-list:{effectiveSort?.Field}:{effectiveSort?.Descending}";
-            var emptyGlyph = term.Length > 0 || !scopeFilters.IsEmpty ? "\uE721"
-                : filter == Trash ? "\uE74D"
-                : filter == Archive ? "\uE7B8"
+            var emptyGlyph = term.Length > 0 || !scopeFilters.IsEmpty ? AppIcons.Search
+                : filter == Trash ? AppIcons.Delete
+                : filter == Archive ? AppIcons.Archive
                 : filter == Favorites ? FavoriteGlyph
-                : filter.StartsWith(FolderPrefix, StringComparison.Ordinal) || filter.StartsWith(CollectionPrefix, StringComparison.Ordinal) ? "\uE8B7"
-                : "\uE8FD";
+                : filter.StartsWith(FolderPrefix, StringComparison.Ordinal) || filter.StartsWith(CollectionPrefix, StringComparison.Ordinal) ? AppIcons.Folder
+                : AppIcons.AllItems;
             var compactWorkspace = workspaceWidth > 0 && workspaceWidth < VaultPaneSplitter.MinimumWorkspaceWidth;
             var paneOnly = pane is not null && compactWorkspace;
             var splitPane = pane is not null && !paneOnly;
@@ -735,13 +735,13 @@ internal sealed partial class VaultWindow
             var archiveAction = filter == Archive ? VaultMutation.Unarchive : VaultMutation.Archive;
             var actions = new List<VaultBatchCommand>
             {
-                new VaultBatchCommand(t.Get("Vault.SelectAll"), "\uE73A", () => SelectAll(),
+                new VaultBatchCommand(t.Get("Vault.SelectAll"), AppIcons.SelectAll, () => SelectAll(),
                     canSelect && allSelected != true && selectableIds.Length > 0),
-                new VaultBatchCommand(t.Get("Vault.InvertSelection"), "\uE8AB",
+                new VaultBatchCommand(t.Get("Vault.InvertSelection"), AppIcons.InvertSelection,
                     () => Mark(selectableIds.Where(id => !latestSelection.Current.Contains(id)).ToHashSet()), batchEnabled),
             };
             if (filter != Trash && !unassigned && !Props.Session.IsOffline)
-                actions.Add(new VaultBatchCommand(t.Get("Vault.MoveToFolder"), "\uE8B7", () =>
+                actions.Add(new VaultBatchCommand(t.Get("Vault.MoveToFolder"), AppIcons.Folder, () =>
                 {
                     var items = SelectedItems(latestSelection.Current);
                     if (items.Length == 0 || items.Any(item => !item.CanModify)) return;
@@ -765,19 +765,19 @@ internal sealed partial class VaultWindow
             }
             var canAssignCollections = CanAssignCollections(checkedItems);
             if (canAssignCollections)
-                actions.Add(new VaultBatchCommand(t.Get("Ownership.AssignToCollections"), "\uE8F1", () =>
+                actions.Add(new VaultBatchCommand(t.Get("Ownership.AssignToCollections"), AppIcons.Vault, () =>
                 {
                     var items = SelectedItems(latestSelection.Current);
                     if (CanAssignCollections(items)) ChangeOwnership(items, fromSelection: true);
                 }, batchEnabled));
             actions.Add(filter == Trash
-                ? new VaultBatchCommand(t.Get("Vault.Restore"), "\uE777", () => RequestMutation(SelectedItems(latestSelection.Current), VaultMutation.Restore),
+                ? new VaultBatchCommand(t.Get("Vault.Restore"), AppIcons.Restore, () => RequestMutation(SelectedItems(latestSelection.Current), VaultMutation.Restore),
                     batchEnabled && checkedItems.All(item => item.CanRestore))
-                : new VaultBatchCommand(filter == Archive ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), "\uE7B8",
+                : new VaultBatchCommand(filter == Archive ? t.Get("Vault.Unarchive") : t.Get("Settings.Archive"), AppIcons.Archive,
                     () => RequestMutation(SelectedItems(latestSelection.Current), archiveAction), batchEnabled && checkedItems.All(item => item.CanArchive)));
-            actions.Add(new VaultBatchCommand(DeleteLabel(t, filter == Trash), "\uE74D", () => Delete(SelectedItems(latestSelection.Current)),
+            actions.Add(new VaultBatchCommand(DeleteLabel(t, filter == Trash), AppIcons.Delete, () => Delete(SelectedItems(latestSelection.Current)),
                 batchEnabled && checkedItems.All(item => item.CanDelete), Destructive: true));
-            actions.Add(new VaultBatchCommand(t.Get("Common.Cancel"), "\uE711", () => ClearBatchSelection(), batchEnabled));
+            actions.Add(new VaultBatchCommand(t.Get("Common.Cancel"), AppIcons.Dismiss, () => ClearBatchSelection(), batchEnabled));
             var batchBar = new ComponentElement(typeof(VaultBatchActionBar),
                 new VaultBatchProps(t, Props.Material, checkedItems.Length, actions)).WithKey("batch-actions");
 
@@ -974,7 +974,7 @@ internal sealed partial class VaultWindow
 
             var searchInput = AutoSuggestBox(onTextChanged: ChangeSearch, onQuerySubmitted: SubmitSearch)
                 .OnMountAdd(element => ((AutoSuggestBox)element).Text = Props.Browse.Search)
-                .Ref(searchBox).QueryIcon(SymbolIcon("Find"))
+                .Ref(searchBox).QueryIcon(FontIcon(AppIcons.Search, WindowsIcons.Family, 14))
                 .IsEnabled(draft is null)
                 .PlaceholderText(filter == Vault ? t.Get("Common.SearchVault")
                     : t.Format("Vault.SearchIn", filterTitle))
@@ -982,7 +982,7 @@ internal sealed partial class VaultWindow
                 .MinWidth(140)
                 .VAlign(VerticalAlignment.Center)
                 .WithKey("vault-search");
-            var typeButtonGlyph = scopeFilters.Type is { } activeType ? ItemGlyph(activeType) : "\uE80A";
+            var typeButtonGlyph = scopeFilters.Type is { } activeType ? ItemGlyph(activeType) : AppIcons.ItemTypes;
             var typeButtonCaption = scopeFilters.Type is { } selectedType ? ItemType(t, selectedType) : t.Get("Common.Type");
             var typeFilterButton = typeFilterActions.Length == 0 ? null
                 : Border(ActionMenu(
@@ -998,7 +998,7 @@ internal sealed partial class VaultWindow
                 : t.Get("Vault.FilterMyFolders");
             var folderFilterButton = folderFilterSections.Length == 0 ? null
                 : Border(
-                    ToolbarMenuButton(t.Get("Vault.FilterMyFolders"), "\uE8B7", folderButtonCaption, folderFilterTooltip)
+                    ToolbarMenuButton(t.Get("Vault.FilterMyFolders"), AppIcons.Folder, folderButtonCaption, folderFilterTooltip)
                         .ItemStatus(folderFilterActive ? folderFilterTooltip : "")
                         .IsEnabled(filtersEnabled)
                         .Set(button =>
@@ -1009,7 +1009,7 @@ internal sealed partial class VaultWindow
                     .VAlign(VerticalAlignment.Center)
                     .WithKey("vault-filter-folder");
             var sortButton = Border(ActionMenu(
-                ToolbarMenuButton(t.Get("Vault.Sort"), "\uE8CB", t.Get("Vault.Sort"), sortStatus)
+                ToolbarMenuButton(t.Get("Vault.Sort"), AppIcons.Sort, t.Get("Vault.Sort"), sortStatus)
                     .ItemStatus(sortStatus).IsEnabled(canSelect),
                 SortAndColumnActions(t, effectiveSort, advancedSearch, ChangeSort,
                     Props.ShowModifiedColumn, Props.ShowCreatedColumn, Props.SetDateColumns)))
@@ -1265,9 +1265,9 @@ internal sealed partial class VaultWindow
             {
                 var (label, glyph, defaultDescending) = field switch
                 {
-                    VaultSortField.Modified => (t.Get("Vault.DateModified"), "\uE823", true),
-                    VaultSortField.Created => (t.Get("Vault.DateAdded"), "\uE787", true),
-                    _ => (t.Get("Common.Name"), "\uE8D2", false),
+                    VaultSortField.Modified => (t.Get("Vault.DateModified"), AppIcons.Clock, true),
+                    VaultSortField.Created => (t.Get("Vault.DateAdded"), AppIcons.Calendar, true),
+                    _ => (t.Get("Common.Name"), AppIcons.SortName, false),
                 };
                 var selected = sort?.Field == field;
                 var descending = selected ? sort!.Value.Descending : defaultDescending;
@@ -1280,15 +1280,15 @@ internal sealed partial class VaultWindow
                     SectionHeader: !advanced && idx == 0 ? sortLabel : null);
             }).ToArray();
         VaultAction[] sortItems = advanced
-            ? [new VaultAction(t.Get("Vault.SortRelevance"), "\uE721", () => changeSort(null),
+            ? [new VaultAction(t.Get("Vault.SortRelevance"), AppIcons.Search, () => changeSort(null),
                 Selected: sort is null, KeepOpen: true, SectionHeader: sortLabel), .. options]
             : options;
         VaultAction[] columnItems =
         [
-            new(t.Get("Vault.DateModified"), "\uE823",
+            new(t.Get("Vault.DateModified"), AppIcons.Clock,
                 () => setDateColumns(!showModified, showCreated),
                 Selected: showModified, KeepOpen: true, SectionHeader: t.Get("Vault.Columns")),
-            new(t.Get("Vault.DateAdded"), "\uE787",
+            new(t.Get("Vault.DateAdded"), AppIcons.Calendar,
                 () => setDateColumns(showModified, !showCreated),
                 Selected: showCreated, KeepOpen: true),
         ];
@@ -1309,7 +1309,7 @@ internal sealed partial class VaultWindow
     private static string SortDirectionLabel(UiText t, bool descending) =>
         t.Get(descending ? "Vault.SortDescending" : "Vault.SortAscending");
 
-    private static string SortDirectionGlyph(bool descending) => descending ? "\uE74B" : "\uE74A";
+    private static string SortDirectionGlyph(bool descending) => descending ? AppIcons.ArrowDown : AppIcons.ArrowUp;
 
     private static bool MatchesFilter(VaultItem item, string filter, VaultCollection? collection)
     {
@@ -1383,8 +1383,8 @@ internal sealed partial class VaultWindow
 
     private static string ItemGlyph(int type) => type switch
     {
-        1 => "\uE774", 2 => "\uE70B", 3 => "\uE8C7", 4 => "\uE779", 5 => "\uE192",
-        6 => "\uE825", 7 => "\uE8D4", 8 => "\uE909", _ => "\uE8B7",
+        1 => AppIcons.Globe, 2 => AppIcons.Note, 3 => AppIcons.Card, 4 => AppIcons.Identity, 5 => AppIcons.Key,
+        6 => AppIcons.Bank, 7 => AppIcons.DriverLicense, 8 => AppIcons.Passport, _ => AppIcons.Folder,
     };
 
     private static Uri? WebsiteUri(string? value)

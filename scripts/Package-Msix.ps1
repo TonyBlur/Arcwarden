@@ -31,7 +31,8 @@ if ($output -eq $publish -or $output.StartsWith($publishPrefix, [StringCompariso
 }
 
 foreach ($relativePath in @('Arcwarden.exe', 'Arcwarden.pri', 'Microsoft.UI.Xaml.dll',
-        'Assets/Arcwarden.ico', 'Assets/Arcwarden.Locked.ico', 'Assets/Arcwarden.png', 'Assets/EffWords.txt')) {
+        'Assets/Arcwarden.ico', 'Assets/Arcwarden.Locked.ico', 'Assets/Arcwarden.png', 'Assets/EffWords.txt',
+        'Assets/Fonts/FluentSystemIcons-Regular.ttf')) {
     if (!(Test-Path -LiteralPath (Join-Path $publish $relativePath) -PathType Leaf)) {
         throw "Missing publish file: $relativePath"
     }

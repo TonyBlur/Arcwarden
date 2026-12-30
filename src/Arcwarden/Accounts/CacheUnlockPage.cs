@@ -59,14 +59,14 @@ internal sealed partial class VaultWindow
             if (Props.Passkey is not null)
             {
                 var label = t.Get("Unlock.WithPasskey");
-                passkeyButton = Button(HStack(8, Props.Busy && passkeyPending.Current ? BusyRing() : Glyph("\uE192"), Body(label)), UnlockWithPasskey)
+                passkeyButton = Button(HStack(8, Props.Busy && passkeyPending.Current ? BusyRing() : Glyph(AppIcons.Key), Body(label)), UnlockWithPasskey)
                     .AutomationName(label).CornerRadius(Radius).Height(42)
                     .HorizontalContentAlignment(HorizontalAlignment.Center).HAlign(HorizontalAlignment.Stretch).IsEnabled(!Props.Busy);
                 if (!Props.HasPassword) passkeyButton = passkeyButton.AccentButton();
             }
 
             return CenteredPage(Surface(VStack(16,
-                Tile("\uE72E", 44).HAlign(HorizontalAlignment.Left),
+                Tile(AppIcons.Lock, 44).HAlign(HorizontalAlignment.Left),
                 Title(t.Get("Unlock.UnlockVault")),
                 VStack(4, BodyStrong(ProfileName(Props.Account)).TextWrapping(), Description(ServerLabel(t, Props.Account))),
                 !Props.HasPassword ? null : VStack(16,

@@ -222,7 +222,7 @@ internal sealed partial class VaultWindow
     private static ButtonElement DeleteButton(UiText t, Action delete, bool enabled, bool iconOnly = false, bool permanent = false)
     {
         var label = DeleteLabel(t, permanent);
-        return (iconOnly ? ActionGlyph(label, "\uE74D", delete) : IconButton(label, "\uE74D", delete))
+        return (iconOnly ? ActionGlyph(label, AppIcons.Delete, delete) : IconButton(label, AppIcons.Delete, delete))
             .Foreground(Theme.Ref("SystemFillColorCriticalBrush")).IsEnabled(enabled);
     }
 

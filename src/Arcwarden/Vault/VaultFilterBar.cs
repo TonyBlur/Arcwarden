@@ -119,7 +119,7 @@ internal sealed partial class VaultWindow
     private static VaultAction[] BuildTypeFilterActions(UiText t, VaultBrowseState browse, VaultListFilters filters,
         Action<VaultListFilters> change)
     {
-        const string checkGlyph = "\uE73E";
+        const string checkGlyph = AppIcons.Checkmark;
         return VaultTypes.Select(type =>
         {
             var selected = filters.Type == type;
@@ -144,7 +144,7 @@ internal sealed partial class VaultWindow
                 choices.Vaults.Select(option => new FilterOptionNode(
                     $"vault:{option.Id:N}",
                     option.Label,
-                    option.Id == Guid.Empty ? "\uE77B" : "\uE902",
+                    option.Id == Guid.Empty ? AppIcons.Person : AppIcons.Organization,
                     filters.Vaults.Contains(option.Id),
                     () => change(browse.Filters with
                     {
@@ -160,7 +160,7 @@ internal sealed partial class VaultWindow
                 new FilterOptionNode(
                     "my-items",
                     t.Get("Vault.FilterMyItems"),
-                    "\uE77B",
+                    AppIcons.Person,
                     filters.MyItems,
                     () => change(browse.Filters with { MyItems = !browse.Filters.MyItems })),
             ],
@@ -180,7 +180,7 @@ internal sealed partial class VaultWindow
                     return new FilterOptionNode(
                         $"shared:{node.Folder.Id:N}",
                         node.Label,
-                        "\uE8B7",
+                        AppIcons.Folder,
                         filters.SharedFolders.Contains(node.Folder.Id),
                         () => change(browse.Filters with
                         {
@@ -210,7 +210,7 @@ internal sealed partial class VaultWindow
             FilterOptionNode BuildFolderNode(VaultFolderNode node) => new(
                 $"folder:{node.Folder.Id:N}",
                 node.Label,
-                "\uE8B7",
+                AppIcons.Folder,
                 filters.Folders.Contains(node.Folder.Id),
                 () => change(browse.Filters with
                 {
@@ -224,7 +224,7 @@ internal sealed partial class VaultWindow
                 new FilterOptionNode(
                     $"folder:{Guid.Empty:N}",
                     t.Get("Common.NoFolder"),
-                    "\uE8B7",
+                    AppIcons.Folder,
                     filters.Folders.Contains(Guid.Empty),
                     () => change(browse.Filters with
                     {
@@ -661,7 +661,7 @@ internal sealed partial class VaultWindow
                         if (node.HasChildren)
                         {
                             chevronRotation = new RotateTransform { Angle = expanded ? 90 : 0 };
-                            var chevronGlyph = WindowsIcons.Create("\uE76C", 10);
+                            var chevronGlyph = WindowsIcons.Create(AppIcons.ChevronRight, 10);
                             chevronGlyph.RenderTransformOrigin = new Point(0.5, 0.5);
                             chevronGlyph.RenderTransform = chevronRotation;
 
@@ -730,7 +730,7 @@ internal sealed partial class VaultWindow
                         };
                         trailing.Children.Add(collapsedDot);
                     }
-                    var checkIcon = WindowsIcons.Create("\uE73E", 12);
+                    var checkIcon = WindowsIcons.Create(AppIcons.Checkmark, 12);
                     checkIcon.Opacity = node.Selected ? 1 : 0;
                     trailing.Children.Add(checkIcon);
 

@@ -23,6 +23,12 @@ Arcwarden is licensed under the [MIT License](LICENSE). It incorporates or depen
 - **License:** Creative Commons Attribution 4.0 International (**CC BY 4.0**), <https://creativecommons.org/licenses/by/4.0/>
 - **Changes:** Bundled unmodified as the local passphrase generation word list.
 
+### Microsoft Fluent UI System Icons (`src/Arcwarden/Assets/Fonts/FluentSystemIcons-Regular.ttf`)
+- **Author:** Microsoft Corporation
+- **Source:** <https://github.com/microsoft/fluentui-system-icons> (`fonts/FluentSystemIcons-Regular.ttf`)
+- **License:** MIT License (<https://github.com/microsoft/fluentui-system-icons/blob/main/LICENSE>)
+- **Changes:** Subsetted via `scripts/Build-FluentIconsFont.py` to retain only the icons used by Arcwarden.
+
 ## Trademarks & Independence
 
 Bitwarden is a registered trademark of Bitwarden Inc. Vaultwarden is an independent community project. Arcwarden is an independent third-party Windows client and is not affiliated with, endorsed by, or sponsored by Bitwarden Inc.
