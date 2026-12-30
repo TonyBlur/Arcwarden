@@ -56,8 +56,8 @@ internal sealed partial class VaultWindow
                 .WithKey("batch-action:" + command.Label)).ToArray()).HAlign(HorizontalAlignment.Right);
             var label = Props.Text.Format("Vault.SelectedCount", lastCount.Current);
             return Border(Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
-                    Caption(label).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(label)
-                        .Margin(0, 0, 8, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
+                    Body(label).TextTrimming(TextTrimming.CharacterEllipsis).ToolTip(label)
+                        .Margin(8, 0, 10, 0).VAlign(VerticalAlignment.Center).Grid(row: 0, column: 0),
                     actions.Grid(row: 0, column: 1)))
                 .Ref(barRef).OnMountAdd(bar => bar.Visibility = Visibility.Collapsed)
                 .Background(Theme.Ref(Props.Material == Material.Solid
@@ -71,11 +71,11 @@ internal sealed partial class VaultWindow
 
         private static ButtonElement BatchButton(VaultBatchCommand command)
         {
-            var caption = Caption(command.Label).TextTrimming(TextTrimming.Clip)
+            var caption = ActionLabel(command.Label).TextTrimming(TextTrimming.Clip)
                 .AccessibilityHidden().VAlign(VerticalAlignment.Center);
             var button = Button(HStack(BatchLabelGap, Glyph(command.Glyph, BatchIconSize), caption), command.Invoke)
                 .AutomationName(command.Label).ToolTip(command.Label).HorizontalContentAlignment(HorizontalAlignment.Center)
-                .Height(BatchButtonHeight).Padding(BatchIconButtonPadding, 0).CornerRadius(Radius)
+                .Height(BatchButtonHeight).Padding(BatchIconButtonPadding, 0).CornerRadius(BatchButtonCornerRadius)
                 .MinWidth(BatchIconButtonWidth).IsEnabled(command.Enabled);
             return command.Destructive
                 ? button.Set(ApplyBatchDeleteStyle).Foreground(Theme.Ref("SystemFillColorCriticalBrush")) : button;
@@ -83,20 +83,21 @@ internal sealed partial class VaultWindow
     }
 
     private const double BatchIconSize = 16;
-    private const double BatchIconButtonWidth = 36;
-    private const double BatchButtonHeight = 40;
-    private const double BatchLabelButtonPadding = 15;
-    private const double BatchIconButtonPadding = 9;
-    private const double BatchButtonGap = 6;
-    private const double BatchLabelGap = 5;
-    private const double BatchBarHorizontalPadding = 8;
-    private const double BatchBarVerticalPadding = 7;
+    private const double BatchIconButtonWidth = ActionGlyphSize;
+    private const double BatchButtonHeight = ActionGlyphSize;
+    private const double BatchButtonCornerRadius = 4;
+    private const double BatchLabelButtonPadding = 11;
+    private const double BatchIconButtonPadding = 6;
+    private const double BatchButtonGap = 4;
+    private const double BatchLabelGap = 6;
+    private const double BatchBarHorizontalPadding = 4;
+    private const double BatchBarVerticalPadding = 4;
     private const double BatchBarBorderWidth = 1;
     private const double BatchBarHeight = BatchButtonHeight + 2 * (BatchBarVerticalPadding + BatchBarBorderWidth);
     private const double BatchBarBottomInset = 8;
     private sealed class BatchActionLayout
     {
-        private const double SelectionLabelWidth = 64;
+        private const double SelectionLabelWidth = 84;
         private const double ButtonBorderAllowance = 2;
         private static readonly TimeSpan TransitionDuration = TimeSpan.FromMilliseconds(150);
         private double _availableWidth = -1;
