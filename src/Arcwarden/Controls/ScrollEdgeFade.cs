@@ -85,6 +85,7 @@ internal sealed class ScrollEdgeFade : IDisposable
             _originalClip = _host.Clip;
             _scroller.ViewChanged += ViewChanged;
             _scroller.SizeChanged += SizeChanged;
+            _host.SizeChanged += SizeChanged;
             _anchor.SizeChanged += SizeChanged;
             _extentToken = _scroller.RegisterPropertyChangedCallback(ScrollViewer.ScrollableHeightProperty, (_, _) => Update());
             if (_root is NavigationView navigation)
@@ -129,7 +130,11 @@ internal sealed class ScrollEdgeFade : IDisposable
             && scroller.ScrollableHeight > ScrollThreshold;
         var showTop = canScroll && scroller.VerticalOffset > ScrollThreshold;
         var showBottom = canScroll && scroller.VerticalOffset < scroller.ScrollableHeight - ScrollThreshold;
-        if (!showTop && !showBottom && !_top.IsActive && !_bottom.IsActive) return;
+        if (!showTop && !showBottom && !_top.IsActive && !_bottom.IsActive)
+        {
+            UpdateClip();
+            return;
+        }
 
         var size = new Vector2((float)Math.Max(scroller.ActualWidth, 1), FadeHeight);
         if (!_originValid)
@@ -184,6 +189,7 @@ internal sealed class ScrollEdgeFade : IDisposable
         {
             _scroller.ViewChanged -= ViewChanged;
             _scroller.SizeChanged -= SizeChanged;
+            if (_host is not null) _host.SizeChanged -= SizeChanged;
             _anchor.SizeChanged -= SizeChanged;
             _scroller.UnregisterPropertyChangedCallback(ScrollViewer.ScrollableHeightProperty, _extentToken);
         }
@@ -207,6 +213,7 @@ internal sealed class ScrollEdgeFade : IDisposable
         private CompositionColorGradientStop? _edgeStop;
         private CompositionMaskBrush? _mask;
         private SpriteVisual? _visual;
+        private CompositionScopedBatch? _activeBatch;
         private bool _wanted;
         private int _generation;
 
@@ -242,8 +249,10 @@ internal sealed class ScrollEdgeFade : IDisposable
             var animation = compositor.CreateColorKeyFrameAnimation();
             animation.Duration = TimeSpan.FromMilliseconds(140);
             animation.InsertKeyFrame(1, color);
+            _activeBatch = batch;
             batch.Completed += (_, _) =>
             {
+                if (ReferenceEquals(_activeBatch, batch)) _activeBatch = null;
                 if (!owner._disposed && generation == _generation && !wanted)
                 {
                     Reset();
@@ -289,6 +298,7 @@ internal sealed class ScrollEdgeFade : IDisposable
 
         private void ReleaseVisual()
         {
+            _activeBatch = null;
             if (_visual is null) return;
             _edgeStop?.StopAnimation("Color");
             owner._overlay?.Children.Remove(_visual);

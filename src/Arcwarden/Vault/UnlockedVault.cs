@@ -115,17 +115,9 @@ internal sealed partial class VaultWindow
                 return () => Props.RetainInBackground(null);
             }, keepInBackground);
 
-            var paneRef = this.UseElementRef<Border>();
-            var motion = UseRef<PanelMotion.AnimationHandle?>(null);
-            var closeGeneration = UseRef(0);
-            var isClosing = UseRef(false);
-            UseEffect(() => () =>
-            {
-                closeGeneration.Current++;
-                motion.Current?.Stop();
-                motion.Current = null;
-                isClosing.Current = false;
-            }, []);
+            var listPaneRef = this.UseElementRef<Grid>();
+            var lastSplitPane = UseRef(false);
+            var lastPaneOnly = UseRef(false);
             var vault = Props.Vault;
             var filter = Props.Filter;
             void WithAccess(Guid[] ids, string label, Action<VaultItemAccess> action)
@@ -155,18 +147,14 @@ internal sealed partial class VaultWindow
                 paneAccess.Current = null;
             }
 
-            void CancelPaneClose()
+            void CloseDetailsPane()
             {
-                closeGeneration.Current++;
-                motion.Current?.Stop();
-                motion.Current = null;
-                isClosing.Current = false;
-                PanelMotion.Reset(paneRef.Current);
+                select(null);
+                ReleasePane();
             }
 
             void View(VaultItem item) => WithAccess([item.Id], item.Name, access =>
             {
-                CancelPaneClose();
                 ReleasePane();
                 paneAccess.Current = access;
                 select(item.Id);
@@ -495,8 +483,6 @@ internal sealed partial class VaultWindow
             UseEffect(() =>
             {
                 if (paneKey is null) ReleasePane();
-                else PanelMotion.Reset(paneRef.Current);
-                return () => CancelPaneClose();
             }, paneKey);
 
             UseEffect(() =>
@@ -508,27 +494,6 @@ internal sealed partial class VaultWindow
                 }
                 return () => { };
             }, editPermissionLost);
-
-            void ClosePane(Action finish)
-            {
-                if (isClosing.Current && motion.Current is { IsActive: true }) return;
-                if (paneRef.Current is not { IsLoaded: true } panel)
-                {
-                    CancelPaneClose();
-                    finish();
-                    return;
-                }
-                var generation = ++closeGeneration.Current;
-                isClosing.Current = true;
-                motion.Current?.Stop();
-                motion.Current = PanelMotion.Play(panel, showing: false, horizontal: true, () =>
-                {
-                    if (closeGeneration.Current != generation) return;
-                    motion.Current = null;
-                    isClosing.Current = false;
-                    finish();
-                });
-            }
 
             void Delete(VaultItem[] items)
             {
@@ -567,17 +532,17 @@ internal sealed partial class VaultWindow
 
             Element? pane = draft is not null && !editPermissionLost
                 ? BuildItemEditor(t, draft, vault, Props.Session, Props.Account, Props.Busy,
-                    Props.RunEditorSave, () => ClosePane(() => edit(null)), Props.Generator,
+                    Props.RunEditorSave, () => edit(null), Props.Generator,
                     attachmentTarget is null ? null : () => Attachments(attachmentTarget),
                     Props.Sync, Props.Notify, () => committedDraft.Current = draft,
                     currentDraft =>
                     {
                         Props.PopOutDraft(currentDraft);
-                        ClosePane(() => edit(null));
+                        edit(null);
                     }, paneKey!)
                 : selected is null ? null : BuildItemDetails(t, selected, vault, Props.Session, Props.Account, Props.Busy,
                     Props.Copy, Props.Notify,
-                    () => ClosePane(() => { select(null); ReleasePane(); }),
+                    CloseDetailsPane,
                     () => OpenEditor(selected), () => OpenEditor(selected, clone: true), () => Delete([selected]),
                     () => OpenHistory(selected.Id), () => View(selected), () => Share(selected),
                     change => RequestMutation([selected], change), Props.Generator.Theme,
@@ -585,7 +550,7 @@ internal sealed partial class VaultWindow
                     {
                         var targetId = selected.Id;
                         Props.PopOutItem(targetId, false);
-                        ClosePane(() => { select(null); ReleasePane(); });
+                        CloseDetailsPane();
                     }, paneKey!);
 
             var syncLabel = Props.Syncing ? t.Get("Vault.Syncing") : t.Get("Common.Sync");
@@ -605,7 +570,6 @@ internal sealed partial class VaultWindow
                     Props.PopOutDraft(nextDraft);
                     return;
                 }
-                CancelPaneClose();
                 ReleasePane(); select(null);
                 edit(nextDraft);
             }
@@ -905,14 +869,49 @@ internal sealed partial class VaultWindow
                 });
             }
 
+            static void InvalidateListLayout(FrameworkElement? listPane)
+            {
+                if (listPane is null) return;
+                listPane.InvalidateMeasure();
+                listPane.InvalidateArrange();
+                if (FindDescendant<ItemsRepeater>(listPane) is { } repeater)
+                {
+                    repeater.InvalidateMeasure();
+                    repeater.InvalidateArrange();
+                }
+            }
+
+            static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+            {
+                for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+                {
+                    var child = VisualTreeHelper.GetChild(root, index);
+                    if (child is T match) return match;
+                    if (FindDescendant<T>(child) is { } nested) return nested;
+                }
+                return null;
+            }
+
+            Element? paneContainer = null;
+            if (pane is not null)
+            {
+                var wrapper = Border(Border(pane).WithKey(paneKey!).OnMountAdd(element => PanelMotion.EnterWhenLoaded(element)))
+                    .WithKey("vault-pane")
+                    .Grid(row: 0, column: splitPane ? 2 : 0, columnSpan: splitPane ? 1 : 3);
+                paneContainer = splitPane
+                    ? wrapper.Width(resolvedPaneWidth)
+                    : wrapper.Set(border => { if (!double.IsNaN(border.Width)) border.Width = double.NaN; });
+            }
+
             var content = Grid(
-                columns: [GridSize.Star(), GridSize.Px(splitPane ? VaultPaneSplitter.Gutter : 0), GridSize.Px(splitPane ? resolvedPaneWidth : 0)],
+                columns: [GridSize.Star(), GridSize.Auto, GridSize.Auto],
                 rows: [GridSize.Star()],
                 Grid(columns: [GridSize.Star()], rows: [GridSize.Auto, GridSize.Star(), GridSize.Auto],
                     headerRow.Grid(row: 0, column: 0),
                     itemList.Grid(row: 1, column: 0),
                     batchBar.Grid(row: 1, column: 0),
                     horizontalScrollBarRow?.Grid(row: 2, column: 0))
+                    .Ref(listPaneRef)
                     .WithKey("vault-list-pane")
                     .Grid(row: 0, column: 0)
                     .Set(host => columnScroll.AttachWheelHost(host))
@@ -920,18 +919,33 @@ internal sealed partial class VaultWindow
                 !splitPane ? null : new XamlHostElement(
                     static () => new VaultPaneSplitter(), control => ((VaultPaneSplitter)control).Configure(
                         Props.PaneWidth, setDragPaneWidth, Props.SavePaneWidth, t.Get("Vault.ResizePane")))
+                    .Width(VaultPaneSplitter.Gutter)
                     .WithKey("vault-splitter").Grid(row: 0, column: 1),
-                pane is null ? null : Border(Border(pane).WithKey(paneKey!).OnMountAdd(element => PanelMotion.EnterWhenLoaded(element)))
-                    .Ref(paneRef).WithKey("vault-pane").Grid(row: 0, column: splitPane ? 2 : 0, columnSpan: splitPane ? 1 : 3))
+                paneContainer)
                 .Set(grid =>
                 {
-                    if (grid.ColumnDefinitions.Count != 3) return;
-                    var gutterWidth = splitPane ? VaultPaneSplitter.Gutter : 0d;
-                    var paneWidth = splitPane ? resolvedPaneWidth : 0d;
-                    if (!grid.ColumnDefinitions[1].Width.IsAbsolute || Math.Abs(grid.ColumnDefinitions[1].Width.Value - gutterWidth) > 0.5)
-                        grid.ColumnDefinitions[1].Width = new GridLength(gutterWidth);
-                    if (!grid.ColumnDefinitions[2].Width.IsAbsolute || Math.Abs(grid.ColumnDefinitions[2].Width.Value - paneWidth) > 0.5)
-                        grid.ColumnDefinitions[2].Width = new GridLength(paneWidth);
+                    var layoutChanged = lastSplitPane.Current != splitPane || lastPaneOnly.Current != paneOnly;
+                    lastSplitPane.Current = splitPane;
+                    lastPaneOnly.Current = paneOnly;
+                    if (!layoutChanged) return;
+                    grid.InvalidateMeasure();
+                    grid.InvalidateArrange();
+                    InvalidateListLayout(listPaneRef.Current);
+                    if (!splitPane && !paneOnly)
+                    {
+                        grid.DispatcherQueue?.TryEnqueue(() =>
+                        {
+                            if (!active.Current || !grid.IsLoaded || lastSplitPane.Current || lastPaneOnly.Current) return;
+                            if (listPaneRef.Current is { IsLoaded: true } listPane && grid.ActualWidth > 0
+                                && listPane.ActualWidth < grid.ActualWidth - 4)
+                            {
+                                grid.InvalidateMeasure();
+                                grid.InvalidateArrange();
+                                InvalidateListLayout(listPane);
+                                grid.UpdateLayout();
+                            }
+                        });
+                    }
                 })
                 .OnSizeChanged((sender, args) =>
                 {
@@ -1265,7 +1279,6 @@ internal sealed partial class VaultWindow
 
             void ShowEditor(Guid id, VaultEditDraft editable, VaultItemAccess access)
             {
-                CancelPaneClose();
                 ReleasePane();
                 paneAccess.Current = access;
                 select(id);

@@ -66,7 +66,7 @@ internal static class PanelMotion
             _slide.InsertKeyFrame(1f, toOffset, _ease);
             _slide.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
 
-            if (element.DispatcherQueue is { } dispatcher)
+            if ((element.DispatcherQueue ?? DispatcherQueue.GetForCurrentThread()) is { } dispatcher)
             {
                 _watchdog = dispatcher.CreateTimer();
                 _watchdog.Interval = TimeSpan.FromMilliseconds(durationMs + WatchdogGraceMs);
@@ -82,7 +82,7 @@ internal static class PanelMotion
             visual.StartAnimation("Opacity", _fade);
             visual.StartAnimation(axisProperty, _slide);
             _batch.End();
-            _watchdog?.Start();
+            if (!_finished) _watchdog?.Start();
         }
 
         public void Stop() => Finish(cancelled: true);
@@ -111,8 +111,12 @@ internal static class PanelMotion
 
             if (_watchdog is not null)
             {
-                _watchdog.Tick -= OnWatchdogTick;
-                _watchdog.Stop();
+                try
+                {
+                    _watchdog.Tick -= OnWatchdogTick;
+                    _watchdog.Stop();
+                }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
             }
 
             if (_batch is not null)
@@ -201,27 +205,71 @@ internal static class PanelMotion
             return;
         }
 
-        if (SystemMotion.AnimationsEnabled)
+        if (!SystemMotion.AnimationsEnabled)
         {
-            try
-            {
-                ElementCompositionPreview.SetIsTranslationEnabled(element, true);
-                ElementCompositionPreview.GetElementVisual(element).Opacity = 0f;
-            }
-            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+            Reset(element);
+            return;
         }
+
+        try
+        {
+            ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+            ElementCompositionPreview.GetElementVisual(element).Opacity = 0f;
+        }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+
+        var settled = false;
+        DispatcherQueueTimer? fallback = null;
+        if ((element.DispatcherQueue ?? DispatcherQueue.GetForCurrentThread()) is { } dispatcher)
+        {
+            fallback = dispatcher.CreateTimer();
+            fallback.Interval = TimeSpan.FromMilliseconds(300);
+            fallback.IsRepeating = false;
+            fallback.Tick += Fallback;
+        }
+
         element.Loaded += Enter;
         element.Unloaded += Cleanup;
+        fallback?.Start();
+
+        void Detach()
+        {
+            element.Loaded -= Enter;
+            element.Unloaded -= Cleanup;
+            if (fallback is not null)
+            {
+                try
+                {
+                    fallback.Tick -= Fallback;
+                    fallback.Stop();
+                }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+                fallback = null;
+            }
+        }
+
         void Enter(object sender, RoutedEventArgs args)
         {
-            element.Loaded -= Enter;
-            element.Unloaded -= Cleanup;
+            if (settled) return;
+            settled = true;
+            Detach();
             Play(element, showing: true, horizontal: horizontal);
         }
+
+        void Fallback(DispatcherQueueTimer sender, object args)
+        {
+            if (settled) return;
+            settled = true;
+            Detach();
+            if (element.IsLoaded) Play(element, showing: true, horizontal: horizontal);
+            else Reset(element);
+        }
+
         void Cleanup(object sender, RoutedEventArgs args)
         {
-            element.Loaded -= Enter;
-            element.Unloaded -= Cleanup;
+            if (settled) return;
+            settled = true;
+            Detach();
             Reset(element);
         }
     }

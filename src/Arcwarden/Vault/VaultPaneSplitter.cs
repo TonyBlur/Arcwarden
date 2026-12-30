@@ -67,28 +67,30 @@ internal sealed partial class VaultPaneSplitter : UserControl
             _dragStartWidth = null;
             _onDragging?.Invoke(null);
         };
-        _thumb.DragStarted += (_, _) => _dragStartWidth = _dragWidth = Track?.ActualWidth;
+        _thumb.DragStarted += (_, _) => _dragStartWidth = _dragWidth = Pane?.ActualWidth;
         _thumb.DragDelta += (_, args) =>
         {
             if (_dragWidth is not { } width) return;
             var clamped = Clamp(width - args.HorizontalChange);
             _dragWidth = clamped;
-            if (Track is { } track) track.Width = new GridLength(clamped);
+            if (Pane is { } pane) pane.Width = clamped;
             _onDragging?.Invoke(clamped);
         };
         _thumb.DragCompleted += (_, args) =>
         {
             if (_dragWidth is not { } width) return;
             var changed = _dragStartWidth is { } initial && Math.Abs(initial - width) >= 1;
+            var startWidth = _dragStartWidth;
             _dragWidth = null;
             _dragStartWidth = null;
+            if (args.Canceled && startWidth is { } restore && Pane is { } pane) pane.Width = restore;
             _onDragging?.Invoke(null);
             if (!args.Canceled && changed) Save(width);
         };
         _thumb.KeyDown += (_, args) =>
         {
-            if (Track is not { } track || args.Key is not (VirtualKey.Left or VirtualKey.Right)) return;
-            var next = Clamp(track.ActualWidth + (args.Key == VirtualKey.Left ? 16 : -16));
+            if (Pane is not { } pane || args.Key is not (VirtualKey.Left or VirtualKey.Right)) return;
+            var next = Clamp(pane.ActualWidth + (args.Key == VirtualKey.Left ? 16 : -16));
             Save(next);
             args.Handled = true;
         };
@@ -103,7 +105,17 @@ internal sealed partial class VaultPaneSplitter : UserControl
         ToolTipService.SetToolTip(_thumb, label);
     }
 
-    private ColumnDefinition? Track => _grid?.ColumnDefinitions is { Count: 3 } columns ? columns[2] : null;
+    private FrameworkElement? Pane
+    {
+        get
+        {
+            if (_grid is null) return null;
+            foreach (var child in _grid.Children)
+                if (child is FrameworkElement element && Grid.GetColumn(element) == 2)
+                    return element;
+            return null;
+        }
+    }
 
     private double Clamp(double width)
     {

@@ -416,6 +416,7 @@ internal sealed class VaultColumnScroll
             private CompositionColorGradientStop? _edgeStop;
             private CompositionMaskBrush? _mask;
             private SpriteVisual? _visual;
+            private CompositionScopedBatch? _activeBatch;
             private bool _wanted;
             private int _generation;
 
@@ -451,8 +452,10 @@ internal sealed class VaultColumnScroll
                 var animation = compositor.CreateColorKeyFrameAnimation();
                 animation.Duration = TimeSpan.FromMilliseconds(140);
                 animation.InsertKeyFrame(1, color);
+                _activeBatch = batch;
                 batch.Completed += (_, _) =>
                 {
+                    if (ReferenceEquals(_activeBatch, batch)) _activeBatch = null;
                     if (!owner._disposed && generation == _generation && !wanted)
                     {
                         Reset();
@@ -498,6 +501,7 @@ internal sealed class VaultColumnScroll
 
             private void ReleaseVisual()
             {
+                _activeBatch = null;
                 if (_visual is null) return;
                 _edgeStop?.StopAnimation("Color");
                 if (owner._overlay is not null) owner._overlay.Children.Remove(_visual);
