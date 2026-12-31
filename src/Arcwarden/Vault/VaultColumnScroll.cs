@@ -246,7 +246,7 @@ internal sealed class VaultColumnScroll
     internal sealed class ViewportBinding : IDisposable
     {
         private readonly Grid _viewport;
-        private readonly RectangleGeometry _clip = new();
+        private RectangleGeometry? _activeClip;
         private readonly TranslateTransform _transform = new();
         private readonly HorizontalEdge _left;
         private readonly HorizontalEdge _right;
@@ -382,16 +382,20 @@ internal sealed class VaultColumnScroll
             if (_clipHost is null) return;
             var width = Math.Max(_viewport.ActualWidth, 0);
             var height = Math.Max(_viewport.ActualHeight, 0);
-            if (width <= 0 || height <= 0)
+            if (_disposed || width <= 0 || height <= 0)
             {
-                if (ReferenceEquals(_clipHost.Clip, _clip)) _clipHost.Clip = null;
+                if (_activeClip is not null && ReferenceEquals(_clipHost.Clip, _activeClip))
+                    _clipHost.Clip = null;
+                _activeClip = null;
                 return;
             }
             var left = _left.IsActive ? FadeWidth : 0;
             var right = _right.IsActive ? FadeWidth : 0;
             var rect = new Rect(left, 0, Math.Max(width - left - right, 0), height);
-            if (_clip.Rect != rect) _clip.Rect = rect;
-            if (!ReferenceEquals(_clipHost.Clip, _clip)) _clipHost.Clip = _clip;
+            if (_activeClip is not null && _activeClip.Rect == rect && ReferenceEquals(_clipHost.Clip, _activeClip))
+                return;
+            _activeClip = new RectangleGeometry { Rect = rect };
+            _clipHost.Clip = _activeClip;
         }
 
         private ContainerVisual Overlay()

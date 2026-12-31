@@ -52,6 +52,14 @@ internal static class Program
         CrashGuard.Install(AppStorage.DirectoryPath);
         if (AppStorage.IsPackaged || !StringComparer.OrdinalIgnoreCase.Equals(AppStorage.DirectoryPath, AppStorage.DefaultDirectory))
             ReactorApp.WindowPersistenceStore = new JsonFileStore(Path.Combine(AppStorage.DirectoryPath, "reactor-windows.json"));
+        ReactorApp.WindowOpened += static (_, window) =>
+        {
+            // Custom WinUI behaviors attach Composition visuals, clips, and event lifetimes
+            // directly to native controls; disable Reactor's cross-unmount control pool so
+            // recycled controls never leak visuals or handlers onto reused slots.
+            window.Host.Reconciler.Pool.Enabled = false;
+            window.Host.Reconciler.Pool.Clear();
+        };
         try
         {
             ReactorApp.Run(_ =>

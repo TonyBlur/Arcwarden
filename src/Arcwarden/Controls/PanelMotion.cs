@@ -199,6 +199,7 @@ internal static class PanelMotion
 
     public static void EnterWhenLoaded(FrameworkElement element, bool horizontal = true)
     {
+        Cancel(element);
         if (element.IsLoaded)
         {
             Play(element, showing: true, horizontal: horizontal);

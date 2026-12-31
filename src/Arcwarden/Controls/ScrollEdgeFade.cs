@@ -36,7 +36,10 @@ internal sealed class ScrollEdgeFade : IDisposable
             if (_fade is not null || !_anchor.IsLoaded) return;
             if (!_sidebar)
             {
-                if (VisualTreeHelper.GetParent(_anchor) is Grid viewport) _fade = new(_anchor, viewport);
+                if (VisualTreeHelper.GetParent(_anchor) is Grid viewport
+                    && viewport.Children.Count == 2
+                    && ReferenceEquals(viewport.Children[1], _anchor))
+                    _fade = new(_anchor, viewport);
                 return;
             }
             for (DependencyObject? parent = _anchor; parent is not null; parent = VisualTreeHelper.GetParent(parent))
@@ -53,7 +56,7 @@ internal sealed class ScrollEdgeFade : IDisposable
     private ScrollViewer? _scroller;
     private FrameworkElement? _host;
     private RectangleGeometry? _originalClip;
-    private readonly RectangleGeometry _clip = new();
+    private RectangleGeometry? _activeClip;
     private ContainerVisual? _overlay;
     private long _extentToken;
     private long _paneOpenToken;
@@ -157,15 +160,22 @@ internal sealed class ScrollEdgeFade : IDisposable
         if (_host is null) return;
         var top = _top.IsActive ? FadeHeight : 0;
         var bottom = _bottom.IsActive ? FadeHeight : 0;
-        if (top == 0 && bottom == 0)
+        if (_disposed || (top == 0 && bottom == 0))
         {
-            if (ReferenceEquals(_host.Clip, _clip)) _host.Clip = _originalClip;
+            if (_activeClip is not null && ReferenceEquals(_host.Clip, _activeClip))
+                _host.Clip = _originalClip;
+            _activeClip = null;
             return;
         }
 
         var rect = new Rect(0, top, Math.Max(_host.ActualWidth, 0), Math.Max(_host.ActualHeight - top - bottom, 0));
-        if (_clip.Rect != rect) _clip.Rect = rect;
-        if (!ReferenceEquals(_host.Clip, _clip)) _host.Clip = _clip;
+        if (_activeClip is not null && _activeClip.Rect == rect && ReferenceEquals(_host.Clip, _activeClip))
+            return;
+
+        // Reassign a fresh RectangleGeometry when clip bounds change so WinUI 3 always
+        // pushes the updated Composition InsetClip instead of keeping a stale narrow width.
+        _activeClip = new RectangleGeometry { Rect = rect };
+        _host.Clip = _activeClip;
     }
 
     private ContainerVisual Overlay()
@@ -200,8 +210,10 @@ internal sealed class ScrollEdgeFade : IDisposable
         UpdateClip();
         if (_overlay is not null)
         {
-            ElementCompositionPreview.SetElementChildVisual(_anchor, null);
+            try { ElementCompositionPreview.SetElementChildVisual(_anchor, null); }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
             _overlay.Dispose();
+            _overlay = null;
         }
     }
 
