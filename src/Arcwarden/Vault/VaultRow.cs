@@ -42,7 +42,8 @@ internal sealed partial class VaultWindow
             .AutomationName(label).IsEnabled(enabled);
 
     private sealed record VaultRowProps(VaultProps Vault, VaultItem Item, bool Selected, bool Editing, bool Checked, bool ShowQuickCopy,
-        bool ShowModifiedColumn, bool ShowCreatedColumn, bool CanAddToAnyCollection, double MiddleViewportWidth, VaultColumnScroll ColumnScroll,
+        bool ShowModifiedColumn, bool ShowCreatedColumn, bool CanAddToAnyCollection, double MiddleViewportWidth, bool CanScrollMiddleColumns,
+        VaultColumnScroll ColumnScroll,
         Action View, Action Edit, Action CloneItem, Action Delete, Action Attachments, Action ChangeOwnership, Action Share, Action<bool, bool> Check,
         Action<VaultMutation> Mutate, Action CopyPassword, Action CopyTotp, Action<string> CopyField, Action<string> CopyItemField);
 
@@ -199,15 +200,20 @@ internal sealed partial class VaultWindow
                 var stripWidth = dateCols.Count * VaultRowDateColumnWidth;
                 var strip = Grid(columns: dateCols.ToArray(), rows: [GridSize.Star()], dateCells.ToArray())
                     .Width(stripWidth).HAlign(HorizontalAlignment.Left).VAlign(VerticalAlignment.Stretch);
-                middleColumns = Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
-                        Border(Border(strip).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch))
-                            .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 0),
-                        Border(null).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0))
-                    .Width(p.MiddleViewportWidth)
-                    .IsVisible(hasDateColumns)
-                    .VAlign(VerticalAlignment.Stretch)
-                    .Set(host => p.ColumnScroll.AttachViewport(host))
-                    .Grid(row: 0, column: 2);
+                middleColumns = p.CanScrollMiddleColumns
+                    ? Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+                            Border(Border(strip).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch))
+                                .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 0),
+                            Border(null).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0))
+                        .Width(p.MiddleViewportWidth)
+                        .IsVisible(hasDateColumns)
+                        .VAlign(VerticalAlignment.Stretch)
+                        .Set(host => p.ColumnScroll.AttachViewport(host))
+                        .Grid(row: 0, column: 2)
+                    : strip.Width(p.MiddleViewportWidth)
+                        .IsVisible(hasDateColumns)
+                        .VAlign(VerticalAlignment.Stretch)
+                        .Grid(row: 0, column: 2);
             }
 
             GridSize[] rowColumns = wantsDateColumns
@@ -310,6 +316,8 @@ internal sealed partial class VaultWindow
     private static readonly object VaultRowActionsTag = new();
     private static readonly SolidColorBrush TransparentHitBrush = new(Microsoft.UI.Colors.Transparent);
     private static readonly Dictionary<(long LocalMinute, string Culture), (string Short, string Full)> DateFormatCache = new();
+
+    private static void ClearDateFormatCache() => DateFormatCache.Clear();
 
     private static (string Short, string Full) FormatCachedDate(UiText text, DateTimeOffset value)
     {

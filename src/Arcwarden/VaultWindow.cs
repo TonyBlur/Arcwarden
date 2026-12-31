@@ -215,7 +215,9 @@ internal sealed partial class VaultWindow : Component
         var availablePage = CanOpenPage(page, unlocked) && (page != VerificationCodes || hasCodes) ? page : Vault;
         var visiblePage = ResolveVaultPage(availablePage, vault, pinnedSharedFolders, out var contentPage);
         var renderSecurityEpoch = _securityEpoch;
+        var trayMenuRef = UseRef<TrayContextMenu?>(null);
         canReleaseView.Current = (visiblePage is Vault or Accounts or Settings or VerificationCodes or PasswordHealth
+            or FolderGroup or SharedFoldersPageRoute or Generator
             || visiblePage.StartsWith("vault:", StringComparison.Ordinal))
             && folderDialog is null && newCollection is null && deleteCollection is null && editCollection is null && collectionAccess is null
             && browserSwitch is null && accountFingerprint is null && passwordChangeSession is null && passkeySession is null
@@ -669,9 +671,11 @@ internal sealed partial class VaultWindow : Component
 
             WebsiteIconCache.Clear();
             AccountAvatar.Clear();
+            ClearDateFormatCache();
+            VaultActionMenu.ReleaseIdleHost((window?.NativeWindow.Content as FrameworkElement)?.XamlRoot);
             deviceLoginNotifications.Current?.Clear();
             _generatorHistory.Clear();
-            if (!closing) TrayMemory.ScheduleBackgroundTrim(aggressive: false);
+            if (!closing) TrayMemory.ScheduleIdleReclaim(force: true);
             if (window?.NativeWindow.Content is FrameworkElement { XamlRoot: { } root })
             {
                 var dialogs = VisualTreeHelper.GetOpenPopupsForXamlRoot(root)
@@ -1546,6 +1550,7 @@ internal sealed partial class VaultWindow : Component
         {
             if (window is null) return;
             _auxWindows.CloseStandbyPaletteWindow();
+            trayMenuRef.Current?.ReleaseIdleWindow();
             var dialogsOpen = window.NativeWindow.Content is FrameworkElement { XamlRoot: { } root }
                 && VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Count != 0;
             if (canReleaseView.Current && retainVaultView.Current?.Invoke() != true && !busyNow.Current &&
@@ -1944,7 +1949,15 @@ internal sealed partial class VaultWindow : Component
                 Notify(t.Format("Shortcuts.AutoDisabledOnConflict", string.Join(sep, disabledNames)), InfoBarSeverity.Warning);
             }
         }, () => openMainFromHotkey.Current(), () => toggleLockFromHotkey.Current(), () => togglePaletteFromHotkey.Current(), () => exitFromHotkey.Current(),
-            trigger => CheckSessionTimeout(trigger), () => CheckSessionTimeout()), window ?? (object)"no-window");
+            trigger => CheckSessionTimeout(trigger), () => CheckSessionTimeout(), () =>
+            {
+                if (_exitRequested) return;
+                WebsiteIconCache.Clear();
+                AccountAvatar.Clear();
+                ClearDateFormatCache();
+                trayMenuRef.Current?.ReleaseIdleWindow();
+                foreach (var active in _sessions.Values) active.ReleaseTrayViewCaches();
+            }), window ?? (object)"no-window");
 
         void SignOutRevokedSession()
         {
@@ -2155,6 +2168,7 @@ internal sealed partial class VaultWindow : Component
         {
             if (window is null) return () => { };
             var trayMenu = new TrayContextMenu();
+            trayMenuRef.Current = trayMenu;
             var dispatcher = window.NativeWindow.DispatcherQueue;
 
             void ShowMenu(object? sender, EventArgs args)
@@ -2196,6 +2210,7 @@ internal sealed partial class VaultWindow : Component
                 null, Timeout.Infinite, executeOnlyOnce: false);
             return () =>
             {
+                trayMenuRef.Current = null;
                 activationWait.Unregister(null);
                 if (tray is not null)
                 {
@@ -2472,7 +2487,7 @@ internal sealed partial class VaultWindow : Component
                 if (_exitRequested || _auxWindows.IsPaletteVisible || _auxWindows.PaletteWindow is null) return;
                 _auxWindows.CloseStandbyPaletteWindow();
                 if (!workspaceReleased.Current)
-                    TrayMemory.ScheduleBackgroundTrim(aggressive: false);
+                    TrayMemory.ScheduleIdleReclaim(force: true);
             }
 
             void OnPaletteVisibilityChanged(bool visible)
@@ -2498,12 +2513,13 @@ internal sealed partial class VaultWindow : Component
                 {
                     WebsiteIconCache.Clear();
                     AccountAvatar.Clear();
+                    ClearDateFormatCache();
                     foreach (var active in _sessions.Values) active.ReleaseTrayViewCaches();
                     if (_auxWindows.PaletteWindow is null) ScheduleTrayReclaim();
                 }
                 else
                 {
-                    TrayMemory.ScheduleIdleReclaim();
+                    TrayMemory.ScheduleIdleReclaim(force: true);
                 }
             }
 
@@ -2530,10 +2546,18 @@ internal sealed partial class VaultWindow : Component
             _sidebarDrag.Clear();
             WebsiteIconCache.Clear();
             AccountAvatar.Clear();
+            ClearDateFormatCache();
+            VaultActionMenu.ReleaseIdleHost((window?.NativeWindow.Content as FrameworkElement)?.XamlRoot);
+            trayMenuRef.Current?.ReleaseIdleWindow();
             foreach (var active in _sessions.Values) active.ReleaseTrayViewCaches();
             ScheduleTrayReclaim();
             return CancelTrayReclaim;
         }, trayViewReleased);
+
+        UseEffect(() =>
+        {
+            if (!trayViewReleased) TrayMemory.ScheduleIdleReclaim();
+        }, visiblePage);
 
         async Task<string?> GenerateQuickPasswordAsync()
         {

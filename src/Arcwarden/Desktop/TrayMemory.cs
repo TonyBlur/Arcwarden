@@ -10,10 +10,13 @@ internal static partial class TrayMemory
     private static CancellationTokenSource? _idleReclaim;
     private static CancellationTokenSource? _backgroundTrim;
 
-    internal static void ScheduleIdleReclaim()
+    internal static void ScheduleIdleReclaim(bool force = false)
     {
-        const long Threshold = 24L * 1024 * 1024;
-        if (GC.GetTotalMemory(forceFullCollection: false) < Threshold) return;
+        const long HeapThreshold = 10L * 1024 * 1024;
+        const long WorkingSetThreshold = 64L * 1024 * 1024;
+        if (!force && GC.GetTotalMemory(forceFullCollection: false) < HeapThreshold
+            && Environment.WorkingSet < WorkingSetThreshold)
+            return;
         CancellationTokenSource next;
         lock (IdleGate)
         {
@@ -27,12 +30,25 @@ internal static partial class TrayMemory
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(2.5), token).ConfigureAwait(false);
-                if (!token.IsCancellationRequested && GC.GetTotalMemory(forceFullCollection: false) >= Threshold)
-                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+                if (token.IsCancellationRequested) return;
+                if (!force && GC.GetTotalMemory(forceFullCollection: false) < HeapThreshold
+                    && Environment.WorkingSet < WorkingSetThreshold)
+                    return;
+                CollectManagedHeap(aggressive: false, token);
             }
             catch (OperationCanceledException) { }
             catch (Exception error) { CrashGuard.Record(error, "TrayMemory.ScheduleIdleReclaim"); }
         });
+    }
+
+    internal static void CancelIdleReclaim()
+    {
+        lock (IdleGate)
+        {
+            _idleReclaim?.Cancel();
+            _idleReclaim?.Dispose();
+            _idleReclaim = null;
+        }
     }
 
     internal static void CancelBackgroundTrim()
@@ -47,6 +63,7 @@ internal static partial class TrayMemory
 
     internal static void ScheduleBackgroundTrim(bool aggressive = false)
     {
+        CancelIdleReclaim();
         CancellationTokenSource next;
         lock (TrimGate)
         {
@@ -59,19 +76,11 @@ internal static partial class TrayMemory
         {
             try
             {
-                var delay = aggressive ? TimeSpan.FromSeconds(3.5) : TimeSpan.FromSeconds(6);
+                var delay = aggressive ? TimeSpan.FromSeconds(3.5) : TimeSpan.FromSeconds(5);
                 await Task.Delay(delay, token).ConfigureAwait(false);
                 if (token.IsCancellationRequested) return;
-                var heapThreshold = aggressive ? 6L * 1024 * 1024 : 8L * 1024 * 1024;
-                if (GC.GetTotalMemory(forceFullCollection: false) >= heapThreshold)
-                {
-                    GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-                    GC.Collect(GC.MaxGeneration,
-                        aggressive ? GCCollectionMode.Aggressive : GCCollectionMode.Optimized,
-                        blocking: aggressive,
-                        compacting: true);
-                }
-                var workingSetThreshold = aggressive ? 24L * 1024 * 1024 : 36L * 1024 * 1024;
+                CollectManagedHeap(aggressive: true, token);
+                var workingSetThreshold = aggressive ? 16L * 1024 * 1024 : 24L * 1024 * 1024;
                 if (!token.IsCancellationRequested && Environment.WorkingSet >= workingSetThreshold)
                     _ = K32EmptyWorkingSet(GetCurrentProcess());
             }
@@ -82,19 +91,44 @@ internal static partial class TrayMemory
 
     internal static async Task ReclaimAsync(CancellationToken cancellation)
     {
+        CancelIdleReclaim();
         CancelBackgroundTrim();
         // Give a quick reopen a chance to reuse the resident pages.
-        try { await Task.Delay(TimeSpan.FromSeconds(4), cancellation).ConfigureAwait(false); }
+        try { await Task.Delay(TimeSpan.FromSeconds(3.5), cancellation).ConfigureAwait(false); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
 
         if (cancellation.IsCancellationRequested) return;
-        if (GC.GetTotalMemory(forceFullCollection: false) >= 6L * 1024 * 1024)
-        {
-            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        }
-        if (!cancellation.IsCancellationRequested && Environment.WorkingSet >= 24L * 1024 * 1024)
+        CollectManagedHeap(aggressive: true, cancellation);
+        if (!cancellation.IsCancellationRequested && Environment.WorkingSet >= 16L * 1024 * 1024)
             _ = K32EmptyWorkingSet(GetCurrentProcess());
+
+        // Second lighter sweep catches deferred WinUI / Composition / push teardowns after initial hide.
+        try { await Task.Delay(TimeSpan.FromSeconds(10), cancellation).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
+
+        if (cancellation.IsCancellationRequested) return;
+        if (GC.GetTotalMemory(forceFullCollection: false) >= 8L * 1024 * 1024
+            || Environment.WorkingSet >= 16L * 1024 * 1024)
+        {
+            CollectManagedHeap(aggressive: true, cancellation);
+            if (!cancellation.IsCancellationRequested && Environment.WorkingSet >= 12L * 1024 * 1024)
+                _ = K32EmptyWorkingSet(GetCurrentProcess());
+        }
+    }
+
+    private static void CollectManagedHeap(bool aggressive, CancellationToken cancellation)
+    {
+        if (cancellation.IsCancellationRequested) return;
+        var mode = aggressive ? GCCollectionMode.Aggressive : GCCollectionMode.Forced;
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, mode, blocking: true, compacting: true);
+        if (cancellation.IsCancellationRequested) return;
+        // WinUI 3 / CsWinRT wrappers release native C++ XAML subtrees via finalizers;
+        // draining finalizers followed by a second pass reclaims both wrappers and native trees cleanly.
+        GC.WaitForPendingFinalizers();
+        if (cancellation.IsCancellationRequested) return;
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, mode, blocking: true, compacting: true);
     }
 
     [LibraryImport("kernel32.dll")]

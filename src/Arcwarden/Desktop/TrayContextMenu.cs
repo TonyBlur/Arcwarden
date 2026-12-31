@@ -110,6 +110,7 @@ internal sealed partial class TrayContextMenu : IDisposable
     private MouseHook? _mouseHook;
     private MenuState _state;
     private DispatcherQueueTimer? _motionTimer;
+    private DispatcherQueueTimer? _idleReleaseTimer;
     private RectInt32 _targetBounds;
     private double _scale = 1;
     private bool _opensUpward = true;
@@ -300,6 +301,7 @@ internal sealed partial class TrayContextMenu : IDisposable
         Action? openCommandPalette = null, bool touchInput = false)
     {
         if (_state == MenuState.Showing) return;
+        CancelIdleRelease();
         if (_state == MenuState.Closing) StopMotion();
         _touchMode = touchInput;
         _openedAtTick = Stopwatch.GetTimestamp();
@@ -480,6 +482,7 @@ internal sealed partial class TrayContextMenu : IDisposable
             catch (Exception error) when (error is InvalidOperationException or COMException) { }
             _window.Content = null;
             SetWindowAlpha(255);
+            ScheduleIdleRelease();
             return;
         }
         if (_state == MenuState.Closing) return;
@@ -487,15 +490,64 @@ internal sealed partial class TrayContextMenu : IDisposable
         StartMotion(opening: false);
     }
 
-    public void Dispose()
+    public void ReleaseIdleWindow()
     {
-        DetachTrayMonitor();
-        Dismiss(immediate: true);
+        if (_state != MenuState.Hidden || _window is null) return;
+        ReleaseWindow();
+    }
+
+    private void ScheduleIdleRelease()
+    {
+        CancelIdleRelease();
+        if (_window is not { } window) return;
+        var timer = window.DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromSeconds(12);
+        timer.IsRepeating = false;
+        timer.Tick += (sender, _) =>
+        {
+            if (ReferenceEquals(_idleReleaseTimer, sender))
+                _idleReleaseTimer = null;
+            if (_state == MenuState.Hidden)
+            {
+                ReleaseWindow();
+                TrayMemory.ScheduleIdleReclaim(force: true);
+            }
+        };
+        _idleReleaseTimer = timer;
+        timer.Start();
+    }
+
+    private void CancelIdleRelease()
+    {
+        if (_idleReleaseTimer is not { } timer) return;
+        _idleReleaseTimer = null;
+        timer.Stop();
+    }
+
+    private void ReleaseWindow()
+    {
+        CancelIdleRelease();
+        StopMotion();
+        UnhookOutsideClicks();
         DetachMenuSubclass();
         var window = _window;
         _window = null;
         _handle = 0;
-        window?.Close();
+        _material = null;
+        if (window is null) return;
+        try { window.Content = null; }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+        try { window.SystemBackdrop = null; }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+        try { window.Close(); }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+    }
+
+    public void Dispose()
+    {
+        DetachTrayMonitor();
+        Dismiss(immediate: true);
+        ReleaseWindow();
     }
 
     private void SetNoActivateStyle(bool noActivate)
@@ -860,6 +912,7 @@ internal sealed partial class TrayContextMenu : IDisposable
                     catch (Exception error) when (error is InvalidOperationException or COMException) { }
                     _window.Content = null;
                     SetWindowAlpha(255);
+                    ScheduleIdleRelease();
                 }
             }
         };

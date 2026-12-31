@@ -19,29 +19,49 @@ internal sealed partial class WebsiteIconView : Grid
         Width = Height = size;
         IsHitTestVisible = false;
 
-        var glyph = WindowsIcons.Create(AppIcons.Globe);
-        glyph.HorizontalAlignment = HorizontalAlignment.Center;
-        var fallback = new Border { Child = glyph, CornerRadius = new CornerRadius(UiStyle.Radius), Style = FallbackStyle.Value };
+        var cached = WebsiteIconCache.Get(uri);
+        var loaded = cached is { PixelWidth: > 0, PixelHeight: > 0 };
+        Border? fallback = null;
+        if (!loaded)
+        {
+            var glyph = WindowsIcons.Create(AppIcons.Globe);
+            glyph.HorizontalAlignment = HorizontalAlignment.Center;
+            fallback = new Border { Child = glyph, CornerRadius = new CornerRadius(UiStyle.Radius), Style = FallbackStyle.Value };
+            Children.Add(fallback);
+        }
+
         var image = new Image
         {
             Width = imageSize, Height = imageSize,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Source = cached,
         };
-        Children.Add(fallback);
         Children.Add(image);
+
+        void UpdateFallback()
+        {
+            if (fallback is null) return;
+            fallback.Visibility = image.Source is BitmapImage { PixelWidth: > 0, PixelHeight: > 0 }
+                ? Visibility.Collapsed : Visibility.Visible;
+        }
+
         image.ImageOpened += (_, _) => UpdateFallback();
         image.ImageFailed += (_, _) => UpdateFallback();
-        image.Source = WebsiteIconCache.Get(uri);
-        UpdateFallback();
-
-        void UpdateFallback() => fallback.Visibility = image.Source is BitmapImage { PixelWidth: > 0, PixelHeight: > 0 }
-            ? Visibility.Collapsed : Visibility.Visible;
+        Loaded += (_, _) =>
+        {
+            if (image.Source is null)
+            {
+                image.Source = WebsiteIconCache.Get(uri);
+                UpdateFallback();
+            }
+        };
+        Unloaded += (_, _) => image.Source = null;
     }
 }
 
 internal sealed class WebsiteIconCache
 {
-    private const int Capacity = 128;
+    private const int Capacity = 64;
     // The detail pane is the largest consumer. Smaller views scale this same decoded image.
     private const int SharedDecodeWidth = 36;
     private const double FailureRetryMilliseconds = 30_000;

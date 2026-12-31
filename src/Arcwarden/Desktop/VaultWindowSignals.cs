@@ -12,7 +12,8 @@ internal sealed partial class VaultWindow
 
     private Action BindWindowSignals(Window window, Action refresh, Action captureFailed,
         Action<bool, bool, bool, bool> shortcutConflicts,
-        Action openMainWindow, Action lockVault, Action openCommandPalette, Action exitApp, Action<int> onDeviceTimeout, Action checkTimeout)
+        Action openMainWindow, Action lockVault, Action openCommandPalette, Action exitApp,
+        Action<int> onDeviceTimeout, Action checkTimeout, Action onEnterBackground)
     {
         var signals = new WindowSignals(window);
         _signals = signals;
@@ -32,7 +33,7 @@ internal sealed partial class VaultWindow
         signals.ExitAppPressed += exitApp;
         signals.DeviceTimeout += onDeviceTimeout;
         signals.Resumed += Resume;
-        var efficiency = new WindowEfficiencyMode(window, _activity, SystemIdleLimit);
+        var efficiency = new WindowEfficiencyMode(window, _activity, SystemIdleLimit, onEnterBackground);
         _windowEfficiency = efficiency;
         return () =>
         {

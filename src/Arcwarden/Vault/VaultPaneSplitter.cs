@@ -24,6 +24,8 @@ internal sealed partial class VaultPaneSplitter : UserControl
         </ControlTemplate>
         """));
 
+    [ThreadStatic]
+    private static InputSystemCursor? _sharedResizeCursor;
     private Grid? _grid;
     private readonly Thumb _thumb = new()
     {
@@ -48,7 +50,7 @@ internal sealed partial class VaultPaneSplitter : UserControl
 
     public VaultPaneSplitter()
     {
-        ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
+        ProtectedCursor = _sharedResizeCursor ??= InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
         Content = _thumb;
         Loaded += (_, _) =>
         {

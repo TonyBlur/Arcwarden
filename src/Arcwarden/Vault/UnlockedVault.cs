@@ -760,7 +760,7 @@ internal sealed partial class VaultWindow
                     (item, _) => item is null ? Border(null).Height(BatchBarHeight + 2 * BatchBarBottomInset).IsHitTestVisible(false).AccessibilityHidden()
                         : new ComponentElement(typeof(VaultRow), new VaultRowProps(Props, item,
                         item.Id == selectedId, draft is not null, marked.Contains(item.Id), quickCopyVisible,
-                        showModifiedColumn, showCreatedColumn, canAddToAnyCollection, middleViewportWidth, columnScroll, () => OpenItemDefault(item),
+                        showModifiedColumn, showCreatedColumn, canAddToAnyCollection, middleViewportWidth, canScrollMiddleColumns, columnScroll, () => OpenItemDefault(item),
                         () => { if (Props.OpenItemsInNewWindow) Props.PopOutItem(item.Id, true); else OpenEditor(item); },
                         () => OpenEditor(item, clone: true), () => Delete([item]),
                         () => Attachments(item), () => ChangeOwnership([item]), () => Share(item),
@@ -864,15 +864,20 @@ internal sealed partial class VaultWindow
                 }
                 var strip = Grid(columns: dateCols.ToArray(), rows: [GridSize.Star()], dateHeaderCells.ToArray())
                     .Width(middleContentWidth).HAlign(HorizontalAlignment.Left).VAlign(VerticalAlignment.Stretch);
-                middleHeader = Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
-                        Border(Border(strip).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch))
-                            .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 0),
-                        Border(null).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0))
-                    .Width(middleViewportWidth)
-                    .IsVisible(hasDateColumns)
-                    .VAlign(VerticalAlignment.Stretch)
-                    .Set(host => columnScroll.AttachViewport(host))
-                    .Grid(row: 0, column: 2);
+                middleHeader = canScrollMiddleColumns
+                    ? Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+                            Border(Border(strip).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch))
+                                .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 0),
+                            Border(null).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0))
+                        .Width(middleViewportWidth)
+                        .IsVisible(hasDateColumns)
+                        .VAlign(VerticalAlignment.Stretch)
+                        .Set(host => columnScroll.AttachViewport(host))
+                        .Grid(row: 0, column: 2)
+                    : strip.Width(middleViewportWidth)
+                        .IsVisible(hasDateColumns)
+                        .VAlign(VerticalAlignment.Stretch)
+                        .Grid(row: 0, column: 2);
             }
 
             GridSize[] headerColumns = wantsDateColumns
@@ -1006,6 +1011,7 @@ internal sealed partial class VaultWindow
                     InvalidateListLayout(listPaneRef.Current);
                     if (!splitPane && !paneOnly)
                     {
+                        TrayMemory.ScheduleIdleReclaim();
                         grid.DispatcherQueue?.TryEnqueue(() =>
                         {
                             if (!active.Current || !grid.IsLoaded || lastSplitPane.Current || lastPaneOnly.Current) return;

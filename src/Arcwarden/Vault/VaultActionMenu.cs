@@ -81,6 +81,7 @@ internal sealed partial class VaultWindow
     private sealed class VaultActionMenu
     {
         private static readonly ConditionalWeakTable<Button, VaultActionMenu> Menus = new();
+        private static readonly ConditionalWeakTable<XamlRoot, MenuHost> Hosts = new();
 
         private static readonly Lazy<Style> PresenterStyle = new(() => (Style)XamlReader.Load("""
             <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -129,30 +130,101 @@ internal sealed partial class VaultWindow
                 <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
             </Style>
             """));
-        private readonly Flyout _menu;
-        private readonly StackPanel _content = new() { Spacing = 2, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
+
+        private sealed class MenuHost
+        {
+            public readonly StackPanel Content = new() { Spacing = 2, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
+            public readonly Flyout Flyout;
+            public VaultActionMenu? ActiveOwner;
+            public Button? ActiveButton;
+
+            public MenuHost()
+            {
+                var scroller = new ScrollViewer
+                {
+                    Content = Content,
+                    MaxHeight = 460,
+                    HorizontalScrollMode = ScrollMode.Disabled,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                };
+                Flyout = new Flyout
+                {
+                    Placement = FlyoutPlacementMode.BottomEdgeAlignedRight,
+                    ShouldConstrainToRootBounds = true,
+                    ShowMode = FlyoutShowMode.Standard,
+                    FlyoutPresenterStyle = PresenterStyle.Value,
+                    Content = scroller,
+                };
+                FlyoutMotion.Attach(Flyout);
+                Flyout.Opening += (_, _) =>
+                {
+                    if (ActiveOwner is { } owner && ActiveButton is { } anchor)
+                    {
+                        owner._lastInvokedIndex = -1;
+                        owner.Populate(Flyout, Content, anchor, focusIndex: -1);
+                    }
+                };
+                Flyout.Opened += (_, _) =>
+                {
+                    if (ActiveOwner is { } owner && !owner.IsTouchActive()
+                        && Content.Children.OfType<Button>().FirstOrDefault() is { } first)
+                        first.Focus(FocusState.Programmatic);
+                };
+                Flyout.Closed += (_, _) =>
+                {
+                    if (ActiveOwner is { } owner)
+                    {
+                        owner._lastInvokedIndex = -1;
+                        owner._lastTouchPressTick = 0;
+                    }
+                    ActiveOwner = null;
+                    ActiveButton = null;
+                    Content.Children.Clear();
+                };
+            }
+        }
+
+        private readonly Button _button;
         private IReadOnlyList<VaultAction> _actions = [];
-        private Flyout? _contextMenu;
         private int _lastInvokedIndex = -1;
         private long _lastTouchPressTick;
 
         private bool IsTouchActive() =>
             _lastTouchPressTick != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(_lastTouchPressTick).TotalMilliseconds < 800;
 
+        public static void ReleaseIdleHost(XamlRoot? root)
+        {
+            if (root is null || !Hosts.TryGetValue(root, out var host)) return;
+            if (host.Flyout.IsOpen) FlyoutMotion.HideImmediate(host.Flyout);
+            host.Content.Children.Clear();
+            host.ActiveOwner = null;
+            host.ActiveButton = null;
+            Hosts.Remove(root);
+        }
+
         public static void Bind(Button button, IReadOnlyList<VaultAction> actions)
         {
             var menu = Menus.GetValue(button, static target => new VaultActionMenu(target));
             menu._actions = actions;
-            if (!ReferenceEquals(button.Flyout, menu._menu)) button.Flyout = menu._menu;
-            if (menu._menu.IsOpen) menu.Populate(menu._menu, menu._content, button, menu._lastInvokedIndex);
+            if (button.XamlRoot is { } root && Hosts.TryGetValue(root, out var host)
+                && host.Flyout.IsOpen && ReferenceEquals(host.ActiveOwner, menu))
+            {
+                menu.Populate(host.Flyout, host.Content, button, menu._lastInvokedIndex);
+            }
         }
 
         public static bool ShowContext(Button button, UIElement target, Windows.Foundation.Point position, bool touchInput = false)
         {
-            if (!Menus.TryGetValue(button, out var binding)) return false;
+            if (!Menus.TryGetValue(button, out var binding) || binding._actions.Count == 0) return false;
+            var root = target.XamlRoot ?? button.XamlRoot;
+            if (root is null) return false;
             binding._lastTouchPressTick = touchInput ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-            var context = binding._contextMenu ??= binding.CreateMenu(button);
-            context.ShowAt(target, new FlyoutShowOptions
+            var host = Hosts.GetValue(root, static _ => new MenuHost());
+            if (host.Flyout.IsOpen) FlyoutMotion.HideImmediate(host.Flyout);
+            host.ActiveOwner = binding;
+            host.ActiveButton = button;
+            host.Flyout.ShowAt(target, new FlyoutShowOptions
             {
                 Position = position,
                 Placement = FlyoutPlacementMode.Bottom,
@@ -162,6 +234,7 @@ internal sealed partial class VaultWindow
 
         private VaultActionMenu(Button button)
         {
+            _button = button;
             button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
                 _lastTouchPressTick = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch
                     ? System.Diagnostics.Stopwatch.GetTimestamp() : 0), handledEventsToo: true);
@@ -176,54 +249,37 @@ internal sealed partial class VaultWindow
                     _lastTouchPressTick = 0;
             }), handledEventsToo: true);
             button.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => _lastTouchPressTick = 0), handledEventsToo: true);
-            _menu = CreateMenu(button, _content);
+            button.Click += OnTriggerClick;
             button.Unloaded += (_, _) =>
             {
-                FlyoutMotion.HideImmediate(_menu);
-                if (_contextMenu is { } context) FlyoutMotion.HideImmediate(context);
-                _content.Children.Clear();
+                if (_button.XamlRoot is { } root && Hosts.TryGetValue(root, out var host)
+                    && ReferenceEquals(host.ActiveOwner, this))
+                {
+                    FlyoutMotion.HideImmediate(host.Flyout);
+                    host.Content.Children.Clear();
+                    host.ActiveOwner = null;
+                    host.ActiveButton = null;
+                }
                 _actions = [];
                 _lastInvokedIndex = -1;
                 _lastTouchPressTick = 0;
             };
         }
 
-        private Flyout CreateMenu(Button button, StackPanel? existingContent = null)
+        private void OnTriggerClick(object sender, RoutedEventArgs args)
         {
-            var content = existingContent ?? new StackPanel { Spacing = 2, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
-            var scroller = new ScrollViewer
+            if (_actions.Count == 0 || _button.XamlRoot is not { } root) return;
+            var host = Hosts.GetValue(root, static _ => new MenuHost());
+            if (host.Flyout.IsOpen && ReferenceEquals(host.ActiveOwner, this))
             {
-                Content = content,
-                MaxHeight = 460,
-                HorizontalScrollMode = ScrollMode.Disabled,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            };
-            var menu = new Flyout
-            {
-                Placement = FlyoutPlacementMode.BottomEdgeAlignedRight,
-                ShouldConstrainToRootBounds = true,
-                ShowMode = FlyoutShowMode.Standard,
-                FlyoutPresenterStyle = PresenterStyle.Value,
-                Content = scroller,
-            };
-            FlyoutMotion.Attach(menu);
-            menu.Opening += (_, _) =>
-            {
-                _lastInvokedIndex = -1;
-                Populate(menu, content, button, focusIndex: -1);
-            };
-            menu.Closed += (_, _) =>
-            {
-                _lastInvokedIndex = -1;
-                _lastTouchPressTick = 0;
-            };
-            menu.Opened += (_, _) =>
-            {
-                if (!IsTouchActive() && content.Children.OfType<Button>().FirstOrDefault() is { } first)
-                    first.Focus(FocusState.Programmatic);
-            };
-            return menu;
+                host.Flyout.Hide();
+                return;
+            }
+            if (host.Flyout.IsOpen) FlyoutMotion.HideImmediate(host.Flyout);
+            host.ActiveOwner = this;
+            host.ActiveButton = _button;
+            host.Flyout.Placement = FlyoutPlacementMode.BottomEdgeAlignedRight;
+            host.Flyout.ShowAt(_button);
         }
 
         private void Populate(Flyout menu, StackPanel content, Button button, int focusIndex = -1)

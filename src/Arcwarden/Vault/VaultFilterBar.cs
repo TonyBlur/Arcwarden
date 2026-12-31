@@ -347,11 +347,12 @@ internal sealed partial class VaultWindow
             public Action? Clear;
         }
 
-        private readonly StackPanel _content = new() { Spacing = 4, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
+        private readonly Button _button;
+        private StackPanel? _content;
         private readonly HashSet<string> _expandedBranches = new(StringComparer.Ordinal);
         private readonly Dictionary<string, NodeView> _nodeViews = new(StringComparer.Ordinal);
         private readonly Dictionary<string, SectionView> _sectionViews = new(StringComparer.Ordinal);
-        private readonly Flyout _flyout;
+        private Flyout? _flyout;
         private FilterSection[] _sections = [];
         private string _structureKey = "";
         private string _selectedStatus = "";
@@ -369,29 +370,12 @@ internal sealed partial class VaultWindow
             binding._selectedStatus = selectedStatus;
             binding._unselectedStatus = unselectedStatus;
             binding._clearLabel = clearLabel;
-            if (!ReferenceEquals(button.Flyout, binding._flyout)) button.Flyout = binding._flyout;
-            if (binding._flyout.IsOpen) binding.SyncOpenContent();
+            if (binding._flyout is { IsOpen: true }) binding.SyncOpenContent();
         }
 
         private VaultFolderFilterFlyout(Button button)
         {
-            var scroller = new ScrollViewer
-            {
-                Content = _content,
-                MaxHeight = 420,
-                HorizontalScrollMode = ScrollMode.Disabled,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            };
-            _flyout = new Flyout
-            {
-                Placement = FlyoutPlacementMode.BottomEdgeAlignedRight,
-                ShowMode = FlyoutShowMode.Standard,
-                ShouldConstrainToRootBounds = true,
-                FlyoutPresenterStyle = PresenterStyle.Value,
-                Content = scroller,
-            };
-            FlyoutMotion.Attach(_flyout);
+            _button = button;
             button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
                 _lastTouchPressTick = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch
                     ? Stopwatch.GetTimestamp() : 0), handledEventsToo: true);
@@ -406,27 +390,72 @@ internal sealed partial class VaultWindow
                     _lastTouchPressTick = 0;
             }), handledEventsToo: true);
             button.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => _lastTouchPressTick = 0), handledEventsToo: true);
-            _flyout.Opening += (_, _) =>
-            {
-                EnsureSelectedBranchesExpanded();
-                Populate();
-            };
-            _flyout.Closed += (_, _) =>
-            {
-                StopAllBranchAnimations();
-                _lastTouchPressTick = 0;
-            };
+            button.Click += OnTriggerClick;
             button.Unloaded += (_, _) =>
             {
                 StopAllBranchAnimations();
-                FlyoutMotion.HideImmediate(_flyout);
-                _content.Children.Clear();
+                if (_flyout is { } flyout) FlyoutMotion.HideImmediate(flyout);
+                _content?.Children.Clear();
                 _nodeViews.Clear();
                 _sectionViews.Clear();
                 _expandedBranches.Clear();
                 _sections = [];
                 _structureKey = "";
+                _flyout = null;
+                _content = null;
             };
+        }
+
+        private void OnTriggerClick(object sender, RoutedEventArgs args)
+        {
+            if (_sections.Length == 0 || _button.XamlRoot is null) return;
+            var flyout = EnsureFlyout();
+            if (flyout.IsOpen)
+            {
+                flyout.Hide();
+                return;
+            }
+            flyout.ShowAt(_button);
+        }
+
+        private Flyout EnsureFlyout()
+        {
+            if (_flyout is not null) return _flyout;
+            var content = new StackPanel { Spacing = 4, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
+            _content = content;
+            var scroller = new ScrollViewer
+            {
+                Content = content,
+                MaxHeight = 420,
+                HorizontalScrollMode = ScrollMode.Disabled,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            };
+            var flyout = new Flyout
+            {
+                Placement = FlyoutPlacementMode.BottomEdgeAlignedRight,
+                ShowMode = FlyoutShowMode.Standard,
+                ShouldConstrainToRootBounds = true,
+                FlyoutPresenterStyle = PresenterStyle.Value,
+                Content = scroller,
+            };
+            FlyoutMotion.Attach(flyout);
+            flyout.Opening += (_, _) =>
+            {
+                EnsureSelectedBranchesExpanded();
+                Populate();
+            };
+            flyout.Closed += (_, _) =>
+            {
+                StopAllBranchAnimations();
+                _content?.Children.Clear();
+                _nodeViews.Clear();
+                _sectionViews.Clear();
+                _structureKey = "";
+                _lastTouchPressTick = 0;
+            };
+            _flyout = flyout;
+            return flyout;
         }
 
         private void StopAllBranchAnimations()
@@ -556,7 +585,7 @@ internal sealed partial class VaultWindow
             var fromOpacity = host.Visibility == Visibility.Visible ? host.Opacity : 0.0;
 
             host.Visibility = Visibility.Visible;
-            var measureWidth = host.ActualWidth > 1 ? host.ActualWidth : Math.Max(180, _content.ActualWidth);
+            var measureWidth = host.ActualWidth > 1 ? host.ActualWidth : Math.Max(180, _content?.ActualWidth ?? 0);
             panel.Measure(new Size(measureWidth, double.PositiveInfinity));
             var fullHeight = Math.Max(panel.DesiredSize.Height + host.Padding.Top + host.Padding.Bottom, 0);
             var endHeight = expand ? fullHeight : 0.0;
@@ -635,8 +664,9 @@ internal sealed partial class VaultWindow
 
         private void Populate()
         {
+            if (_content is not { } content) return;
             StopAllBranchAnimations();
-            _content.Children.Clear();
+            content.Children.Clear();
             _nodeViews.Clear();
             _sectionViews.Clear();
             _structureKey = ComputeStructureKey(_sections);
@@ -812,7 +842,7 @@ internal sealed partial class VaultWindow
                 {
                     var divider = new Border { Height = 1, Margin = new Thickness(6, 4, 6, 4), IsHitTestVisible = false };
                     if (dividerBrush is not null) divider.Background = dividerBrush;
-                    _content.Children.Add(divider);
+                    content.Children.Add(divider);
                 }
 
                 var headerRow = new Microsoft.UI.Xaml.Controls.Grid
@@ -867,11 +897,11 @@ internal sealed partial class VaultWindow
                 Microsoft.UI.Xaml.Controls.Grid.SetColumn(clearBtn, 1);
                 headerRow.Children.Add(clearBtn);
 
-                _content.Children.Add(headerRow);
+                content.Children.Add(headerRow);
 
                 var treePanel = new StackPanel { Spacing = 2 };
                 PopulateTree(treePanel, section.Items, depth: 0, reserveChevronColumn: HasAnyHierarchy(section.Items));
-                _content.Children.Add(treePanel);
+                content.Children.Add(treePanel);
             }
         }
     }

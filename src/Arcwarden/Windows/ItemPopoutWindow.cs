@@ -85,9 +85,6 @@ internal sealed partial class VaultWindow
             _itemWindows.Add(window);
             window.Closed += (_, _) =>
             {
-                try { window.NativeWindow.SystemBackdrop = null; }
-                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
-                    or System.Runtime.InteropServices.COMException) { }
                 _itemWindows.Remove(window);
                 if (!HasOpenWindows)
                 {
@@ -104,9 +101,6 @@ internal sealed partial class VaultWindow
             _paletteAllowDestroy = false;
             window.Closed += (_, _) =>
             {
-                try { window.NativeWindow.SystemBackdrop = null; }
-                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
-                    or System.Runtime.InteropServices.COMException) { }
                 var wasTracked = ReferenceEquals(_paletteWindow, window);
                 if (wasTracked)
                 {
