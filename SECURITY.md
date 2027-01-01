@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Security fixes are released on the latest `0.x` preview (and future `1.x` releases) from the `main` branch. Please upgrade to the latest release before reporting an issue.
+Security fixes are released on the latest `1.x` stable release (and active release candidates / pre-releases) from the `main` branch. Please upgrade to the latest release before reporting an issue.
 
 | Version | Supported |
 | --- | --- |

@@ -26,7 +26,7 @@ Arcwarden is licensed under the [MIT License](LICENSE). It incorporates or depen
 ### Microsoft Fluent UI System Icons (`src/Arcwarden/Assets/Fonts/FluentSystemIcons-Regular.ttf`)
 - **Author:** Microsoft Corporation
 - **Source:** <https://github.com/microsoft/fluentui-system-icons> (`fonts/FluentSystemIcons-Regular.ttf`)
-- **License:** MIT License (<https://github.com/microsoft/fluentui-system-icons/blob/main/LICENSE>)
+- **License:** MIT License ([licenses/fluentui-system-icons.txt](licenses/fluentui-system-icons.txt))
 - **Changes:** Subsetted via `scripts/Build-FluentIconsFont.py` to retain only the icons used by Arcwarden.
 
 ## Trademarks & Independence

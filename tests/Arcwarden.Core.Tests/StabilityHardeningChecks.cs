@@ -184,6 +184,29 @@ internal static class StabilityHardeningChecks
         var viaHttp = await GitHubUpdateChecker.CheckAsync("0.40.0", CancellationToken.None, okHandler);
         Check(viaHttp.Status == UpdateCheckStatus.UpdateAvailable && viaHttp.LatestVersion == "0.41.0",
             "Expected UpdateAvailable via HTTP handler.");
+        Check(okHandler.LastRequestUri?.AbsoluteUri.EndsWith("/releases?per_page=30", StringComparison.Ordinal) == true,
+            $"Preview channel should query /releases?per_page=30, got {okHandler.LastRequestUri}");
+
+        // Stable 1.x channel queries /releases/latest directly so intervening prereleases never hide stable updates.
+        const string latestObjectPayload = """
+        { "tag_name": "v1.0.1", "draft": false, "prerelease": false, "html_url": "https://github.com/TonyBlur/Arcwarden/releases/tag/v1.0.1" }
+        """;
+        using var stableLatestHandler = new StubHttpHandler(HttpStatusCode.OK, latestObjectPayload);
+        var stableViaLatest = await GitHubUpdateChecker.CheckAsync("1.0.0", CancellationToken.None, stableLatestHandler);
+        Check(stableLatestHandler.LastRequestUri?.AbsoluteUri.EndsWith("/releases/latest", StringComparison.Ordinal) == true,
+            $"Stable channel should query /releases/latest, got {stableLatestHandler.LastRequestUri}");
+        Check(stableViaLatest.Status == UpdateCheckStatus.UpdateAvailable && stableViaLatest.LatestVersion == "1.0.1" && !stableViaLatest.IsPrerelease,
+            $"Stable channel should detect 1.0.1 from /releases/latest, got {stableViaLatest.Status}/{stableViaLatest.LatestVersion}");
+
+        using var stableSameHandler = new StubHttpHandler(HttpStatusCode.OK, latestObjectPayload);
+        var stableSame = await GitHubUpdateChecker.CheckAsync("1.0.1", CancellationToken.None, stableSameHandler);
+        Check(stableSame.Status == UpdateCheckStatus.UpToDate && stableSame.LatestVersion == "1.0.1",
+            "Stable 1.0.1 matching /releases/latest should be UpToDate.");
+
+        using var stableNotFoundHandler = new StubHttpHandler(HttpStatusCode.NotFound, "{}");
+        var stableNotFound = await GitHubUpdateChecker.CheckAsync("1.0.0", CancellationToken.None, stableNotFoundHandler);
+        Check(stableNotFound.Status == UpdateCheckStatus.UpToDate && stableNotFound.LatestVersion == "1.0.0",
+            "Stable channel should treat HTTP 404 from /releases/latest as UpToDate.");
     }
 
     private static void Check(bool condition, string message)
@@ -193,8 +216,11 @@ internal static class StabilityHardeningChecks
 
     private sealed class StubHttpHandler(HttpStatusCode status, string body) : HttpMessageHandler
     {
+        public Uri? LastRequestUri { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            LastRequestUri = request.RequestUri;
             var response = new HttpResponseMessage(status)
             {
                 Content = new StringContent(body, Encoding.UTF8, "application/json"),

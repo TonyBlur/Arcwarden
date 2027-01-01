@@ -11,7 +11,8 @@ public sealed record UpdateCheckResult(UpdateCheckStatus Status, string? LatestV
 public static class GitHubUpdateChecker
 {
     private const int MaxResponseBytes = 256 * 1024;
-    private static readonly Uri ReleasesEndpoint = new("https://api.github.com/repos/TonyBlur/Arcwarden/releases?per_page=10");
+    private static readonly Uri LatestReleaseEndpoint = new("https://api.github.com/repos/TonyBlur/Arcwarden/releases/latest");
+    private static readonly Uri ReleasesEndpoint = new("https://api.github.com/repos/TonyBlur/Arcwarden/releases?per_page=30");
     private const string ExpectedReleasePrefix = "https://github.com/TonyBlur/Arcwarden/releases/tag/";
     private static readonly HttpClient SharedHttp = new(new SocketsHttpHandler
     {
@@ -30,12 +31,15 @@ public static class GitHubUpdateChecker
         if (!TryParseSemVer(currentVersion, out var current))
             return new(UpdateCheckStatus.Failed);
 
+        var allowPrereleases = AllowsPrereleases(current);
+        var endpoint = allowPrereleases ? ReleasesEndpoint : LatestReleaseEndpoint;
+
         using var customClient = handler is null ? null : new HttpClient(handler, disposeHandler: false)
         {
             Timeout = TimeSpan.FromSeconds(10),
         };
         var client = customClient ?? SharedHttp;
-        using var request = new HttpRequestMessage(HttpMethod.Get, ReleasesEndpoint);
+        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
         request.Headers.UserAgent.ParseAdd($"Arcwarden/{currentVersion}");
@@ -44,6 +48,8 @@ public static class GitHubUpdateChecker
         {
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation)
                 .ConfigureAwait(false);
+            if (!allowPrereleases && response.StatusCode == System.Net.HttpStatusCode.NotFound)
+                return new(UpdateCheckStatus.UpToDate, FormatSemVer(current));
             if (!response.IsSuccessStatusCode) return new(UpdateCheckStatus.Failed);
             if (response.Content.Headers.ContentLength > MaxResponseBytes) return new(UpdateCheckStatus.Failed);
 
@@ -64,45 +70,31 @@ public static class GitHubUpdateChecker
             ? EvaluateReleasesJson(json, current)
             : new(UpdateCheckStatus.Failed);
 
+    private static bool AllowsPrereleases(SemVer current) => current.Major == 0 || current.IsPrerelease;
+
     private static UpdateCheckResult EvaluateReleasesJson(ReadOnlyMemory<byte> json, SemVer current)
     {
         try
         {
             using var document = JsonDocument.Parse(json);
-            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            var root = document.RootElement;
+            if (root.ValueKind is not (JsonValueKind.Array or JsonValueKind.Object))
                 return new(UpdateCheckStatus.Failed);
 
-            var allowPrereleases = current.Major == 0 || current.IsPrerelease;
+            var allowPrereleases = AllowsPrereleases(current);
             SemVer? bestVersion = null;
             string? bestLabel = null;
             Uri? bestUrl = null;
             var bestPrerelease = false;
 
-            foreach (var item in document.RootElement.EnumerateArray())
+            if (root.ValueKind == JsonValueKind.Object)
             {
-                if (item.ValueKind != JsonValueKind.Object) continue;
-                if (item.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
-                var isPrerelease = item.TryGetProperty("prerelease", out var pre) && pre.ValueKind == JsonValueKind.True;
-
-                var tag = item.TryGetProperty("tag_name", out var tagEl) && tagEl.ValueKind == JsonValueKind.String
-                    ? tagEl.GetString() : null;
-                var htmlUrl = item.TryGetProperty("html_url", out var urlEl) && urlEl.ValueKind == JsonValueKind.String
-                    ? urlEl.GetString() : null;
-                if (!TryParseTag(tag, out var parsed, out var normalized)) continue;
-                if ((isPrerelease || parsed.IsPrerelease) && !allowPrereleases) continue;
-                if (string.IsNullOrWhiteSpace(htmlUrl)
-                    || !htmlUrl.StartsWith(ExpectedReleasePrefix, StringComparison.OrdinalIgnoreCase)
-                    || !Uri.TryCreate(htmlUrl, UriKind.Absolute, out var uri)
-                    || uri.Scheme != Uri.UriSchemeHttps)
-                    continue;
-
-                if (parsed.CompareTo(current) > 0 && (bestVersion is null || parsed.CompareTo(bestVersion.Value) > 0))
-                {
-                    bestVersion = parsed;
-                    bestLabel = normalized;
-                    bestUrl = uri;
-                    bestPrerelease = isPrerelease || parsed.IsPrerelease;
-                }
+                ConsiderRelease(root, current, allowPrereleases, ref bestVersion, ref bestLabel, ref bestUrl, ref bestPrerelease);
+            }
+            else
+            {
+                foreach (var item in root.EnumerateArray())
+                    ConsiderRelease(item, current, allowPrereleases, ref bestVersion, ref bestLabel, ref bestUrl, ref bestPrerelease);
             }
 
             return bestVersion is not null
@@ -112,6 +104,34 @@ public static class GitHubUpdateChecker
         catch (JsonException)
         {
             return new(UpdateCheckStatus.Failed);
+        }
+    }
+
+    private static void ConsiderRelease(JsonElement item, SemVer current, bool allowPrereleases,
+        ref SemVer? bestVersion, ref string? bestLabel, ref Uri? bestUrl, ref bool bestPrerelease)
+    {
+        if (item.ValueKind != JsonValueKind.Object) return;
+        if (item.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) return;
+        var isPrerelease = item.TryGetProperty("prerelease", out var pre) && pre.ValueKind == JsonValueKind.True;
+
+        var tag = item.TryGetProperty("tag_name", out var tagEl) && tagEl.ValueKind == JsonValueKind.String
+            ? tagEl.GetString() : null;
+        var htmlUrl = item.TryGetProperty("html_url", out var urlEl) && urlEl.ValueKind == JsonValueKind.String
+            ? urlEl.GetString() : null;
+        if (!TryParseTag(tag, out var parsed, out var normalized)) return;
+        if ((isPrerelease || parsed.IsPrerelease) && !allowPrereleases) return;
+        if (string.IsNullOrWhiteSpace(htmlUrl)
+            || !htmlUrl.StartsWith(ExpectedReleasePrefix, StringComparison.OrdinalIgnoreCase)
+            || !Uri.TryCreate(htmlUrl, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps)
+            return;
+
+        if (parsed.CompareTo(current) > 0 && (bestVersion is null || parsed.CompareTo(bestVersion.Value) > 0))
+        {
+            bestVersion = parsed;
+            bestLabel = normalized;
+            bestUrl = uri;
+            bestPrerelease = isPrerelease || parsed.IsPrerelease;
         }
     }
 

@@ -7,6 +7,7 @@
 <p align="center">A native Windows 11 password manager for Bitwarden and Vaultwarden.</p>
 
 <p align="center">
+  <a href="https://github.com/TonyBlur/Arcwarden/releases"><img src="https://img.shields.io/github/v/release/TonyBlur/Arcwarden?include_prereleases&label=Release&color=0078D4" alt="GitHub release" height="20"></a>
   <a href="#build-from-source"><img src="https://img.shields.io/badge/Windows-11%20x64-0078D4" alt="Windows 11 x64" height="20"></a>
   <a href="#build-from-source"><img src="https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet" alt=".NET 11" height="20"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT license" height="20"></a>
@@ -15,7 +16,7 @@
 
 <p align="center">
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a><br>
-  <a href="#screenshots">Screenshots</a> · <a href="#build-from-source">Build from source</a> · <a href="#compatibility">Compatibility</a> · <a href="#contributing-and-localization">Contribute</a> · <a href="LICENSE">MIT license</a>
+  <a href="#screenshots">Screenshots</a> · <a href="#install">Download &amp; Install</a> · <a href="#build-from-source">Build from source</a> · <a href="#compatibility">Compatibility</a> · <a href="PRIVACY.md">Privacy</a> · <a href="LICENSE">MIT license</a>
 </p>
 
 Arcwarden is an independent client built with .NET, WinUI 3, and Microsoft UI Reactor. It connects directly to your configured server from the Windows app. Bitwarden and Vaultwarden are separate projects; Arcwarden is not affiliated with, endorsed by, or sponsored by Bitwarden Inc.
@@ -42,6 +43,11 @@ Native Windows UI, shown with synthetic demonstration data. Click an image to vi
 | --- | --- |
 | [![Password generator and options](docs/screenshots/en-US/generator.png)](docs/screenshots/en-US/generator.png) | [![Startup, background operation, language and appearance settings](docs/screenshots/en-US/settings.png)](docs/screenshots/en-US/settings.png) |
 
+<p align="center">
+  <a href="docs/screenshots/en-US/command-palette.png"><img src="docs/screenshots/en-US/command-palette.png" width="560" alt="Standalone floating Command Palette"></a><br>
+  <sub>Standalone floating Command Palette (<code>Ctrl+Shift+Space</code>)</sub>
+</p>
+
 ## Build from source
 
 Requirements: **Windows 11 x64**, **.NET 11 SDK**, and PowerShell. The current SDK version is pinned in [global.json](global.json) to **11.0.100**, the first stable release.
@@ -60,7 +66,7 @@ Local builds create a directory junction to reuse the selected system .NET insta
 
 ## Install
 
-Arcwarden supports Microsoft Store and signed GitHub MSIX packages. See [Windows distribution and installation](docs/msix-packaging.md#store-and-github-distribution) for channel differences and the GitHub ZIP installation process (and [Microsoft Store & WinGet submission guide](docs/store-submission.md) for Store certification notes).
+Download the latest signed **Native AOT MSIX** (recommended) or **Managed MSIX** ZIP from [GitHub Releases](https://github.com/TonyBlur/Arcwarden/releases), extract it, and run `Install.ps1` in Windows PowerShell (`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1`). Arcwarden also supports Microsoft Store packaging—see [Windows distribution and installation](docs/msix-packaging.md#store-and-github-distribution) for channel differences and [Microsoft Store & WinGet submission guide](docs/store-submission.md) for Store certification notes.
 
 ## Uninstall
 
@@ -71,6 +77,7 @@ Close Arcwarden and use the [complete MSIX uninstall steps](docs/msix-packaging.
 - Arcwarden keeps synced vault records encrypted and holds the active key in Windows-protected process memory. It briefly decrypts data for display, editing, or copying. Windows processes with sufficient access can still read data while it is in use.
 - The application persists an authenticated encrypted offline snapshot and encrypted session tokens. Its password-unlock metadata is protected for the current Windows user with DPAPI; the snapshot and tokens additionally require a key derived from the vault key. The master password is never stored. Offline data and permissions reflect the last successful sync; server-side changes take effect when you reconnect. Files you explicitly save through export or attachment download use the selected format. Choose an encrypted JSON format to protect a vault export. A PIN verifier is protected by the current Windows user. Generator history clears when the vault locks or the app exits. Generator options are encrypted locally using the account's vault key, restored after unlocking, and removed on sign-out. After a successful alias request, provider settings for the unlocked account are encrypted with a key derived from its vault key. The generator only reuses a saved API key for its original provider and server. You can remove a saved key from the generator.
 - Website icons send the site's hostname to the Bitwarden icon service or the configured self-hosted icon endpoint. Copying a secret puts it on the Windows clipboard.
+- See [PRIVACY.md](PRIVACY.md) for the complete privacy policy and [SECURITY.md](SECURITY.md) for vulnerability disclosure guidelines.
 
 ## Compatibility
 
@@ -119,6 +126,6 @@ Contributions to code, native Windows design, accessibility, documentation, and 
 
 ## License and credits
 
-Arcwarden is licensed under the [MIT License](LICENSE). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for complete third-party license attributions. The desktop app uses [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor), [Windows App SDK](https://github.com/microsoft/WindowsAppSDK), [BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md), [zxcvbn-core](licenses/zxcvbn-core.txt), [SSH.NET](licenses/SSH.NET.txt), [System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor), and [ASP.NET Core SignalR](https://github.com/dotnet/aspnetcore). The passphrase word list is the [EFF Long Wordlist](https://www.eff.org/dice), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Arcwarden is licensed under the [MIT License](LICENSE). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for complete third-party license attributions. The desktop app uses [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor), [Windows App SDK](https://github.com/microsoft/WindowsAppSDK), [Microsoft Fluent UI System Icons](licenses/fluentui-system-icons.txt), [BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md), [zxcvbn-core](licenses/zxcvbn-core.txt), [SSH.NET](licenses/SSH.NET.txt), [System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor), and [ASP.NET Core SignalR](https://github.com/dotnet/aspnetcore). The passphrase word list is the [EFF Long Wordlist](https://www.eff.org/dice), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 Protocol and design references include the [Bitwarden desktop clients](https://github.com/bitwarden/clients) and [Bitwarden Android](https://github.com/bitwarden/android).

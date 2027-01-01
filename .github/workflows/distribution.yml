@@ -289,6 +289,14 @@ jobs:
           >
           > **`0.x` 属于公开预览测试版。** Arcwarden 是面向 Bitwarden 与 Vaultwarden 的独立 Windows 11 原生客户端，与 Bitwarden Inc. 无隶属、背书或赞助关系。
           EOF
+          else
+            cat >> "$notes_file" <<'EOF'
+
+          > [!NOTE]
+          > Arcwarden is an independent native Windows 11 client for Bitwarden and Vaultwarden and is not affiliated with, endorsed by, or sponsored by Bitwarden Inc.
+          >
+          > Arcwarden 是面向 Bitwarden 与 Vaultwarden 的独立 Windows 11 原生客户端，与 Bitwarden Inc. 无隶属、背书或赞助关系。
+          EOF
           fi
 
           cat >> "$notes_file" <<EOF
@@ -303,7 +311,7 @@ jobs:
 
           解压 ZIP 后在 Windows PowerShell 中运行 \`Install.ps1\`（\`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1\`）。首次安装会请求管理员确认以信任随附签名证书（\`CN=TonyBlu\`，指纹 \`${CERT_THUMBPRINT}\`，DigiCert 时间戳）。升级时会自动提示关闭正在运行的 Arcwarden；完整卸载请运行 \`Uninstall.ps1\`。
 
-          [Feature coverage](${base_blob}/docs/feature-coverage.md) · [MSIX packaging & install](${base_blob}/docs/msix-packaging.md) · [Security](${base_blob}/SECURITY.md) · [Third-party notices](${base_blob}/THIRD-PARTY-NOTICES.md)
+          [Feature coverage](${base_blob}/docs/feature-coverage.md) · [MSIX packaging & install](${base_blob}/docs/msix-packaging.md) · [Security](${base_blob}/SECURITY.md) · [Privacy](${base_blob}/PRIVACY.md) · [Third-party notices](${base_blob}/THIRD-PARTY-NOTICES.md)
           EOF
 
           if [[ -n "$generated_notes" ]]; then

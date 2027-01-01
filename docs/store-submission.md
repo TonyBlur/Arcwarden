@@ -11,6 +11,7 @@ Defined in [`packaging/msix/Channels.psd1`](../packaging/msix/Channels.psd1):
 - **Publisher Display Name**: `TonyBlu`
 - **Package Family Name**: `TonyBlu.Arcwarden_f54m1gmpq7zpg`
 - **Channel Behavior**: Store packages (`!AppStorage.IsGitHubPackage`) automatically hide the manual GitHub update checker because updates are delivered through the Microsoft Store.
+- **Privacy Policy URL**: `https://github.com/TonyBlur/Arcwarden/blob/main/PRIVACY.md` (source: [`PRIVACY.md`](../PRIVACY.md))
 
 Build the unsigned Store MSIX after setting `<Version>1.0.0</Version>` in `src/Arcwarden/Arcwarden.csproj` (Partner Center re-signs Store submissions):
 

@@ -7,6 +7,7 @@
 <p align="center">面向 Bitwarden 和 Vaultwarden 的 Windows 11 原生密码管理器。</p>
 
 <p align="center">
+  <a href="https://github.com/TonyBlur/Arcwarden/releases"><img src="https://img.shields.io/github/v/release/TonyBlur/Arcwarden?include_prereleases&label=Release&color=0078D4" alt="GitHub 发布版本" height="20"></a>
   <a href="#从源码构建"><img src="https://img.shields.io/badge/Windows-11%20x64-0078D4" alt="Windows 11 x64" height="20"></a>
   <a href="#从源码构建"><img src="https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet" alt=".NET 11" height="20"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT 许可证" height="20"></a>
@@ -15,7 +16,7 @@
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong><br>
-  <a href="#界面截图">界面截图</a> · <a href="#从源码构建">从源码构建</a> · <a href="#兼容范围">兼容范围</a> · <a href="#参与贡献与本地化">参与贡献与本地化</a> · <a href="LICENSE">MIT 许可证</a>
+  <a href="#界面截图">界面截图</a> · <a href="#安装">下载与安装</a> · <a href="#从源码构建">从源码构建</a> · <a href="#兼容范围">兼容范围</a> · <a href="PRIVACY.md">隐私政策</a> · <a href="LICENSE">MIT 许可证</a>
 </p>
 
 Arcwarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客户端。Windows 应用直接连接配置的服务器。Bitwarden 和 Vaultwarden 是独立项目；Arcwarden 与 Bitwarden Inc. 无任何隶属、背书或赞助关系。
@@ -42,6 +43,11 @@ Arcwarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 | --- | --- |
 | [![密码生成器与选项](docs/screenshots/zh-CN/generator.png)](docs/screenshots/zh-CN/generator.png) | [![启动、后台运行、语言与外观设置](docs/screenshots/zh-CN/settings.png)](docs/screenshots/zh-CN/settings.png) |
 
+<p align="center">
+  <a href="docs/screenshots/zh-CN/command-palette.png"><img src="docs/screenshots/zh-CN/command-palette.png" width="560" alt="独立悬浮命令面板"></a><br>
+  <sub>独立悬浮命令面板（<code>Ctrl+Shift+Space</code>）</sub>
+</p>
+
 ## 从源码构建
 
 需要 **Windows 11 x64**、**.NET 11 SDK** 和 PowerShell。当前通过 [global.json](global.json) 固定使用正式版 **11.0.100**。在仓库根目录构建并启动：
@@ -58,7 +64,7 @@ Arcwarden 是使用 .NET、WinUI 3 和 Microsoft UI Reactor 开发的独立客�
 
 ## 安装
 
-Arcwarden 支持 Microsoft Store 和签名的 GitHub MSIX 安装包。渠道差异和 GitHub ZIP 安装流程见 [Windows 分发说明](docs/msix-packaging.md#store-and-github-distribution)，Microsoft Store 与 WinGet 上架清单见 [商店提交指南](docs/store-submission.md)。
+前往 [GitHub Releases](https://github.com/TonyBlur/Arcwarden/releases) 下载最新签名的 **Native AOT MSIX**（推荐）或 **Managed MSIX** 压缩包，解压后在 Windows PowerShell 中运行 `Install.ps1`（`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1`）。Arcwarden 同时也支持 Microsoft Store 分发渠道，渠道差异详见 [Windows 分发说明](docs/msix-packaging.md#store-and-github-distribution)，Microsoft Store 与 WinGet 上架清单见 [商店提交指南](docs/store-submission.md)。
 
 ## 卸载
 
@@ -69,6 +75,7 @@ Arcwarden 支持 Microsoft Store 和签名的 GitHub MSIX 安装包。渠道差�
 - 同步到应用的密码库记录保持加密，活跃密钥由 Windows 在当前进程内保护。显示、编辑或复制字段时会临时解密。具备足够权限的 Windows 进程仍可能读取正在使用的数据。
 - 应用会保存经过认证加密的离线快照和加密会话令牌。密码解锁元数据通过 DPAPI 绑定当前 Windows 用户；快照和令牌还需要由密码库密钥派生的密钥才能解密，主密码不会被保存。离线数据与权限以上次成功同步为准，服务器端更改会在重新连接后生效。主动导出密码库或下载附件时，文件按所选格式保存。选择加密 JSON 可保护导出的密码库。PIN 校验信息由当前 Windows 用户保护。锁定密码库或退出应用时会清除生成器历史。生成选项使用账户的密码库密钥在本地加密，解锁后恢复，注销时清除。成功生成别名后，应用会用当前已解锁账户的密码库派生密钥加密保存提供商设置。已保存的 API 密钥仅用于原提供商和服务器，可在生成器中移除。
 - 网站图标会把网站域名发送给 Bitwarden 图标服务或配置的自托管图标服务。复制机密时，内容会进入 Windows 剪贴板。
+- 完整隐私声明见 [PRIVACY.md](PRIVACY.md)，安全漏洞披露流程见 [SECURITY.md](SECURITY.md)。
 
 ## 兼容范围
 
@@ -117,6 +124,6 @@ Windows CI 会在拉取请求和推送到 main 时构建 x64 解决方案、运�
 
 ## 许可证与致谢
 
-Arcwarden 采用 [MIT 许可证](LICENSE)，完整第三方许可署名见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md)、[zxcvbn-core](licenses/zxcvbn-core.txt)、[SSH.NET](licenses/SSH.NET.txt)、[System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor) 和 [ASP.NET Core SignalR](https://github.com/dotnet/aspnetcore)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+Arcwarden 采用 [MIT 许可证](LICENSE)，完整第三方许可署名见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。应用使用 [Microsoft UI Reactor](https://github.com/microsoft/microsoft-ui-reactor)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK)、[Microsoft Fluent UI System Icons](licenses/fluentui-system-icons.txt)、[BouncyCastle.Cryptography](licenses/BouncyCastle.Cryptography.md)、[zxcvbn-core](licenses/zxcvbn-core.txt)、[SSH.NET](licenses/SSH.NET.txt)、[System.Formats.Cbor](https://www.nuget.org/packages/System.Formats.Cbor) 和 [ASP.NET Core SignalR](https://github.com/dotnet/aspnetcore)。密码短语使用 [EFF 长词表](https://www.eff.org/dice)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 
 协议和设计参考了 [Bitwarden 桌面客户端](https://github.com/bitwarden/clients)和 [Bitwarden Android](https://github.com/bitwarden/android)。
