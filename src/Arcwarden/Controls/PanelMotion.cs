@@ -12,6 +12,7 @@ internal static class PanelMotion
 {
     private const double WatchdogGraceMs = 80;
     private static readonly ConditionalWeakTable<FrameworkElement, AnimationHandle> ActiveAnimations = new();
+    private static readonly ConditionalWeakTable<FrameworkElement, Action> PendingEnters = new();
     private static readonly HashSet<AnimationHandle> Running = [];
 
     internal sealed class AnimationHandle
@@ -172,6 +173,8 @@ internal static class PanelMotion
     public static void Cancel(FrameworkElement? element)
     {
         if (element is null) return;
+        if (PendingEnters.TryGetValue(element, out var cancelEnter))
+            cancelEnter();
         if (ActiveAnimations.TryGetValue(element, out var active))
             active.Stop();
     }
@@ -229,12 +232,9 @@ internal static class PanelMotion
             fallback.Tick += Fallback;
         }
 
-        element.Loaded += Enter;
-        element.Unloaded += Cleanup;
-        fallback?.Start();
-
         void Detach()
         {
+            PendingEnters.Remove(element);
             element.Loaded -= Enter;
             element.Unloaded -= Cleanup;
             if (fallback is not null)
@@ -248,6 +248,18 @@ internal static class PanelMotion
                 fallback = null;
             }
         }
+
+        void CancelPending()
+        {
+            if (settled) return;
+            settled = true;
+            Detach();
+        }
+
+        PendingEnters.AddOrUpdate(element, CancelPending);
+        element.Loaded += Enter;
+        element.Unloaded += Cleanup;
+        fallback?.Start();
 
         void Enter(object sender, RoutedEventArgs args)
         {

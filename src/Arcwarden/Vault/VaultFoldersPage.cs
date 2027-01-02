@@ -102,6 +102,8 @@ internal sealed partial class VaultWindow
             var t = p.Text;
             var (columns, setColumns) = UseState(1);
             var (expanded, setExpanded) = UseState(false);
+            var active = UseRef(true);
+            UseEffect(() => () => active.Current = false, []);
             var rows = UseMemo(() => p.Children.Chunk(columns).ToArray(), p.Children, columns);
             var visibleColumns = Enumerable.Repeat(GridSize.Star(), columns).ToArray();
             Element Row(VaultFolderNode[] children) => Grid(columns: visibleColumns, rows: [GridSize.Auto],
@@ -126,7 +128,7 @@ internal sealed partial class VaultWindow
                 {
                     var nextColumns = Math.Clamp((int)((args.NewSize.Width + Gap) / 200), 1, 3);
                     if (nextColumns != columns && sender is FrameworkElement element)
-                        element.DispatcherQueue.TryEnqueue(() => setColumns(nextColumns));
+                        element.DispatcherQueue?.TryEnqueue(() => { if (active.Current) setColumns(nextColumns); });
                 });
         }
     }

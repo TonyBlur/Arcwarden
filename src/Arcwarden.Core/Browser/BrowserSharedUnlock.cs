@@ -100,11 +100,11 @@ internal sealed class BrowserSharedUnlockHub
                 if (incomingUnlocked)
                 {
                     if (userKey is null) return;
-                    var applied = !differs || await _host.UnlockUserAsync(userId, userKey, cancellation).ConfigureAwait(false);
+                    var applied = (!differs && currentlyUnlocked) || await _host.UnlockUserAsync(userId, userKey, cancellation).ConfigureAwait(false);
                     if (applied)
                     {
                         RecordRemoteState(userId, new TimestampedLockState(true, changedAt));
-                        if (differs)
+                        if (differs || !currentlyUnlocked)
                             await RelayUserAsync(userId, unlocked: true, changedAt, userKey, excludingPeer: peerId, cancellation).ConfigureAwait(false);
                     }
                 }
@@ -223,12 +223,15 @@ internal sealed class BrowserSharedUnlockHub
         }
     }
 
+    private static long NextChangedAt(long previous, long nowMs) =>
+        Math.Max(previous >= long.MaxValue - 1 ? long.MaxValue : previous + 1, nowMs);
+
     private long RecordLocalState(Guid userId, bool unlocked)
     {
         lock (_stateLock)
         {
             var previous = _states.TryGetValue(userId, out var existing) ? existing.ChangedAt : 0;
-            var changedAt = Math.Max(previous + 1, _nowUnixMs());
+            var changedAt = NextChangedAt(previous, _nowUnixMs());
             _states[userId] = new TimestampedLockState(unlocked, changedAt);
             return changedAt;
         }
@@ -291,12 +294,12 @@ internal sealed class BrowserSharedUnlockHub
                 // Keep recorded state consistent with live session state.
                 if (recorded.Unlocked && liveKey is null)
                 {
-                    state = new TimestampedLockState(false, Math.Max(recorded.ChangedAt + 1, _nowUnixMs()));
+                    state = new TimestampedLockState(false, NextChangedAt(recorded.ChangedAt, _nowUnixMs()));
                     _states[userId] = state;
                 }
                 else if (!recorded.Unlocked && liveKey is not null)
                 {
-                    state = new TimestampedLockState(true, Math.Max(recorded.ChangedAt + 1, _nowUnixMs()));
+                    state = new TimestampedLockState(true, NextChangedAt(recorded.ChangedAt, _nowUnixMs()));
                     _states[userId] = state;
                 }
                 else state = recorded;
@@ -390,7 +393,8 @@ internal sealed class BrowserSharedUnlockHub
             var state = root.Field("state");
             if (state.ValueKind != JsonValueKind.Object) return false;
             var changedField = state.Field("changed_at");
-            if (changedField.ValueKind != JsonValueKind.Number || !changedField.TryGetInt64(out changedAt) || changedAt < 0)
+            if (changedField.ValueKind != JsonValueKind.Number || !changedField.TryGetInt64(out changedAt)
+                || changedAt < 0 || changedAt == long.MaxValue)
                 return false;
 
             var lockState = state.Field("lock_state");

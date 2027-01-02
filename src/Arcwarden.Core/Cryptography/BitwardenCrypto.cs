@@ -167,6 +167,7 @@ internal static class BitwardenCrypto
 
     private static byte[] DecryptAes(ReadOnlySpan<byte> key, byte[] iv, byte[] ciphertext)
     {
+        if (iv.Length != 16) throw new CryptographicException("Invalid AES-CBC IV length.");
         using var aes = Aes.Create();
         aes.SetKey(key);
         return aes.DecryptCbc(ciphertext, iv, PaddingMode.PKCS7);

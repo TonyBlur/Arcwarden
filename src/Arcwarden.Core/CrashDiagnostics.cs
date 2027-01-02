@@ -11,6 +11,7 @@ public static class CrashDiagnostics
     private const int MaxAggregateBranches = 4;
     private const int MaxFramesPerException = 32;
     private const int MaxLineLength = 240;
+    private static readonly Lock WriteLock = new();
 
     // Never include Exception.Message, Exception.Data, file paths, URLs, emails,
     // or user input. Only exception types, HRESULTs, and stripped stack frames.
@@ -137,6 +138,7 @@ public static class CrashDiagnostics
             || string.IsNullOrEmpty(entry) || maxBytes < 1024)
             return false;
 
+        lock (WriteLock)
         try
         {
             var root = Path.GetFullPath(appDataDirectory);

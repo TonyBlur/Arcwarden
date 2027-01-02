@@ -177,6 +177,7 @@ internal sealed partial class VaultWindow
                     {
                         owner._lastInvokedIndex = -1;
                         owner._lastTouchPressTick = 0;
+                        if (ReferenceEquals(owner._activeHost, this)) owner._activeHost = null;
                     }
                     ActiveOwner = null;
                     ActiveButton = null;
@@ -187,6 +188,7 @@ internal sealed partial class VaultWindow
 
         private readonly Button _button;
         private IReadOnlyList<VaultAction> _actions = [];
+        private MenuHost? _activeHost;
         private int _lastInvokedIndex = -1;
         private long _lastTouchPressTick;
 
@@ -198,6 +200,8 @@ internal sealed partial class VaultWindow
             if (root is null || !Hosts.TryGetValue(root, out var host)) return;
             if (host.Flyout.IsOpen) FlyoutMotion.HideImmediate(host.Flyout);
             host.Content.Children.Clear();
+            if (host.ActiveOwner is { } owner && ReferenceEquals(owner._activeHost, host))
+                owner._activeHost = null;
             host.ActiveOwner = null;
             host.ActiveButton = null;
             Hosts.Remove(root);
@@ -216,20 +220,38 @@ internal sealed partial class VaultWindow
 
         public static bool ShowContext(Button button, UIElement target, Windows.Foundation.Point position, bool touchInput = false)
         {
-            if (!Menus.TryGetValue(button, out var binding) || binding._actions.Count == 0) return false;
+            if (!Menus.TryGetValue(button, out var binding) || binding._actions.Count == 0 || !button.IsLoaded) return false;
+            if (target is FrameworkElement { IsLoaded: false }) return false;
             var root = target.XamlRoot ?? button.XamlRoot;
             if (root is null) return false;
             binding._lastTouchPressTick = touchInput ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             var host = Hosts.GetValue(root, static _ => new MenuHost());
             if (host.Flyout.IsOpen) FlyoutMotion.HideImmediate(host.Flyout);
+            if (host.ActiveOwner is { } previousOwner && ReferenceEquals(previousOwner._activeHost, host))
+                previousOwner._activeHost = null;
             host.ActiveOwner = binding;
             host.ActiveButton = button;
-            host.Flyout.ShowAt(target, new FlyoutShowOptions
+            binding._activeHost = host;
+            try
             {
-                Position = position,
-                Placement = FlyoutPlacementMode.Bottom,
-            });
-            return true;
+                host.Flyout.ShowAt(target, new FlyoutShowOptions
+                {
+                    Position = position,
+                    Placement = FlyoutPlacementMode.Bottom,
+                });
+                return true;
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException
+                or ObjectDisposedException or System.Runtime.InteropServices.COMException)
+            {
+                if (ReferenceEquals(host.ActiveOwner, binding))
+                {
+                    host.ActiveOwner = null;
+                    host.ActiveButton = null;
+                }
+                if (ReferenceEquals(binding._activeHost, host)) binding._activeHost = null;
+                return false;
+            }
         }
 
         private VaultActionMenu(Button button)
@@ -252,13 +274,16 @@ internal sealed partial class VaultWindow
             button.Click += OnTriggerClick;
             button.Unloaded += (_, _) =>
             {
-                if (_button.XamlRoot is { } root && Hosts.TryGetValue(root, out var host)
-                    && ReferenceEquals(host.ActiveOwner, this))
+                if (_activeHost is { } activeHost)
                 {
-                    FlyoutMotion.HideImmediate(host.Flyout);
-                    host.Content.Children.Clear();
-                    host.ActiveOwner = null;
-                    host.ActiveButton = null;
+                    _activeHost = null;
+                    if (ReferenceEquals(activeHost.ActiveOwner, this))
+                    {
+                        FlyoutMotion.HideImmediate(activeHost.Flyout);
+                        activeHost.Content.Children.Clear();
+                        activeHost.ActiveOwner = null;
+                        activeHost.ActiveButton = null;
+                    }
                 }
                 _actions = [];
                 _lastInvokedIndex = -1;
@@ -268,7 +293,7 @@ internal sealed partial class VaultWindow
 
         private void OnTriggerClick(object sender, RoutedEventArgs args)
         {
-            if (_actions.Count == 0 || _button.XamlRoot is not { } root) return;
+            if (_actions.Count == 0 || !_button.IsLoaded || _button.XamlRoot is not { } root) return;
             var host = Hosts.GetValue(root, static _ => new MenuHost());
             if (host.Flyout.IsOpen && ReferenceEquals(host.ActiveOwner, this))
             {
@@ -276,10 +301,26 @@ internal sealed partial class VaultWindow
                 return;
             }
             if (host.Flyout.IsOpen) FlyoutMotion.HideImmediate(host.Flyout);
+            if (host.ActiveOwner is { } previousOwner && ReferenceEquals(previousOwner._activeHost, host))
+                previousOwner._activeHost = null;
             host.ActiveOwner = this;
             host.ActiveButton = _button;
+            _activeHost = host;
             host.Flyout.Placement = FlyoutPlacementMode.BottomEdgeAlignedRight;
-            host.Flyout.ShowAt(_button);
+            try
+            {
+                host.Flyout.ShowAt(_button);
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException
+                or ObjectDisposedException or System.Runtime.InteropServices.COMException)
+            {
+                if (ReferenceEquals(host.ActiveOwner, this))
+                {
+                    host.ActiveOwner = null;
+                    host.ActiveButton = null;
+                }
+                if (ReferenceEquals(_activeHost, host)) _activeHost = null;
+            }
         }
 
         private void Populate(Flyout menu, StackPanel content, Button button, int focusIndex = -1)
@@ -370,7 +411,7 @@ internal sealed partial class VaultWindow
                 item.Click += (_, _) =>
                 {
                     if (action.KeepOpen) _lastInvokedIndex = index;
-                    else menu.Hide();
+                    else FlyoutMotion.HideImmediate(menu);
                     action.Invoke();
                 };
                 if (i == focusIndex) focusedButton = item;

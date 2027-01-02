@@ -47,12 +47,13 @@ internal static class TaskbarJumpList
     {
         try
         {
-            using var map = MemoryMappedFile.OpenExisting(mapName, MemoryMappedFileRights.Write);
+            using var map = MemoryMappedFile.CreateOrOpen(mapName, 64);
             using var view = map.CreateViewAccessor(0, 64, MemoryMappedFileAccess.Write);
             var bytes = Encoding.ASCII.GetBytes(ToArgument(action));
             var length = Math.Min(bytes.Length, 60);
-            view.Write(0, length);
             view.WriteArray(4, bytes, 0, length);
+            Thread.MemoryBarrier();
+            view.Write(0, length);
         }
         catch (Exception error) when (error is FileNotFoundException or IOException or UnauthorizedAccessException) { }
     }
@@ -65,6 +66,7 @@ internal static class TaskbarJumpList
             using var view = map.CreateViewAccessor(0, 64, MemoryMappedFileAccess.ReadWrite);
             var length = view.ReadInt32(0);
             if (length is <= 0 or > 60) return null;
+            Thread.MemoryBarrier();
             var bytes = new byte[length];
             view.ReadArray(4, bytes, 0, length);
             view.Write(0, 0);

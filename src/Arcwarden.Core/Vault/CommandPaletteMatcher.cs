@@ -9,14 +9,14 @@ public static class CommandPaletteMatcher
         return tokens.Length == 0 ? 1 : ScoreTokens(tokens, primary, secondary, keywords, null);
     }
 
-    public static VaultItem[] RankVaultItems(IReadOnlyList<VaultItem> items, string query, int maxResults = 10)
+    public static VaultItem[] RankVaultItems(IReadOnlyList<VaultItem> items, string? query, int maxResults = 10)
     {
         if (items.Count == 0 || maxResults <= 0) return [];
-        var trimmed = query.Trim();
+        var trimmed = query?.Trim() ?? "";
         var tokens = trimmed.Length == 0
             ? []
             : trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var ranked = new List<(VaultItem Item, int Score)>(Math.Min(items.Count, maxResults * 2));
+        var ranked = new List<(VaultItem Item, int Score)>((int)Math.Min(items.Count, (long)maxResults * 2));
 
         foreach (var item in items)
         {

@@ -60,8 +60,9 @@ internal static class VaultListKeyboard
                 || _host.XamlRoot is not { } root
                 || FocusManager.GetFocusedElement(root) is not Control focused) return false;
 
+            var count = Math.Min(RowCount, repeater.ItemsSourceView?.Count ?? 0);
             var index = FindRowIndex(repeater, focused);
-            if (index < 0 || index >= RowCount) return false;
+            if (count <= 0 || index < 0 || index >= count) return false;
 
             if (control) return !shift && key == VirtualKey.A && SelectAll?.Invoke() == true;
             if (shift) return false;
@@ -71,20 +72,30 @@ internal static class VaultListKeyboard
             var next = key switch
             {
                 VirtualKey.Up => Math.Max(0, index - 1),
-                VirtualKey.Down => Math.Min(RowCount - 1, index + 1),
+                VirtualKey.Down => Math.Min(count - 1, index + 1),
                 VirtualKey.Home => 0,
-                VirtualKey.End => RowCount - 1,
+                VirtualKey.End => count - 1,
                 _ => -1,
             };
             if (next < 0) return false;
             if (next == index) return true;
 
-            var row = repeater.TryGetElement(next);
-            if (row is null)
+            UIElement? row;
+            try
             {
-                row = repeater.GetOrCreateElement(next);
-                repeater.UpdateLayout();
+                row = repeater.TryGetElement(next);
+                if (row is null)
+                {
+                    row = repeater.GetOrCreateElement(next);
+                    repeater.UpdateLayout();
+                }
             }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException
+                or System.Runtime.InteropServices.COMException)
+            {
+                return false;
+            }
+            if (row is null) return false;
 
             var destination = FindTarget(row, target) ?? FindTarget(row, Target.Open);
             return destination?.Focus(FocusState.Keyboard) == true;

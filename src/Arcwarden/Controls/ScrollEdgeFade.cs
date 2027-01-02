@@ -212,7 +212,8 @@ internal sealed class ScrollEdgeFade : IDisposable
         {
             try { ElementCompositionPreview.SetElementChildVisual(_anchor, null); }
             catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
-            _overlay.Dispose();
+            try { _overlay.Dispose(); }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
             _overlay = null;
         }
     }
@@ -222,6 +223,7 @@ internal sealed class ScrollEdgeFade : IDisposable
         private CompositionVisualSurface? _surface;
         private CompositionSurfaceBrush? _source;
         private CompositionLinearGradientBrush? _gradient;
+        private CompositionColorGradientStop? _startStop;
         private CompositionColorGradientStop? _edgeStop;
         private CompositionMaskBrush? _mask;
         private SpriteVisual? _visual;
@@ -234,47 +236,64 @@ internal sealed class ScrollEdgeFade : IDisposable
         public void Update(bool wanted, Vector2 size, Point origin, float offset)
         {
             if (!wanted && !IsActive) return;
-            EnsureVisual();
-            var sourceOffset = new Vector2(0, offset);
-            var placement = new Vector3((float)origin.X, (float)origin.Y + offset, 0);
-            if (_surface!.SourceOffset != sourceOffset) _surface.SourceOffset = sourceOffset;
-            if (_surface.SourceSize != size) _surface.SourceSize = size;
-            if (_visual!.Size != size) _visual.Size = size;
-            if (_visual.Offset != placement) _visual.Offset = placement;
-            if (_wanted == wanted) return;
-
-            _wanted = wanted;
-            var generation = ++_generation;
-            IsActive = true;
-            _visual.IsVisible = true;
-            var color = wanted ? Colors.Transparent : Colors.White;
-            if (!SystemMotion.AnimationsEnabled)
+            try
             {
-                _edgeStop!.StopAnimation("Color");
-                _edgeStop.Color = color;
-                if (!wanted) Reset();
-                return;
-            }
+                EnsureVisual();
+                if (_surface is null || _visual is null || _edgeStop is null) return;
+                var sourceOffset = new Vector2(0, offset);
+                var placement = new Vector3((float)origin.X, (float)origin.Y + offset, 0);
+                if (_surface.SourceOffset != sourceOffset) _surface.SourceOffset = sourceOffset;
+                if (_surface.SourceSize != size) _surface.SourceSize = size;
+                if (_visual.Size != size) _visual.Size = size;
+                if (_visual.Offset != placement) _visual.Offset = placement;
+                if (_wanted == wanted) return;
 
-            var compositor = _visual.Compositor;
-            var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-            var animation = compositor.CreateColorKeyFrameAnimation();
-            animation.Duration = TimeSpan.FromMilliseconds(140);
-            animation.InsertKeyFrame(1, color);
-            _activeBatch = batch;
-            batch.Completed += (_, _) =>
-            {
-                if (ReferenceEquals(_activeBatch, batch)) _activeBatch = null;
-                if (!owner._disposed && generation == _generation && !wanted)
+                _wanted = wanted;
+                var generation = ++_generation;
+                IsActive = true;
+                _visual.IsVisible = true;
+                var color = wanted ? Colors.Transparent : Colors.White;
+                if (!SystemMotion.AnimationsEnabled)
                 {
-                    Reset();
-                    owner.UpdateClip();
+                    _edgeStop.StopAnimation("Color");
+                    _edgeStop.Color = color;
+                    if (!wanted) Reset();
+                    return;
                 }
-                animation.Dispose();
-                batch.Dispose();
-            };
-            _edgeStop!.StartAnimation("Color", animation);
-            batch.End();
+
+                var compositor = _visual.Compositor;
+                var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+                var animation = compositor.CreateColorKeyFrameAnimation();
+                animation.Duration = TimeSpan.FromMilliseconds(140);
+                animation.InsertKeyFrame(1, color);
+                _activeBatch = batch;
+                batch.Completed += (_, _) =>
+                {
+                    try
+                    {
+                        if (ReferenceEquals(_activeBatch, batch)) _activeBatch = null;
+                        if (!owner._disposed && generation == _generation && !wanted)
+                        {
+                            Reset();
+                            owner.UpdateClip();
+                        }
+                    }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                        or System.Runtime.InteropServices.COMException) { }
+                    finally
+                    {
+                        try { animation.Dispose(); } catch { }
+                        try { batch.Dispose(); } catch { }
+                    }
+                };
+                _edgeStop.StartAnimation("Color", animation);
+                batch.End();
+            }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                or System.Runtime.InteropServices.COMException)
+            {
+                Reset();
+            }
         }
 
         private void EnsureVisual()
@@ -289,7 +308,8 @@ internal sealed class ScrollEdgeFade : IDisposable
             _gradient = compositor.CreateLinearGradientBrush();
             _gradient.StartPoint = new Vector2(0, top ? 1 : 0);
             _gradient.EndPoint = new Vector2(0, top ? 0 : 1);
-            _gradient.ColorStops.Add(compositor.CreateColorGradientStop(0, Colors.White));
+            _startStop = compositor.CreateColorGradientStop(0, Colors.White);
+            _gradient.ColorStops.Add(_startStop);
             _edgeStop = compositor.CreateColorGradientStop(1, Colors.White);
             _gradient.ColorStops.Add(_edgeStop);
             _mask = compositor.CreateMaskBrush();
@@ -311,15 +331,27 @@ internal sealed class ScrollEdgeFade : IDisposable
         private void ReleaseVisual()
         {
             _activeBatch = null;
-            if (_visual is null) return;
-            _edgeStop?.StopAnimation("Color");
-            owner._overlay?.Children.Remove(_visual);
-            _visual.Dispose(); _visual = null;
-            _mask?.Dispose(); _mask = null;
-            _gradient?.Dispose(); _gradient = null;
-            _edgeStop?.Dispose(); _edgeStop = null;
-            _source?.Dispose(); _source = null;
-            _surface?.Dispose(); _surface = null;
+            if (_visual is null && _mask is null && _gradient is null && _startStop is null && _edgeStop is null && _source is null && _surface is null) return;
+            try { _edgeStop?.StopAnimation("Color"); }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                or System.Runtime.InteropServices.COMException) { }
+            try { if (_visual is not null) owner._overlay?.Children.Remove(_visual); }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                or System.Runtime.InteropServices.COMException) { }
+            static void SafeDispose(IDisposable? resource)
+            {
+                if (resource is null) return;
+                try { resource.Dispose(); }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                    or System.Runtime.InteropServices.COMException) { }
+            }
+            SafeDispose(_visual); _visual = null;
+            SafeDispose(_mask); _mask = null;
+            SafeDispose(_gradient); _gradient = null;
+            SafeDispose(_startStop); _startStop = null;
+            SafeDispose(_edgeStop); _edgeStop = null;
+            SafeDispose(_source); _source = null;
+            SafeDispose(_surface); _surface = null;
         }
 
         public void Dispose() => Reset();

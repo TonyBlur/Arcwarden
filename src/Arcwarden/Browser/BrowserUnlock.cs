@@ -38,14 +38,14 @@ internal sealed partial class VaultWindow
     {
         if (userId == Guid.Empty) return;
         var hub = EnsureSharedUnlockHub();
-        _ = Task.Run(() => hub.NotifyLocalLockAsync(userId));
+        CrashGuard.Run("VaultWindow.NotifyBrowserLock", () => Task.Run(() => hub.NotifyLocalLockAsync(userId)));
     }
 
     private void NotifyBrowserUnlock(Guid userId)
     {
         if (userId == Guid.Empty) return;
         var hub = EnsureSharedUnlockHub();
-        _ = Task.Run(() => hub.NotifyLocalUnlockAsync(userId));
+        CrashGuard.Run("VaultWindow.NotifyBrowserUnlock", () => Task.Run(() => hub.NotifyLocalUnlockAsync(userId)));
     }
 
     private void ForgetBrowserUser(Guid userId)
@@ -66,7 +66,7 @@ internal sealed partial class VaultWindow
         return () =>
         {
             lifetime.Cancel();
-            _ = loop.ContinueWith(_ => lifetime.Dispose(), TaskScheduler.Default);
+            _ = loop.ContinueWith(task => { _ = task.Exception; lifetime.Dispose(); }, TaskScheduler.Default);
         };
     }
 
@@ -95,7 +95,7 @@ internal sealed partial class VaultWindow
         return () =>
         {
             lifetime.Cancel();
-            _ = listener.ContinueWith(_ => lifetime.Dispose(), TaskScheduler.Default);
+            _ = listener.ContinueWith(task => { _ = task.Exception; lifetime.Dispose(); }, TaskScheduler.Default);
         };
     }
 
@@ -120,6 +120,9 @@ internal sealed partial class VaultWindow
         var counts = new Dictionary<Guid, int>();
         foreach (var profile in _preferences.Accounts)
         {
+            // Exclude explicitly signed-out accounts with no active session so shared-unlock
+            // does not broadcast stale lock states for signed-out accounts (bitwarden/clients#25926).
+            if (profile.RequireOnlineSignIn && !_sessions.ContainsKey(profile.Id)) continue;
             if (ResolveUniqueUserId(profile) is { } userId && userId != Guid.Empty)
                 counts[userId] = counts.GetValueOrDefault(userId) + 1;
         }
@@ -133,7 +136,8 @@ internal sealed partial class VaultWindow
         private Task<T> RunOnUiAsync<T>(Func<Task<T>> action, CancellationToken cancellation)
         {
             var dispatcher = owner._browserDispatcher;
-            if (dispatcher is null) return Task.FromCanceled<T>(cancellation);
+            if (dispatcher is null)
+                return Task.FromCanceled<T>(cancellation.IsCancellationRequested ? cancellation : new CancellationToken(canceled: true));
             return DispatchAsync(dispatcher, action, cancellation);
         }
 
@@ -258,6 +262,9 @@ internal sealed partial class VaultWindow
     private static Task<T> DispatchAsync<T>(DispatcherQueue dispatcher, Func<Task<T>> action, CancellationToken cancellation)
     {
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registration = cancellation.CanBeCanceled
+            ? cancellation.Register(() => completion.TrySetCanceled(cancellation))
+            : default;
         if (!dispatcher.TryEnqueue(async () =>
         {
             try
@@ -265,10 +272,17 @@ internal sealed partial class VaultWindow
                 cancellation.ThrowIfCancellationRequested();
                 completion.TrySetResult(await action());
             }
-            catch (OperationCanceledException) { completion.TrySetCanceled(cancellation); }
+            catch (OperationCanceledException)
+            {
+                completion.TrySetCanceled(cancellation.IsCancellationRequested ? cancellation : new CancellationToken(canceled: true));
+            }
             catch (Exception error) { completion.TrySetException(error); }
+            finally { registration.Dispose(); }
         }))
-            completion.TrySetCanceled();
+        {
+            registration.Dispose();
+            completion.TrySetCanceled(cancellation.IsCancellationRequested ? cancellation : new CancellationToken(canceled: true));
+        }
         return completion.Task;
     }
 }

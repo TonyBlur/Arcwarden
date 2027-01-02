@@ -72,6 +72,7 @@ internal sealed partial class VaultWindow
             var sawSyncingRef = UseRef(false);
             var openedAtTickRef = UseRef(Stopwatch.GetTimestamp());
             var active = UseRef(true);
+            var handleEscapeRef = UseRef<Action>(() => { });
 
             void FocusSearchBox(bool moveCaretToEnd = false)
             {
@@ -145,9 +146,14 @@ internal sealed partial class VaultWindow
                                 }
                                 else
                                 {
-                                    window.Show();
-                                    ForegroundWindowHelper.ForceActivate(window.NativeWindow, alwaysOnTopRef.Current);
-                                    FocusSearchBox();
+                                    if (!ReferenceEquals(hub.PaletteWindow, window)) return;
+                                    try
+                                    {
+                                        window.Show();
+                                        ForegroundWindowHelper.ForceActivate(window.NativeWindow, alwaysOnTopRef.Current);
+                                        FocusSearchBox();
+                                    }
+                                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
                                 }
                             }
                             else
@@ -199,12 +205,16 @@ internal sealed partial class VaultWindow
                 if (!showRequested.Current) return;
                 window.NativeWindow.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                 {
-                    if (!active.Current || standbyRef.Current || !showRequested.Current) return;
+                    if (!active.Current || standbyRef.Current || !showRequested.Current || !ReferenceEquals(hub.PaletteWindow, window)) return;
                     showRequested.Current = false;
                     openedAtTickRef.Current = Stopwatch.GetTimestamp();
-                    window.Show();
-                    ForegroundWindowHelper.ForceActivate(window.NativeWindow, alwaysOnTopRef.Current);
-                    FocusSearchBox();
+                    try
+                    {
+                        window.Show();
+                        ForegroundWindowHelper.ForceActivate(window.NativeWindow, alwaysOnTopRef.Current);
+                        FocusSearchBox();
+                    }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
                 });
             }, window ?? (object)"no-window", standby);
 
@@ -385,6 +395,7 @@ internal sealed partial class VaultWindow
                 else if (hasPrefix) ClearQuery();
                 else CloseWindow();
             }
+            handleEscapeRef.Current = HandleEscape;
 
             void TogglePrefix(string prefix)
             {
@@ -549,15 +560,23 @@ internal sealed partial class VaultWindow
 
                 void TriggerQuickGenerate()
                 {
+                    Microsoft.UI.Dispatching.DispatcherQueue? dispatcher = null;
+                    try { dispatcher = window?.NativeWindow.DispatcherQueue; }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
                     CrashGuard.Run("CommandPaletteWindow.GeneratePassword", async () =>
                     {
                         var generated = await snap.GeneratePasswordAsync();
-                        if (string.IsNullOrEmpty(generated)) return;
-                        window?.NativeWindow.DispatcherQueue.TryEnqueue(() =>
+                        if (string.IsNullOrEmpty(generated) || dispatcher is null) return;
+                        try
                         {
-                            setGeneratedPreview(generated);
-                            NotifyLocal(t.Get("CommandPalette.PasswordGeneratedCopied"), InfoBarSeverity.Success);
-                        });
+                            dispatcher.TryEnqueue(() =>
+                            {
+                                if (!active.Current || standbyRef.Current) return;
+                                setGeneratedPreview(generated);
+                                NotifyLocal(t.Get("CommandPalette.PasswordGeneratedCopied"), InfoBarSeverity.Success);
+                            });
+                        }
+                        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
                     });
                 }
 
@@ -842,7 +861,7 @@ internal sealed partial class VaultWindow
                                         break;
                                     case VirtualKey.Escape:
                                         args.Handled = true;
-                                        HandleEscape();
+                                        handleEscapeRef.Current();
                                         break;
                                 }
                             };

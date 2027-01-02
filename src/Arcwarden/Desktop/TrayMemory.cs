@@ -17,14 +17,15 @@ internal static partial class TrayMemory
         if (!force && GC.GetTotalMemory(forceFullCollection: false) < HeapThreshold
             && Environment.WorkingSet < WorkingSetThreshold)
             return;
-        CancellationTokenSource next;
+        CancellationToken token;
         lock (IdleGate)
         {
             _idleReclaim?.Cancel();
             _idleReclaim?.Dispose();
-            _idleReclaim = next = new();
+            var next = new CancellationTokenSource();
+            _idleReclaim = next;
+            token = next.Token;
         }
-        var token = next.Token;
         _ = Task.Run(async () =>
         {
             try
@@ -64,14 +65,15 @@ internal static partial class TrayMemory
     internal static void ScheduleBackgroundTrim(bool aggressive = false)
     {
         CancelIdleReclaim();
-        CancellationTokenSource next;
+        CancellationToken token;
         lock (TrimGate)
         {
             _backgroundTrim?.Cancel();
             _backgroundTrim?.Dispose();
-            _backgroundTrim = next = new();
+            var next = new CancellationTokenSource();
+            _backgroundTrim = next;
+            token = next.Token;
         }
-        var token = next.Token;
         _ = Task.Run(async () =>
         {
             try

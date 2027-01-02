@@ -25,14 +25,16 @@ internal static class DialogChrome
     private sealed class LayoutState
     {
         public double? PreferredWidth;
+        public double MaxContentWidth = DialogMaxContentWidth;
         public XamlRoot? TrackedRoot;
+        public TypedEventHandler<XamlRoot, XamlRootChangedEventArgs>? RootChangedHandler;
     }
 
     private static readonly ConditionalWeakTable<ContentDialog, LayoutState> LayoutStates = new();
 
     internal static ContentDialogElement Create(UiText text, string title, Element content, ElementTheme theme,
         string primaryButton = "", Action<ContentDialog>? configure = null, Func<bool>? canShow = null,
-        double? preferredWidth = null)
+        double? preferredWidth = null, double? maxWidth = null)
     {
         ContentDialog? native = null;
         var header = Grid(columns: [GridSize.Star(), GridSize.Auto], rows: [GridSize.Auto],
@@ -45,7 +47,7 @@ internal static class DialogChrome
                 dialog.Title = null;
                 dialog.RequestedTheme = theme;
                 AutomationProperties.SetName(dialog, title);
-                AttachLayout(dialog, preferredWidth);
+                AttachLayout(dialog, preferredWidth, maxWidth);
                 configure?.Invoke(dialog);
             }).Opened(() =>
             {
@@ -92,11 +94,12 @@ internal static class DialogChrome
         dialog.Opened += (_, _) => ApplyLayout(dialog);
     }
 
-    private static void AttachLayout(ContentDialog dialog, double? preferredWidth)
+    private static void AttachLayout(ContentDialog dialog, double? preferredWidth, double? maxWidth = null)
     {
+        var maxContent = maxWidth is { } m and > DialogMinContentWidth ? m : DialogMaxContentWidth;
         if (!LayoutStates.TryGetValue(dialog, out var state))
         {
-            state = new LayoutState { PreferredWidth = preferredWidth };
+            state = new LayoutState { PreferredWidth = preferredWidth, MaxContentWidth = maxContent };
             LayoutStates.Add(dialog, state);
             dialog.Loaded += (sender, _) =>
             {
@@ -118,6 +121,7 @@ internal static class DialogChrome
         else
         {
             state.PreferredWidth = preferredWidth;
+            state.MaxContentWidth = maxContent;
         }
         ApplyLayout(dialog);
     }
@@ -125,6 +129,12 @@ internal static class DialogChrome
     private static void DetachRoot(ContentDialog dialog)
     {
         if (!LayoutStates.TryGetValue(dialog, out var state) || state.TrackedRoot is null) return;
+        if (state.RootChangedHandler is { } handler)
+        {
+            try { state.TrackedRoot.Changed -= handler; }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
+            state.RootChangedHandler = null;
+        }
         state.TrackedRoot = null;
     }
 
@@ -132,21 +142,25 @@ internal static class DialogChrome
     {
         var root = dialog.XamlRoot;
         if (root is null || ReferenceEquals(state.TrackedRoot, root)) return;
+        DetachRoot(dialog);
         state.TrackedRoot = root;
         var weak = new WeakReference<ContentDialog>(dialog);
-        void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
+        TypedEventHandler<XamlRoot, XamlRootChangedEventArgs>? handler = null;
+        handler = (sender, _) =>
         {
             if (weak.TryGetTarget(out var target) && LayoutStates.TryGetValue(target, out var s)
                 && ReferenceEquals(s.TrackedRoot, sender))
             {
                 ApplyLayout(target);
             }
-            else
+            else if (handler is not null)
             {
-                sender.Changed -= OnRootChanged;
+                try { sender.Changed -= handler; }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
             }
-        }
-        root.Changed += OnRootChanged;
+        };
+        state.RootChangedHandler = handler;
+        root.Changed += handler;
     }
 
     private static void ApplyLayout(ContentDialog dialog)
@@ -154,20 +168,19 @@ internal static class DialogChrome
         if (LayoutStates.TryGetValue(dialog, out var state))
         {
             EnsureRootTracking(dialog, state);
-            ApplyResponsiveWidth(dialog, state.PreferredWidth);
+            ApplyResponsiveWidth(dialog, state.PreferredWidth, state.MaxContentWidth);
         }
         ApplyZoom(dialog);
     }
 
-    private static void ApplyResponsiveWidth(ContentDialog dialog, double? preferredWidth)
+    private static void ApplyResponsiveWidth(ContentDialog dialog, double? preferredWidth, double maxContentWidth)
     {
         if (dialog.Content is not FrameworkElement body) return;
-        var rootWidth = dialog.XamlRoot?.Size.Width ?? 0;
-        if (rootWidth <= 0) rootWidth = dialog.ActualWidth;
-        if (rootWidth <= 0) return;
+        // Require a live XamlRoot width; falling back to dialog.ActualWidth creates a shrinking feedback loop.
+        if (dialog.XamlRoot is not { Size.Width: > 0 and var rootWidth }) return;
 
         // ContentDialog has 24px horizontal padding per side (48px) plus viewport margin (~16px per side).
-        var effectiveMax = Math.Min(DialogMaxContentWidth, Math.Max(DialogMinContentWidth, Math.Floor(rootWidth - DialogOuterChromeWidth)));
+        var effectiveMax = Math.Min(maxContentWidth, Math.Max(DialogMinContentWidth, Math.Floor(rootWidth - DialogOuterChromeWidth)));
         if (double.IsNaN(body.MaxWidth) || Math.Abs(body.MaxWidth - effectiveMax) > 0.5)
             body.MaxWidth = effectiveMax;
         if (preferredWidth is { } desired)

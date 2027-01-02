@@ -42,15 +42,21 @@ internal static class DuoVerification
             var root = window.Content as FrameworkElement;
             var width = Math.Clamp((root?.ActualWidth ?? 680) - 120, 280, 640);
             var height = Math.Clamp((root?.ActualHeight ?? 720) - 215, 200, 500);
-            var host = XamlHost(() => CreateBrowser(text, width, height));
+            Action? closeBrowser = null;
+            var host = XamlHost(() => CreateBrowser(text, width, height, out closeBrowser));
             var content = VStack(12, Body(challenge.AuthorizationUrl.IdnHost).TextWrapping(), host);
             return DialogChrome.Create(text, text.Get("Accounts.DuoVerification"), content, theme,
                 configure: dialog => dialog.Resources["ContentDialogMaxWidth"] = width + 72,
-                canShow: () => !cancellation.IsCancellationRequested)
-                .Closed(_ => _result.TrySetResult(null));
+                canShow: () => !cancellation.IsCancellationRequested,
+                maxWidth: width)
+                .Closed(_ =>
+                {
+                    closeBrowser?.Invoke();
+                    _result.TrySetResult(null);
+                });
         }
 
-        private FrameworkElement CreateBrowser(UiText text, double width, double height)
+        private FrameworkElement CreateBrowser(UiText text, double width, double height, out Action closeBrowser)
         {
             var loading = new ProgressRing
             {
@@ -65,11 +71,12 @@ internal static class DuoVerification
             var started = false;
             var closed = false;
             var counted = false;
-            browser.Unloaded += (_, _) =>
+            void Cleanup()
             {
                 if (closed) return;
                 closed = true;
-                web.Close();
+                try { web.Close(); }
+                catch (Exception error) when (error is COMException or InvalidOperationException or ObjectDisposedException) { }
                 _result.TrySetResult(null);
                 if (counted)
                 {
@@ -77,7 +84,9 @@ internal static class DuoVerification
                     if (Interlocked.Decrement(ref _activePrompts) == 0)
                         ScheduleCacheCleanup();
                 }
-            };
+            }
+            closeBrowser = Cleanup;
+            browser.Unloaded += (_, _) => Cleanup();
 
             void Finish(VerificationCode? response, Failed? error = null)
             {

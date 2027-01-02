@@ -33,7 +33,7 @@ internal sealed class SidebarGroupMotion
         // WinUI toggles an invoked parent after raising ItemInvoked. Restore its
         // state before layout and leave expander clicks and keyboard expansion intact.
         behavior._preservingExpansion = true;
-        if (!item.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.High, () =>
+        if (item.DispatcherQueue is not { } dispatcher || !dispatcher.TryEnqueue(DispatcherQueuePriority.High, () =>
         {
             try
             {
@@ -87,7 +87,7 @@ internal sealed class SidebarGroupMotion
         var fromHeight = wasAnimating ? children.Clip?.Rect.Height ?? 0 : expanding ? 0 : SlotHeight(children);
         var fromOpacity = wasAnimating ? children.Opacity : expanding ? 0 : 1;
         StopMotion();
-        if (!SystemMotion.AnimationsEnabled || !InOpenPane(_item))
+        if (!SystemMotion.AnimationsEnabled || !InOpenPane(_item) || _item.DispatcherQueue is not { } dispatcher)
         {
             Reset();
             return;
@@ -126,7 +126,7 @@ internal sealed class SidebarGroupMotion
             children.Opacity = fromOpacity + ((expanding ? 1 : 0) - fromOpacity) * easing;
             if (fraction == 1 && (!expanding || height > 0 && clip.Rect.Height + 0.5 >= height)) Reset();
         };
-        _timer = _item.DispatcherQueue.CreateTimer();
+        _timer = dispatcher.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(16);
         _timer.IsRepeating = true;
         _timer.Tick += _tick;

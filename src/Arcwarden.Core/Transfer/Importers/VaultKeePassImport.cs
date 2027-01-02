@@ -10,8 +10,12 @@ namespace Arcwarden.Core;
 
 public sealed partial class VaultSession
 {
-    private static JsonObject ParseKeePassXml(byte[] data, CancellationToken cancellation) =>
-        ConvertKeePassXml(ReadImportXml(data), cancellation);
+    private static JsonObject ParseKeePassXml(byte[] data, CancellationToken cancellation)
+    {
+        try { return ConvertKeePassXml(ReadImportXml(data), cancellation); }
+        catch (Exception error) when (error is XmlException or FormatException or ArgumentException or IOException)
+        { throw new VaultInputException(); }
+    }
 
     private static JsonObject ParseKeePassKdbx(byte[] data, string? password, byte[]? keyFile, CancellationToken cancellation)
     {

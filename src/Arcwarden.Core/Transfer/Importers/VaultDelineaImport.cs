@@ -168,7 +168,7 @@ public sealed partial class VaultSession
                     case "username" or "password" when hasUrl && !login.ContainsKey(key):
                         login[key] = field.Value;
                         break;
-                    case "totpkey" when hasUrl && !login.ContainsKey("totp") && Totp.Generate(field.Value, DateTimeOffset.UnixEpoch) is not null:
+                    case "totpkey" when hasUrl && !login.ContainsKey("totp") && Totp.CanImportSecret(field.Value):
                         login["totp"] = field.Value;
                         break;
                     default:

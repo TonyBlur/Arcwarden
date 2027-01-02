@@ -30,7 +30,9 @@ internal static class VaultSyncScheduler
             var last = session.LastSynced;
             var attempted = lastAttempt();
             if (attempted > last) last = attempted;
-            return interval - (DateTimeOffset.UtcNow - last);
+            var elapsed = DateTimeOffset.UtcNow - last;
+            if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+            return interval - elapsed;
         }
 
         void Schedule()
@@ -64,14 +66,23 @@ internal static class VaultSyncScheduler
         }
 
         timer.Tick += OnTick;
-        window.Changed += WindowChanged;
+        var windowSubscribed = false;
+        try
+        {
+            window.Changed += WindowChanged;
+            windowSubscribed = true;
+        }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
         signals.PowerStateChanged += Schedule;
         Schedule();
         return () =>
         {
             timer.Tick -= OnTick;
-            try { window.Changed -= WindowChanged; }
-            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+            if (windowSubscribed)
+            {
+                try { window.Changed -= WindowChanged; }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+            }
             signals.PowerStateChanged -= Schedule;
             timer.Stop();
         };

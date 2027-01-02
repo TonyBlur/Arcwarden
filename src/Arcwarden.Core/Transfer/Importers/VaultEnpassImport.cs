@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.VisualBasic.FileIO;
 
@@ -42,7 +43,7 @@ public sealed partial class VaultSession
             }
             return new JsonObject { ["items"] = items, ["folders"] = folders };
         }
-        catch (Exception error) when (error is InvalidOperationException or ArgumentException or FormatException)
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException or FormatException or JsonException)
         {
             throw new VaultInputException();
         }

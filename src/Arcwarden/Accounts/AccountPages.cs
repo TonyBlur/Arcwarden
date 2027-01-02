@@ -89,31 +89,41 @@ internal sealed partial class VaultWindow
             var (name, setName) = UseState(Props.Profile.DisplayName ?? "");
             var (picking, setPicking) = UseState(false);
             var (open, setOpen) = UseState(false);
+            var mounted = UseRef(true);
+            UseEffect(() => () => mounted.Current = false, []);
             var window = UseWindow();
             var t = Props.Text;
             var profile = Props.Profile;
 
             async void PickAvatar()
             {
-                if (window is null || picking) return;
+                if (window is null || picking || !mounted.Current) return;
                 setPicking(true);
                 try
                 {
                     if (await AccountAvatar.PickAsync(window.AppWindow.Id) is { } id)
+                    {
+                        if (!mounted.Current)
+                        {
+                            AccountAvatar.Remove(id);
+                            return;
+                        }
                         Props.Edit(profile.Id, null, id, true);
+                    }
                 }
                 catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or ArgumentException
                     or System.Runtime.InteropServices.COMException)
                 {
-                    Props.Notify(t.Get("Accounts.AvatarReadFailed"),
-                        InfoBarSeverity.Error);
+                    if (mounted.Current)
+                        Props.Notify(t.Get("Accounts.AvatarReadFailed"), InfoBarSeverity.Error);
                 }
                 catch (Exception problem)
                 {
                     CrashGuard.Record(problem, "AccountPages.PickAvatar");
-                    Props.Notify(t.Get("Accounts.AvatarReadFailed"), InfoBarSeverity.Error);
+                    if (mounted.Current)
+                        Props.Notify(t.Get("Accounts.AvatarReadFailed"), InfoBarSeverity.Error);
                 }
-                finally { setPicking(false); }
+                finally { if (mounted.Current) setPicking(false); }
             }
 
             var trimmed = name.Trim();
@@ -152,6 +162,8 @@ internal sealed partial class VaultWindow
         public override Element Render()
         {
             var (height, setHeight) = UseState(0d);
+            var active = UseRef(true);
+            UseEffect(() => () => active.Current = false, []);
             return (ScrollViewer(Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
                     Props.Margin(20).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Center))
                 .MinHeight(height).HAlign(HorizontalAlignment.Stretch)) with
@@ -164,7 +176,7 @@ internal sealed partial class VaultWindow
                 {
                     var next = Math.Round(args.NewSize.Height);
                     if (Math.Abs(next - height) >= 1 && sender is FrameworkElement element)
-                        element.DispatcherQueue.TryEnqueue(() => setHeight(next));
+                        element.DispatcherQueue?.TryEnqueue(() => { if (active.Current) setHeight(next); });
                 });
         }
     }
@@ -601,7 +613,11 @@ internal sealed partial class VaultWindow
                         }
 
                         if (window is null) throw new DuoVerification.Failed(true);
+                        if (window.NativeWindow.Content is FrameworkElement { XamlRoot: { } root }
+                            && Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.Child is ContentDialog))
+                            throw new DuoVerification.Failed(true);
                         // Start with a fresh server challenge on retries, including cancellation after an approval.
+                        setShowVerificationMethods(false);
                         setChallenge(provider == TwoFactorMethod.OrganizationDuo
                             ? challenge with { OrganizationDuo = null } : challenge with { Duo = null });
                         var prompt = new DuoVerification.Prompt(options, provider, request.Token);

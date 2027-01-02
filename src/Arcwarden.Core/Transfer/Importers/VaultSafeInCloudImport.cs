@@ -73,7 +73,7 @@ public sealed partial class VaultSession
                     case "password" or "secret":
                         passwords.Add((name, value, type == "password"));
                         continue;
-                    case "one_time_password" when !data.ContainsKey("totp") && Totp.Generate(value, DateTimeOffset.UnixEpoch) is not null:
+                    case "one_time_password" when !data.ContainsKey("totp") && Totp.CanImportSecret(value):
                         data["totp"] = value;
                         continue;
                     case "website" or "weblogin":

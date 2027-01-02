@@ -232,7 +232,10 @@ public sealed partial class VaultSession
     private static IEnumerable<string> SearchHosts(Uri? uri)
     {
         if (uri is null) yield break;
-        var ascii = uri.IdnHost;
+        string ascii;
+        try { ascii = uri.IdnHost; }
+        catch (UriFormatException) { ascii = uri.Host; }
+        if (string.IsNullOrEmpty(ascii)) yield break;
         yield return ascii;
         if (uri.HostNameType != UriHostNameType.Dns || !ascii.Contains("xn--", StringComparison.OrdinalIgnoreCase))
             yield break;

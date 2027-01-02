@@ -176,20 +176,26 @@ internal sealed class VaultSearchEngine
                 fi.AverageLength = docCount > 0 && sum > 0 ? (double)sum / docCount : 1.0;
                 fields[i] = fi;
             }
-            return new VaultSearchEngine(fields, docCount);
+            return new VaultSearchEngine(fields, _positions.ToArray());
         }
     }
 
-    private VaultSearchEngine(FieldIndex[] fields, int docCount)
+    private readonly int[] _positions;
+
+    private VaultSearchEngine(FieldIndex[] fields, int[] positions)
     {
         _fields = fields;
-        _docCount = docCount;
+        _positions = positions;
+        _docCount = positions.Length;
     }
 
     public static string NormalizeAccents(string value)
     {
         if (string.IsNullOrEmpty(value)) return value;
-        var decomposed = value.Normalize(NormalizationForm.FormD);
+        var clean = SanitizeSurrogates(value);
+        string decomposed;
+        try { decomposed = clean.Normalize(NormalizationForm.FormD); }
+        catch (ArgumentException) { decomposed = clean; }
         var builder = new StringBuilder(decomposed.Length);
         foreach (var ch in decomposed)
         {
@@ -197,6 +203,36 @@ internal sealed class VaultSearchEngine
                 builder.Append(ch);
         }
         return builder.ToString();
+    }
+
+    private static string SanitizeSurrogates(string value)
+    {
+        StringBuilder? clean = null;
+        for (var i = 0; i < value.Length; i++)
+        {
+            var ch = value[i];
+            if (char.IsHighSurrogate(ch))
+            {
+                if (i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+                {
+                    clean?.Append(ch).Append(value[i + 1]);
+                    i++;
+                }
+                else
+                {
+                    clean ??= new StringBuilder(value, 0, i, value.Length);
+                }
+            }
+            else if (char.IsLowSurrogate(ch))
+            {
+                clean ??= new StringBuilder(value, 0, i, value.Length);
+            }
+            else
+            {
+                clean?.Append(ch);
+            }
+        }
+        return clean is null ? value : clean.ToString();
     }
 
     public static SearchQueryClause[]? ParseQuery(string input)
@@ -427,7 +463,7 @@ internal sealed class VaultSearchEngine
 
         var results = new List<(int Position, double Score)>(scores.Count);
         foreach (var (doc, score) in scores)
-            results.Add((doc, score));
+            results.Add((_positions[doc], score));
         results.Sort(static (left, right) =>
         {
             var cmp = right.Score.CompareTo(left.Score);

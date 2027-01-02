@@ -92,7 +92,8 @@ internal sealed class SitePasskey : IDisposable
         {
             using var key = ECDsa.Create();
             key.ImportPkcs8PrivateKey(privateKey, out var length);
-            if (length != privateKey.Length || key.ExportParameters(false).Curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value)
+            var curve = key.ExportParameters(false).Curve;
+            if (length != privateKey.Length || !curve.IsNamed || curve.Oid?.Value != ECCurve.NamedCurves.nistP256.Oid.Value)
                 throw new CryptographicException("Invalid passkey key type.");
             var authenticatorData = new byte[AuthenticatorDataLength];
             WriteAuthenticatorData(rpId, UserPresentAndVerified | BackedUpCredential, authenticatorData);

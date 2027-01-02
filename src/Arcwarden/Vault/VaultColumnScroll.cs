@@ -324,21 +324,33 @@ internal sealed class VaultColumnScroll
             _left.Dispose();
             _right.Dispose();
             UpdateClip();
-            if (_overlay is not null && _overlayAnchor is not null)
-            {
-                ElementCompositionPreview.SetElementChildVisual(_overlayAnchor, null);
-                _overlay.Dispose();
-                _overlay = null;
-            }
+            ReleaseOverlay();
             _clipHost = null;
             _sampleSource = null;
             _strip = null;
             _overlayAnchor = null;
         }
 
+        private void ReleaseOverlay()
+        {
+            if (_overlay is null) return;
+            if (_overlayAnchor is not null)
+            {
+                try { ElementCompositionPreview.SetElementChildVisual(_overlayAnchor, null); }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                    or System.Runtime.InteropServices.COMException) { }
+            }
+            try { _overlay.Dispose(); }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                or System.Runtime.InteropServices.COMException) { }
+            _overlay = null;
+        }
+
         private void ResolveChildren()
         {
             if (_viewport.Children.Count < 2) return;
+            var prevSampleSource = _sampleSource;
+            var prevOverlayAnchor = _overlayAnchor;
             if (_viewport.Children[0] is Border clipHost)
             {
                 _clipHost = clipHost;
@@ -347,6 +359,24 @@ internal sealed class VaultColumnScroll
             }
             if (_viewport.Children[1] is Border anchor)
                 _overlayAnchor = anchor;
+            if (!ReferenceEquals(prevSampleSource, _sampleSource) || !ReferenceEquals(prevOverlayAnchor, _overlayAnchor))
+            {
+                _left.Dispose();
+                _right.Dispose();
+                if (!ReferenceEquals(prevOverlayAnchor, _overlayAnchor))
+                {
+                    if (_overlay is not null && prevOverlayAnchor is not null)
+                    {
+                        try { ElementCompositionPreview.SetElementChildVisual(prevOverlayAnchor, null); }
+                        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                            or System.Runtime.InteropServices.COMException) { }
+                    }
+                    try { _overlay?.Dispose(); }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                        or System.Runtime.InteropServices.COMException) { }
+                    _overlay = null;
+                }
+            }
         }
 
         private void RefreshVisuals()
@@ -417,6 +447,7 @@ internal sealed class VaultColumnScroll
             private CompositionVisualSurface? _surface;
             private CompositionSurfaceBrush? _source;
             private CompositionLinearGradientBrush? _gradient;
+            private CompositionColorGradientStop? _startStop;
             private CompositionColorGradientStop? _edgeStop;
             private CompositionMaskBrush? _mask;
             private SpriteVisual? _visual;
@@ -429,47 +460,64 @@ internal sealed class VaultColumnScroll
             public void Update(bool wanted, Vector2 size, float offsetX)
             {
                 if (!wanted && !IsActive) return;
-                EnsureVisual();
-                var sourceOffset = new Vector2(offsetX, 0);
-                var placement = new Vector3(offsetX, 0, 0);
-                if (_surface!.SourceOffset != sourceOffset) _surface.SourceOffset = sourceOffset;
-                if (_surface.SourceSize != size) _surface.SourceSize = size;
-                if (_visual!.Size != size) _visual.Size = size;
-                if (_visual.Offset != placement) _visual.Offset = placement;
-                if (_wanted == wanted) return;
-
-                _wanted = wanted;
-                var generation = ++_generation;
-                IsActive = true;
-                _visual.IsVisible = true;
-                var color = wanted ? Colors.Transparent : Colors.White;
-                if (!SystemMotion.AnimationsEnabled)
+                try
                 {
-                    _edgeStop!.StopAnimation("Color");
-                    _edgeStop.Color = color;
-                    if (!wanted) Reset();
-                    return;
-                }
+                    EnsureVisual();
+                    if (_surface is null || _visual is null || _edgeStop is null) return;
+                    var sourceOffset = new Vector2(offsetX, 0);
+                    var placement = new Vector3(offsetX, 0, 0);
+                    if (_surface.SourceOffset != sourceOffset) _surface.SourceOffset = sourceOffset;
+                    if (_surface.SourceSize != size) _surface.SourceSize = size;
+                    if (_visual.Size != size) _visual.Size = size;
+                    if (_visual.Offset != placement) _visual.Offset = placement;
+                    if (_wanted == wanted) return;
 
-                var compositor = _visual.Compositor;
-                var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-                var animation = compositor.CreateColorKeyFrameAnimation();
-                animation.Duration = TimeSpan.FromMilliseconds(140);
-                animation.InsertKeyFrame(1, color);
-                _activeBatch = batch;
-                batch.Completed += (_, _) =>
-                {
-                    if (ReferenceEquals(_activeBatch, batch)) _activeBatch = null;
-                    if (!owner._disposed && generation == _generation && !wanted)
+                    _wanted = wanted;
+                    var generation = ++_generation;
+                    IsActive = true;
+                    _visual.IsVisible = true;
+                    var color = wanted ? Colors.Transparent : Colors.White;
+                    if (!SystemMotion.AnimationsEnabled)
                     {
-                        Reset();
-                        owner.UpdateClip();
+                        _edgeStop.StopAnimation("Color");
+                        _edgeStop.Color = color;
+                        if (!wanted) Reset();
+                        return;
                     }
-                    animation.Dispose();
-                    batch.Dispose();
-                };
-                _edgeStop!.StartAnimation("Color", animation);
-                batch.End();
+
+                    var compositor = _visual.Compositor;
+                    var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+                    var animation = compositor.CreateColorKeyFrameAnimation();
+                    animation.Duration = TimeSpan.FromMilliseconds(140);
+                    animation.InsertKeyFrame(1, color);
+                    _activeBatch = batch;
+                    batch.Completed += (_, _) =>
+                    {
+                        try
+                        {
+                            if (ReferenceEquals(_activeBatch, batch)) _activeBatch = null;
+                            if (!owner._disposed && generation == _generation && !wanted)
+                            {
+                                Reset();
+                                owner.UpdateClip();
+                            }
+                        }
+                        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                            or System.Runtime.InteropServices.COMException) { }
+                        finally
+                        {
+                            try { animation.Dispose(); } catch { }
+                            try { batch.Dispose(); } catch { }
+                        }
+                    };
+                    _edgeStop.StartAnimation("Color", animation);
+                    batch.End();
+                }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                    or System.Runtime.InteropServices.COMException)
+                {
+                    Reset();
+                }
             }
 
             private void EnsureVisual()
@@ -484,7 +532,8 @@ internal sealed class VaultColumnScroll
                 _gradient = compositor.CreateLinearGradientBrush();
                 _gradient.StartPoint = new Vector2(left ? 1 : 0, 0);
                 _gradient.EndPoint = new Vector2(left ? 0 : 1, 0);
-                _gradient.ColorStops.Add(compositor.CreateColorGradientStop(0, Colors.White));
+                _startStop = compositor.CreateColorGradientStop(0, Colors.White);
+                _gradient.ColorStops.Add(_startStop);
                 _edgeStop = compositor.CreateColorGradientStop(1, Colors.White);
                 _gradient.ColorStops.Add(_edgeStop);
                 _mask = compositor.CreateMaskBrush();
@@ -506,11 +555,23 @@ internal sealed class VaultColumnScroll
             private void ReleaseVisual()
             {
                 _activeBatch = null;
-                if (_visual is null) return;
-                _edgeStop?.StopAnimation("Color");
-                if (owner._overlay is not null) owner._overlay.Children.Remove(_visual);
-                _visual.Dispose(); _mask?.Dispose(); _gradient?.Dispose(); _edgeStop?.Dispose(); _source?.Dispose(); _surface?.Dispose();
-                _visual = null; _mask = null; _gradient = null; _edgeStop = null; _source = null; _surface = null;
+                if (_visual is null && _mask is null && _gradient is null && _startStop is null && _edgeStop is null && _source is null && _surface is null) return;
+                try { _edgeStop?.StopAnimation("Color"); }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                    or System.Runtime.InteropServices.COMException) { }
+                try { if (_visual is not null && owner._overlay is not null) owner._overlay.Children.Remove(_visual); }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                    or System.Runtime.InteropServices.COMException) { }
+                static void SafeDispose(IDisposable? resource)
+                {
+                    if (resource is null) return;
+                    try { resource.Dispose(); }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                        or System.Runtime.InteropServices.COMException) { }
+                }
+                SafeDispose(_visual); SafeDispose(_mask); SafeDispose(_gradient); SafeDispose(_startStop);
+                SafeDispose(_edgeStop); SafeDispose(_source); SafeDispose(_surface);
+                _visual = null; _mask = null; _gradient = null; _startStop = null; _edgeStop = null; _source = null; _surface = null;
             }
 
             public void Dispose() => Reset();

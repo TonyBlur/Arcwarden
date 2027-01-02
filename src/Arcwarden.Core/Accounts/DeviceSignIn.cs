@@ -64,7 +64,9 @@ internal sealed class DeviceSignInAttempt(AccountProfile account, Guid deviceId,
             if (_privateKey is not { } privateKey) throw new BitwardenException(BitwardenProblem.DeviceLoginExpired);
             if (envelope.Length is < 3 or > 512 || envelope[1] != '.' || envelope[0] is not ('3' or '4'))
                 throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
-            var ciphertext = Convert.FromBase64String(envelope[2..]);
+            byte[] ciphertext;
+            try { ciphertext = Convert.FromBase64String(envelope[2..]); }
+            catch (FormatException) { throw new BitwardenException(BitwardenProblem.InvalidServerResponse); }
             if (ciphertext.Length != privateKey.KeySize / 8)
                 throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
             var key = privateKey.Decrypt(ciphertext, envelope[0] == '3'

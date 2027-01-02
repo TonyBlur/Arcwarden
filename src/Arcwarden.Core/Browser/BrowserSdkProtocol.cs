@@ -40,6 +40,7 @@ internal sealed class BrowserSdkProtocol(
                 if (topic is not null) return null;
                 try
                 {
+                    UnregisterSharedUnlockPeer();
                     var handshake = _noise.AcceptHandshake(frame.Payload!);
                     var finish = Reply(null, "HandshakeFinish", writer => WriteByteArray(writer, handshake));
                     if (pushFrame is not null)
@@ -263,8 +264,8 @@ internal sealed class BrowserSdkProtocol(
 
     public byte[]? EncryptTopicMessage(string topic, ReadOnlySpan<byte> clear)
     {
-        if (!_noise.IsEstablished) return null;
-        var (counter, ciphertext) = _noise.Encrypt(clear);
+        if (_noise.TryEncrypt(clear) is not { } encrypted) return null;
+        var (counter, ciphertext) = encrypted;
         return Reply(topic, "TransportFrame", writer =>
         {
             writer.WriteStartMap(2);
@@ -280,14 +281,14 @@ internal sealed class BrowserSdkProtocol(
     {
         if (_peerRegistered || sharedUnlock is null || pushFrame is null) return;
         _peerRegistered = true;
-        sharedUnlock.RegisterPeer(_peerId, (clearPayload, token) =>
+        sharedUnlock.RegisterPeer(_peerId, async (clearPayload, token) =>
         {
             var copy = clearPayload.ToArray();
-            return pushFrame(() =>
+            try
             {
-                try { return EncryptTopicMessage(BrowserSharedUnlockHub.Topic, copy); }
-                finally { CryptographicOperations.ZeroMemory(copy); }
-            }, token);
+                await pushFrame(() => EncryptTopicMessage(BrowserSharedUnlockHub.Topic, copy), token).ConfigureAwait(false);
+            }
+            finally { CryptographicOperations.ZeroMemory(copy); }
         });
     }
 

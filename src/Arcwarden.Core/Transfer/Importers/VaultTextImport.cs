@@ -8,6 +8,8 @@ public sealed partial class VaultSession
 {
     private static JsonObject ParseCsv(byte[] data, CancellationToken cancellation)
     {
+        try
+        {
         using var stream = new MemoryStream(data);
         using var csv = new TextFieldParser(stream, Encoding.UTF8) { HasFieldsEnclosedInQuotes = true, TrimWhiteSpace = false };
         csv.SetDelimiters(",");
@@ -52,6 +54,7 @@ public sealed partial class VaultSession
                 {
                     if (!collectionIds.TryGetValue(group, out var groupId))
                     {
+                        if (collections.Count >= 10000) throw new VaultInputException();
                         collectionIds[group] = groupId = Guid.NewGuid();
                         collections.Add((JsonNode)new JsonObject { ["id"] = groupId, ["name"] = group });
                     }
@@ -74,6 +77,12 @@ public sealed partial class VaultSession
             items.Add((JsonNode)item);
         }
         return new JsonObject { ["items"] = items, ["folders"] = folders, ["collections"] = collections };
+        }
+        catch (Exception error) when (error is MalformedLineException or IOException or ArgumentException)
+        {
+            // Never expose raw CSV row content (which may contain passwords) via MalformedLineException.Message.
+            throw new VaultInputException();
+        }
     }
 
     private static JsonArray ImportUris(string value) =>
@@ -82,6 +91,8 @@ public sealed partial class VaultSession
 
     private static JsonObject ParseExternalCsv(byte[] data, CancellationToken cancellation)
     {
+        try
+        {
         using var stream = new MemoryStream(data);
         using var csv = new TextFieldParser(stream, Encoding.UTF8) { HasFieldsEnclosedInQuotes = true, TrimWhiteSpace = false };
         csv.SetDelimiters(",");
@@ -141,5 +152,10 @@ public sealed partial class VaultSession
             items.Add((JsonNode)item);
         }
         return new JsonObject { ["items"] = items, ["folders"] = folders };
+        }
+        catch (Exception error) when (error is MalformedLineException or IOException or ArgumentException)
+        {
+            throw new VaultInputException();
+        }
     }
 }

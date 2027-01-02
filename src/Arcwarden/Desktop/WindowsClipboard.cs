@@ -8,6 +8,7 @@ internal sealed partial class WindowsClipboard
 {
     private const string CopyIdFormat = "Arcwarden.CopyId";
     private string? _copyId;
+    private uint _copySequence;
     private DispatcherQueueTimer? _clearTimer;
     private CancellationTokenSource? _pendingClear;
 
@@ -26,11 +27,12 @@ internal sealed partial class WindowsClipboard
             };
             if (!Clipboard.SetContentWithOptions(data, options)) return false;
             _copyId = id;
+            _copySequence = GetClipboardSequenceNumber();
             CancelPendingClear();
             if (clearAfterSeconds > 0) ScheduleClear(id, TimeSpan.FromSeconds(clearAfterSeconds), retry: 0);
             return true;
         }
-        catch (COMException)
+        catch (Exception error) when (error is COMException or UnauthorizedAccessException or InvalidOperationException)
         {
             return false;
         }
@@ -54,7 +56,11 @@ internal sealed partial class WindowsClipboard
             {
                 if (await TryClearAsync(id, token))
                 {
-                    if (_copyId == id && !token.IsCancellationRequested) _copyId = null;
+                    if (_copyId == id && !token.IsCancellationRequested)
+                    {
+                        _copyId = null;
+                        _copySequence = 0;
+                    }
                     return;
                 }
                 if (attempt + 1 < attempts) await Task.Delay(40, token);
@@ -106,7 +112,22 @@ internal sealed partial class WindowsClipboard
     {
         try
         {
-            // A busy clipboard can yield no usable data view. Keep ownership pending until it can be inspected.
+            var expectedSequence = _copySequence;
+            if (expectedSequence != 0)
+            {
+                // Win32 sequence check works even when hidden in the tray, locked, or inside MSIX
+                // where WinRT Clipboard.GetContent() throws UnauthorizedAccessException.
+                if (GetClipboardSequenceNumber() != expectedSequence) return true;
+                if (!OpenClipboard(0)) return false;
+                try
+                {
+                    var currentSequence = GetClipboardSequenceNumber();
+                    return currentSequence != expectedSequence || EmptyClipboard();
+                }
+                finally { _ = CloseClipboard(); }
+            }
+
+            // Fallback when sequence number was unavailable at copy time.
             if (!OpenClipboard(0)) return false;
             uint sequence;
             try { sequence = GetClipboardSequenceNumber(); }
@@ -119,7 +140,6 @@ internal sealed partial class WindowsClipboard
 
             cancellation.ThrowIfCancellationRequested();
             if (_copyId != id) return true;
-            // Compare under the clipboard lock so a newer copy cannot be erased between the check and clear.
             if (!OpenClipboard(0)) return false;
             try
             {
@@ -127,7 +147,10 @@ internal sealed partial class WindowsClipboard
             }
             finally { _ = CloseClipboard(); }
         }
-        catch (COMException) { return false; }
+        catch (Exception error) when (error is COMException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     [LibraryImport("user32.dll")]

@@ -123,7 +123,7 @@ internal sealed partial class VaultWindow
                         await Task.Delay(SearchDebounce, cancellation).ConfigureAwait(false);
                         var matches = await list.SearchAsync(query, selectedType, cancellation).ConfigureAwait(false);
                         if (cancellation.IsCancellationRequested) return;
-                        dispatcher.TryEnqueue(() =>
+                        dispatcher?.TryEnqueue(() =>
                         {
                             if (props.Session.IsUnlocked && !cancellation.IsCancellationRequested)
                                 setSearchResult(new(list, query, selectedType, matches));
@@ -204,6 +204,12 @@ internal sealed partial class VaultWindow
                             _ => t.Get("Send.SendOperationFailed"),
                         }, InfoBarSeverity.Error);
                 }
+                catch (Exception error)
+                {
+                    CrashGuard.Record(error, "SendPage.Run");
+                    if (!cancellation.IsCancellationRequested)
+                        props.Notify(t.Get("Send.SendOperationFailed"), InfoBarSeverity.Error);
+                }
                 finally
                 {
                     pending.Current = false;
@@ -231,6 +237,7 @@ internal sealed partial class VaultWindow
             void StartNew()
             {
                 if (props.Session.IsOffline || creatableTypes.Length == 0) return;
+                setQrSend(null);
                 setEditing(null); setName(""); setText(""); setFile(null); setType(creatableTypes[0]); setDuration(4); setViews("");
                 setExpiration(0); setDisabled(false);
                 setHideText(false); setHideEmail(restrictions.CanHideEmail); confirmDelete(null); setCreating(true);
@@ -241,6 +248,7 @@ internal sealed partial class VaultWindow
             {
                 var draft = await props.Session.ReadSendDraftAsync(id, cancellation);
                 if (cancellation.IsCancellationRequested) return;
+                setQrSend(null);
                 setViewingCached(props.Session.IsOffline);
                 setEditing(draft); setName(draft.Name); setText(draft.Text); setType(draft.Type);
                 setFile(draft.FileName); setViews(draft.MaxViews?.ToString() ?? "");
@@ -375,8 +383,13 @@ internal sealed partial class VaultWindow
 
             async Task ShowQr(SendEntry entry, CancellationToken cancellation)
             {
+                if (creating || confirmingPublicAccess) return;
                 var link = await props.Session.SendLinkAsync(entry.Id, cancellation);
-                if (!cancellation.IsCancellationRequested) setQrSend((entry.Name, link));
+                if (cancellation.IsCancellationRequested || creating || confirmingPublicAccess) return;
+                if (window?.NativeWindow.Content is FrameworkElement { XamlRoot: { } root }
+                    && Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.Child is ContentDialog))
+                    return;
+                setQrSend((entry.Name, link));
             }
 
             async Task Delete(Guid id, CancellationToken cancellation)
@@ -519,7 +532,7 @@ internal sealed partial class VaultWindow
                 var copyLink = IconButton(t.Get("Sharing.CopyLink"), AppIcons.Copy, () => _ = Run(token => Copy(entry.Id, token)))
                     .IsEnabled(!busy && !entry.Inactive && canEdit);
                 var showQr = ActionGlyph(t.Get("QrCode.ShowQrCode"), AppIcons.QrCode, () => _ = Run(token => ShowQr(entry, token)))
-                    .IsEnabled(!busy && !entry.Inactive && canEdit);
+                    .IsEnabled(!busy && !creating && !entry.Inactive && canEdit);
                 var open = IconButton(t.Get(view ? "Send.ViewSend" : "Common.Edit"), view ? AppIcons.Eye : AppIcons.Edit,
                     () => _ = Run(token => StartEdit(entry.Id, token))).IsEnabled(!busy && !creating);
                 var actions = offline
@@ -566,7 +579,7 @@ internal sealed partial class VaultWindow
                 qrSend is not { } activeQr ? null : QrCodeDialog.Create(t, t.Get("QrCode.SendTitle"), activeQr.Name,
                     t.Get("QrCode.SendHint"), activeQr.Link, t.Get("Sharing.CopyLink"), props.Copy, Props.Theme,
                     () => setQrSend(null), canShow: () => props.Session.IsUnlocked),
-                offline || !confirmingPublicAccess ? null : (ContentDialog(t.Get("Send.AllowAccessByLink"),
+                offline || !confirmingPublicAccess || qrSend is not null ? null : (ContentDialog(t.Get("Send.AllowAccessByLink"),
                     Description(t.Get("Send.LinkAudienceHint")),
                     t.Get("Send.SaveAndAllowAccess")).Closed(result =>
                     {
@@ -580,6 +593,9 @@ internal sealed partial class VaultWindow
                     {
                         dialog.RequestedTheme = Props.Theme;
                         dialog.PrimaryButtonStyle = CriticalActionStyle.Value;
+                    }).Opened(() =>
+                    {
+                        if (!props.Session.IsUnlocked || offline) setConfirmingPublicAccess(false);
                     }));
         }
     }

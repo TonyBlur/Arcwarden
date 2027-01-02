@@ -140,6 +140,15 @@ internal static class AccountRegistrationChecks
         Check(cloud.UseV2, "Cloud uses current Bitwarden registration when email verification returns a token.");
         var pending = await client.BeginRegistrationAsync(hosted, null, cancellation);
         Check(pending.UseV2, "V2 is enabled on a self-hosted server advertising the feature.");
+
+        // Vaultwarden 1.38+ and Bitwarden Server 2026.6+ omit the retired pm-27278 feature flag and report version >= 2026.6.0.
+        fixture.ConfigBody = """{"version":"2026.11.0","featureStates":{}}""";
+        Check((await client.BeginRegistrationAsync(hosted, null, cancellation)).UseV2,
+            "Modern self-hosted servers (version >= 2026.6.0) default to V2 registration even without the retired feature flag.");
+        fixture.ConfigBody = """{"version":"2025.12.0","featureStates":{}}""";
+        Check(!(await client.BeginRegistrationAsync(hosted, null, cancellation)).UseV2,
+            "Pre-2026.6 self-hosted servers without the V2 feature flag stay on legacy registration.");
+
         fixture.ConfigBody = """{"featureStates":{"pm-27278-v2-password-registration":"true"}}""";
         try
         {
@@ -264,6 +273,9 @@ internal static class AccountRegistrationChecks
                             ["salt"] = auth.Text("salt"),
                         });
                     case "/custom/connect/token":
+                        Check(request.Headers.TryGetValues("Bitwarden-Client-Version", out var tokenVersions)
+                            && tokenVersions.Contains(BitwardenClient.ProtocolClientVersion),
+                            "Token requests send Bitwarden-Client-Version for Bitwarden 2026.11+ and Vaultwarden 1.38+ compatibility.");
                         var form = await request.Content!.ReadAsStringAsync(cancellationToken);
                         Check(form.Split('&').Select(Uri.UnescapeDataString)
                             .Contains("password=" + auth.Text("masterPasswordAuthenticationHash")),
@@ -274,6 +286,9 @@ internal static class AccountRegistrationChecks
                             ["userDecryptionOptions"] = decryption,
                         });
                     case "/custom/sync":
+                        Check(request.Headers.TryGetValues("Bitwarden-Client-Version", out var syncVersions)
+                            && syncVersions.Contains(BitwardenClient.ProtocolClientVersion),
+                            "Sync requests send Bitwarden-Client-Version.");
                         decryption["userKeyId"] = unlock["containedKeyId"]!.GetValue<string>();
                         return Reply(new JsonObject
                         {

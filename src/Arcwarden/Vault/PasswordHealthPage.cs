@@ -43,6 +43,8 @@ internal sealed partial class VaultWindow
             var (exposureProgress, setExposureProgress) = UseState<VaultPasswordExposureScanProgress?>(null);
             var (exposureBusy, setExposureBusy) = UseState(false);
             var exposureRequest = UseRef<CancellationTokenSource?>(null);
+            var active = UseRef(true);
+            UseEffect(() => () => active.Current = false, []);
             var canView = props.Session.CanViewPasswordHealth;
             var offline = props.Session.IsOffline;
 
@@ -79,9 +81,9 @@ internal sealed partial class VaultWindow
                         var report = await props.Session.ScanPasswordHealthAsync(props.Revision, cancellation).ConfigureAwait(false);
                         if (report is null || cancellation.IsCancellationRequested) return;
                         TrayMemory.ScheduleIdleReclaim();
-                        dispatcher.TryEnqueue(() =>
+                        dispatcher?.TryEnqueue(() =>
                         {
-                            if (!cancellation.IsCancellationRequested && props.Session.Revision == props.Revision)
+                            if (active.Current && !cancellation.IsCancellationRequested && props.Session.Revision == props.Revision)
                                 setLocalState((props.Revision, report));
                         });
                     }
@@ -100,6 +102,8 @@ internal sealed partial class VaultWindow
 
             var report = localState is { } currentLocal && currentLocal.Revision == props.Revision ? currentLocal.Report : null;
             var exposure = exposureState is { } currentExposure && currentExposure.Revision == props.Revision ? currentExposure.Report : null;
+            var allRows = UseMemo(() => canView ? BuildRows(props.Vault, report, exposure, t.Culture) : [],
+                canView, props.Vault, report ?? (object)"no-report", exposure ?? (object)"no-exposure", t.Culture);
 
             async void StartExposureScan()
             {
@@ -114,9 +118,9 @@ internal sealed partial class VaultWindow
                 setExposureProgress(new(0, report.CheckedCount, 0, 0));
                 var progress = new Progress<VaultPasswordExposureScanProgress>(update =>
                 {
-                    dispatcher.TryEnqueue(() =>
+                    dispatcher?.TryEnqueue(() =>
                     {
-                        if (!token.IsCancellationRequested && ReferenceEquals(exposureRequest.Current, source))
+                        if (active.Current && !token.IsCancellationRequested && ReferenceEquals(exposureRequest.Current, source))
                             setExposureProgress(update);
                     });
                 });
@@ -125,9 +129,9 @@ internal sealed partial class VaultWindow
                     var result = await props.Session.ScanPasswordExposuresAsync(props.Revision, SharedExposureClient,
                         progress, token).ConfigureAwait(false);
                     if (result is null || token.IsCancellationRequested) return;
-                    dispatcher.TryEnqueue(() =>
+                    dispatcher?.TryEnqueue(() =>
                     {
-                        if (!token.IsCancellationRequested && props.Session.Revision == props.Revision)
+                        if (active.Current && !token.IsCancellationRequested && props.Session.Revision == props.Revision)
                             setExposureState((props.Revision, result));
                     });
                 }
@@ -140,15 +144,19 @@ internal sealed partial class VaultWindow
                 }
                 finally
                 {
-                    dispatcher.TryEnqueue(() =>
+                    dispatcher?.TryEnqueue(() =>
                     {
-                        if (ReferenceEquals(exposureRequest.Current, source))
+                        var isCurrent = ReferenceEquals(exposureRequest.Current, source);
+                        if (isCurrent)
                         {
                             exposureRequest.Current = null;
                             source.Dispose();
                         }
-                        setExposureBusy(false);
-                        setExposureProgress(null);
+                        if (active.Current && (isCurrent || exposureRequest.Current is null))
+                        {
+                            setExposureBusy(false);
+                            setExposureProgress(null);
+                        }
                     });
                 }
             }
@@ -161,8 +169,6 @@ internal sealed partial class VaultWindow
                         t.Get("PasswordHealth.PremiumRequired"))).Padding(PagePadding);
             }
 
-            var allRows = UseMemo(() => BuildRows(props.Vault, report, exposure, t.Culture),
-                props.Vault, report ?? (object)"no-report", exposure ?? (object)"no-exposure", t.Culture);
             var weakCount = allRows.Count(row => row.IsWeak);
             var reusedCount = allRows.Count(row => row.IsReused);
             var unsecuredCount = allRows.Count(row => row.IsUnsecured);

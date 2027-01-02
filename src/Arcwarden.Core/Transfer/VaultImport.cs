@@ -210,6 +210,12 @@ public sealed partial class VaultSession
     {
         if (document["items"] is not JsonArray items || items.Count > 10000)
             throw new VaultInputException();
+        var sourceFolders = document["folders"] switch
+        {
+            null => new JsonArray(),
+            JsonArray arr when arr.Count <= 10000 => arr,
+            _ => throw new VaultInputException(),
+        };
         var folders = new JsonArray();
         string? parent = null;
         if (destination is not null)
@@ -221,11 +227,12 @@ public sealed partial class VaultSession
 
         var relationships = new JsonArray();
         var positions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var folder in document["folders"] as JsonArray ?? new JsonArray())
+        foreach (var folder in sourceFolders)
         {
             cancellation.ThrowIfCancellationRequested();
             if (folder is not JsonObject value || Property(value, "id")?.ToString() is not { Length: > 0 } id ||
-                Property(value, "name")?.GetValue<string>() is not { Length: > 0 } name || positions.ContainsKey(id))
+                Property(value, "name") is not JsonValue nameVal || !nameVal.TryGetValue<string>(out var name)
+                || name.Length == 0 || positions.ContainsKey(id))
                 throw new VaultInputException();
             if (accountRestricted) name = BitwardenCrypto.DecryptText(name, userKey) ?? throw new VaultInputException();
             if (parent is not null)
@@ -242,7 +249,8 @@ public sealed partial class VaultSession
         {
             cancellation.ThrowIfCancellationRequested();
             if (node is not JsonObject item || Property(item, "organizationId") is not null
-                || Property(item, "type")?.GetValue<int>() is not { } type || !IsSupportedItemType(type))
+                || Property(item, "type") is not JsonValue typeVal || !typeVal.TryGetValue<int>(out var type)
+                || !IsSupportedItemType(type))
                 throw new VaultInputException();
             if (Property(item, "deletedDate") is not null || restrictedTypes.Contains(type)) continue;
 
@@ -262,7 +270,9 @@ public sealed partial class VaultSession
     {
         var content = accountRestricted ? OpenRestrictedImportItem(item, type, sourceKey, useBlob)
             : useBlob ? ReadPlainImportBlob(item, type) : CopyImportItem(item);
-        if (string.IsNullOrWhiteSpace(Property(content, "name")?.GetValue<string>())) throw new VaultInputException();
+        if (Property(content, "name") is not JsonValue contentName || !contentName.TryGetValue<string>(out var itemName)
+            || string.IsNullOrWhiteSpace(itemName))
+            throw new VaultInputException();
         return content;
     }
 

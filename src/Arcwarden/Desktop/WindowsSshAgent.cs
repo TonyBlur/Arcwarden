@@ -20,6 +20,7 @@ internal sealed partial class WindowsSshAgent : IDisposable
     private const uint RejectRemoteClients = 8;
     private const int TokenLogonSid = 28;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly NamedPipeServerStream[] _pipes;
     private readonly Task _listeners;
     private int _disposed;
 
@@ -36,7 +37,8 @@ internal sealed partial class WindowsSshAgent : IDisposable
         {
             for (var index = 0; index < Connections; index++)
                 pipes.Add(CreatePipe(pipeName, descriptor, first: index == 0));
-            _listeners = Task.WhenAll(pipes.Select(pipe => ListenAsync(pipe, connect, _lifetime.Token)));
+            _pipes = pipes.ToArray();
+            _listeners = Task.WhenAll(_pipes.Select(pipe => ListenAsync(pipe, connect, _lifetime.Token)));
         }
         catch
         {
@@ -50,6 +52,13 @@ internal sealed partial class WindowsSshAgent : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _lifetime.Cancel();
+        // Close server pipe handles synchronously so rapid SSH Agent toggle/restart
+        // does not collide with FILE_FLAG_FIRST_PIPE_INSTANCE (ERROR_ACCESS_DENIED).
+        foreach (var pipe in _pipes)
+        {
+            try { pipe.Dispose(); }
+            catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException) { }
+        }
         _ = _listeners.ContinueWith(listener =>
         {
             _ = listener.Exception;
@@ -71,10 +80,17 @@ internal sealed partial class WindowsSshAgent : IDisposable
                     if (GetClientName(pipe) is { } name)
                         await RunConnectionAsync(pipe, connect(name), token).ConfigureAwait(false);
                 }
-                catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException) { }
+                catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException or ObjectDisposedException)
+                {
+                    if (error is ObjectDisposedException) break;
+                }
                 finally
                 {
-                    if (connected) pipe.Disconnect();
+                    if (connected)
+                    {
+                        try { pipe.Disconnect(); }
+                        catch (Exception error) when (error is IOException or InvalidOperationException or ObjectDisposedException) { }
+                    }
                 }
             }
         }

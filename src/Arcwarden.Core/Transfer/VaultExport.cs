@@ -141,6 +141,7 @@ public sealed partial class VaultSession
         try
         {
             var folders = new JsonArray();
+            var seenFolders = new HashSet<Guid>();
             foreach (var folder in folderRecords)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -148,6 +149,7 @@ public sealed partial class VaultSession
                 var name = accountRestricted ? wrapped : BitwardenCrypto.DecryptText(wrapped, vaultKey);
                 if (!Guid.TryParse(folder.Text("id"), out var id) || string.IsNullOrEmpty(name))
                     throw new VaultInputException();
+                if (!seenFolders.Add(id)) continue;
                 folders.Add((JsonNode)new JsonObject { ["id"] = id.ToString(), ["name"] = name });
             }
             var items = new JsonArray();
@@ -337,8 +339,12 @@ public sealed partial class VaultSession
 
     private static string WriteCsv(JsonObject vault, bool organization = false)
     {
-        var groups = vault[organization ? "collections" : "folders"]!.AsArray()
-            .ToDictionary(group => group!["id"]!.ToString(), group => group!["name"]!.ToString(), StringComparer.OrdinalIgnoreCase);
+        var groups = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in vault[organization ? "collections" : "folders"]!.AsArray())
+        {
+            if (group?["id"]?.ToString() is { } groupId && group["name"]?.ToString() is { } groupName)
+                groups.TryAdd(groupId, groupName);
+        }
         var output = new StringBuilder(organization ? "collections," : "folder,favorite,");
         output.Append("type,name,notes,fields,reprompt,archivedDate,login_uri,login_username,login_password,login_totp\r\n");
         foreach (var item in vault["items"]!.AsArray())

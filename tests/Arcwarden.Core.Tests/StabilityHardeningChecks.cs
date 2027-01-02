@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using Arcwarden.Core;
 
@@ -10,7 +11,9 @@ internal static class StabilityHardeningChecks
         VerifyCrashDiagnosticsBoundedRotation();
         VerifyBrowserProcessMatcher();
         await VerifyGitHubUpdateCheckerAsync();
-        Console.WriteLine("PASS: zero-secret crash diagnostics, bounded log rotation, multi-browser matching, and GitHub update checker.");
+        VerifyCryptoAndAlgorithmEdgeCases();
+        VerifyBrowserNoiseChannelConcurrency();
+        Console.WriteLine("PASS: zero-secret crash diagnostics, bounded log rotation, multi-browser matching, GitHub update checker, and pre-1.0 audit hardening checks.");
     }
 
     private static void VerifyCrashDiagnosticsZeroSecrets()
@@ -207,6 +210,94 @@ internal static class StabilityHardeningChecks
         var stableNotFound = await GitHubUpdateChecker.CheckAsync("1.0.0", CancellationToken.None, stableNotFoundHandler);
         Check(stableNotFound.Status == UpdateCheckStatus.UpToDate && stableNotFound.LatestVersion == "1.0.0",
             "Stable channel should treat HTTP 404 from /releases/latest as UpToDate.");
+    }
+
+    private static void VerifyCryptoAndAlgorithmEdgeCases()
+    {
+        // 1. Malformed IV length in BitwardenCrypto.Decrypt must throw CryptographicException, not ArgumentException.
+        var key = RandomNumberGenerator.GetBytes(64);
+        var shortIv = Convert.ToBase64String(new byte[8]);
+        var block = Convert.ToBase64String(new byte[16]);
+        var mac = Convert.ToBase64String(new byte[32]);
+        try
+        {
+            _ = BitwardenCrypto.Decrypt($"2.{shortIv}|{block}|{mac}", key);
+            throw new InvalidOperationException("Short IV should not decrypt.");
+        }
+        catch (CryptographicException) { }
+
+        // 2. VaultSearchEngine handles lone UTF-16 surrogates safely and returns real caller positions.
+        var loneHigh = "Alpha \uD800 Beta";
+        var builder = new VaultSearchEngine.Builder(2);
+        builder.AddDocument(position: 42, shortId: "12345678", name: loneHigh, subtitle: "sub",
+            notes: "note", username: "user", fieldsJoined: "", attachmentsJoined: "", organizationId: "",
+            uris: ["https://example.invalid"], fields: [], attachments: []);
+        var engine = builder.Build();
+        var clauses = VaultSearchEngine.ParseQuery("alpha");
+        Check(clauses is not null, "Search query 'alpha' should parse.");
+        var hits = engine.Search(clauses!, CancellationToken.None);
+        Check(hits.Count == 1 && hits[0].Position == 42,
+            $"Expected search hit at original position 42, got [{string.Join(',', hits.Select(h => h.Position))}].");
+
+        // 3. Totp strict import rejects digits=0 while runtime generation preserves Bitwarden SDK compatibility.
+        Check(!Totp.CanImportSecret("otpauth://totp/Test:user?secret=JBSWY3DPEHPK3PXP&digits=0"),
+            "Strict TOTP import must reject digits=0.");
+        Check(Totp.CanImportSecret("otpauth://totp/Test:user?secret=JBSWY3DPEHPK3PXP&digits=6"),
+            "Strict TOTP import must accept valid 6-digit TOTP URI.");
+
+        // 4. QrCodeMatrix rejects >450 chars cleanly without overflow.
+        Check(QrCodeMatrix.TryEncode(new string('A', 451)) is null, "QR payload > 450 chars must return null.");
+        Check(QrCodeMatrix.TryEncode("otpauth://totp/Arcwarden:test?secret=JBSWY3DPEHPK3PXP") is not null, "Valid QR payload should encode.");
+
+        // 5. CommandPaletteMatcher handles null query and int.MaxValue maxResults safely.
+        var sampleItems = new VaultItem[]
+        {
+            new(Guid.NewGuid(), "GitHub", 1, "alice", "https://github.com", true, false, true, null, false, false, true, true),
+        };
+        Check(CommandPaletteMatcher.RankVaultItems(sampleItems, null!, int.MaxValue).Length == 1,
+            "Null query + int.MaxValue maxResults must not throw or overflow.");
+
+        // 6. PasswordGeneratorPolicy.Apply trims excess user minimums so total required chars stay <= 128.
+        var policy = new PasswordGeneratorPolicy(RequiredMode: 0, MinimumLength: 16, MinimumDigits: 60, MinimumSymbols: 60,
+            MinimumWords: 3, RequiresUppercase: true, RequiresLowercase: true, RequiresCapitalization: false, RequiresPhraseNumber: false);
+        var preferred = new GeneratorOptions { PasswordLength = 20, Uppercase = true, Lowercase = true, Digits = true, Symbols = true, MinimumDigits = 70, MinimumSymbols = 70 };
+        var applied = policy.Apply(preferred);
+        var requiredSum = applied.MinimumDigits + applied.MinimumSymbols + (applied.Uppercase ? 1 : 0) + (applied.Lowercase ? 1 : 0);
+        Check(requiredSum <= GeneratorOptions.MaximumPasswordLength && applied.PasswordLength <= GeneratorOptions.MaximumPasswordLength,
+            $"Applied password policy overflowed max length: requiredSum={requiredSum}, len={applied.PasswordLength}");
+    }
+
+    private static void VerifyBrowserNoiseChannelConcurrency()
+    {
+        using var channel = new BrowserNoiseChannel();
+        using var initiator = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        var point = initiator.ExportParameters(false).Q;
+        var pub = new byte[BrowserNoiseChannel.PublicKeySize];
+        pub[0] = 4;
+        point.X!.CopyTo(pub.AsSpan(1, 32));
+        point.Y!.CopyTo(pub.AsSpan(33, 32));
+        _ = channel.AcceptHandshake(pub);
+
+        var start = new ManualResetEventSlim(false);
+        var failures = 0;
+        var writer = Task.Run(() =>
+        {
+            start.Wait();
+            for (var i = 0; i < 200; i++)
+            {
+                try { _ = channel.TryEncrypt("payload"u8); }
+                catch (Exception) { Interlocked.Increment(ref failures); }
+            }
+        });
+        var disposer = Task.Run(() =>
+        {
+            start.Wait();
+            Thread.SpinWait(50);
+            channel.Dispose();
+        });
+        start.Set();
+        Task.WaitAll(writer, disposer);
+        Check(failures == 0, $"Concurrent TryEncrypt + Dispose encountered {failures} unexpected exceptions.");
     }
 
     private static void Check(bool condition, string message)

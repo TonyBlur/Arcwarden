@@ -12,12 +12,16 @@ internal sealed class BrowserNoiseChannel : IDisposable
     public const int PublicKeySize = 65;
     public const int TagSize = 16;
     private static readonly ECCurve Curve = ECCurve.NamedCurves.nistP256;
+    private readonly Lock _gate = new();
     private AesGcm? _receiver;
     private AesGcm? _sender;
     private ulong _received;
     private ulong _sent;
 
-    public bool IsEstablished => _receiver is not null;
+    public bool IsEstablished
+    {
+        get { lock (_gate) return _receiver is not null && _sender is not null; }
+    }
 
     public byte[] AcceptHandshake(ReadOnlySpan<byte> initiator)
     {
@@ -58,9 +62,14 @@ internal sealed class BrowserNoiseChannel : IDisposable
             nonce.Clear();
             handshake.Encrypt(nonce, [], [], reply.AsSpan(PublicKeySize), hash);
             Split(chainingKey, [], receiveKey, sendKey);
-            Dispose();
-            _receiver = new AesGcm(receiveKey, TagSize);
-            _sender = new AesGcm(sendKey, TagSize);
+            var nextReceiver = new AesGcm(receiveKey, TagSize);
+            var nextSender = new AesGcm(sendKey, TagSize);
+            lock (_gate)
+            {
+                DisposeLocked();
+                _receiver = nextReceiver;
+                _sender = nextSender;
+            }
             return reply;
         }
         finally
@@ -75,35 +84,49 @@ internal sealed class BrowserNoiseChannel : IDisposable
 
     public byte[]? Decrypt(ulong counter, ReadOnlySpan<byte> frame)
     {
-        if (_receiver is null || counter <= _received || counter == ulong.MaxValue || frame.Length < TagSize) return null;
-        Span<byte> nonce = stackalloc byte[12];
-        WriteNonce(nonce, counter);
-        var clear = new byte[frame.Length - TagSize];
-        try
+        lock (_gate)
         {
-            _receiver.Decrypt(nonce, frame[..^TagSize], frame[^TagSize..], clear);
-            _received = counter;
-            return clear;
-        }
-        catch (AuthenticationTagMismatchException)
-        {
-            CryptographicOperations.ZeroMemory(clear);
-            return null;
+            if (_receiver is null || counter <= _received || counter == ulong.MaxValue || frame.Length < TagSize) return null;
+            Span<byte> nonce = stackalloc byte[12];
+            WriteNonce(nonce, counter);
+            var clear = new byte[frame.Length - TagSize];
+            try
+            {
+                _receiver.Decrypt(nonce, frame[..^TagSize], frame[^TagSize..], clear);
+                _received = counter;
+                return clear;
+            }
+            catch (AuthenticationTagMismatchException)
+            {
+                CryptographicOperations.ZeroMemory(clear);
+                return null;
+            }
         }
     }
 
-    public (ulong Counter, byte[] Frame) Encrypt(ReadOnlySpan<byte> clear)
+    public (ulong Counter, byte[] Frame) Encrypt(ReadOnlySpan<byte> clear) =>
+        TryEncrypt(clear) ?? throw new CryptographicException();
+
+    public (ulong Counter, byte[] Frame)? TryEncrypt(ReadOnlySpan<byte> clear)
     {
-        if (_sender is null || _sent >= ulong.MaxValue - 1) throw new CryptographicException();
-        var counter = ++_sent;
-        Span<byte> nonce = stackalloc byte[12];
-        WriteNonce(nonce, counter);
-        var result = new byte[clear.Length + TagSize];
-        _sender.Encrypt(nonce, clear, result.AsSpan(0, clear.Length), result.AsSpan(clear.Length));
-        return (counter, result);
+        lock (_gate)
+        {
+            if (_sender is null || _sent >= ulong.MaxValue - 1) return null;
+            var counter = ++_sent;
+            Span<byte> nonce = stackalloc byte[12];
+            WriteNonce(nonce, counter);
+            var result = new byte[clear.Length + TagSize];
+            _sender.Encrypt(nonce, clear, result.AsSpan(0, clear.Length), result.AsSpan(clear.Length));
+            return (counter, result);
+        }
     }
 
     public void Dispose()
+    {
+        lock (_gate) DisposeLocked();
+    }
+
+    private void DisposeLocked()
     {
         _receiver?.Dispose();
         _sender?.Dispose();

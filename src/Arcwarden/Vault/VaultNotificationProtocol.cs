@@ -154,7 +154,7 @@ internal sealed class VaultNotificationProtocol : IHubProtocol
                     => new(VaultServerUpdate.Vault, id),
                 7 or 8 when Payload.UserId == user && !Payload.OrganizationScoped && Payload.ItemId is { } folder
                     => new(VaultServerUpdate.Vault, FolderId: folder),
-                >= 0 and <= 10 or 17 or 18 or 19 or 25 or 27 => new(VaultServerUpdate.Vault),
+                >= 0 and <= 10 or 17 or 18 or 19 or 25 or 27 or 30 => new(VaultServerUpdate.Vault),
                 >= 12 and <= 14 => new(VaultServerUpdate.Sends),
                 15 when Payload.UserId == user && Payload.ItemId is not null => new(VaultServerUpdate.DeviceLogin),
                 11 when Payload.UserId == user && Payload.LogoutReason is null => new(VaultServerUpdate.SignOut),

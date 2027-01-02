@@ -91,7 +91,7 @@ internal sealed class SidebarDrag
         if (_pendingFocusTag == tag)
         {
             _pendingFocusTag = null;
-            grip.DispatcherQueue.TryEnqueue(() =>
+            grip.DispatcherQueue?.TryEnqueue(() =>
             {
                 if (grip.IsLoaded && grip.IsEnabled) grip.Focus(FocusState.Keyboard);
             });
@@ -130,7 +130,7 @@ internal sealed class SidebarDrag
             if (!row.IsLoaded || row.ActualHeight <= 0) continue;
             Point topLeft;
             try { topLeft = row.TransformToVisual(container).TransformPoint(new Point(0, 0)); }
-            catch (ArgumentException) { continue; }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException) { continue; }
             slots.Add(new(row, candidate.Tag, topLeft.Y, row.ActualHeight, row.RenderTransform));
         }
 
@@ -206,13 +206,13 @@ internal sealed class SidebarDrag
 
         if (_viewport is { } scroll && ScrollDelta(scroll, position) != 0)
         {
-            if (_scrollTimer is null)
+            if (_scrollTimer is null && scroll.DispatcherQueue is { } dispatcher)
             {
-                _scrollTimer = scroll.DispatcherQueue.CreateTimer();
+                _scrollTimer = dispatcher.CreateTimer();
                 _scrollTimer.Interval = TimeSpan.FromMilliseconds(24);
                 _scrollTimer.Tick += ScrollAtEdge;
             }
-            if (!_scrollTimer.IsRunning) _scrollTimer.Start();
+            if (_scrollTimer is { IsRunning: false }) _scrollTimer.Start();
         }
         else _scrollTimer?.Stop();
     }
@@ -281,7 +281,7 @@ internal sealed class SidebarDrag
             containerY = inverse.TransformPoint(windowPoint).Y;
             return true;
         }
-        catch (ArgumentException)
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
             return false;
         }
@@ -479,7 +479,7 @@ internal sealed class SidebarDrag
             row.PointerCaptureLost += (_, args) =>
             {
                 var pointerId = args.Pointer.PointerId;
-                row.DispatcherQueue.TryEnqueue(() => { if (_pressed?.Pointer == pointerId) Cancel(); });
+                row.DispatcherQueue?.TryEnqueue(() => { if (_pressed?.Pointer == pointerId) Cancel(); });
             };
             row.Unloaded += (_, _) => { if (_pressed is not null) Cancel(); };
         }
@@ -565,7 +565,7 @@ internal sealed class SidebarDrag
             grip.PointerCaptureLost += (_, args) =>
             {
                 var pointerId = args.Pointer.PointerId;
-                grip.DispatcherQueue.TryEnqueue(() => { if (_pressed?.Pointer == pointerId) Cancel(); });
+                grip.DispatcherQueue?.TryEnqueue(() => { if (_pressed?.Pointer == pointerId) Cancel(); });
             };
             grip.Unloaded += (_, _) => { if (_pressed is not null) Cancel(); };
             grip.AddHandler(UIElement.KeyDownEvent, (KeyEventHandler)((_, args) =>

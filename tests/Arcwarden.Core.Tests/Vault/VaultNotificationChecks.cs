@@ -334,6 +334,10 @@ internal static class VaultNotificationChecks
             "The parser skips unrelated and overly nested frames, then reads the Vaultwarden five-field invocation.");
         Check(protocol.TryParseMessage(ref stream, binder, out message) && message is PingMessage && stream.IsEmpty,
             "A coalesced ping remains readable after the invocation.");
+        var userFieldsNotice = new VaultNotificationProtocol.PushMessage(30, null,
+            new VaultNotificationProtocol.PushPayload(user, null, id, false));
+        Check(userFieldsNotice.GetUpdate(user, Guid.NewGuid()) == new VaultNotification(VaultServerUpdate.Vault),
+            "NotificationType.SyncCipherUserFields (30) triggers a vault refresh.");
         var oversized = new ReadOnlySequence<byte>(new byte[] { 0x81, 0x80, 0x04 });
         try
         {

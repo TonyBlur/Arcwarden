@@ -263,15 +263,32 @@ internal sealed partial class VaultWindow
             var snap = hub.Current;
             var validSession = snap is not null && snap.Unlocked && snap.Session is { IsUnlocked: true }
                 && snap.Account is not null && snap.SecurityEpoch == openedEpoch;
+            var activeSession = validSession ? snap!.Session : null;
+            var beginEditRef = UseRef<Action<VaultItem>?>(null);
+
+            // If main window is hidden in tray, snapshot.Vault may be null; read directly on demand.
+            // Keep all hooks above the early return to satisfy Reactor's Rules of Hooks.
+            var vault = UseMemo(() => activeSession is null ? null : (snap!.Vault ?? activeSession.ReadItemsForDisplay()),
+                validSession, snap?.Vault ?? (object)"on-demand", activeSession ?? (object)"no-session", activeSession?.Revision ?? -1);
+
+            var currentItem = validSession && vault is not null && initialItemId is { } id
+                ? vault.Items.FirstOrDefault(item => item.Id == id)
+                : null;
 
             UseEffect(() =>
             {
                 if (!validSession && window is not null)
-                    window.NativeWindow.DispatcherQueue.TryEnqueue(() =>
+                {
+                    try
                     {
-                        try { window.Close(); }
-                        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
-                    });
+                        window.NativeWindow.DispatcherQueue.TryEnqueue(() =>
+                        {
+                            try { window.Close(); }
+                            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
+                        });
+                    }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
+                }
             }, validSession, window ?? (object)"no-window");
 
             UseEffect(() =>
@@ -296,21 +313,48 @@ internal sealed partial class VaultWindow
                 catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
             }, window ?? (object)"no-window", snap?.Preferences.Appearance ?? Appearance.System);
 
-            if (!validSession || snap is null)
+            UseEffect(() =>
+            {
+                if (validSession && startInEdit && !startedAutoEdit.Current && draft is null && currentItem is not null)
+                {
+                    startedAutoEdit.Current = true;
+                    if (currentItem.Editable)
+                        beginEditRef.Current?.Invoke(currentItem);
+                }
+            }, validSession, currentItem?.Id ?? Guid.Empty, startInEdit);
+
+            var shouldClearCommitted = validSession && draft is not null && ReferenceEquals(committedDraft.Current, draft) && snap is { Busy: false };
+            UseEffect(() =>
+            {
+                if (!shouldClearCommitted) return;
+                committedDraft.Current = null;
+                editAccess.Current?.Dispose();
+                editAccess.Current = null;
+                if (initialItemId is null)
+                {
+                    try
+                    {
+                        window?.NativeWindow.DispatcherQueue.TryEnqueue(() =>
+                        {
+                            try { window.Close(); }
+                            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
+                        });
+                    }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
+                }
+                else
+                {
+                    setDraft(null);
+                }
+            }, shouldClearCommitted);
+
+            if (!validSession || snap is null || vault is null || shouldClearCommitted)
                 return Border(null).Background(Theme.Ref("SolidBackgroundFillColorBaseBrush"));
 
             var t = snap.Text;
             var session = snap.Session!;
             var account = snap.Account!;
             var preferences = snap.Preferences;
-
-            // If main window is hidden in tray, snapshot.Vault may be null; read directly on demand.
-            var vault = UseMemo(() => snap.Vault ?? session.ReadItemsForDisplay(),
-                snap.Vault ?? (object)"on-demand", session, session.Revision);
-
-            var currentItem = initialItemId is { } id
-                ? vault.Items.FirstOrDefault(item => item.Id == id)
-                : null;
 
             void NotifyLocal(string message, InfoBarSeverity severity = InfoBarSeverity.Informational)
             {
@@ -427,33 +471,12 @@ internal sealed partial class VaultWindow
                 WithAccess([item.Id], item.Name, access => snap.Mutate(item.Id, mutation, access.Dispose));
             }
 
+            beginEditRef.Current = item => BeginEdit(item);
+
             void CloseWindow()
             {
                 try { window?.Close(); }
-                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
-            }
-
-            UseEffect(() =>
-            {
-                if (startInEdit && !startedAutoEdit.Current && draft is null && currentItem is not null)
-                {
-                    startedAutoEdit.Current = true;
-                    if (currentItem.Editable)
-                        BeginEdit(currentItem);
-                }
-            }, currentItem?.Id ?? Guid.Empty, startInEdit);
-
-            // If we committed a draft edit, clear draft once vault revision updates
-            if (draft is not null && ReferenceEquals(committedDraft.Current, draft) && !snap.Busy)
-            {
-                committedDraft.Current = null;
-                editAccess.Current?.Dispose(); editAccess.Current = null;
-                if (initialItemId is null)
-                {
-                    CloseWindow();
-                    return Border(null);
-                }
-                setDraft(null);
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
             }
 
             var generator = snap.CreateGeneratorProps()

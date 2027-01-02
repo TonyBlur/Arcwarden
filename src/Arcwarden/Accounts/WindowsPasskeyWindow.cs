@@ -40,12 +40,14 @@ internal sealed partial class VaultWindow
             window.Activated += WindowActivated;
             return () =>
             {
-                window.Activated -= WindowActivated;
+                try { window.Activated -= WindowActivated; }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
                 _passkeyServerAvailable = false;
                 Volatile.Write(ref _sitePasskeySession, null);
                 var discovery = _sitePasskeyDiscovery;
                 _sitePasskeyDiscovery = null;
                 if (discovery is not null) _ = discovery.StopAsync();
+                authenticator.CancelPending();
                 server.Dispose();
             };
 
@@ -66,6 +68,7 @@ internal sealed partial class VaultWindow
         _sitePasskeyDiscovery = null;
         try { await discovery.StopAsync().WaitAsync(TimeSpan.FromSeconds(2)); }
         catch (TimeoutException) { }
+        catch (Exception error) { CrashGuard.Record(error, "VaultWindow.StopSitePasskeyDiscoveryAsync"); }
     }
 
     private void RestartSitePasskeyDiscovery()
@@ -80,6 +83,10 @@ internal sealed partial class VaultWindow
         var registration = create ? request.ReadRegistrationOptions() : null;
         var relyingParty = registration?.RelyingParty ?? (create ? null : request.ReadAssertionRelyingParty());
         if (relyingParty is null || _exitRequested || _preferences.ActiveAccountId is not { } accountId) return null;
+        // Prevent vault-lockout deadlocks: refuse creating a passkey for the active account's own vault domain (bitwarden/clients#23892).
+        if (create && _preferences.Accounts.FirstOrDefault(a => a.Id == accountId) is { } activeProfile
+            && IsOwnVaultRelyingParty(activeProfile, relyingParty))
+            return null;
 
         var text = new UiText(_preferences.Language);
         showWindow();
@@ -135,10 +142,30 @@ internal sealed partial class VaultWindow
         return new(WindowsPasskeyResponse.MakeCredential(saved), Current);
     }
 
+    private static bool IsOwnVaultRelyingParty(AccountProfile account, string relyingParty)
+    {
+        if (!Uri.TryCreate(account.Endpoints?.WebVault ?? account.ServerUrl, UriKind.Absolute, out var vaultUri))
+            return false;
+        string vaultHost;
+        try { vaultHost = vaultUri.IdnHost.Trim().TrimEnd('.'); }
+        catch (UriFormatException) { vaultHost = vaultUri.Host.Trim().TrimEnd('.'); }
+        var rp = relyingParty.Trim().TrimEnd('.');
+        if (vaultHost.Length == 0 || rp.Length == 0) return false;
+        return vaultHost.Equals(rp, StringComparison.OrdinalIgnoreCase)
+            || vaultHost.EndsWith("." + rp, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static async Task<int> SelectSitePasskeyAsync(Window window, UiText text, bool create, string site,
         string? user, IReadOnlyList<string> choices, Func<int, bool> replaces, Func<bool> current, CancellationToken cancellation)
     {
         if (window.Content is not FrameworkElement { XamlRoot: { } root } content || !current()) return -1;
+        try
+        {
+            if (VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.Child is ContentDialog))
+                return -1;
+        }
+        catch (Exception error) when (error is InvalidOperationException or COMException) { return -1; }
+        var dispatcher = window.DispatcherQueue;
         var selector = new ComboBox
         {
             Header = text.Get(create ? "SitePasskeys.SaveTo" : "SitePasskeys.UseLogin"),
@@ -171,25 +198,43 @@ internal sealed partial class VaultWindow
         selector.SelectionChanged += (_, _) => UpdateSelection();
         UpdateSelection();
 
+        void SafeHide()
+        {
+            try { dialog.Hide(); }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+        }
+
         using var monitor = new PeriodicTimer(TimeSpan.FromMilliseconds(200));
         async Task WatchAsync()
         {
-            while (await monitor.WaitForNextTickAsync())
+            try
             {
-                if (current()) continue;
-                dialog.Hide();
-                return;
+                while (await monitor.WaitForNextTickAsync())
+                {
+                    if (current()) continue;
+                    SafeHide();
+                    return;
+                }
             }
+            catch (ObjectDisposedException) { }
         }
         var watch = WatchAsync();
-        using var registration = cancellation.Register(() => window.DispatcherQueue.TryEnqueue(() => dialog.Hide()));
+        using var registration = cancellation.Register(() =>
+        {
+            try { dispatcher.TryEnqueue(SafeHide); }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+        });
         try
         {
-            if (cancellation.IsCancellationRequested) return -1;
+            if (cancellation.IsCancellationRequested || !current()) return -1;
 #pragma warning disable REACTOR_DIALOG_001 // WebAuthn returns a synchronous COM result across the dispatcher boundary.
             var result = await dialog.ShowAsync();
 #pragma warning restore REACTOR_DIALOG_001
             return current() && result == ContentDialogResult.Primary ? selector.SelectedIndex : -1;
+        }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException)
+        {
+            return -1;
         }
         finally
         {

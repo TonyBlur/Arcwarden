@@ -45,7 +45,11 @@ internal sealed partial class VaultWindow
 
         private void NotifyStatus(VaultOperationScope scope) => scope.RenderStatus(Status);
 
-        public async void Sync(VaultOperationScope scope, SyncTrigger trigger, CancellationToken cancellation,
+        public void Sync(VaultOperationScope scope, SyncTrigger trigger, CancellationToken cancellation,
+            VaultIncrementalChanges? changes) =>
+            CrashGuard.Run("VaultOperations.Sync", () => SyncCoreAsync(scope, trigger, cancellation, changes));
+
+        private async Task SyncCoreAsync(VaultOperationScope scope, SyncTrigger trigger, CancellationToken cancellation,
             VaultIncrementalChanges? changes)
         {
             if (!CanStartSync(scope) || cancellation.IsCancellationRequested) return;
@@ -126,7 +130,11 @@ internal sealed partial class VaultWindow
             }
         }
 
-        public async void Write(VaultOperationScope scope, Func<VaultSession, Task> write, string success, Action? completed,
+        public void Write(VaultOperationScope scope, Func<VaultSession, Task> write, string success, Action? completed,
+            Action? settled, bool synchronize, Func<VaultSession, string?>? unconfirmed) =>
+            CrashGuard.Run("VaultOperations.Write", () => WriteCoreAsync(scope, write, success, completed, settled, synchronize, unconfirmed));
+
+        private async Task WriteCoreAsync(VaultOperationScope scope, Func<VaultSession, Task> write, string success, Action? completed,
             Action? settled, bool synchronize, Func<VaultSession, string?>? unconfirmed)
         {
             if (!CanStartWrite(scope)) { settled?.Invoke(); return; }
@@ -234,7 +242,8 @@ internal sealed partial class VaultWindow
                 if (scope.IsCurrent()) await scope.ExpireSession(session);
             }
             catch (Exception error) when (error is BitwardenException or HttpRequestException or OperationCanceledException
-                or IOException or CryptographicException or FormatException) { }
+                or IOException or CryptographicException or FormatException or InvalidOperationException
+                or ObjectDisposedException or System.Text.Json.JsonException) { }
             return false;
         }
     }

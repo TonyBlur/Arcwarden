@@ -39,7 +39,7 @@ internal static partial class WindowsHelloUnlock
                 _ => (false, t.Get("WindowsHello.VerificationIncomplete")),
             };
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
             return (false, t.Get("WindowsHello.VerificationCanceled"));
         }

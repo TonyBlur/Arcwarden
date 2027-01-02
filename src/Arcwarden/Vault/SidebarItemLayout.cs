@@ -50,7 +50,7 @@ internal sealed class SidebarItemLayout
     private void PresenterUnloaded(object sender, RoutedEventArgs args)
     {
         Disconnect();
-        _item.DispatcherQueue.TryEnqueue(Connect);
+        _item.DispatcherQueue?.TryEnqueue(Connect);
     }
 
     private void StopWaiting()

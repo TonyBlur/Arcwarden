@@ -27,6 +27,7 @@ public sealed partial class BitwardenClient
     internal const int RegistrationHintMaximum = 50;
     private const int RegistrationIterations = 600_000;
     private const int RegistrationResponseLimit = 16 * 1024;
+    internal const string ProtocolClientVersion = "2026.11.2";
     private const string V2RegistrationFeature = "pm-27278-v2-password-registration";
     private const string SharedUnlockFeature = "innovation-sprint-shared-unlock-part-2";
 
@@ -84,10 +85,34 @@ public sealed partial class BitwardenClient
         return await ServerSupportsFeatureAsync(account, SharedUnlockFeature, deadline.Token).ConfigureAwait(false);
     }
 
-    private Task<bool> ServerSupportsV2RegistrationAsync(AccountProfile account, CancellationToken cancellation) =>
-        ServerSupportsFeatureAsync(account, V2RegistrationFeature, cancellation);
+    private async Task<bool> ServerSupportsV2RegistrationAsync(AccountProfile account, CancellationToken cancellation)
+    {
+        var config = await FetchServerConfigAsync(account, cancellation).ConfigureAwait(false);
+        if (config is null) return false;
+        var enabled = config.Value.Object("featureStates").Field(V2RegistrationFeature);
+        return enabled.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.Undefined => IsVersionAtLeast(config.Value.Text("version"), 2026, 6),
+            _ => throw new BitwardenException(BitwardenProblem.InvalidServerResponse),
+        };
+    }
 
     private async Task<bool> ServerSupportsFeatureAsync(AccountProfile account, string feature, CancellationToken cancellation)
+    {
+        var config = await FetchServerConfigAsync(account, cancellation).ConfigureAwait(false);
+        if (config is null) return false;
+        var enabled = config.Value.Object("featureStates").Field(feature);
+        return enabled.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False or JsonValueKind.Undefined => false,
+            _ => throw new BitwardenException(BitwardenProblem.InvalidServerResponse),
+        };
+    }
+
+    private async Task<JsonElement?> FetchServerConfigAsync(AccountProfile account, CancellationToken cancellation)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, Api(account, "config"));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -95,17 +120,21 @@ public sealed partial class BitwardenClient
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation)
             .ConfigureAwait(false);
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented)
-            return false;
+            return null;
         response.EnsureSuccessStatusCode();
         var config = await ReadAsync(response, cancellation, maximumBytes: 256 * 1024).ConfigureAwait(false);
         if (config.ValueKind != JsonValueKind.Object) throw new BitwardenException(BitwardenProblem.InvalidServerResponse);
-        var enabled = config.Object("featureStates").Field(feature);
-        return enabled.ValueKind switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False or JsonValueKind.Undefined => false,
-            _ => throw new BitwardenException(BitwardenProblem.InvalidServerResponse),
-        };
+        return config;
+    }
+
+    private static bool IsVersionAtLeast(string? version, int minMajor, int minMinor)
+    {
+        if (string.IsNullOrWhiteSpace(version)) return false;
+        var clean = version.Trim().Split('-', '+')[0];
+        var parts = clean.Split('.');
+        if (parts.Length < 2 || !int.TryParse(parts[0], out var major) || !int.TryParse(parts[1], out var minor))
+            return false;
+        return major > minMajor || (major == minMajor && minor >= minMinor);
     }
 
     internal static bool IsRegistrationHintSafe(string? hint, string masterPassword) =>

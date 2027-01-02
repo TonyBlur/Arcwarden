@@ -205,12 +205,14 @@ internal sealed partial class VaultWindow
                             Border(Border(strip).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch))
                                 .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 0),
                             Border(null).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0))
+                        .WithKey("middle-scroll")
                         .Width(p.MiddleViewportWidth)
                         .IsVisible(hasDateColumns)
                         .VAlign(VerticalAlignment.Stretch)
                         .Set(host => p.ColumnScroll.AttachViewport(host))
                         .Grid(row: 0, column: 2)
-                    : strip.Width(p.MiddleViewportWidth)
+                    : strip.WithKey("middle-static")
+                        .Width(p.MiddleViewportWidth)
                         .IsVisible(hasDateColumns)
                         .VAlign(VerticalAlignment.Stretch)
                         .Grid(row: 0, column: 2);

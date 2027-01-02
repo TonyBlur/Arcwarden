@@ -106,10 +106,13 @@ internal sealed class WindowsPasskeyDiscovery
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception) { }
         finally
         {
-            subscription?.Dispose();
-            _ = Clear();
+            try { subscription?.Dispose(); }
+            catch (Exception) { }
+            try { _ = Clear(); }
+            catch (Exception) { }
         }
     }
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Arcwarden.Core;
@@ -76,7 +77,8 @@ public sealed partial class VaultSession
                 return id;
             }
         }
-        catch (Exception error) when (error is ArgumentException or InvalidOperationException or InvalidDataException or NotSupportedException)
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or InvalidDataException
+            or NotSupportedException or JsonException or IOException)
         {
             throw new VaultInputException();
         }

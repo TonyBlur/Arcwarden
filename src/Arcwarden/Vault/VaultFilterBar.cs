@@ -408,14 +408,16 @@ internal sealed partial class VaultWindow
 
         private void OnTriggerClick(object sender, RoutedEventArgs args)
         {
-            if (_sections.Length == 0 || _button.XamlRoot is null) return;
+            if (_sections.Length == 0 || !_button.IsLoaded || _button.XamlRoot is null) return;
             var flyout = EnsureFlyout();
             if (flyout.IsOpen)
             {
                 flyout.Hide();
                 return;
             }
-            flyout.ShowAt(_button);
+            try { flyout.ShowAt(_button); }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException
+                or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
         }
 
         private Flyout EnsureFlyout()
@@ -568,7 +570,7 @@ internal sealed partial class VaultWindow
                 dot.Visibility = !expand && HasSelectedDescendantInCurrentData(node.Key) ? Visibility.Visible : Visibility.Collapsed;
 
             var targetAngle = expand ? 90.0 : 0.0;
-            if (!SystemMotion.AnimationsEnabled)
+            if (!SystemMotion.AnimationsEnabled || host.DispatcherQueue is not { } dispatcher)
             {
                 if (view.ChevronRotation is { } rot) rot.Angle = targetAngle;
                 host.Clip = null;
@@ -598,7 +600,7 @@ internal sealed partial class VaultWindow
             host.Opacity = fromOpacity;
 
             var startTick = Stopwatch.GetTimestamp();
-            var timer = host.DispatcherQueue.CreateTimer();
+            var timer = dispatcher.CreateTimer();
             timer.Interval = TimeSpan.FromMilliseconds(16);
             timer.IsRepeating = true;
             timer.Tick += (sender, _) =>

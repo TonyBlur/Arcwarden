@@ -133,7 +133,10 @@ public sealed partial class VaultSession
             BitwardenCrypto.StretchMasterKey(prf, wrapping);
             privateKey = rsa.ExportPkcs8PrivateKey();
             payload["encryptedPrivateKey"] = BitwardenCrypto.EncryptMessage(privateKey, wrapping);
-            payload["encryptedPublicKey"] = BitwardenCrypto.EncryptText(rsa.ExportSubjectPublicKeyInfo(), userKey);
+            var publicKey = rsa.ExportSubjectPublicKeyInfo();
+            payload["encryptedPublicKey"] = userKey.Length > 64
+                ? BitwardenCoseCrypto.EncryptOctetStream(publicKey, userKey)
+                : BitwardenCrypto.EncryptMessage(publicKey, userKey);
             payload["encryptedUserKey"] = "3." + Convert.ToBase64String(rsa.Encrypt(userKey, RSAEncryptionPadding.OaepSHA256));
         }
         finally

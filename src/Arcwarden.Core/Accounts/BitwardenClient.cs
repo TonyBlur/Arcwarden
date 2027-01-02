@@ -173,6 +173,7 @@ public sealed partial class BitwardenClient
             };
             request.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
             request.Headers.TryAddWithoutValidation("Device-Type", "6");
+            request.Headers.TryAddWithoutValidation("Bitwarden-Client-Version", ProtocolClientVersion);
             request.Headers.TryAddWithoutValidation("Device-Identifier", deviceIdentifier);
             using var response = await _http.SendAsync(request, cancellation).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
@@ -264,6 +265,7 @@ public sealed partial class BitwardenClient
         request.Headers.Pragma.ParseAdd("no-cache");
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.TryAddWithoutValidation("Device-Type", "6");
+        request.Headers.TryAddWithoutValidation("Bitwarden-Client-Version", ProtocolClientVersion);
         if (email is not null)
             request.Headers.TryAddWithoutValidation("Auth-Email",
                 Convert.ToBase64String(Encoding.UTF8.GetBytes(email)).TrimEnd('=').Replace('+', '-').Replace('/', '_'));
@@ -276,7 +278,7 @@ public sealed partial class BitwardenClient
         if (response.IsSuccessStatusCode) return body;
         if (refresh && body.Text("error") != "invalid_grant")
             throw new HttpRequestException("Bitwarden refresh endpoint request failed.", null, response.StatusCode);
-        if (email is null) throw new BitwardenException(BitwardenProblem.SessionExpired);
+        if (refresh) throw new BitwardenException(BitwardenProblem.SessionExpired);
         if (ReadTwoFactorChallenge(account, body) is { } challenge) throw challenge;
         if (body.Text("error_description") == "new_device_verification_required"
             || string.Equals(body.Object("errorModel").Text("message"), "new device verification required", StringComparison.OrdinalIgnoreCase))
@@ -348,7 +350,7 @@ public sealed partial class BitwardenClient
     {
         var body = await ReadAuthorizedApiAsync(account, token, "sync?excludeDomains=true",
             _http.MaxResponseContentBufferSize, cancellation, compress: true,
-            compatibilityVersion: account.Server == AccountServer.SelfHosted ? "2024.12.0" : null).ConfigureAwait(false);
+            compatibilityVersion: ProtocolClientVersion).ConfigureAwait(false);
         var profile = body.Object("profile");
         if (!Guid.TryParse(profile.Text("id"), out var userId) || profile.Text("email") is not { } authenticatedEmail
             || body.Field("ciphers").ValueKind != JsonValueKind.Array)

@@ -210,7 +210,7 @@ internal static class BitwardenCoseCrypto
             secret = null;
             return key;
         }
-        catch (Exception error) when (error is CborContentException or InvalidOperationException or OverflowException)
+        catch (Exception error) when (error is CborContentException or FormatException or InvalidOperationException or OverflowException)
         { throw Invalid(error); }
         finally { if (secret is not null) CryptographicOperations.ZeroMemory(secret); }
     }
@@ -240,7 +240,7 @@ internal static class BitwardenCoseCrypto
             format = ReadHeader(header, key.Id);
             return DecryptPayload(envelope, key, header);
         }
-        catch (Exception error) when (error is CborContentException or InvalidOperationException or OverflowException)
+        catch (Exception error) when (error is CborContentException or FormatException or InvalidOperationException or OverflowException)
         { throw Invalid(error); }
     }
 
@@ -328,7 +328,7 @@ internal static class BitwardenCoseCrypto
             try { return Unpad(clear).ToArray(); }
             finally { CryptographicOperations.ZeroMemory(clear); }
         }
-        catch (Exception error) when (error is CborContentException or InvalidOperationException or OverflowException)
+        catch (Exception error) when (error is CborContentException or FormatException or InvalidOperationException or OverflowException)
         { throw Invalid(error); }
         finally { key.Dispose(); }
     }

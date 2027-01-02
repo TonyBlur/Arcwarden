@@ -61,6 +61,17 @@ internal sealed unsafe partial class WindowsPasskeyAuthenticator(
     private readonly object _gate = new();
     private CancellationTokenSource? _pending;
     private Guid _transaction;
+    private bool _shuttingDown;
+
+    internal void CancelPending()
+    {
+        lock (_gate)
+        {
+            _shuttingDown = true;
+            try { _ = _pending?.CancelAsync(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
 
     public int MakeCredential(WindowsPasskeyOperation* request, WindowsPasskeyOperationResponse* response) =>
         Execute(request, response, makeCredential);
@@ -117,6 +128,7 @@ internal sealed unsafe partial class WindowsPasskeyAuthenticator(
             using var pending = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             lock (_gate)
             {
+                if (_shuttingDown) return Cancelled;
                 if (_pending is not null) return Busy;
                 _pending = pending;
                 _transaction = transaction;

@@ -46,7 +46,35 @@ internal readonly record struct PasswordGeneratorPolicy(int? RequiredMode, int M
             CapitalizeWords = preferred.CapitalizeWords || RequiresCapitalization,
             IncludePhraseNumber = preferred.IncludePhraseNumber || RequiresPhraseNumber,
         };
-        return effective with { PasswordLength = Math.Max(preferred.PasswordLength, RequiredLength(effective)) };
+        if (SupportsMode(0))
+        {
+            var overflow = RequiredLength(effective) - GeneratorOptions.MaximumPasswordLength;
+            if (overflow > 0)
+            {
+                var trimSymbols = Math.Min(overflow, Math.Max(0, effective.MinimumSymbols - MinimumSymbols));
+                effective = effective with { MinimumSymbols = effective.MinimumSymbols - trimSymbols };
+                overflow -= trimSymbols;
+            }
+            if (overflow > 0)
+            {
+                var trimDigits = Math.Min(overflow, Math.Max(0, effective.MinimumDigits - MinimumDigits));
+                effective = effective with { MinimumDigits = effective.MinimumDigits - trimDigits };
+                overflow -= trimDigits;
+            }
+            if (overflow > 0 && effective.Lowercase && !RequiresLowercase)
+            {
+                effective = effective with { Lowercase = false };
+                overflow--;
+            }
+            if (overflow > 0 && effective.Uppercase && !RequiresUppercase)
+            {
+                effective = effective with { Uppercase = false };
+            }
+        }
+        var length = Math.Max(preferred.PasswordLength, RequiredLength(effective));
+        if (SupportsMode(0) && length > GeneratorOptions.MaximumPasswordLength)
+            length = GeneratorOptions.MaximumPasswordLength;
+        return effective with { PasswordLength = length };
     }
 
     internal int RequiredLength(GeneratorOptions effective)

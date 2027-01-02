@@ -55,7 +55,7 @@ internal sealed class BitwardenCipherBlob : IDisposable
             try { return ReadContent(clear, expectedType); }
             finally { CryptographicOperations.ZeroMemory(clear); }
         }
-        catch (Exception error) when (error is JsonException or CborContentException or InvalidOperationException or OverflowException)
+        catch (Exception error) when (error is JsonException or CborContentException or FormatException or InvalidOperationException or OverflowException)
         { throw Invalid(error); }
     }
 

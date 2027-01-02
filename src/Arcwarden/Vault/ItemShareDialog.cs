@@ -54,13 +54,19 @@ internal sealed partial class VaultWindow
                 setBusy(true);
                 try { await operation(cancellation); }
                 catch (Exception error) when (error is SendInputException or SendPolicyException or VaultInputException or BitwardenException or CryptographicException
-                    or HttpRequestException or FormatException or OperationCanceledException)
+                    or HttpRequestException or IOException or FormatException or OperationCanceledException)
                 {
                     if (!cancellation.IsCancellationRequested)
                         p.Notify(error is SendPolicyException
                             ? t.Get("Send.PolicyRejected")
                             : error is SendInputException ? t.Get("Sharing.InvalidShareInput")
                             : t.Get("Sharing.SharingFailed"), InfoBarSeverity.Error);
+                }
+                catch (Exception error)
+                {
+                    CrashGuard.Record(error, "ItemShareDialog.Run");
+                    if (!cancellation.IsCancellationRequested)
+                        p.Notify(t.Get("Sharing.SharingFailed"), InfoBarSeverity.Error);
                 }
                 finally
                 {

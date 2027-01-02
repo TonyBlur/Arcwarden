@@ -28,13 +28,14 @@ internal sealed partial class VaultWindow
     private void ScheduleTrayReclaim()
     {
         var next = new CancellationTokenSource();
+        var token = next.Token;
         var previous = Interlocked.Exchange(ref _trayReclaim, next);
         if (previous is not null)
         {
             previous.Cancel();
             previous.Dispose();
         }
-        _ = TrayMemory.ReclaimAsync(next.Token);
+        _ = TrayMemory.ReclaimAsync(token);
     }
 
     private SessionTimeoutPolicy TimeoutPolicyFor(VaultSession? session)

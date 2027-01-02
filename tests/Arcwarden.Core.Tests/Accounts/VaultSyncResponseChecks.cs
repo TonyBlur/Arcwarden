@@ -153,7 +153,7 @@ internal static class VaultSyncResponseChecks
                 { Host: "sync.invalid", AbsolutePath: "/api/sync", Query: "?excludeDomains=true" }
                 && request.Headers.Authorization?.Parameter == "fixture-token"
                 && request.Headers.TryGetValues("Bitwarden-Client-Version", out var versions)
-                && versions.SequenceEqual(["2024.12.0"])
+                && versions.SequenceEqual([BitwardenClient.ProtocolClientVersion])
                 && request.Headers.AcceptEncoding.Select(header => header.Value).ToHashSet().SetEquals(["br", "gzip"]),
                 "Synthetic sync uses the normal endpoint and advertises both supported encodings");
             return Task.FromResult(response());

@@ -117,6 +117,17 @@ public sealed partial class VaultSession
                 if (key is "lastKnownRevisionDate" or "attachments2") continue;
                 merged[key] = value?.DeepClone();
             }
+            if (payload["attachments2"] is JsonObject attachments2 && merged["attachments"] is JsonArray existingAttachments)
+            {
+                foreach (var node in existingAttachments)
+                {
+                    if (node is not JsonObject attObj) continue;
+                    if (attObj["id"] is not JsonValue attIdVal || !attIdVal.TryGetValue<string>(out var attId)
+                        || attachments2[attId] is not JsonObject rewrapped) continue;
+                    if (rewrapped["fileName"] is { } fileName) attObj["fileName"] = fileName.DeepClone();
+                    if (rewrapped["key"] is { } attKey) attObj["key"] = attKey.DeepClone();
+                }
+            }
             merged["id"] = id.ToString("D");
             merged["revisionDate"] = now.ToString("O");
 
@@ -143,7 +154,7 @@ public sealed partial class VaultSession
                 {
                     nextJson = updatedPayload.ToJsonString();
                 }
-                _pendingChanges[createIndex] = create with { PayloadJson = nextJson, AllowV2 = create.AllowV2 || allowV2, QueuedAt = now };
+                _pendingChanges[createIndex] = create with { OpId = Guid.NewGuid(), PayloadJson = nextJson, AllowV2 = create.AllowV2 || allowV2, QueuedAt = now };
             }
             else
             {
@@ -159,6 +170,7 @@ public sealed partial class VaultSession
                     }
                     _pendingChanges[updateIndex] = prior with
                     {
+                        OpId = Guid.NewGuid(),
                         PayloadJson = queuedPayload.ToJsonString(),
                         AllowV2 = prior.AllowV2 || allowV2,
                         QueuedAt = now,
@@ -245,8 +257,11 @@ public sealed partial class VaultSession
                         updated["archivedDate"] = null;
                         updated["revisionDate"] = now.ToString("O");
                         _pendingChanges.RemoveAll(c => c.ItemId == id && c.Kind is PendingChangeKind.Archive or PendingChangeKind.Unarchive);
-                        _pendingChanges.Add(new PendingVaultChange(
-                            Guid.NewGuid(), PendingChangeKind.Unarchive, id, "PUT", $"ciphers/{id}/unarchive", null, true, now));
+                        if (createIndex < 0)
+                        {
+                            _pendingChanges.Add(new PendingVaultChange(
+                                Guid.NewGuid(), PendingChangeKind.Unarchive, id, "PUT", $"ciphers/{id}/unarchive", null, true, now));
+                        }
                         break;
                     case VaultMutation.Trash:
                         updated["deletedDate"] = now.ToString("O");
@@ -295,120 +310,177 @@ public sealed partial class VaultSession
             inner[property] = value;
         else
             obj[property] = value;
-        _pendingChanges[index] = entry with { PayloadJson = obj.ToJsonString(), QueuedAt = now };
+        _pendingChanges[index] = entry with { OpId = Guid.NewGuid(), PayloadJson = obj.ToJsonString(), QueuedAt = now };
     }
+
+    private static bool IsPermanentRejection(HttpRequestException error) =>
+        error.StatusCode is HttpStatusCode status
+        && (int)status is >= 400 and < 500
+        && status is not (HttpStatusCode.Unauthorized or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests);
 
     private async Task FlushPendingChangesAsync(long epoch, CancellationToken cancellation)
     {
         while (true)
         {
-            PendingVaultChange current;
             lock (_state)
             {
                 if (_disposed || _key is null) throw new BitwardenException(BitwardenProblem.SessionExpired);
                 if (epoch != _itemAccessEpoch || _pendingChanges.Count == 0) return;
-                current = _pendingChanges[0];
             }
 
-            var method = current.Method switch
-            {
-                "POST" => HttpMethod.Post,
-                "PUT" => HttpMethod.Put,
-                "DELETE" => HttpMethod.Delete,
-                _ => throw new InvalidOperationException("Unsupported pending change method."),
-            };
-            JsonObject? payload = current.PayloadJson is null ? null : JsonNode.Parse(current.PayloadJson)?.AsObject();
-
-            Guid remappedId = Guid.Empty;
-            await WithAccessAsync(async token =>
+            var hasMore = await WithAccessAsync(async token =>
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (current.Kind == PendingChangeKind.Create)
+                PendingVaultChange current;
+                lock (_state)
                 {
-                    var response = await _client.SendAsync(_account, token, HttpMethod.Post, current.Path,
-                        payload, cancellation, expectJson: true).ConfigureAwait(false);
-                    if (Guid.TryParse(response.Text("id"), out var serverId) && serverId != Guid.Empty)
-                        remappedId = serverId;
-                    return true;
+                    if (_disposed || _key is null) throw new BitwardenException(BitwardenProblem.SessionExpired);
+                    if (epoch != _itemAccessEpoch || _pendingChanges.Count == 0) return false;
+                    current = _pendingChanges[0];
+                    if (_v2Keys is not null && !current.AllowV2)
+                        throw new BitwardenException(BitwardenProblem.UnsupportedEncryption);
                 }
-                if (current.Kind == PendingChangeKind.Update)
+
+                var method = current.Method switch
                 {
-                    try
-                    {
-                        await _client.SendAsync(_account, token, HttpMethod.Put, current.Path,
-                            payload, cancellation, expectJson: false).ConfigureAwait(false);
-                        return true;
-                    }
-                    catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Conflict
-                        && payload is not null && payload.ContainsKey("lastKnownRevisionDate"))
-                    {
-                        var retryPayload = (JsonObject)payload.DeepClone();
-                        retryPayload.Remove("lastKnownRevisionDate");
-                        await _client.SendAsync(_account, token, HttpMethod.Put, current.Path,
-                            retryPayload, cancellation, expectJson: false).ConfigureAwait(false);
-                        return true;
-                    }
-                    catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound && payload is not null)
-                    {
-                        // Item was deleted on another device while offline; recreate to avoid losing local edits.
-                        var recreate = (JsonObject)payload.DeepClone();
-                        recreate.Remove("lastKnownRevisionDate");
-                        recreate.Remove("attachments2");
-                        var orgId = recreate["organizationId"]?.GetValue<string>();
-                        var isOrg = !string.IsNullOrEmpty(orgId);
-                        var createPath = isOrg ? "ciphers/create" : "ciphers";
-                        JsonObject createBody;
-                        if (isOrg && recreate["collectionIds"] is JsonArray collections)
-                        {
-                            recreate.Remove("collectionIds");
-                            createBody = new JsonObject { ["cipher"] = recreate, ["collectionIds"] = collections };
-                        }
-                        else
-                        {
-                            recreate.Remove("collectionIds");
-                            createBody = recreate;
-                        }
-                        var response = await _client.SendAsync(_account, token, HttpMethod.Post, createPath,
-                            createBody, cancellation, expectJson: true).ConfigureAwait(false);
-                        if (Guid.TryParse(response.Text("id"), out var serverId) && serverId != Guid.Empty)
-                            remappedId = serverId;
-                        return true;
-                    }
-                }
+                    "POST" => HttpMethod.Post,
+                    "PUT" => HttpMethod.Put,
+                    "DELETE" => HttpMethod.Delete,
+                    _ => throw new InvalidOperationException("Unsupported pending change method."),
+                };
+                JsonObject? payload = current.PayloadJson is null ? null : JsonNode.Parse(current.PayloadJson)?.AsObject();
+
+                Guid remappedId = Guid.Empty;
                 try
                 {
-                    await _client.SendAsync(_account, token, method, current.Path,
-                        payload, cancellation, expectJson: false).ConfigureAwait(false);
-                    return true;
-                }
-                catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
-                {
-                    // Item no longer exists on the server; drop the obsolete mutation.
-                    return true;
-                }
-            }, cancellation, allowOffline: true, allowV2: current.AllowV2, accessEpoch: epoch).ConfigureAwait(false);
-
-            lock (_state)
-            {
-                if (_disposed || epoch != _itemAccessEpoch) return;
-                var removedIndex = _pendingChanges.FindIndex(c => c.OpId == current.OpId);
-                if (removedIndex >= 0) _pendingChanges.RemoveAt(removedIndex);
-                if (remappedId != Guid.Empty && remappedId != current.ItemId)
-                {
-                    var oldText = current.ItemId.ToString("D");
-                    var newText = remappedId.ToString("D");
-                    for (var i = 0; i < _pendingChanges.Count; i++)
+                    if (current.Kind == PendingChangeKind.Create)
                     {
-                        var next = _pendingChanges[i];
-                        if (next.ItemId != current.ItemId) continue;
-                        _pendingChanges[i] = next with
+                        var response = await _client.SendAsync(_account, token, HttpMethod.Post, current.Path,
+                            payload, cancellation, expectJson: true).ConfigureAwait(false);
+                        if (Guid.TryParse(response.Text("id"), out var serverId) && serverId != Guid.Empty)
+                            remappedId = serverId;
+                    }
+                    else if (current.Kind == PendingChangeKind.Update)
+                    {
+                        try
                         {
-                            ItemId = remappedId,
-                            Path = next.Path.Replace(oldText, newText, StringComparison.OrdinalIgnoreCase),
-                        };
+                            await _client.SendAsync(_account, token, HttpMethod.Put, current.Path,
+                                payload, cancellation, expectJson: false).ConfigureAwait(false);
+                        }
+                        catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Conflict
+                            && payload is not null && payload.ContainsKey("lastKnownRevisionDate"))
+                        {
+                            var retryPayload = (JsonObject)payload.DeepClone();
+                            retryPayload.Remove("lastKnownRevisionDate");
+                            await _client.SendAsync(_account, token, HttpMethod.Put, current.Path,
+                                retryPayload, cancellation, expectJson: false).ConfigureAwait(false);
+                        }
+                        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound && payload is not null)
+                        {
+                            // Item was deleted on another device while offline; recreate to avoid losing local edits.
+                            var recreate = (JsonObject)payload.DeepClone();
+                            recreate.Remove("lastKnownRevisionDate");
+                            recreate.Remove("attachments2");
+                            var orgId = recreate["organizationId"]?.GetValue<string>();
+                            var isOrg = !string.IsNullOrEmpty(orgId);
+                            var createPath = isOrg ? "ciphers/create" : "ciphers";
+                            JsonObject createBody;
+                            if (isOrg && recreate["collectionIds"] is JsonArray collections)
+                            {
+                                recreate.Remove("collectionIds");
+                                createBody = new JsonObject { ["cipher"] = recreate, ["collectionIds"] = collections };
+                            }
+                            else
+                            {
+                                recreate.Remove("collectionIds");
+                                createBody = recreate;
+                            }
+                            var response = await _client.SendAsync(_account, token, HttpMethod.Post, createPath,
+                                createBody, cancellation, expectJson: true).ConfigureAwait(false);
+                            if (Guid.TryParse(response.Text("id"), out var serverId) && serverId != Guid.Empty)
+                                remappedId = serverId;
+                        }
+                    }
+                    else
+                    {
+                        try
+                        {
+                            await _client.SendAsync(_account, token, method, current.Path,
+                                payload, cancellation, expectJson: false).ConfigureAwait(false);
+                        }
+                        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
+                        {
+                            // Item no longer exists on the server; drop the obsolete mutation.
+                        }
                     }
                 }
-            }
+                catch (HttpRequestException error) when (IsPermanentRejection(error))
+                {
+                    // Permanent 4xx rejection (e.g., revoked org permission or obsolete mutation):
+                    // drop the poison-pill entry so remaining offline writes and full sync can proceed.
+                }
+
+                lock (_state)
+                {
+                    if (_disposed) return false;
+                    if (remappedId != Guid.Empty && remappedId != current.ItemId)
+                    {
+                        var oldText = current.ItemId.ToString("D");
+                        var newText = remappedId.ToString("D");
+                        if (_cipherIndex.Remove(current.ItemId, out var localCipher))
+                        {
+                            var remappedObj = JsonNode.Parse(localCipher.GetRawText())!.AsObject();
+                            remappedObj["id"] = newText;
+                            _cipherIndex[remappedId] = ToJsonElement(remappedObj);
+                            MarkLocalMutationLocked();
+                        }
+                        for (var i = 0; i < _pendingChanges.Count; i++)
+                        {
+                            var next = _pendingChanges[i];
+                            if (next.ItemId != current.ItemId) continue;
+                            _pendingChanges[i] = next with
+                            {
+                                ItemId = remappedId,
+                                Path = next.Path.Replace(oldText, newText, StringComparison.OrdinalIgnoreCase),
+                            };
+                        }
+                    }
+
+                    var exactIndex = _pendingChanges.FindIndex(c => c.OpId == current.OpId);
+                    if (exactIndex >= 0)
+                    {
+                        _pendingChanges.RemoveAt(exactIndex);
+                    }
+                    else if (current.Kind == PendingChangeKind.Create && remappedId != Guid.Empty)
+                    {
+                        // A concurrent offline edit replaced the queued Create payload with a newer OpId while
+                        // POST was in flight; convert it to an Update against remappedId so the newer edit is kept.
+                        var mutatedCreate = _pendingChanges.FindIndex(c => c.ItemId == remappedId && c.Kind == PendingChangeKind.Create);
+                        if (mutatedCreate >= 0)
+                        {
+                            var entry = _pendingChanges[mutatedCreate];
+                            var updateBody = entry.PayloadJson;
+                            if (entry.Path == "ciphers/create" && updateBody is not null
+                                && JsonNode.Parse(updateBody) is JsonObject wrap && wrap["cipher"] is JsonObject inner)
+                            {
+                                if (wrap["collectionIds"] is { } cids) inner["collectionIds"] = cids.DeepClone();
+                                updateBody = inner.ToJsonString();
+                            }
+                            _pendingChanges[mutatedCreate] = entry with
+                            {
+                                Kind = PendingChangeKind.Update,
+                                Method = "PUT",
+                                Path = $"ciphers/{remappedId:D}",
+                                PayloadJson = updateBody,
+                            };
+                        }
+                    }
+
+                    return epoch == _itemAccessEpoch && _pendingChanges.Count > 0;
+                }
+            }, cancellation, allowOffline: true, allowV2: true, accessEpoch: epoch).ConfigureAwait(false);
+
+            if (!hasMore) return;
         }
     }
 

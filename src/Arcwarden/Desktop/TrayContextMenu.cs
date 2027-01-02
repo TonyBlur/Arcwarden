@@ -44,6 +44,7 @@ internal sealed partial class TrayContextMenu : IDisposable
     private const nint HwndMessage = -3;
     private const uint WmTrayCallback = 0x8001; // WM_APP + 1 (Reactor TrayHiddenWindow)
     private const uint WmDestroy = 0x0002;
+    private const uint WmNcDestroy = 0x0082;
     private const uint WmContextMenu = 0x007B;
     private const uint WmInput = 0x00FF;
     private const uint WmRButtonDown = 0x0204;
@@ -85,6 +86,7 @@ internal sealed partial class TrayContextMenu : IDisposable
     private const nuint ExtraButtonDown = 0x020B;
     private enum MenuState { Hidden, Showing, Closing }
     private Window? _window;
+    private bool _releasingWindow;
     private nint _handle;
     private nint _trayHwnd;
     private TraySubclassCallback? _traySubclassCallback;
@@ -151,6 +153,11 @@ internal sealed partial class TrayContextMenu : IDisposable
     {
         try
         {
+            if (message == WmNcDestroy)
+            {
+                DetachTrayMonitor();
+                return DefSubclassProc(hwnd, message, wparam, lparam);
+            }
             if (message == WmTrayCallback)
             {
                 var notification = (uint)((ulong)lparam & 0xFFFF);
@@ -390,6 +397,8 @@ internal sealed partial class TrayContextMenu : IDisposable
         menu.KeyboardAccelerators.Add(escape);
         menu.Loaded += (_, _) =>
         {
+            if (_state != MenuState.Showing || !ReferenceEquals(_window, window) || !ReferenceEquals(window.Content, menu))
+                return;
             // The menu separator and theme resources can change the desired size on first layout.
             menu.InvalidateMeasure();
             var layout = MeasurePlacement(window, menu, cursor, moveToDisplay: false, applyPosition: _motionTimer is null, touchInput: touchInput);
@@ -397,7 +406,7 @@ internal sealed partial class TrayContextMenu : IDisposable
             _scale = layout.Scale;
             _opensUpward = layout.OpensUpward;
             ClipWindowEdge();
-            if (!touchInput) commands[0].Focus(FocusState.Pointer);
+            if (!touchInput && commands.Length > 0) commands[0].Focus(FocusState.Pointer);
         };
         menu.SizeChanged += (_, _) => ClipWindowEdge();
 
@@ -478,9 +487,12 @@ internal sealed partial class TrayContextMenu : IDisposable
         {
             StopMotion();
             _state = MenuState.Hidden;
-            try { _window.AppWindow.Hide(); }
-            catch (Exception error) when (error is InvalidOperationException or COMException) { }
-            _window.Content = null;
+            try
+            {
+                _window.AppWindow.Hide();
+                _window.Content = null;
+            }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
             SetWindowAlpha(255);
             ScheduleIdleRelease();
             return;
@@ -535,12 +547,17 @@ internal sealed partial class TrayContextMenu : IDisposable
         _handle = 0;
         _material = null;
         if (window is null) return;
-        try { window.Content = null; }
-        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
-        try { window.SystemBackdrop = null; }
-        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
-        try { window.Close(); }
-        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+        _releasingWindow = true;
+        try
+        {
+            try { window.Content = null; }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+            try { window.SystemBackdrop = null; }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+            try { window.Close(); }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+        }
+        finally { _releasingWindow = false; }
     }
 
     public void Dispose()
@@ -702,10 +719,17 @@ internal sealed partial class TrayContextMenu : IDisposable
         {
             if (message == WmDestroy)
             {
+                CancelIdleRelease();
                 StopMotion();
                 UnhookOutsideClicks();
                 DetachMenuSubclass();
                 _state = MenuState.Hidden;
+                if (hwnd == _handle)
+                {
+                    _window = null;
+                    _handle = 0;
+                    _material = null;
+                }
             }
             else if (message == WmInput && _state == MenuState.Showing)
             {
@@ -908,9 +932,12 @@ internal sealed partial class TrayContextMenu : IDisposable
                 {
                     StopMotion();
                     _state = MenuState.Hidden;
-                    try { _window.AppWindow.Hide(); }
-                    catch (Exception error) when (error is InvalidOperationException or COMException) { }
-                    _window.Content = null;
+                    try
+                    {
+                        _window.AppWindow.Hide();
+                        _window.Content = null;
+                    }
+                    catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
                     SetWindowAlpha(255);
                     ScheduleIdleRelease();
                 }
@@ -964,6 +991,25 @@ internal sealed partial class TrayContextMenu : IDisposable
         _ = DwmSetWindowAttribute(_handle,
             CornerPreferenceAttribute, in corner, sizeof(int));
         RemoveNativeFrame();
+        window.AppWindow.Closing += (_, args) =>
+        {
+            if (_releasingWindow) return;
+            // Intercept Alt+F4 / external WM_CLOSE so the menu dismisses cleanly instead of destroying _window.
+            args.Cancel = true;
+            Dismiss(immediate: true);
+        };
+        window.Closed += (_, _) =>
+        {
+            if (!ReferenceEquals(_window, window)) return;
+            CancelIdleRelease();
+            StopMotion();
+            UnhookOutsideClicks();
+            DetachMenuSubclass();
+            _state = MenuState.Hidden;
+            _window = null;
+            _handle = 0;
+            _material = null;
+        };
         window.Activated += (_, args) =>
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated)
@@ -1013,7 +1059,8 @@ internal sealed partial class TrayContextMenu : IDisposable
     private static (RectInt32 Bounds, double Scale, bool OpensUpward) MeasurePlacement(
         Window window, FrameworkElement menu, PointInt32 cursor, bool moveToDisplay, bool applyPosition, bool touchInput = false)
     {
-        var area = DisplayArea.GetFromPoint(cursor, DisplayAreaFallback.Nearest).WorkArea;
+        var display = DisplayArea.GetFromPoint(cursor, DisplayAreaFallback.Nearest) ?? DisplayArea.Primary;
+        var area = display is not null ? display.WorkArea : new RectInt32(0, 0, 1920, 1080);
         var appWindow = window.AppWindow;
         // Move the hidden window first so its DPI matches the cursor's monitor.
         if (moveToDisplay) appWindow.Move(cursor);

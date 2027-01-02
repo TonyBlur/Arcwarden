@@ -37,7 +37,7 @@ internal static class VaultSharedFolders
         {
             foreach (var root in tree.Roots)
             {
-                totals.Add(root.Folder.Id, 0);
+                totals.TryAdd(root.Folder.Id, 0);
                 Index(root, root.Folder.Id, tree.Organization.Id);
             }
         }
@@ -57,7 +57,7 @@ internal static class VaultSharedFolders
 
         void Index(VaultFolderNode node, Guid root, Guid organization)
         {
-            destinations.Add(node.Folder.Id, (root, organization));
+            destinations.TryAdd(node.Folder.Id, (root, organization));
             foreach (var child in node.Children) Index(child, root, organization);
         }
     }

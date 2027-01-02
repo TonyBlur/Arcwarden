@@ -99,11 +99,25 @@ internal static partial class BrowserBridge
                     await pipe.ReadExactlyAsync(owner, hello.Token).ConfigureAwait(false);
                 }
                 using var connection = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                using var writeGate = new SemaphoreSlim(1, 1);
+                var connectionToken = connection.Token;
+                var writeGate = new SemaphoreSlim(1, 1);
+                var closed = 0;
                 Task PushFrameAsync(Func<byte[]?> buildFrame, CancellationToken token) =>
-                    WriteSerializedFrameAsync(pipe, writeGate, buildFrame, connection.Token, token);
+                    WriteSerializedFrameAsync(pipe, writeGate, () => Volatile.Read(ref closed) != 0, buildFrame, connectionToken, token);
                 using var protocol = connect((nint)BinaryPrimitives.ReadInt64LittleEndian(owner), PushFrameAsync);
-                await RunConnectionAsync(pipe, writeGate, protocol, connection).ConfigureAwait(false);
+                try
+                {
+                    await RunConnectionAsync(pipe, writeGate, () => Volatile.Read(ref closed) != 0, protocol, connection).ConfigureAwait(false);
+                }
+                finally
+                {
+                    connection.Cancel();
+                    protocol.Dispose();
+                    Volatile.Write(ref closed, 1);
+                    await writeGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                    writeGate.Release();
+                    writeGate.Dispose();
+                }
             }
             catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException
                 or JsonException or FormatException or CryptographicException or InvalidOperationException or BitwardenException
@@ -115,14 +129,14 @@ internal static partial class BrowserBridge
         }
     }
 
-    private static async Task RunConnectionAsync(Stream pipe, SemaphoreSlim writeGate, BrowserUnlockConnection protocol,
-        CancellationTokenSource connection)
+    private static async Task RunConnectionAsync(Stream pipe, SemaphoreSlim writeGate, Func<bool> isClosed,
+        BrowserUnlockConnection protocol, CancellationTokenSource connection)
     {
         // Continue reading while the UI waits for approval, so browser exit
         // cancels that request. Only one request touches the channel at a time.
         var pending = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(8) { SingleReader = true, SingleWriter = true });
         var reader = ReadRequestsAsync(pipe, pending.Writer, connection.Token);
-        var writer = ReplyToRequestsAsync(pipe, writeGate, protocol, pending.Reader, connection.Token);
+        var writer = ReplyToRequestsAsync(pipe, writeGate, isClosed, protocol, pending.Reader, connection.Token);
         await Task.WhenAny(reader, writer).ConfigureAwait(false);
         connection.Cancel();
         await Task.WhenAll(reader, writer).ConfigureAwait(false);
@@ -134,8 +148,8 @@ internal static partial class BrowserBridge
             if (!pending.TryWrite(request)) throw new InvalidDataException("Too many queued browser messages.");
     }
 
-    private static async Task ReplyToRequestsAsync(Stream pipe, SemaphoreSlim writeGate, BrowserUnlockConnection protocol,
-        ChannelReader<byte[]> pending, CancellationToken cancellation)
+    private static async Task ReplyToRequestsAsync(Stream pipe, SemaphoreSlim writeGate, Func<bool> isClosed,
+        BrowserUnlockConnection protocol, ChannelReader<byte[]> pending, CancellationToken cancellation)
     {
         await foreach (var request in pending.ReadAllAsync(cancellation).ConfigureAwait(false))
         {
@@ -143,23 +157,30 @@ internal static partial class BrowserBridge
             deadline.CancelAfter(TimeSpan.FromSeconds(60));
             var reply = await protocol.ReplyAsync(request, deadline.Token).ConfigureAwait(false);
             if (reply is not null)
-                await WriteSerializedFrameAsync(pipe, writeGate, () => reply, cancellation, deadline.Token).ConfigureAwait(false);
+                await WriteSerializedFrameAsync(pipe, writeGate, isClosed, () => reply, cancellation, deadline.Token).ConfigureAwait(false);
         }
     }
 
-    private static async Task WriteSerializedFrameAsync(Stream pipe, SemaphoreSlim writeGate, Func<byte[]?> buildFrame,
-        CancellationToken connectionToken, CancellationToken callerToken)
+    private static async Task WriteSerializedFrameAsync(Stream pipe, SemaphoreSlim writeGate, Func<bool> isClosed,
+        Func<byte[]?> buildFrame, CancellationToken connectionToken, CancellationToken callerToken)
     {
+        if (isClosed()) return;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(connectionToken, callerToken);
         var token = linked.Token;
-        await writeGate.WaitAsync(token).ConfigureAwait(false);
+        try { await writeGate.WaitAsync(token).ConfigureAwait(false); }
+        catch (ObjectDisposedException) { return; }
         try
         {
+            if (isClosed()) return;
             token.ThrowIfCancellationRequested();
             if (buildFrame() is { } frame)
                 await WriteFrameAsync(pipe, frame, token).ConfigureAwait(false);
         }
-        finally { writeGate.Release(); }
+        finally
+        {
+            try { writeGate.Release(); }
+            catch (ObjectDisposedException) { }
+        }
     }
 
     private static async Task<byte[]?> ReadFrameAsync(Stream input, CancellationToken cancellation, bool boundFrame = false)

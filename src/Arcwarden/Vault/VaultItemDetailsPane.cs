@@ -165,9 +165,9 @@ internal sealed partial class VaultWindow
                                 () => Props.Mutate(item.IsArchived ? VaultMutation.Unarchive : VaultMutation.Archive)).IsEnabled(!Props.Busy) : null,
                         item.CanDelete ? DeleteButton(t, Props.Delete, !Props.Busy, iconOnly: true, permanent: item.IsDeleted) : null)
                         .Grid(row: 0, column: 1)));
-            return totpQr is null ? pane : Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+            return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
                 pane,
-                QrCodeDialog.Create(t, t.Get("QrCode.TotpTitle"), item.Name, t.Get("QrCode.TotpHint"),
+                totpQr is null ? null : QrCodeDialog.Create(t, t.Get("QrCode.TotpTitle"), item.Name, t.Get("QrCode.TotpHint"),
                     totpQr, t.Get("QrCode.CopySetupUri"), Props.Copy, Props.Theme, () => setTotpQr(null),
                     canShow: () => Props.Session.IsUnlocked));
         }

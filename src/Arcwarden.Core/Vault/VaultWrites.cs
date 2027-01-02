@@ -313,10 +313,11 @@ public sealed partial class VaultSession
 
     public async Task ModifyItemsAsync(IReadOnlyCollection<Guid> ids, VaultMutation mutation, CancellationToken cancellation)
     {
-        if (ids.Count is < 1 or > 500) throw new VaultInputException();
+        var targets = ids.Distinct().ToArray();
+        if (targets.Length is < 1 or > 500) throw new VaultInputException();
         if (mutation == VaultMutation.PermanentDelete)
         {
-            await DeletePermanentlyAsync(ids, cancellation).ConfigureAwait(false);
+            await DeletePermanentlyAsync(targets, cancellation).ConfigureAwait(false);
             return;
         }
         var action = mutation switch
@@ -331,31 +332,31 @@ public sealed partial class VaultSession
         bool offline;
         lock (_state)
         {
-            if (_key is null || ids.Any(id => !CanMutate(FindCipher(id), mutation)))
+            if (_key is null || targets.Any(id => !CanMutate(FindCipher(id), mutation)))
                 throw new VaultInputException();
             epoch = _itemAccessEpoch;
             offline = _offline;
         }
         if (offline)
         {
-            foreach (var id in ids) CommitOfflineMutation(id, mutation, epoch);
+            foreach (var id in targets) CommitOfflineMutation(id, mutation, epoch);
             return;
         }
         try
         {
             await WriteVaultRequestAsync(HttpMethod.Put, $"ciphers/{action}",
-                new JsonObject { ["ids"] = new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) }, cancellation,
+                new JsonObject { ["ids"] = new JsonArray(targets.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) }, cancellation,
                 allowV2: true, accessEpoch: epoch).ConfigureAwait(false);
         }
         catch (HttpRequestException error) when (mutation == VaultMutation.Unarchive && _account.Server == AccountServer.SelfHosted
             && error.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented)
         {
             // Older servers may expose only the individual unarchive route.
-            foreach (var id in ids) await ModifyItemAsync(id, mutation, cancellation, epoch).ConfigureAwait(false);
+            foreach (var id in targets) await ModifyItemAsync(id, mutation, cancellation, epoch).ConfigureAwait(false);
         }
         catch (Exception error) when (IsNetworkFailure(error, cancellation))
         {
-            foreach (var id in ids) CommitOfflineMutation(id, mutation, epoch);
+            foreach (var id in targets) CommitOfflineMutation(id, mutation, epoch);
         }
     }
 
@@ -680,30 +681,32 @@ public sealed partial class VaultSession
 
     private async Task DeletePermanentlyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellation)
     {
+        var targets = ids.Distinct().ToArray();
+        if (targets.Length is < 1 or > 500) throw new VaultInputException();
         long epoch;
         bool offline;
         lock (_state)
         {
             epoch = _itemAccessEpoch;
             offline = _offline;
-            if (offline && (_key is null || ids.Any(id => !CanMutate(FindCipher(id), VaultMutation.PermanentDelete))))
+            if (offline && (_key is null || targets.Any(id => !CanMutate(FindCipher(id), VaultMutation.PermanentDelete))))
                 throw new VaultInputException();
         }
         if (offline)
         {
-            foreach (var id in ids) CommitOfflineMutation(id, VaultMutation.PermanentDelete, epoch);
+            foreach (var id in targets) CommitOfflineMutation(id, VaultMutation.PermanentDelete, epoch);
             return;
         }
         // Refresh before sending an irreversible request in case another client restored an item.
         await SyncAsync(cancellation).ConfigureAwait(false);
         lock (_state)
         {
-            if (_key is null || epoch != _itemAccessEpoch || ids.Any(id => !CanMutate(FindCipher(id), VaultMutation.PermanentDelete)))
+            if (_key is null || epoch != _itemAccessEpoch || targets.Any(id => !CanMutate(FindCipher(id), VaultMutation.PermanentDelete)))
                 throw new VaultInputException();
         }
-        var path = ids.Count == 1 ? $"ciphers/{ids.First()}" : "ciphers";
-        var body = ids.Count == 1 ? null
-            : new JsonObject { ["ids"] = new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) };
+        var path = targets.Length == 1 ? $"ciphers/{targets[0]}" : "ciphers";
+        var body = targets.Length == 1 ? null
+            : new JsonObject { ["ids"] = new JsonArray(targets.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) };
         await WriteVaultRequestAsync(HttpMethod.Delete, path, body, cancellation,
             allowV2: true, accessEpoch: epoch).ConfigureAwait(false);
     }

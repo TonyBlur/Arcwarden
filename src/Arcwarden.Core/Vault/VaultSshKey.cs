@@ -99,7 +99,7 @@ internal sealed class VaultSshKey(string privateKey, string publicKey, string fi
         }
         catch (Exception error) when (error is SshKeyImportException or SshException or ArgumentException or CryptographicException
             or FormatException or InvalidOperationException or IndexOutOfRangeException or ArithmeticException
-            or IOException or GeneralSecurityException or NotSupportedException)
+            or IOException or GeneralSecurityException or CryptoException or NotSupportedException)
         {
             return null;
         }
@@ -168,7 +168,7 @@ internal sealed class VaultSshKey(string privateKey, string publicKey, string fi
         }
         catch (Exception error) when (error is SshException or ArgumentException or CryptographicException
             or FormatException or AsnContentException or InvalidOperationException or IndexOutOfRangeException or ArithmeticException
-            or IOException or GeneralSecurityException or InvalidCipherTextException)
+            or IOException or GeneralSecurityException or CryptoException)
         {
             throw new SshKeyImportException(encrypted ? SshKeyImportProblem.WrongPassphraseOrDamaged : SshKeyImportProblem.Invalid);
         }

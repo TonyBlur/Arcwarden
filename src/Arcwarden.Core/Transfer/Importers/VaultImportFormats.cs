@@ -32,19 +32,31 @@ public sealed partial class VaultSession
     private static T ReadImportArchiveEntry<T>(ZipArchiveEntry entry, Func<byte[], T> parse, CancellationToken cancellation)
     {
         if (entry.Length is <= 0 or > MaxTransferBytes) throw new VaultInputException();
-        var bytes = new byte[(int)entry.Length];
+        var buffer = new byte[65536];
+        using var output = new MemoryStream(Math.Min((int)entry.Length, 65536));
+        byte[]? bytes = null;
         try
         {
             using var input = entry.Open();
-            for (var offset = 0; offset < bytes.Length; offset += 65536)
+            while (true)
             {
                 cancellation.ThrowIfCancellationRequested();
-                input.ReadExactly(bytes.AsSpan(offset, Math.Min(65536, bytes.Length - offset)));
+                var read = input.Read(buffer, 0, buffer.Length);
+                if (read == 0) break;
+                if (output.Length + read > MaxTransferBytes) throw new VaultInputException();
+                output.Write(buffer, 0, read);
             }
-            if (input.ReadByte() >= 0) throw new VaultInputException();
+            if (output.Length == 0) throw new VaultInputException();
+            bytes = output.ToArray();
             return parse(bytes);
         }
-        finally { CryptographicOperations.ZeroMemory(bytes); }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(buffer);
+            if (bytes is not null) CryptographicOperations.ZeroMemory(bytes);
+            if (output.TryGetBuffer(out var seg) && seg.Array is not null)
+                CryptographicOperations.ZeroMemory(seg.Array);
+        }
     }
 
     private static void AddImportedNameParts(JsonObject target, string? name, string? firstName = null, string? middleName = null, string? lastName = null, bool passport = false)

@@ -869,12 +869,14 @@ internal sealed partial class VaultWindow
                             Border(Border(strip).HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch))
                                 .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Stretch).Grid(row: 0, column: 0),
                             Border(null).IsHitTestVisible(false).AccessibilityHidden().Grid(row: 0, column: 0))
+                        .WithKey("middle-scroll")
                         .Width(middleViewportWidth)
                         .IsVisible(hasDateColumns)
                         .VAlign(VerticalAlignment.Stretch)
                         .Set(host => columnScroll.AttachViewport(host))
                         .Grid(row: 0, column: 2)
-                    : strip.Width(middleViewportWidth)
+                    : strip.WithKey("middle-static")
+                        .Width(middleViewportWidth)
                         .IsVisible(hasDateColumns)
                         .VAlign(VerticalAlignment.Stretch)
                         .Grid(row: 0, column: 2);
@@ -922,9 +924,9 @@ internal sealed partial class VaultWindow
 
             void QueueResizeFlush(FrameworkElement source)
             {
-                if (resizeDispatchPending.Current) return;
+                if (resizeDispatchPending.Current || source.DispatcherQueue is not { } dispatcher) return;
                 resizeDispatchPending.Current = true;
-                source.DispatcherQueue.TryEnqueue(() =>
+                if (!dispatcher.TryEnqueue(() =>
                 {
                     resizeDispatchPending.Current = false;
                     if (!active.Current) return;
@@ -934,7 +936,10 @@ internal sealed partial class VaultWindow
                     var nextRows = latestFolderPreviewRows.Current;
                     if (nextRows != folderPreviewRows)
                         setFolderPreviewRows(nextRows);
-                });
+                }))
+                {
+                    resizeDispatchPending.Current = false;
+                }
             }
 
             static void InvalidateListLayout(FrameworkElement? listPane)

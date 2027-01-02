@@ -48,14 +48,15 @@ public sealed class QrCodeMatrix
 
     public static QrCodeMatrix? TryEncode(string text)
     {
-        if (string.IsNullOrEmpty(text)) return null;
+        // Version 16 ECC-M holds at most 450 UTF-8 bytes; every UTF-16 char encodes to >= 1 UTF-8 byte.
+        if (string.IsNullOrEmpty(text) || text.Length > 450) return null;
         var payload = Encoding.UTF8.GetBytes(text);
         VersionSpec? chosen = null;
         foreach (var candidate in Specs)
         {
             var countBits = candidate.Version <= 9 ? 8 : 16;
-            var requiredBits = 4 + countBits + payload.Length * 8;
-            if (requiredBits <= candidate.DataCodewords * 8)
+            var requiredBits = 4L + countBits + (long)payload.Length * 8L;
+            if (requiredBits <= (long)candidate.DataCodewords * 8L)
             {
                 chosen = candidate;
                 break;

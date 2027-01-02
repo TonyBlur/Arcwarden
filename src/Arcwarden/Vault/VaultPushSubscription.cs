@@ -57,11 +57,18 @@ internal static class VaultPushSubscription
             var refreshOnConnect = catchUp;
             var batch = pending = new VaultNotificationBatch();
 
+            void SafeEnqueue(DispatcherQueueHandler action)
+            {
+                try { dispatcher.TryEnqueue(action); }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                    or System.Runtime.InteropServices.COMException) { }
+            }
+
             void OnUpdate(VaultNotification notification)
             {
                 if (notification.Update == VaultServerUpdate.SignOut)
                 {
-                    dispatcher.TryEnqueue(() =>
+                    SafeEnqueue(() =>
                     {
                         if (!IsCurrent() || cancellation.IsCancellationRequested) return;
                         StopListening();
@@ -70,14 +77,37 @@ internal static class VaultPushSubscription
                     return;
                 }
                 if (!batch.Add(notification)) return;
-                dispatcher.TryEnqueue(() =>
+                SafeEnqueue(() =>
                 {
                     if (IsCurrent() && !cancellation.IsCancellationRequested && !timer.IsRunning) timer.Start();
                 });
             }
 
-            listening = Task.Run(() => client.ListenAsync(account, session.UserId, device,
-                session.NotificationAccessToken, OnUpdate, refreshOnConnect, cancellation), cancellation);
+            listening = Task.Run(async () =>
+            {
+                try
+                {
+                    await client.ListenAsync(account, session.UserId, device,
+                        session.NotificationAccessToken, OnUpdate, refreshOnConnect, cancellation).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+                catch (Exception error)
+                {
+                    CrashGuard.Record(error, "VaultPushSubscription.Listen");
+                }
+                finally
+                {
+                    SafeEnqueue(() =>
+                    {
+                        if (!ReferenceEquals(listener, source)) return;
+                        listener = null;
+                        listening = null;
+                        pending = null;
+                        timer.Stop();
+                        source.Dispose();
+                    });
+                }
+            }, cancellation);
             catchUp = true;
         }
 
@@ -95,7 +125,12 @@ internal static class VaultPushSubscription
             if ((updates & VaultServerUpdate.Vault) != 0) handlers.Synchronize(source.Token, changes);
         }
 
-        void NetworkChanged(object sender) => dispatcher.TryEnqueue(Reconcile);
+        void NetworkChanged(object sender)
+        {
+            try { dispatcher.TryEnqueue(Reconcile); }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                or System.Runtime.InteropServices.COMException) { }
+        }
 
         timer.Tick += Tick;
         NetworkInformation.NetworkStatusChanged += NetworkChanged;

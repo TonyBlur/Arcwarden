@@ -33,6 +33,7 @@ internal sealed partial class WindowSignals : IDisposable
     private const uint HotkeyMessage = 0x0312;
     private const uint SessionMessage = 0x02B1;
     private const uint PowerMessage = 0x0218;
+    private const uint NcDestroyMessage = 0x0082;
     private const uint SessionLock = 7;
     private const uint PowerSuspend = 4;
     private const uint PowerResumeFromSuspend = 7;
@@ -246,10 +247,18 @@ internal sealed partial class WindowSignals : IDisposable
             {
                 if (wparam == WmKeyUp || wparam == WmSysKeyUp)
                 {
-                    if (_heldHotkeyVk != 0 && (uint)Marshal.ReadInt32(lparam) == _heldHotkeyVk)
-                        _heldHotkeyVk = 0;
+                    if (_heldHotkeyVk != 0)
+                    {
+                        var upVk = (uint)Marshal.ReadInt32(lparam);
+                        if (upVk == _heldHotkeyVk || IsModifierVk(upVk))
+                            _heldHotkeyVk = 0;
+                    }
                 }
-                else if (Volatile.Read(ref _suppressHooks) == 0 && (wparam == WmKeyDown || wparam == WmSysKeyDown))
+                else if (Volatile.Read(ref _suppressHooks) != 0)
+                {
+                    _heldHotkeyVk = 0;
+                }
+                else if (wparam == WmKeyDown || wparam == WmSysKeyDown)
                 {
                     var flags = (uint)Marshal.ReadInt32(lparam, 8);
                     if ((flags & LlkhfInjected) == 0)
@@ -358,6 +367,11 @@ internal sealed partial class WindowSignals : IDisposable
     {
         try
         {
+            if (message == NcDestroyMessage)
+            {
+                Dispose();
+                return DefSubclassProc(hwnd, message, wparam, lparam);
+            }
             if (message == HotkeyMessage && _hotkey != 0 && wparam == (nuint)_hotkey && TryClaimTrigger(ref _lastLockTick))
             {
                 ForegroundWindowHelper.AllowForegroundActivation();
@@ -375,7 +389,12 @@ internal sealed partial class WindowSignals : IDisposable
             }
             if (message == HotkeyMessage && _exitAppHotkey != 0 && wparam == (nuint)_exitAppHotkey && TryClaimTrigger(ref _lastExitTick))
                 _dispatcher.TryEnqueue(() => { if (!_disposed) ExitAppPressed?.Invoke(); });
-            if (message == SessionMessage && wparam == SessionLock) DeviceTimeout?.Invoke(SessionTimeoutSettings.WhenSystemLocks);
+            if (message == SessionMessage)
+            {
+                _heldHotkeyVk = 0;
+                if (wparam == SessionLock)
+                    _dispatcher.TryEnqueue(() => { if (!_disposed) DeviceTimeout?.Invoke(SessionTimeoutSettings.WhenSystemLocks); });
+            }
             if (message == PowerMessage) OnPowerMessage(wparam, lparam);
         }
         catch (Exception error)
@@ -385,14 +404,19 @@ internal sealed partial class WindowSignals : IDisposable
         return DefSubclassProc(hwnd, message, wparam, lparam);
     }
 
+    private static bool IsModifierVk(uint vk) =>
+        vk is 0x10 or 0x11 or 0x12 or 0xA0 or 0xA1 or 0xA2 or 0xA3 or 0xA4 or 0xA5 or 0x5B or 0x5C;
+
     private void OnPowerMessage(nuint reason, nint data)
     {
         var resumed = false;
+        var suspendedNow = false;
         switch (reason)
         {
             case PowerSuspend when !IsSuspended:
                 IsSuspended = true;
-                DeviceTimeout?.Invoke(SessionTimeoutSettings.WhenSystemSleeps);
+                _heldHotkeyVk = 0;
+                suspendedNow = true;
                 break;
             case PowerResumeFromSuspend when IsSuspended:
             case PowerResumeCritical:
@@ -416,6 +440,7 @@ internal sealed partial class WindowSignals : IDisposable
         _dispatcher.TryEnqueue(() =>
         {
             if (_disposed) return;
+            if (suspendedNow) DeviceTimeout?.Invoke(SessionTimeoutSettings.WhenSystemSleeps);
             if (resumed && !IsSuspended) Resumed?.Invoke();
             PowerStateChanged?.Invoke();
         });

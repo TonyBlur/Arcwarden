@@ -431,8 +431,9 @@ internal sealed partial class VaultWindow : Component
 
         async Task UnlockWithPassword(string password, CancellationToken cancellation)
         {
-            if (account is null || account.RequireOnlineSignIn || vaultBusy || _accountCleanups.Contains(account.Id)) return;
+            if (account is null || account.RequireOnlineSignIn || busyNow.Current || vaultBusy || _accountCleanups.Contains(account.Id)) return;
             var epoch = _securityEpoch;
+            busyNow.Current = true;
             setVaultBusy(true);
             VaultSession? restored = null;
             try
@@ -476,14 +477,20 @@ internal sealed partial class VaultWindow : Component
                 if (epoch == _securityEpoch)
                     Notify(t.Get("Vault.OfflineUnlockRequiresSignIn"), InfoBarSeverity.Error);
             }
-            finally { restored?.Dispose(); setVaultBusy(false); }
+            finally
+            {
+                restored?.Dispose();
+                busyNow.Current = _vaultOperations.IsWriting;
+                if (!_exitRequested) setVaultBusy(false);
+            }
         }
 
         async Task UnlockWithPasskey(CancellationToken cancellation)
         {
-            if (account is null || session is null || window is null || vaultBusy || _browserPromptOpen
+            if (account is null || session is null || window is null || busyNow.Current || vaultBusy || _browserPromptOpen
                 || renderSecurityEpoch != _securityEpoch || session.BeginPasskeyUnlock() is not { } attempt) return;
             var epoch = _securityEpoch;
+            busyNow.Current = true;
             setVaultBusy(true);
             try
             {
@@ -503,7 +510,11 @@ internal sealed partial class VaultWindow : Component
                 if (!_exitRequested && epoch == _securityEpoch)
                     Notify(t.Get("Unlock.PasskeyFailed"), InfoBarSeverity.Error);
             }
-            finally { setVaultBusy(false); }
+            finally
+            {
+                busyNow.Current = _vaultOperations.IsWriting;
+                if (!_exitRequested) setVaultBusy(false);
+            }
         }
 
         void RememberAccountUserId(AccountProfile profile, VaultSession current)
@@ -678,14 +689,19 @@ internal sealed partial class VaultWindow : Component
             if (!closing) TrayMemory.ScheduleIdleReclaim(force: true);
             if (window?.NativeWindow.Content is FrameworkElement { XamlRoot: { } root })
             {
-                var dialogs = VisualTreeHelper.GetOpenPopupsForXamlRoot(root)
-                    .Select(popup => popup.Child).OfType<ContentDialog>().ToArray();
-                foreach (var dialog in dialogs)
+                try
                 {
-                    // WinUI keeps native dialogs alive after Reactor removes the owning page.
-                    dialog.Content = null;
-                    dialog.Hide();
+                    var dialogs = VisualTreeHelper.GetOpenPopupsForXamlRoot(root)
+                        .Select(popup => popup.Child).OfType<ContentDialog>().ToArray();
+                    foreach (var dialog in dialogs)
+                    {
+                        // WinUI keeps native dialogs alive after Reactor removes the owning page.
+                        dialog.Content = null;
+                        dialog.Hide();
+                    }
                 }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException
+                    or System.Runtime.InteropServices.COMException) { }
             }
             Notify("");
             return _clipboard.ClearIfOwnedAsync(closing);
@@ -856,7 +872,8 @@ internal sealed partial class VaultWindow : Component
             DropUnlockKey(id);
             _failedPins.Remove(id);
             RefreshVault();
-            if (!await ClearCache(removed)) { RefreshVault(); return; }
+            if (!await ClearCache(removed)) { if (!_exitRequested) RefreshVault(); return; }
+            if (_exitRequested) return;
             current = _preferences;
             var accounts = current.Accounts.Where(profile => profile.Id != id).ToArray();
             var active = current.ActiveAccountId;
@@ -904,6 +921,7 @@ internal sealed partial class VaultWindow : Component
                 _ = ResetActiveVaultViewAsync();
                 setPage(Vault);
             }
+            ForgetBrowserUser(expired.UserId);
             DiscardAccountSession(expired);
             var tokenKey = RememberedDevice.StorageKey(profile, _preferences.DeviceId);
             var next = _preferences.WithRememberedTwoFactor(tokenKey, null);
@@ -926,6 +944,7 @@ internal sealed partial class VaultWindow : Component
         {
             _ = ResetActiveVaultViewAsync();
             setPage(Vault);
+            ForgetBrowserUser(current.UserId);
             DiscardAccountSession(current);
             // Persist the requirement before deleting cache files so a cleanup failure cannot offer offline unlock.
             var tokenKey = RememberedDevice.StorageKey(profile, _preferences.DeviceId);
@@ -970,7 +989,10 @@ internal sealed partial class VaultWindow : Component
                     };
 
                 if (ReferenceEquals(_sessions.GetValueOrDefault(id), changing))
+                {
+                    ForgetBrowserUser(changing.UserId);
                     DiscardAccountSession(changing);
+                }
                 var auth = _preferences.WithRememberedTwoFactor(RememberedDevice.StorageKey(account, _preferences.DeviceId), null);
                 PersistPreferences(auth with
                 {
@@ -1007,8 +1029,8 @@ internal sealed partial class VaultWindow : Component
             {
                 if (!finishSignIn && ReferenceEquals(_sessions.GetValueOrDefault(id), changing))
                     SaveUnlockOptions(id, profile => profile with { RequireOnlineSignIn = account.RequireOnlineSignIn }, preserveNotice: true);
-                busyNow.Current = false;
-                setVaultBusy(false);
+                busyNow.Current = _vaultOperations.IsWriting;
+                if (!_exitRequested) setVaultBusy(false);
             }
         }
 
@@ -1094,7 +1116,8 @@ internal sealed partial class VaultWindow : Component
                 else if (!enroll && helloEnabled && _unlockKeys.TryGetValue(session.AccountId, out var sealedKey))
                 {
                     key = await sealedKey.OpenWithHelloAsync(window.NativeWindow, t);
-                    if (epoch != _securityEpoch) return;
+                    if (epoch != _securityEpoch || _exitRequested || session.IsUnlocked
+                        || !ReferenceEquals(_unlockKeys.GetValueOrDefault(session.AccountId), sealedKey)) return;
                     if (key is null || !session.Unlock(key))
                         Notify(t.Get("Vault.WindowsHelloCouldNotUnlockTheVault"), InfoBarSeverity.Error);
                     else
@@ -1120,9 +1143,12 @@ internal sealed partial class VaultWindow : Component
             finally
             {
                 if (key is not null) CryptographicOperations.ZeroMemory(key);
-                busyNow.Current = false;
-                setVaultBusy(false);
-                RefreshVault();
+                busyNow.Current = _vaultOperations.IsWriting;
+                if (!_exitRequested)
+                {
+                    setVaultBusy(false);
+                    RefreshVault();
+                }
             }
         }
 
@@ -1201,9 +1227,12 @@ internal sealed partial class VaultWindow : Component
                 finally
                 {
                     if (key is not null) CryptographicOperations.ZeroMemory(key);
-                    busyNow.Current = false;
-                    setVaultBusy(false);
-                    RefreshVault();
+                    busyNow.Current = _vaultOperations.IsWriting;
+                    if (!_exitRequested)
+                    {
+                        setVaultBusy(false);
+                        RefreshVault();
+                    }
                 }
             });
         }
@@ -1274,9 +1303,12 @@ internal sealed partial class VaultWindow : Component
                 {
                     restored?.Dispose();
                     if (key is not null) CryptographicOperations.ZeroMemory(key);
-                    busyNow.Current = false;
-                    setVaultBusy(false);
-                    RefreshVault();
+                    busyNow.Current = _vaultOperations.IsWriting;
+                    if (!_exitRequested)
+                    {
+                        setVaultBusy(false);
+                        RefreshVault();
+                    }
                 }
             });
         }
@@ -1314,7 +1346,8 @@ internal sealed partial class VaultWindow : Component
                 else
                 {
                     key = await cached!.OpenWithPinAsync(account.ProtectedPinVerifier!, pin);
-                    if (epoch != _securityEpoch || !PinAllowed()) return;
+                    if (epoch != _securityEpoch || _exitRequested || !PinAllowed() || session.IsUnlocked
+                        || !ReferenceEquals(_unlockKeys.GetValueOrDefault(session.AccountId), cached)) return;
                     if (key is not null)
                     {
                         if (!session.Unlock(key)) throw new CryptographicException();
@@ -1354,8 +1387,11 @@ internal sealed partial class VaultWindow : Component
             {
                 if (key is not null) CryptographicOperations.ZeroMemory(key);
                 busyNow.Current = _vaultOperations.IsWriting;
-                setVaultBusy(false);
-                RefreshVault();
+                if (!_exitRequested)
+                {
+                    setVaultBusy(false);
+                    RefreshVault();
+                }
             }
         }
 
@@ -1567,18 +1603,37 @@ internal sealed partial class VaultWindow : Component
         {
             if (_exitRequested || window is null || restart && (busyNow.Current || _vaultOperations.IsPending)) return;
             _exitRequested = true;
-            _auxWindows.CloseAll();
-            foreach (var active in _sessions.Values) active.Lock();
-            await StopSitePasskeyDiscoveryAsync();
-            await ResetActiveVaultViewAsync(closing: true);
-            foreach (var profile in _preferences.Accounts.Where(profile =>
-                TimeoutPolicyFor(_sessions.GetValueOrDefault(profile.Id)).Apply(_preferences.TimeoutFor(profile)).SignsOut
-                && (_sessions.ContainsKey(profile.Id) || _cache.Exists(profile))))
-                await ClearCache(profile);
-            foreach (var active in _sessions.Values) active.Dispose();
-            _sessions.Clear();
-            foreach (var key in _unlockKeys.Values) key.Dispose();
-            _unlockKeys.Clear();
+            try
+            {
+                _auxWindows.CloseAll();
+                foreach (var active in _sessions.Values) active.Lock();
+                try { await StopSitePasskeyDiscoveryAsync(); }
+                catch (Exception error) { CrashGuard.Record(error, "VaultWindow.Shutdown.StopSitePasskeyDiscovery"); }
+                try { await ResetActiveVaultViewAsync(closing: true); }
+                catch (Exception error) { CrashGuard.Record(error, "VaultWindow.Shutdown.ResetActiveVaultView"); }
+                foreach (var profile in _preferences.Accounts.Where(profile =>
+                    TimeoutPolicyFor(_sessions.GetValueOrDefault(profile.Id)).Apply(_preferences.TimeoutFor(profile)).SignsOut
+                    && (_sessions.ContainsKey(profile.Id) || _cache.Exists(profile))))
+                {
+                    try { await ClearCache(profile); }
+                    catch (Exception error) { CrashGuard.Record(error, "VaultWindow.Shutdown.ClearCache"); }
+                }
+            }
+            finally
+            {
+                foreach (var active in _sessions.Values)
+                {
+                    try { active.Dispose(); }
+                    catch (Exception error) { CrashGuard.Record(error, "VaultWindow.Shutdown.DisposeSession"); }
+                }
+                _sessions.Clear();
+                foreach (var key in _unlockKeys.Values)
+                {
+                    try { key.Dispose(); }
+                    catch (Exception error) { CrashGuard.Record(error, "VaultWindow.Shutdown.DisposeUnlockKey"); }
+                }
+                _unlockKeys.Clear();
+            }
             await _generatorOptions.FlushAsync().ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
             if (restart)
             {
@@ -1591,7 +1646,8 @@ internal sealed partial class VaultWindow : Component
                 Notify(t.Get("Vault.ReloadFailed"), InfoBarSeverity.Error);
                 return;
             }
-            window.Close();
+            try { window.Close(); }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
         }
 
         void ChangeOpenWindowShortcut() => CrashGuard.Run("VaultWindow.ChangeOpenWindowShortcut", async () =>
@@ -1761,11 +1817,11 @@ internal sealed partial class VaultWindow : Component
             if (_exitRequested || !unlocked || session is not { IsUnlocked: true }) return;
             CancelTrayReclaim();
             _windowEfficiency?.PrepareForInteraction();
-            PublishAuxSnapshot();
             var paletteTopmost = _auxWindows.IsPaletteVisible && _preferences.CommandPaletteAlwaysOnTop;
             var key = WindowKey.Of($"item-popout:{itemId:N}");
             if (!startInEdit && ReactorApp.FindWindow(key) is { } existing)
             {
+                PublishAuxSnapshot();
                 if (paletteTopmost)
                 {
                     if (existing.AppWindow.Presenter is OverlappedPresenter p) p.IsAlwaysOnTop = true;
@@ -1780,6 +1836,7 @@ internal sealed partial class VaultWindow : Component
                 try { old.Close(); }
                 catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
             }
+            PublishAuxSnapshot();
             var popoutWidth = _preferences.PopoutWindowWidth ?? 520;
             var popoutHeight = _preferences.PopoutWindowHeight ?? 680;
             var popout = ReactorApp.OpenWindow(new WindowSpec
@@ -1805,7 +1862,6 @@ internal sealed partial class VaultWindow : Component
             if (_exitRequested || !unlocked || session is not { IsUnlocked: true }) return;
             CancelTrayReclaim();
             _windowEfficiency?.PrepareForInteraction();
-            PublishAuxSnapshot();
             var paletteTopmost = _auxWindows.IsPaletteVisible && _preferences.CommandPaletteAlwaysOnTop;
             var key = editDraft.Id != Guid.Empty
                 ? WindowKey.Of($"item-popout:{editDraft.Id:N}")
@@ -1815,6 +1871,7 @@ internal sealed partial class VaultWindow : Component
                 try { old.Close(); }
                 catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
             }
+            PublishAuxSnapshot();
             var popoutWidth = _preferences.PopoutWindowWidth ?? 520;
             var popoutHeight = _preferences.PopoutWindowHeight ?? 680;
             var popout = ReactorApp.OpenWindow(new WindowSpec
@@ -2009,7 +2066,9 @@ internal sealed partial class VaultWindow : Component
             return () =>
             {
                 active = false;
-                nativeWindow.Activated -= OnActivated;
+                _sidebarDrag.Clear();
+                try { nativeWindow.Activated -= OnActivated; }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
             };
         }, window ?? (object)"no-window", visiblePage == Settings);
 
@@ -2217,7 +2276,8 @@ internal sealed partial class VaultWindow : Component
                     tray.Click -= OnClick;
                     tray.RightClick -= ShowMenu;
                 }
-                window.AppWindow.Closing -= OnClosing;
+                try { window.AppWindow.Closing -= OnClosing; }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
                 trayMenu.Dispose();
             };
         }, tray ?? (object)"no-tray", window ?? (object)"no-window");

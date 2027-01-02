@@ -22,11 +22,32 @@ internal sealed partial class VaultWindow
         {
             var t = Props.Text;
             var password = this.UseElementRef<PasswordBox>();
+            var dialogRef = UseRef<ContentDialog?>(null);
+            var pendingGrant = UseRef<VaultItemAccess?>(null);
             var (busy, setBusy) = UseState(false);
             var (error, setError) = UseState<string?>(null);
             var pending = UseRef(false);
             var lifetime = UseMemo(() => new CancellationTokenSource(), []);
-            UseEffect(() => () => { lifetime.Cancel(); lifetime.Dispose(); }, []);
+            UseEffect(() => () =>
+            {
+                lifetime.Cancel();
+                lifetime.Dispose();
+                pendingGrant.Current?.Dispose();
+                pendingGrant.Current = null;
+            }, []);
+
+            void DeliverPendingGrant()
+            {
+                var grant = pendingGrant.Current;
+                pendingGrant.Current = null;
+                if (grant is null) return;
+                if (lifetime.IsCancellationRequested)
+                {
+                    grant.Dispose();
+                    return;
+                }
+                Props.Request.Authorized(grant);
+            }
 
             async void Verify()
             {
@@ -38,7 +59,7 @@ internal sealed partial class VaultWindow
                 setBusy(true);
                 setError(null);
                 VaultItemAccess? grant = null;
-                var delivered = false;
+                var handedOff = false;
                 try
                 {
                     grant = await Props.Session.AuthorizeItemsAsync(Props.Request.Ids, secret, cancellation);
@@ -48,9 +69,22 @@ internal sealed partial class VaultWindow
                         setError(t.Get("ItemAuthorization.IncorrectMasterPassword"));
                         return;
                     }
+                    pendingGrant.Current?.Dispose();
+                    pendingGrant.Current = grant;
+                    handedOff = true;
+                    if (dialogRef.Current is { XamlRoot: not null } native)
+                    {
+                        try
+                        {
+                            native.Hide();
+                            return;
+                        }
+                        catch (Exception hideError) when (hideError is InvalidOperationException or ObjectDisposedException
+                            or System.Runtime.InteropServices.COMException)
+                        { }
+                    }
                     Props.Close();
-                    Props.Request.Authorized(grant);
-                    delivered = true;
+                    DeliverPendingGrant();
                 }
                 catch (Exception exception) when (exception is VaultInputException or BitwardenException or CryptographicException
                     or FormatException or OperationCanceledException)
@@ -66,12 +100,12 @@ internal sealed partial class VaultWindow
                 }
                 finally
                 {
-                    if (!delivered) grant?.Dispose();
+                    if (!handedOff) grant?.Dispose();
                     pending.Current = false;
-                    if (!cancellation.IsCancellationRequested && !delivered)
+                    if (!cancellation.IsCancellationRequested && !handedOff)
                     {
                         setBusy(false);
-                        input.DispatcherQueue.TryEnqueue(() =>
+                        input.DispatcherQueue?.TryEnqueue(() =>
                         {
                             if (!cancellation.IsCancellationRequested && input.IsLoaded) input.Focus(FocusState.Programmatic);
                         });
@@ -91,8 +125,13 @@ internal sealed partial class VaultWindow
                 Button(HStack(8, busy ? BusyRing() : null, Body(t.Get("ItemAuthorization.Verify"))), Verify)
                     .AutomationName(t.Get("ItemAuthorization.VerifyMasterPassword")).AccentButton().CornerRadius(Radius)
                     .IsEnabled(!busy).HAlign(HorizontalAlignment.Right));
-            return DialogChrome.Create(t, t.Get("ItemAuthorization.VerifyMasterPassword"), content, Props.Theme)
-                .Closed(_ => Props.Close());
+            return DialogChrome.Create(t, t.Get("ItemAuthorization.VerifyMasterPassword"), content, Props.Theme,
+                configure: dialog => dialogRef.Current = dialog)
+                .Closed(_ =>
+                {
+                    Props.Close();
+                    DeliverPendingGrant();
+                });
         }
     }
 }

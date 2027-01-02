@@ -51,9 +51,9 @@ internal sealed partial class VaultWindow
                 Title(t.Get("Settings.VerificationCodes"))
                     .Grid(row: 0, column: 0),
                 content.Margin(0, 16, 0, 0).Grid(row: 1, column: 0)).Padding(PagePadding);
-            return qrItem is not { } activeQr ? page : Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
+            return Grid(columns: [GridSize.Star()], rows: [GridSize.Star()],
                 page,
-                QrCodeDialog.Create(t, t.Get("QrCode.TotpTitle"), activeQr.Name, t.Get("QrCode.TotpHint"),
+                qrItem is not { } activeQr ? null : QrCodeDialog.Create(t, t.Get("QrCode.TotpTitle"), activeQr.Name, t.Get("QrCode.TotpHint"),
                     activeQr.Uri, t.Get("QrCode.CopySetupUri"), p.Copy, p.Theme, () => setQrItem(null),
                     canShow: () => p.Session.IsUnlocked));
         }

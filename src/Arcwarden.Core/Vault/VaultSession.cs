@@ -143,7 +143,7 @@ public sealed partial class VaultSession : IDisposable
             cancellation.ThrowIfCancellationRequested();
             return BitwardenCrypto.UnwrapUserKey(wrapped, master, allowV2: allowV2);
         }
-        catch (Exception error) when (error is CryptographicException
+        catch (Exception error) when (error is CryptographicException or FormatException or ArgumentException
             or BitwardenException { Problem: BitwardenProblem.UnsupportedEncryption })
         { return null; }
         finally
@@ -297,12 +297,17 @@ public sealed partial class VaultSession : IDisposable
         lock (_state) epoch = _itemAccessEpoch;
         try
         {
-            await FlushPendingChangesAsync(epoch, cancellation).ConfigureAwait(false);
-            await WithAccessAsync(token => _client.FetchAuthenticatedVaultAsync(_account, token, _v2Keys is not null, cancellation),
-                cancellation, result => ApplySnapshot(result.Snapshot, result.Keys, epoch, cancellation),
-                allowOffline: true, allowV2: true).ConfigureAwait(false);
+            for (var pass = 0; pass < 4; pass++)
+            {
+                await FlushPendingChangesAsync(epoch, cancellation).ConfigureAwait(false);
+                var applied = false;
+                await WithAccessAsync(token => _client.FetchAuthenticatedVaultAsync(_account, token, _v2Keys is not null, cancellation),
+                    cancellation, result => applied = ApplySnapshot(result.Snapshot, result.Keys, epoch, cancellation),
+                    allowOffline: true, allowV2: true).ConfigureAwait(false);
+                if (applied) return;
+            }
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException error) when (error.StatusCode is null)
         {
             MarkSyncOffline(epoch);
             throw;
@@ -325,12 +330,13 @@ public sealed partial class VaultSession : IDisposable
         }
     }
 
-    private void ApplySnapshot(VaultSnapshot snapshot, V2AccountKeys? keys, long epoch, CancellationToken cancellation)
+    private bool ApplySnapshot(VaultSnapshot snapshot, V2AccountKeys? keys, long epoch, CancellationToken cancellation)
     {
         lock (_state)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (_disposed || _key is null || epoch != _itemAccessEpoch) return;
+            if (_disposed || _key is null || epoch != _itemAccessEpoch) return true;
+            if (_pendingChanges.Count > 0) return false;
             var latestKey = BitwardenClient.SnapshotWrappedKey(snapshot);
             if (snapshot.UserId != _snapshot.UserId || (latestKey is not null && latestKey != _wrappedKey))
             {
@@ -370,6 +376,7 @@ public sealed partial class VaultSession : IDisposable
             _offline = false;
             _hasLocalCacheChanges = false;
             _revision++;
+            return true;
         }
     }
 
@@ -431,11 +438,13 @@ public sealed partial class VaultSession : IDisposable
     private IReadOnlyList<VaultFolder> ReadFolders(byte[] vaultKey, Guid? only = null)
     {
         var folders = new List<VaultFolder>();
+        var seen = new HashSet<Guid>();
         foreach (var folder in CurrentFolderRecords)
         {
             try
             {
                 if (Guid.TryParse(folder.Text("id"), out var id) && (only is null || only == id)
+                    && seen.Add(id)
                     && BitwardenCrypto.DecryptText(folder.Text("name"), vaultKey) is { Length: > 0 } name)
                     folders.Add(new VaultFolder(id, name));
             }

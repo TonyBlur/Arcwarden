@@ -106,7 +106,7 @@ internal sealed class CustomFieldDrag
             if (child is not Border row || !_targets.TryGetValue(row, out var binding) || !binding.Enabled) continue;
             double top;
             try { top = row.TransformToVisual(container).TransformPoint(default).Y; }
-            catch (ArgumentException) { continue; }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException) { continue; }
             slots.Add(new DragSlot(row, binding.Id, top, row.ActualHeight, row.RenderTransform));
         }
 
@@ -170,13 +170,13 @@ internal sealed class CustomFieldDrag
 
         if (_viewport is { } scroll && ScrollDelta(scroll, position) != 0)
         {
-            if (_scrollTimer is null)
+            if (_scrollTimer is null && scroll.DispatcherQueue is { } dispatcher)
             {
-                _scrollTimer = scroll.DispatcherQueue.CreateTimer();
+                _scrollTimer = dispatcher.CreateTimer();
                 _scrollTimer.Interval = TimeSpan.FromMilliseconds(24);
                 _scrollTimer.Tick += ScrollAtEdge;
             }
-            if (!_scrollTimer.IsRunning) _scrollTimer.Start();
+            if (_scrollTimer is { IsRunning: false }) _scrollTimer.Start();
         }
         else _scrollTimer?.Stop();
     }
@@ -245,7 +245,7 @@ internal sealed class CustomFieldDrag
             containerY = inverse.TransformPoint(windowPoint).Y;
             return true;
         }
-        catch (ArgumentException)
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
             return false;
         }
@@ -421,7 +421,7 @@ internal sealed class CustomFieldDrag
             source.PointerCaptureLost += (_, args) =>
             {
                 var pointerId = args.Pointer.PointerId;
-                source.DispatcherQueue.TryEnqueue(() => { if (_pressed?.Pointer == pointerId) Cancel(); });
+                source.DispatcherQueue?.TryEnqueue(() => { if (_pressed?.Pointer == pointerId) Cancel(); });
             };
             source.Unloaded += (_, _) => { if (_pressed is not null) Cancel(); };
             source.AddHandler(UIElement.KeyDownEvent, (KeyEventHandler)((_, args) =>

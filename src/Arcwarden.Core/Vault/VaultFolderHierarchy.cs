@@ -45,7 +45,7 @@ internal static class VaultFolderHierarchy
         {
             var count = directCounts.GetValueOrDefault(node.Folder.Id);
             foreach (var child in node.Children) count += Count(child);
-            totals.Add(node.Folder.Id, count);
+            totals[node.Folder.Id] = count;
             return count;
         }
     }

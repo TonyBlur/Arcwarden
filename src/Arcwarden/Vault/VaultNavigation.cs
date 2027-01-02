@@ -308,11 +308,19 @@ internal sealed partial class VaultWindow
     private static void AlignTitleBarPaneButton(TitleBar titleBar)
     {
         titleBar.LayoutUpdated += Align;
+        titleBar.Unloaded += Cleanup;
+
+        void Cleanup(object sender, RoutedEventArgs args)
+        {
+            titleBar.LayoutUpdated -= Align;
+            titleBar.Unloaded -= Cleanup;
+        }
 
         void Align(object? sender, object args)
         {
             if (SidebarItemLayout.FindPart(titleBar, "PART_PaneToggleButton") is not Button { ActualWidth: > 0 } button) return;
             titleBar.LayoutUpdated -= Align;
+            titleBar.Unloaded -= Cleanup;
             double currentLeft;
             try { currentLeft = button.TransformToVisual(titleBar).TransformPoint(default).X; }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException) { return; }

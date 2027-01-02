@@ -33,6 +33,7 @@ internal sealed partial class FlyoutMotion
     private nint _popupHwnd;
     private CompositionScopedBatch? _activeBatch;
     private DispatcherQueueTimer? _hwndTimer;
+    private Action? _cancelCleanup;
     private int _generation;
     private bool _closing;
     private bool _allowClose;
@@ -66,6 +67,7 @@ internal sealed partial class FlyoutMotion
         {
             _flyout.Hide();
         }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
         finally
         {
             _allowClose = false;
@@ -160,30 +162,12 @@ internal sealed partial class FlyoutMotion
         var generation = ++_generation;
         _dimmed = true;
 
-        ElementCompositionPreview.SetIsTranslationEnabled(target, true);
-        var visual = ElementCompositionPreview.GetElementVisual(target);
-        var compositor = visual.Compositor;
-
-        var startY = visual.Properties.TryGetVector3("Translation", out var currentTranslation) == CompositionGetValueStatus.Succeeded
-            ? currentTranslation.Y : 0f;
-        var travel = ResolveCloseTravel(target);
-        var duration = TimeSpan.FromMilliseconds(CloseDurationMs);
-        var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.4f, 0f), new Vector2(1f, 1f));
-
-        var fade = compositor.CreateScalarKeyFrameAnimation();
-        fade.Duration = duration;
-        fade.InsertKeyFrame(0f, visual.Opacity);
-        fade.InsertKeyFrame(1f, 0f, ease);
-        fade.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
-
-        var slide = compositor.CreateScalarKeyFrameAnimation();
-        slide.Duration = duration;
-        slide.InsertKeyFrame(0f, startY);
-        slide.InsertKeyFrame(1f, startY + travel, ease);
-        slide.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
-
-        var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-        _activeBatch = batch;
+        CompositionEasingFunction? ease = null;
+        ScalarKeyFrameAnimation? fade = null;
+        ScalarKeyFrameAnimation? slide = null;
+        CompositionScopedBatch? batch = null;
+        Visual? visual = null;
+        var cleaned = false;
 
         void OnUnloaded(object s, RoutedEventArgs e)
         {
@@ -192,28 +176,85 @@ internal sealed partial class FlyoutMotion
             ForceHide();
         }
 
-        target.Unloaded += OnUnloaded;
-        batch.Completed += (_, _) =>
+        void CleanupResources()
         {
-            target.Unloaded -= OnUnloaded;
-            ease.Dispose();
-            fade.Dispose();
-            slide.Dispose();
-            if (_generation != generation || !_closing) return;
-            _activeBatch = null;
-            visual.Opacity = 0f;
-            target.Opacity = 0;
-            FinishHide();
-        };
+            if (cleaned) return;
+            cleaned = true;
+            try { target.Unloaded -= OnUnloaded; }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+            try { ease?.Dispose(); } catch (COMException) { }
+            try { fade?.Dispose(); } catch (COMException) { }
+            try { slide?.Dispose(); } catch (COMException) { }
+        }
+        Action cleanupAction = CleanupResources;
 
-        visual.StartAnimation("Opacity", fade);
-        visual.StartAnimation("Translation.Y", slide);
-        batch.End();
+        try
+        {
+            ElementCompositionPreview.SetIsTranslationEnabled(target, true);
+            visual = ElementCompositionPreview.GetElementVisual(target);
+            var compositor = visual.Compositor;
+
+            var startY = visual.Properties.TryGetVector3("Translation", out var currentTranslation) == CompositionGetValueStatus.Succeeded
+                ? currentTranslation.Y : 0f;
+            var travel = ResolveCloseTravel(target);
+            var duration = TimeSpan.FromMilliseconds(CloseDurationMs);
+            ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.4f, 0f), new Vector2(1f, 1f));
+
+            fade = compositor.CreateScalarKeyFrameAnimation();
+            fade.Duration = duration;
+            fade.InsertKeyFrame(0f, visual.Opacity);
+            fade.InsertKeyFrame(1f, 0f, ease);
+            fade.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
+
+            slide = compositor.CreateScalarKeyFrameAnimation();
+            slide.Duration = duration;
+            slide.InsertKeyFrame(0f, startY);
+            slide.InsertKeyFrame(1f, startY + travel, ease);
+            slide.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
+
+            batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+            _activeBatch = batch;
+            _cancelCleanup = cleanupAction;
+
+            target.Unloaded += OnUnloaded;
+            batch.Completed += (_, _) =>
+            {
+                if (ReferenceEquals(_cancelCleanup, cleanupAction)) _cancelCleanup = null;
+                CleanupResources();
+                if (_generation != generation || !_closing) return;
+                if (ReferenceEquals(_activeBatch, batch)) _activeBatch = null;
+                try { batch.Dispose(); } catch (COMException) { }
+                try
+                {
+                    visual.Opacity = 0f;
+                    target.Opacity = 0;
+                }
+                catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+                FinishHide();
+            };
+
+            visual.StartAnimation("Opacity", fade);
+            visual.StartAnimation("Translation.Y", slide);
+            batch.End();
+        }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException)
+        {
+            if (ReferenceEquals(_cancelCleanup, cleanupAction)) _cancelCleanup = null;
+            CleanupResources();
+            if (ReferenceEquals(_activeBatch, batch)) _activeBatch = null;
+            try { batch?.Dispose(); } catch (COMException) { }
+            FinishHide();
+        }
     }
 
     private void StartWindowedClose(FrameworkElement target, nint hwnd)
     {
         CancelCloseAnimations();
+        if (target.DispatcherQueue is not { } dispatcher)
+        {
+            FinishHide();
+            return;
+        }
         var generation = ++_generation;
 
         var exStyle = GetWindowLong(hwnd, ExtendedStyleIndex);
@@ -225,7 +266,7 @@ internal sealed partial class FlyoutMotion
         var travelPx = (int)Math.Round(ResolveCloseTravel(target) * scale);
         var startTick = Stopwatch.GetTimestamp();
 
-        var timer = target.DispatcherQueue.CreateTimer();
+        var timer = dispatcher.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(10);
         timer.IsRepeating = true;
 
@@ -236,19 +277,28 @@ internal sealed partial class FlyoutMotion
             ForceHide();
         }
 
+        void CleanupUnloaded()
+        {
+            try { target.Unloaded -= OnUnloaded; }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
+        }
+        Action cleanupAction = CleanupUnloaded;
+
+        _cancelCleanup = cleanupAction;
         target.Unloaded += OnUnloaded;
         timer.Tick += (sender, _) =>
         {
             if (_generation != generation || !ReferenceEquals(_hwndTimer, sender) || !_closing)
             {
                 sender.Stop();
-                target.Unloaded -= OnUnloaded;
+                CleanupUnloaded();
                 return;
             }
             if (!IsWindow(hwnd) || !IsWindowVisible(hwnd))
             {
                 sender.Stop();
-                target.Unloaded -= OnUnloaded;
+                if (ReferenceEquals(_cancelCleanup, cleanupAction)) _cancelCleanup = null;
+                CleanupUnloaded();
                 _hwndTimer = null;
                 FinishHide();
                 return;
@@ -267,7 +317,8 @@ internal sealed partial class FlyoutMotion
             if (progress >= 1)
             {
                 sender.Stop();
-                target.Unloaded -= OnUnloaded;
+                if (ReferenceEquals(_cancelCleanup, cleanupAction)) _cancelCleanup = null;
+                CleanupUnloaded();
                 _hwndTimer = null;
                 _ = SetLayeredWindowAttributes(hwnd, 0, 0, LayeredAlpha);
                 FinishHide();
@@ -286,6 +337,7 @@ internal sealed partial class FlyoutMotion
         {
             _flyout.Hide();
         }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
         finally
         {
             _allowClose = false;
@@ -296,10 +348,15 @@ internal sealed partial class FlyoutMotion
     private void CancelCloseAnimations()
     {
         _generation++;
+        if (_cancelCleanup is { } cleanup)
+        {
+            _cancelCleanup = null;
+            cleanup();
+        }
         if (_activeBatch is { } batch)
         {
             _activeBatch = null;
-            batch.Dispose();
+            try { batch.Dispose(); } catch (COMException) { }
         }
         if (_hwndTimer is { } timer)
         {
@@ -349,17 +406,21 @@ internal sealed partial class FlyoutMotion
     private static void ResetCompositionVisual(FrameworkElement? target)
     {
         if (target is null) return;
-        ElementCompositionPreview.SetIsTranslationEnabled(target, true);
-        var visual = ElementCompositionPreview.GetElementVisual(target);
-        visual.StopAnimation("Opacity");
-        visual.StopAnimation("Translation");
-        visual.StopAnimation("Translation.Y");
-        visual.Opacity = 1f;
-        var z = visual.Properties.TryGetVector3("Translation", out var current) == CompositionGetValueStatus.Succeeded
-            ? current.Z : 0f;
-        visual.Properties.InsertVector3("Translation", new Vector3(0f, 0f, z));
-        target.Opacity = 1;
-        target.IsHitTestVisible = true;
+        try
+        {
+            ElementCompositionPreview.SetIsTranslationEnabled(target, true);
+            var visual = ElementCompositionPreview.GetElementVisual(target);
+            visual.StopAnimation("Opacity");
+            visual.StopAnimation("Translation");
+            visual.StopAnimation("Translation.Y");
+            visual.Opacity = 1f;
+            var z = visual.Properties.TryGetVector3("Translation", out var current) == CompositionGetValueStatus.Succeeded
+                ? current.Z : 0f;
+            visual.Properties.InsertVector3("Translation", new Vector3(0f, 0f, z));
+            target.Opacity = 1;
+            target.IsHitTestVisible = true;
+        }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
     }
 
     private struct PopupSearchState
@@ -370,12 +431,11 @@ internal sealed partial class FlyoutMotion
 
     private static unsafe nint FindVisiblePopupWindow(FrameworkElement? target)
     {
-        var state = new PopupSearchState
-        {
-            OwnerHwnd = target?.XamlRoot?.ContentIslandEnvironment?.AppWindowId is { Value: > 0 } appId
-                ? Microsoft.UI.Win32Interop.GetWindowFromWindowId(appId)
-                : 0,
-        };
+        var ownerHwnd = target?.XamlRoot?.ContentIslandEnvironment?.AppWindowId is { Value: > 0 } appId
+            ? Microsoft.UI.Win32Interop.GetWindowFromWindowId(appId)
+            : 0;
+        if (ownerHwnd == 0) return 0;
+        var state = new PopupSearchState { OwnerHwnd = ownerHwnd };
         _ = EnumThreadWindows(GetCurrentThreadId(), &OnEnumThreadWindow, (nint)(&state));
         return state.FoundHwnd;
     }

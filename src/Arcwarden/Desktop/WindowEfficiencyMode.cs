@@ -8,6 +8,7 @@ namespace Arcwarden;
 internal sealed class WindowEfficiencyMode : IDisposable
 {
     private readonly Window _window;
+    private readonly DispatcherQueue _dispatcher;
     private readonly SessionActivity _activity;
     private readonly TimeSpan _idleAfter;
     private readonly Action? _onEnterBackground;
@@ -15,15 +16,16 @@ internal sealed class WindowEfficiencyMode : IDisposable
     private readonly ProcessEfficiencyMode _process = new();
     private int _interactiveOperations;
     private bool _wasInBackground;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     internal WindowEfficiencyMode(Window window, SessionActivity activity, TimeSpan idleAfter, Action? onEnterBackground = null)
     {
         _window = window;
+        _dispatcher = window.DispatcherQueue;
         _activity = activity;
         _idleAfter = idleAfter;
         _onEnterBackground = onEnterBackground;
-        _timer = window.DispatcherQueue.CreateTimer();
+        _timer = _dispatcher.CreateTimer();
         _timer.IsRepeating = false;
         _timer.Tick += OnTimer;
         _window.AppWindow.Changed += OnWindowChanged;
@@ -65,8 +67,12 @@ internal sealed class WindowEfficiencyMode : IDisposable
     private void DispatchUpdate()
     {
         if (_disposed) return;
-        if (_window.DispatcherQueue.HasThreadAccess) Update();
-        else _ = _window.DispatcherQueue.TryEnqueue(Update);
+        try
+        {
+            if (_dispatcher.HasThreadAccess) Update();
+            else _ = _dispatcher.TryEnqueue(Update);
+        }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or COMException) { }
     }
 
     private sealed class Interaction(WindowEfficiencyMode owner) : IDisposable

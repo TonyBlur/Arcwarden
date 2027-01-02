@@ -78,7 +78,7 @@ internal static partial class RestartHelloUnlock
             WriteAtomically(FilePath(appDataDirectory, account), protectedBlob);
             return RestartHelloOutcome.Success;
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
             return RestartHelloOutcome.Canceled;
         }
@@ -142,7 +142,7 @@ internal static partial class RestartHelloUnlock
             if (vaultKey is null) return (RestartHelloOutcome.Failed, null);
             return (RestartHelloOutcome.Success, vaultKey);
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
             return (RestartHelloOutcome.Canceled, null);
         }
@@ -290,6 +290,8 @@ internal static partial class RestartHelloUnlock
             if (resultAbi != 0) Marshal.Release(resultAbi);
             if (asyncInfo != 0)
             {
+                if (GetAsyncInfoStatus(asyncInfo) == AsyncStatus.Started)
+                    CallAsyncInfoCancel(asyncInfo);
                 CallAsyncInfoClose(asyncInfo);
                 Marshal.Release(asyncInfo);
             }
@@ -340,7 +342,7 @@ internal static partial class RestartHelloUnlock
     private static async Task<bool> IsSupportedAsync(CancellationToken cancellation)
     {
         try { return await KeyCredentialManager.IsSupportedAsync().AsTask(cancellation); }
-        catch (Exception error) when (error is COMException or UnauthorizedAccessException or InvalidOperationException) { return false; }
+        catch (Exception error) when (error is COMException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException) { return false; }
     }
 
     private static OverlappedPresenter? GetOverlappedPresenter(Window window)
